@@ -84,6 +84,30 @@ func (r *RedisRepository) executionKey(symbol string) string {
 	return fmt.Sprintf("%s:execution:%s", r.keyPrefix, symbol)
 }
 
+func (r *RedisRepository) tradeCooldownKey(symbol string) string {
+	return fmt.Sprintf("%s:trade_cooldown:%s", r.keyPrefix, symbol)
+}
+
+// IsTradeCooldownActive returns true if a cooldown key exists for the symbol.
+func (r *RedisRepository) IsTradeCooldownActive(ctx context.Context, symbol string) (bool, error) {
+	key := r.tradeCooldownKey(symbol)
+	n, err := r.client.Exists(ctx, key).Result()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// SetTradeCooldown sets a cooldown key with a TTL for the symbol.
+func (r *RedisRepository) SetTradeCooldown(ctx context.Context, symbol string, ttl time.Duration) error {
+	if ttl <= 0 {
+		return nil
+	}
+	key := r.tradeCooldownKey(symbol)
+	// Value is informational; TTL controls behavior.
+	return r.client.Set(ctx, key, time.Now().UTC().Format(time.RFC3339), ttl).Err()
+}
+
 // DirectionData represents the direction analysis result stored in Redis.
 type DirectionData struct {
 	Symbol          string          `json:"symbol"`

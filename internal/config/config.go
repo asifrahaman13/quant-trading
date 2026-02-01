@@ -142,6 +142,8 @@ type SmartMoneyExecutionConfig struct {
 	DisplacementSignalMinWickPct      float64 `yaml:"displacement_signal_min_wick_pct"`
 	DisplacementZonePenetrationPct    float64 `yaml:"displacement_zone_penetration_pct"`
 	ExecutionTimeframe                string  `yaml:"execution_timeframe"`
+	TradeCooldownEnabled              bool    `yaml:"trade_cooldown_enabled"`
+	TradeCooldownMinutes              int     `yaml:"trade_cooldown_minutes"`
 	TradeAmountUSDT                   float64 `yaml:"trade_amount_usdt"`
 	SLType                            string  `yaml:"sl_type"`
 	SLBufferPercent                   float64 `yaml:"sl_buffer_percent"`

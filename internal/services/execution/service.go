@@ -77,6 +77,10 @@ type ExecutionConfig struct {
 	LimitEntryDisplacementPct float64
 	LimitEntrySwingPointPct   float64
 	LimitEntryBreakoutPct     float64
+
+	// Per-symbol cooldown after placing an order
+	TradeCooldownEnabled bool
+	TradeCooldownMinutes int
 }
 
 // TPBracket represents a TP multiplier bracket.
@@ -241,6 +245,8 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		LimitEntryDisplacementPct: smc.LimitEntryDisplacementPct,
 		LimitEntrySwingPointPct:   smc.LimitEntrySwingPointPct,
 		LimitEntryBreakoutPct:     smc.LimitEntryBreakoutPct,
+		TradeCooldownEnabled:      smc.TradeCooldownEnabled,
+		TradeCooldownMinutes:      smc.TradeCooldownMinutes,
 	}
 
 	bullish := "✅"
@@ -611,6 +617,19 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 	if len(zones) == 0 {
 		log.Debug().Msg("No liquidation zones (skipping)")
 		return nil
+	}
+
+	// Per-symbol cooldown: if we recently placed an order for this symbol, skip it.
+	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
+		active, err := s.redis.IsTradeCooldownActive(ctx, symbol)
+		if err != nil {
+			log.Warn().Err(err).Msg("Failed to check trade cooldown (continuing)")
+		} else if active {
+			log.Info().
+				Int("cooldown_minutes", s.config.TradeCooldownMinutes).
+				Msg("⏭️ Skipping symbol: trade cooldown active")
+			return nil
+		}
 	}
 
 	log.Info().Str("direction", marketStructure).Int("zones", len(zones)).Msg("Analyzing")
@@ -1134,6 +1153,16 @@ func (s *Service) executeTrade(
 			log.Error().Err(err).Msg("Failed to save trade to MongoDB")
 		} else {
 			log.Info().Str("order_id", orderID).Msg("✅ Trade saved to MongoDB")
+		}
+	}
+
+	// Set per-symbol cooldown after a successful order placement.
+	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
+		ttl := time.Duration(s.config.TradeCooldownMinutes) * time.Minute
+		if err := s.redis.SetTradeCooldown(ctx, symbol, ttl); err != nil {
+			log.Warn().Err(err).Int("cooldown_minutes", s.config.TradeCooldownMinutes).Msg("Failed to set trade cooldown")
+		} else {
+			log.Info().Int("cooldown_minutes", s.config.TradeCooldownMinutes).Msg("🧊 Trade cooldown set")
 		}
 	}
 

@@ -75,6 +75,14 @@ strategy:
 
     # **Execution timeframe**
     execution_timeframe: "15m"
+
+    # ============================================
+    # Execution safety: per-symbol cooldown
+    # ============================================
+    # If enabled, after a successful order Service C will set a Redis key for the symbol
+    # and skip placing another order for that same symbol until the TTL expires.
+    trade_cooldown_enabled: true
+    trade_cooldown_minutes: 90
     # **Position sizing**
     trade_amount_usdt: 30.0  # fixed USDT amount per trade
 
