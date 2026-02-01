@@ -65,7 +65,7 @@ strategy:
     displacement_lookback_candles: 50  # how far back to search for breakout/displacement candles
     displacement_max_wick_pct: 0.50
     displacement_atr_period: 14
-    displacement_atr_multiplier: 1.3
+    displacement_atr_multiplier: 1.5
     # If enabled, invalidate a displacement setup if subsequent candles have already
     # retraced into the execution-zone candle body beyond the threshold below.
     displacement_rejection_enabled: true
@@ -84,7 +84,7 @@ strategy:
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 90
     # **Position sizing**
-    trade_amount_usdt: 30.0  # fixed USDT amount per trade
+    trade_amount_usdt: 75.0  # fixed USDT amount per trade
 
     # **Stop Loss Configuration**
     sl_type: "behind_candle"

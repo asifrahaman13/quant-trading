@@ -1,14 +1,15 @@
 # Smart Money Concept Trading System (Go)
 
-A Go implementation of the Smart Money Concept (SMC) trading system for CoinDCX futures, implemented as a 3-service pipeline and a Next.js UI.
+A Go implementation of the Smart Money Concept (SMC) trading system for CoinDCX futures, implemented as a multi-service pipeline and a Next.js UI.
 
 ## Overview
 
-This project is organized as three microservices that communicate via Redis:
+This project is organized as services that communicate via Redis:
 
 - **Service A (Direction)**: analyzes market structure (swings + subsequences) to classify market direction (`bullish` / `bearish` / `ranged`)
 - **Service B (Liquidation / POI Zones)**: uses direction + structure (BOS/FVG) to publish Points of Interest (POI) zones
 - **Service C (Execution)**: monitors POI zones and executes trades when configured patterns form inside them
+- **Service D (Order Manager)**: periodically cancels stale **open** futures orders (safety/cleanup for limit orders)
 
 The UI reads the same Redis + MongoDB data to show directions, zones and executed trades.
 
@@ -23,11 +24,14 @@ Service A (Direction)  ->  Service B (Liquidation/POI)  ->  Service C (Execution
 
 Service C (optional)
   -> MongoDB (trade persistence for UI + history)
+
+Service D (Order Manager)
+  -> polls CoinDCX open orders and cancels stale ones (config-driven)
 ```
 
 ## Key features
 
-- **Split YAML configuration** (`configs/shared.yaml` + `configs/service_{a,b,c}.yaml`) with deep-merge
+- **Split YAML configuration** (`configs/shared.yaml` + `configs/service_{a,b,c,d}.yaml`) with deep-merge
 - **Timestamp correctness**: CoinDCX candle timestamps are handled as milliseconds when needed
 - **Detailed logs**: services and validators print explicit “why skipped / why invalidated” messages
 - **Validation CLI tools**: Go equivalents of the Python `scripts/` folder live under `cmd/`
@@ -43,10 +47,12 @@ go-scalping/
 │   ├── service_a.yaml
 │   ├── service_b.yaml
 │   └── service_c.yaml
+│   └── service_d.yaml
 ├── cmd/                      # CLI tools (Go “scripts”) + service entrypoints
 │   ├── service_a/
 │   ├── service_b/
 │   ├── service_c/
+│   ├── service_d/
 │   ├── validate_step1_direction/
 │   ├── validate_step2_liquidation/
 │   ├── validate_step3_execution/
@@ -58,7 +64,7 @@ go-scalping/
 │   ├── core/                 # candles, swings, BOS, FVG, POI, patterns
 │   ├── exchange/             # CoinDCX API + precision/rounding + markets_details
 │   ├── repository/           # Redis + MongoDB
-│   └── services/             # A/B/C implementations
+│   └── services/             # A/B/C/D implementations
 ├── src/ui/                   # Next.js UI (App Router)
 ├── static/markets_details.json
 ├── Dockerfile.backend
@@ -98,12 +104,13 @@ For local UI dev, create `src/ui/.env.local` (there is a `src/ui/.env.example` t
 
 ## Configuration
 
-Configuration lives in `configs/` and is split into four files:
+Configuration lives in `configs/` and is split into service files:
 
 - `configs/shared.yaml`: shared settings (redis, mongodb, exchange, logging, market symbols, risk/trading defaults)
 - `configs/service_a.yaml`: Service A overrides
 - `configs/service_b.yaml`: Service B overrides
 - `configs/service_c.yaml`: Service C overrides
+- `configs/service_d.yaml`: Service D overrides (order manager)
 
 ### Config merging behavior
 
@@ -248,6 +255,14 @@ Build examples:
 ```bash
 docker build -f Dockerfile.backend -t go-scalping-backend .
 docker build -f Dockerfile.frontend -t go-scalping-frontend .
+```
+
+Run example (Service D):
+
+```bash
+docker run --rm \
+  -e COINDCX_API_KEY -e COINDCX_API_SECRET \
+  go-scalping-backend service_d --config /app/configs/service_d.yaml
 ```
 
 ## Troubleshooting

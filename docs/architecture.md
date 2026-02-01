@@ -2,7 +2,7 @@
 
 This document describes the **Go** architecture of the Smart Money Concept (SMC) trading system in this repository (`go-scalping/`).
 
-The system is intentionally split into **three services** that communicate through **Redis**, with optional **MongoDB** persistence for trade history (used by the UI).
+The system is intentionally split into services that communicate through **Redis**, with optional **MongoDB** persistence for trade history (used by the UI).
 
 ---
 
@@ -46,6 +46,10 @@ Service C: Execution
   -> detects patterns in zones and places orders
   -> saves execution payload to Redis
   -> optionally saves trade record to MongoDB (for UI history)
+
+Service D: Order Manager
+  -> periodically polls CoinDCX open futures orders
+  -> cancels orders that are still open beyond a configured max age
 ```
 
 ---
@@ -132,6 +136,21 @@ Service C includes practical guardrails for exchange constraints, such as:
   - short/sell: SL must be **above** entry
 
 If a limit order would be rejected due to these constraints, the service can fall back to market entry (depending on current implementation/config).
+
+---
+
+## Service D: Order Manager (cancel stale open orders)
+
+- **Entry point**: `cmd/service_d/main.go`
+- **Service**: `internal/services/order_manager/service.go`
+- **External integration**:
+  - CoinDCX authenticated orders API: `internal/exchange/coindcx.go`
+
+### Responsibilities
+
+- On a configurable interval (default 5 minutes):
+  - fetch **open** futures orders (both buy and sell)
+  - cancel any order still `open` whose `created_at` is older than `cancel_after_minutes` (default 90)
 
 ---
 

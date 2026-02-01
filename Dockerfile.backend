@@ -1,4 +1,4 @@
-# Backend Dockerfile (Go services A/B/C)
+# Backend Dockerfile (Go services A/B/C/D)
 #
 # Builds all service binaries into one image.
 # docker-compose runs each service with a different command.
@@ -20,6 +20,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/service_a ./cmd/service_a
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/service_b ./cmd/service_b
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/service_c ./cmd/service_c
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/service_d ./cmd/service_d
 
 
 FROM alpine:3.20
@@ -31,6 +32,7 @@ RUN apk add --no-cache ca-certificates tzdata
 COPY --from=build /out/service_a /usr/local/bin/service_a
 COPY --from=build /out/service_b /usr/local/bin/service_b
 COPY --from=build /out/service_c /usr/local/bin/service_c
+COPY --from=build /out/service_d /usr/local/bin/service_d
 
 # Ship configs for convenience (can be overridden with bind mounts).
 COPY configs/ /app/configs/
