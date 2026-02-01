@@ -16,6 +16,7 @@ type Config struct {
 	MongoDB         MongoDBConfig         `yaml:"mongodb"`
 	RiskManagement  RiskManagementConfig  `yaml:"risk_management"`
 	Strategy        StrategyConfig        `yaml:"strategy"`
+	OrderManager    OrderManagerConfig    `yaml:"order_manager"`
 	Exchange        ExchangeConfig        `yaml:"exchange"`
 	Logging         LoggingConfig         `yaml:"logging"`
 	TrailingStop    TrailingStopConfig    `yaml:"trailing_stop"`
@@ -97,6 +98,15 @@ type TPBracketConfig struct {
 type StrategyConfig struct {
 	SmartMoneyLiquidation SmartMoneyLiquidationConfig `yaml:"smart_money_liquidation"`
 	SmartMoneyExecution   SmartMoneyExecutionConfig   `yaml:"smart_money_execution"`
+}
+
+// OrderManagerConfig holds settings for cancelling stale open orders.
+type OrderManagerConfig struct {
+	Enabled            bool `yaml:"enabled"`
+	IntervalMinutes    int  `yaml:"interval_minutes"`
+	CancelAfterMinutes int  `yaml:"cancel_after_minutes"`
+	MaxPages           int  `yaml:"max_pages"`
+	PageSize           int  `yaml:"page_size"`
 }
 
 // SmartMoneyLiquidationConfig holds liquidation zone settings.
@@ -333,6 +343,20 @@ func (c *Config) setDefaults() {
 	// Logging defaults
 	if c.Logging.Level == "" {
 		c.Logging.Level = "INFO"
+	}
+
+	// Order manager defaults
+	if c.OrderManager.IntervalMinutes == 0 {
+		c.OrderManager.IntervalMinutes = 5
+	}
+	if c.OrderManager.CancelAfterMinutes == 0 {
+		c.OrderManager.CancelAfterMinutes = 90
+	}
+	if c.OrderManager.MaxPages == 0 {
+		c.OrderManager.MaxPages = 5
+	}
+	if c.OrderManager.PageSize == 0 {
+		c.OrderManager.PageSize = 100
 	}
 
 	// Strategy defaults (execution)

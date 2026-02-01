@@ -1,0 +1,11 @@
+order_manager:
+  # Service D (Order Manager): cancel stale open orders
+  enabled: true
+  # How often to check (minutes)
+  interval_minutes: 5
+  # Cancel orders older than this (minutes)
+  cancel_after_minutes: 90
+  # Pagination when fetching open orders
+  max_pages: 5
+  page_size: 100
+

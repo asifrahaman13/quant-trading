@@ -287,6 +287,116 @@ type OrderResult struct {
 	Raw       interface{} `json:"-"`
 }
 
+// FuturesOrder represents a futures order returned by CoinDCX.
+type FuturesOrder struct {
+	ID        string    `json:"id"`
+	Pair      string    `json:"pair"`
+	Side      string    `json:"side"`
+	Status    string    `json:"status"`
+	OrderType string    `json:"order_type"`
+	CreatedAt time.Time `json:"-"`
+	UpdatedAt time.Time `json:"-"`
+	Raw       map[string]interface{} `json:"-"`
+}
+
+func parseMillisField(v interface{}) (time.Time, bool) {
+	switch x := v.(type) {
+	case float64:
+		return time.UnixMilli(int64(x)), true
+	case int64:
+		return time.UnixMilli(x), true
+	case int:
+		return time.UnixMilli(int64(x)), true
+	case string:
+		if i, err := strconv.ParseInt(x, 10, 64); err == nil {
+			// API uses ms epoch
+			return time.UnixMilli(i), true
+		}
+	}
+	return time.Time{}, false
+}
+
+// GetFuturesOrders fetches futures orders for a given status/side.
+// Mirrors the Python snippet: POST /exchange/v1/derivatives/futures/orders
+func (api *CoinDCXAPI) GetFuturesOrders(ctx context.Context, status, side string, page, size int) ([]FuturesOrder, error) {
+	body := map[string]interface{}{
+		"status": "open",
+		"side":   strings.ToLower(side),
+		"page":   strconv.Itoa(page),
+		"size":   strconv.Itoa(size),
+		"margin_currency_short_name": []string{"USDT"},
+	}
+	if status != "" {
+		body["status"] = status
+	}
+	resp, _, err := api.doAuthedJSON(ctx, "POST", "/exchange/v1/derivatives/futures/orders", body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		msg := strings.TrimSpace(string(bodyBytes))
+		return nil, fmt.Errorf("get_orders status %d: %s", resp.StatusCode, msg)
+	}
+
+	var rawArr []map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&rawArr); err != nil {
+		return nil, fmt.Errorf("parse get_orders response: %w", err)
+	}
+
+	out := make([]FuturesOrder, 0, len(rawArr))
+	for _, r := range rawArr {
+		o := FuturesOrder{
+			Raw: r,
+		}
+		if id, ok := r["id"].(string); ok {
+			o.ID = id
+		}
+		if pair, ok := r["pair"].(string); ok {
+			o.Pair = pair
+		}
+		if s, ok := r["side"].(string); ok {
+			o.Side = strings.ToLower(s)
+		}
+		if s, ok := r["status"].(string); ok {
+			o.Status = strings.ToLower(s)
+		}
+		if s, ok := r["order_type"].(string); ok {
+			o.OrderType = strings.ToLower(s)
+		}
+		if t, ok := parseMillisField(r["created_at"]); ok {
+			o.CreatedAt = t
+		}
+		if t, ok := parseMillisField(r["updated_at"]); ok {
+			o.UpdatedAt = t
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
+// CancelFuturesOrder cancels a futures order by id.
+// Mirrors the Python snippet: POST /exchange/v1/derivatives/futures/orders/cancel
+func (api *CoinDCXAPI) CancelFuturesOrder(ctx context.Context, id string) error {
+	body := map[string]interface{}{
+		"id": id,
+	}
+	resp, _, err := api.doAuthedJSON(ctx, "POST", "/exchange/v1/derivatives/futures/orders/cancel", body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		msg := strings.TrimSpace(string(bodyBytes))
+		return fmt.Errorf("cancel_order status %d: %s", resp.StatusCode, msg)
+	}
+	return nil
+}
+
 // PlaceOrder places a new order on the exchange.
 func (api *CoinDCXAPI) PlaceOrder(
 	ctx context.Context,

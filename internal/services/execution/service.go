@@ -1105,6 +1105,7 @@ func (s *Service) executeTrade(
 	execData := &repository.ExecutionData{
 		Symbol:           symbol,
 		Direction:        direction,
+		OrderID:          orderResult.OrderID,
 		OrderType:        string(orderType),
 		EntryPrice:       entryPrice,
 		SLPrice:          slPrice,
