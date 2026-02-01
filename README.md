@@ -1,128 +1,276 @@
-# Go Scalping - Smart Money Concept Trading Bot
+# Smart Money Concept Trading System (Go)
 
-A Go implementation of the Smart Money Concept (SMC) trading algorithm for cryptocurrency futures trading on CoinDCX.
+A Go implementation of the Smart Money Concept (SMC) trading system for CoinDCX futures, implemented as a 3-service pipeline and a Next.js UI.
+
+## Overview
+
+This project is organized as three microservices that communicate via Redis:
+
+- **Service A (Direction)**: analyzes market structure (swings + subsequences) to classify market direction (`bullish` / `bearish` / `ranged`)
+- **Service B (Liquidation / POI Zones)**: uses direction + structure (BOS/FVG) to publish Points of Interest (POI) zones
+- **Service C (Execution)**: monitors POI zones and executes trades when configured patterns form inside them
+
+The UI reads the same Redis + MongoDB data to show directions, zones and executed trades.
 
 ## Architecture
 
-This is a microservices-based trading system consisting of three services:
+```
+Service A (Direction)  ->  Service B (Liquidation/POI)  ->  Service C (Execution)
+         |                          |                            |
+         +--------------------------+----------------------------+
+                                    |
+                                  Redis
 
-- **Service A (Direction)**: Analyzes market structure to determine trend direction (bullish/bearish/ranged)
-- **Service B (Liquidation)**: Identifies Points of Interest (POI) and Fair Value Gaps (FVG) - *Coming soon*
-- **Service C (Execution)**: Executes trades based on pattern detection - *Coming soon*
+Service C (optional)
+  -> MongoDB (trade persistence for UI + history)
+```
 
-## Project Structure
+## Key features
+
+- **Split YAML configuration** (`configs/shared.yaml` + `configs/service_{a,b,c}.yaml`) with deep-merge
+- **Timestamp correctness**: CoinDCX candle timestamps are handled as milliseconds when needed
+- **Detailed logs**: services and validators print explicit “why skipped / why invalidated” messages
+- **Validation CLI tools**: Go equivalents of the Python `scripts/` folder live under `cmd/`
+- **Next.js UI** included under `src/ui`
+- **Dockerfiles** for backend services and frontend UI
+
+## Repo layout
 
 ```
 go-scalping/
-├── cmd/
-│   └── service_a/          # Service A entry point
-│       └── main.go
+├── configs/
+│   ├── shared.yaml
+│   ├── service_a.yaml
+│   ├── service_b.yaml
+│   └── service_c.yaml
+├── cmd/                      # CLI tools (Go “scripts”) + service entrypoints
+│   ├── service_a/
+│   ├── service_b/
+│   ├── service_c/
+│   ├── validate_step1_direction/
+│   ├── validate_step2_liquidation/
+│   ├── validate_step3_execution/
+│   ├── monitor_services/
+│   ├── parity_check/
+│   └── ... more tools ...
 ├── internal/
-│   ├── config/             # Configuration loading
-│   │   └── config.go
-│   ├── core/               # Core trading algorithms
-│   │   ├── atr.go          # ATR calculation
-│   │   ├── candle.go       # Candle data structures
-│   │   └── swing_analysis.go # Swing detection & LIS/LDS algorithms
-│   ├── exchange/           # Exchange API clients
-│   │   └── coindcx.go      # CoinDCX API integration
-│   ├── repository/         # Data storage
-│   │   └── redis.go        # Redis repository
-│   └── services/
-│       └── direction/      # Service A implementation
-│           └── service.go
-├── pkg/
-│   └── logger/             # Logging package
-│       └── logger.go
-├── config.yaml             # Configuration (symlinked from Python project)
-├── go.mod
-└── go.sum
+│   ├── config/               # config loading + deep merge
+│   ├── core/                 # candles, swings, BOS, FVG, POI, patterns
+│   ├── exchange/             # CoinDCX API + precision/rounding + markets_details
+│   ├── repository/           # Redis + MongoDB
+│   └── services/             # A/B/C implementations
+├── src/ui/                   # Next.js UI (App Router)
+├── static/markets_details.json
+├── Dockerfile.backend
+├── Dockerfile.frontend
+├── nginx.conf
+├── README.md
+└── CONTRIBUTING.md
 ```
 
 ## Prerequisites
 
-- Go 1.21+
-- Redis server running
-- CoinDCX API credentials
+- **Go**: `go 1.24.4` (see `go.mod`)
+- **Redis**: required
+- **MongoDB**: optional (used by Service C to persist trades for history)
+- **Node.js**: for UI development (recommended Node 18+)
+
+## Environment variables
+
+### Backend services (A/B/C)
+
+Create a `.env` file in the repo root (there is a `.env.example` template in this repo):
+
+```bash
+COINDCX_API_KEY=...
+COINDCX_API_SECRET=...
+```
+
+Optional (only if your setup needs it / config references it):
+
+```bash
+REDIS_PASSWORD=...
+```
+
+### UI (Next.js)
+
+For local UI dev, create `src/ui/.env.local` (there is a `src/ui/.env.example` template in this repo). The UI needs Redis + Mongo settings and the correct Redis key prefix so it can find Go keys.
 
 ## Configuration
 
-The bot uses `config.yaml` for configuration. Key settings for Service A:
+Configuration lives in `configs/` and is split into four files:
 
-```yaml
-redis:
-  host: "localhost"
-  port: 6379
-  analysis_timeframe: "4h"           # Timeframe for analysis
-  analysis_interval_seconds: 600     # Run every 10 minutes
-  direction_ttl: 30000               # Direction data TTL in Redis
-  direction_detection_cascade:       # Cascade configurations
-    - [120, 5]                       # 120 candles, lookback 5
-    - [70, 3]                        # 70 candles, lookback 3
-    - [30, 3]                        # 30 candles, lookback 3
-  min_swings_required: 3
-  subsequence_threshold_pct: 50.0
-  manipulation_filter_enabled: true
+- `configs/shared.yaml`: shared settings (redis, mongodb, exchange, logging, market symbols, risk/trading defaults)
+- `configs/service_a.yaml`: Service A overrides
+- `configs/service_b.yaml`: Service B overrides
+- `configs/service_c.yaml`: Service C overrides
 
-market:
-  symbols:
-    - BTCUSDT
-    - ETHUSDT
-    # ... more symbols
+### Config merging behavior
+
+When you run a service with a service-specific YAML (example: `configs/service_a.yaml`), the loader deep-merges:
+
+`configs/shared.yaml` + `configs/service_a.yaml`
+
+This matches the Python repo behavior after the split-config refactor.
+
+### Redis key prefix
+
+Both services and UI must use the same `redis.key_prefix` (example: `smc_go`).
+
+If prefixes don’t match, the UI will look “empty” even though the services are running.
+
+## Quick start (local dev)
+
+Start dependencies:
+
+```bash
+redis-cli ping
+# optional:
+mongosh --eval 'db.runCommand({ ping: 1 })'
 ```
 
-## Environment Variables
+Run services in order (A -> B -> C):
 
-Create a `.env` file with your CoinDCX API credentials:
+```bash
+go run ./cmd/service_a --config ./configs/service_a.yaml
+go run ./cmd/service_b --config ./configs/service_b.yaml
+go run ./cmd/service_c --config ./configs/service_c.yaml
+```
 
+Service C runs in an interval (config + optional flag), and can place real orders depending on config.
+
+## Running the UI
+
+From `go-scalping/src/ui`:
+
+```bash
+npm install
+npm run dev
 ```
-COINDCX_API_KEY=your_api_key
-COINDCX_API_SECRET=your_api_secret
-```
+
+Then open `http://localhost:3000`.
 
 ## Building
 
 ```bash
-# Build all packages
 go build ./...
-
-# Build Service A specifically
-go build -o bin/service_a ./cmd/service_a
 ```
 
-## Running
+Optional: build service binaries:
 
 ```bash
-# Run Service A
-go run ./cmd/service_a
-
-# Or with custom config path
-go run ./cmd/service_a -config /path/to/config.yaml
+mkdir -p bin
+go build -o bin/service_a ./cmd/service_a
+go build -o bin/service_b ./cmd/service_b
+go build -o bin/service_c ./cmd/service_c
 ```
 
-## Algorithm Overview
+## Logging
 
-### Service A: Direction Determination
+Logs are written to `go-scalping/logs/` (created automatically):
 
-The direction service uses the **Swing Subsequence Algorithm** to classify market direction:
+- `logs/service_a_direction.log`
+- `logs/service_b_liquidation.log`
+- `logs/service_c_execution.log`
 
-1. **Swing Point Detection**: Identifies swing highs and lows in the price data
-2. **LIS/LDS Analysis**: Finds Longest Increasing/Decreasing Subsequences
-3. **Direction Classification**:
-   - **BULLISH**: LIS(highs) ≥ threshold AND LIS(lows) ≥ threshold
-   - **BEARISH**: LDS(highs) ≥ threshold AND LDS(lows) ≥ threshold
-   - **RANGED**: Otherwise
+Validators also print verbose output by default (most have `--quiet` to reduce noise).
 
-4. **Cascade Detection**: Tries multiple timeframe windows to find clear trends
-5. **Manipulation Filter**: Ignores extreme wicks from stop hunts
+## Validation & CLI tools (Go “scripts”)
 
-### Key Features
+This repo ports the Python `scripts/` folder into Go CLI commands under `cmd/`.
 
-- **Cascade Detection**: Tries multiple lookback windows (120→70→30 candles)
-- **Manipulation Candle Filter**: Uses body instead of wicks for abnormal candles
-- **Tiebreaker Logic**: Uses first-to-last delta when both bullish/bearish patterns match
-- **Swing Filtering**: Applies direction-specific criteria to filter swing points
+Examples:
 
-## License
+```bash
+# Step 1: direction (Service A validation)
+go run ./cmd/validate_step1_direction --symbol BTCUSDT --config ./configs/service_a.yaml
 
-Private - All rights reserved
+# Step 2: liquidation/POI zones (Service B validation)
+go run ./cmd/validate_step2_liquidation --symbol BTCUSDT --config ./configs/service_b.yaml
+
+# Step 3: execution validation (safe: does NOT place orders)
+go run ./cmd/validate_step3_execution --config ./configs/service_c.yaml
+
+# Monitor redis keys / services
+go run ./cmd/monitor_services --config ./configs/shared.yaml
+
+# Compare Python vs Go Redis payloads (raw JSON comparison with ignores/normalization)
+go run ./cmd/parity_check --config ./configs/shared.yaml
+```
+
+For a full list and more details, see `CONTRIBUTING.md`.
+
+## Algorithm overview (high level)
+
+### Service A: Direction (market structure)
+
+- Detect swing highs/lows
+- Apply manipulation-wick filter (ATR-based) to reduce stop-hunt noise
+- Build LIS/LDS subsequences from swings to classify direction
+- Cascade over multiple window sizes to improve robustness
+- Publish direction payload to Redis (TTL-controlled)
+
+### Service B: POI zones
+
+- Consume direction payload from Redis
+- Detect BOS (break of structure) events and optionally FVGs
+- Create POI zones (support/resistance) from structure events
+- Publish zones to Redis (TTL-controlled)
+
+### Service C: Execution patterns
+
+- Read POI zones from Redis
+- Fetch execution-timeframe candles
+- Detect patterns (swing point / breakout candle / displacement entry) inside each zone
+- Compute entry/SL/TP (market or limit entry depending on config)
+- Place order via CoinDCX futures API and store:
+  - execution payload in Redis
+  - trade record in MongoDB (if enabled) for UI history
+
+## Exchange constraints (important)
+
+- **LIMIT order quantity cap**: CoinDCX rejects limit orders with `quantity >= 9500`. The Go service has guardrails to avoid sending invalid limit orders.
+- **SL vs entry rule**:
+  - For **long/buy**: SL must be **below** entry
+  - For **short/sell**: SL must be **above** entry
+  The Go service includes a guardrail check before calling the exchange.
+
+## Docker
+
+This repo includes:
+
+- `Dockerfile.backend`: builds the Go services
+- `Dockerfile.frontend`: builds the Next.js UI
+- `nginx.conf`: optional reverse proxy configuration
+
+Build examples:
+
+```bash
+docker build -f Dockerfile.backend -t go-scalping-backend .
+docker build -f Dockerfile.frontend -t go-scalping-frontend .
+```
+
+## Troubleshooting
+
+### “no symbols / nothing happens”
+
+- Make sure `configs/shared.yaml` has symbols configured (or empty means “all”, depending on config)
+- Make sure your `redis.key_prefix` is consistent across A/B/C and UI
+
+### UI APIs not working / empty pages
+
+- Ensure you created `src/ui/.env.local` and set the Redis/Mongo values the UI uses
+- Ensure `REDIS_KEY_PREFIX` (or your equivalent UI config variable) matches `redis.key_prefix` in `configs/shared.yaml`
+
+### Parity / timestamp mismatches
+
+- CoinDCX candle timestamps may be milliseconds; the Go exchange client handles ms/seconds detection.
+- Use `cmd/parity_check` to compare Python vs Go payloads with timestamp normalization and ignore lists.
+
+## Contributing
+
+See `CONTRIBUTING.md`.
+
+## Disclaimer
+
+This software is for educational and research purposes only. Trading cryptocurrencies involves substantial risk. Use at your own risk and start with small sizes / paper testing.
