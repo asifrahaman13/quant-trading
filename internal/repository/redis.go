@@ -1,0 +1,416 @@
+// Package repository provides data storage abstractions.
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"github.com/asifr/go-scalping/pkg/logger"
+)
+
+// RedisRepository provides Redis operations for Smart Money Concept data.
+type RedisRepository struct {
+	client    *redis.Client
+	keyPrefix string
+	logger    *logger.Logger
+}
+
+// RedisConfig holds Redis connection configuration.
+type RedisConfig struct {
+	Host      string
+	Port      int
+	DB        int
+	Password  string
+	KeyPrefix string
+}
+
+// NewRedisRepository creates a new Redis repository.
+func NewRedisRepository(cfg RedisConfig, log *logger.Logger) (*RedisRepository, error) {
+	password := cfg.Password
+	
+	client := redis.NewClient(&redis.Options{
+		Addr:     fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
+		Password: password,
+		DB:       cfg.DB,
+	})
+
+	// Test connection
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := client.Ping(ctx).Err(); err != nil {
+		return nil, fmt.Errorf("failed to connect to Redis: %w", err)
+	}
+
+	log.Info().
+		Str("host", cfg.Host).
+		Int("port", cfg.Port).
+		Int("db", cfg.DB).
+		Msg("✅ Redis connected")
+
+	return &RedisRepository{
+		client:    client,
+		keyPrefix: cfg.KeyPrefix,
+		logger:    log,
+	}, nil
+}
+
+// Close closes the Redis connection.
+func (r *RedisRepository) Close() error {
+	r.logger.Info().Msg("🔌 Redis connection closed")
+	return r.client.Close()
+}
+
+// Ping tests the Redis connection.
+func (r *RedisRepository) Ping(ctx context.Context) error {
+	return r.client.Ping(ctx).Err()
+}
+
+// Key generation helpers
+
+func (r *RedisRepository) directionKey(symbol string) string {
+	return fmt.Sprintf("%s:direction:%s", r.keyPrefix, symbol)
+}
+
+func (r *RedisRepository) liquidationKey(symbol string) string {
+	return fmt.Sprintf("%s:liquidation:%s", r.keyPrefix, symbol)
+}
+
+func (r *RedisRepository) executionKey(symbol string) string {
+	return fmt.Sprintf("%s:execution:%s", r.keyPrefix, symbol)
+}
+
+// DirectionData represents the direction analysis result stored in Redis.
+type DirectionData struct {
+	Symbol          string          `json:"symbol"`
+	Direction       string          `json:"direction"`
+	Timestamp       string          `json:"timestamp"`
+	Timeframe       string          `json:"timeframe"`
+	CandlesAnalyzed int             `json:"candles_analyzed"`
+	FilteredHighs   []SwingPoint    `json:"filtered_highs"`
+	FilteredLows    []SwingPoint    `json:"filtered_lows"`
+	LastCandle      *CandleData     `json:"last_candle,omitempty"`
+}
+
+// SwingPoint represents a swing point with index and price.
+type SwingPoint struct {
+	Index int     `json:"index"`
+	Price float64 `json:"price"`
+}
+
+// CandleData represents OHLCV candle data.
+type CandleData struct {
+	Timestamp string  `json:"timestamp"`
+	Open      float64 `json:"open"`
+	High      float64 `json:"high"`
+	Low       float64 `json:"low"`
+	Close     float64 `json:"close"`
+	Volume    float64 `json:"volume"`
+}
+
+// GetDirection retrieves direction data for a symbol.
+func (r *RedisRepository) GetDirection(ctx context.Context, symbol string) (*DirectionData, error) {
+	key := r.directionKey(symbol)
+	data, err := r.client.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to get direction")
+		return nil, err
+	}
+
+	var result DirectionData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to parse direction data")
+		return nil, err
+	}
+
+	return &result, nil
+}
+
+// SetDirection stores direction data for a symbol with TTL.
+func (r *RedisRepository) SetDirection(ctx context.Context, symbol string, data *DirectionData, ttlSeconds int) error {
+	key := r.directionKey(symbol)
+	
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal direction data")
+		return err
+	}
+
+	ttl := time.Duration(ttlSeconds) * time.Second
+	if err := r.client.SetEx(ctx, key, jsonData, ttl).Err(); err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to set direction")
+		return err
+	}
+
+	return nil
+}
+
+// GetAllDirections retrieves all direction data.
+func (r *RedisRepository) GetAllDirections(ctx context.Context) ([]DirectionData, error) {
+	pattern := fmt.Sprintf("%s:direction:*", r.keyPrefix)
+	keys, err := r.client.Keys(ctx, pattern).Result()
+	if err != nil {
+		r.logger.Error().Err(err).Msg("Failed to get direction keys")
+		return nil, err
+	}
+
+	var results []DirectionData
+	for _, key := range keys {
+		data, err := r.client.Get(ctx, key).Result()
+		if err != nil {
+			continue
+		}
+
+		var dir DirectionData
+		if err := json.Unmarshal([]byte(data), &dir); err != nil {
+			continue
+		}
+		results = append(results, dir)
+	}
+
+	return results, nil
+}
+
+// LiquidationData represents liquidation zone data stored in Redis.
+type LiquidationData struct {
+	Symbol     string      `json:"symbol"`
+	Direction  interface{} `json:"direction"` // Full direction data object or string
+	Timestamp  string      `json:"timestamp"`
+	Timeframe  string      `json:"timeframe"`
+	POIZones   interface{} `json:"liquidation_zones"` // Match Python field name
+	ServiceVersion string   `json:"service_version,omitempty"`
+	FVGZones   interface{} `json:"fvg_zones,omitempty"`
+}
+
+// GetLiquidation retrieves liquidation data for a symbol.
+func (r *RedisRepository) GetLiquidation(ctx context.Context, symbol string) (*LiquidationData, error) {
+	key := r.liquidationKey(symbol)
+	data, err := r.client.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to get liquidation")
+		return nil, err
+	}
+
+	var result LiquidationData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to parse liquidation data")
+		return nil, err
+	}
+
+	return &result, nil
+}
+
+// SetLiquidation stores liquidation data for a symbol with TTL.
+func (r *RedisRepository) SetLiquidation(ctx context.Context, symbol string, data *LiquidationData, ttlSeconds int) error {
+	key := r.liquidationKey(symbol)
+	
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal liquidation data")
+		return err
+	}
+
+	ttl := time.Duration(ttlSeconds) * time.Second
+	if err := r.client.SetEx(ctx, key, jsonData, ttl).Err(); err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to set liquidation")
+		return err
+	}
+
+	return nil
+}
+
+// GetActiveLiquidationSymbols returns all symbols with active liquidation zones.
+func (r *RedisRepository) GetActiveLiquidationSymbols(ctx context.Context) ([]string, error) {
+	pattern := fmt.Sprintf("%s:liquidation:*", r.keyPrefix)
+	keys, err := r.client.Keys(ctx, pattern).Result()
+	if err != nil {
+		r.logger.Error().Err(err).Msg("Failed to get liquidation keys")
+		return nil, err
+	}
+
+	prefixLen := len(fmt.Sprintf("%s:liquidation:", r.keyPrefix))
+	var symbols []string
+	for _, key := range keys {
+		if len(key) > prefixLen {
+			symbols = append(symbols, key[prefixLen:])
+		}
+	}
+
+	return symbols, nil
+}
+
+// GetActiveDirectionSymbols returns all symbols with active direction data.
+func (r *RedisRepository) GetActiveDirectionSymbols(ctx context.Context) ([]string, error) {
+	pattern := fmt.Sprintf("%s:direction:*", r.keyPrefix)
+	keys, err := r.client.Keys(ctx, pattern).Result()
+	if err != nil {
+		r.logger.Error().Err(err).Msg("Failed to get direction keys")
+		return nil, err
+	}
+
+	prefixLen := len(fmt.Sprintf("%s:direction:", r.keyPrefix))
+	var symbols []string
+	for _, key := range keys {
+		if len(key) > prefixLen {
+			symbols = append(symbols, key[prefixLen:])
+		}
+	}
+
+	return symbols, nil
+}
+
+// GetActiveExecutionSymbols returns all symbols with active execution data.
+func (r *RedisRepository) GetActiveExecutionSymbols(ctx context.Context) ([]string, error) {
+	pattern := fmt.Sprintf("%s:execution:*", r.keyPrefix)
+	keys, err := r.client.Keys(ctx, pattern).Result()
+	if err != nil {
+		r.logger.Error().Err(err).Msg("Failed to get execution keys")
+		return nil, err
+	}
+
+	prefixLen := len(fmt.Sprintf("%s:execution:", r.keyPrefix))
+	var symbols []string
+	for _, key := range keys {
+		if len(key) > prefixLen {
+			symbols = append(symbols, key[prefixLen:])
+		}
+	}
+
+	return symbols, nil
+}
+
+// LiquidationZoneData represents a single liquidation zone from Redis.
+type LiquidationZoneData struct {
+	Low            float64     `json:"low"`
+	High           float64     `json:"high"`
+	RawLow         float64     `json:"raw_low"`
+	RawHigh        float64     `json:"raw_high"`
+	Type           string      `json:"type"`
+	SizePercent    float64     `json:"size_percent"`
+	Direction      string      `json:"direction"`
+	Confidence     float64     `json:"confidence"`
+	CandlesAnalyzed int        `json:"candles_analyzed"`
+	LastPrice      float64     `json:"last_price"`
+	OriginCandle   *CandleData `json:"origin_candle,omitempty"`
+}
+
+// LiquidationDataFull represents full liquidation data with zones parsed.
+type LiquidationDataFull struct {
+	Symbol           string                `json:"symbol"`
+	Direction        interface{}           `json:"direction"` // Can be string or map
+	LiquidationZones []LiquidationZoneData `json:"liquidation_zones"`
+	Timestamp        string                `json:"timestamp"`
+	Timeframe        string                `json:"timeframe"`
+	ServiceVersion   string                `json:"service_version,omitempty"`
+}
+
+// GetDirection returns the direction as a string.
+func (l *LiquidationDataFull) GetDirection() string {
+	if l.Direction == nil {
+		return "ranged"
+	}
+	
+	// If it's a string, return it directly
+	if dirStr, ok := l.Direction.(string); ok {
+		return dirStr
+	}
+	
+	// If it's a map, extract the "direction" field
+	if dirMap, ok := l.Direction.(map[string]interface{}); ok {
+		if dir, exists := dirMap["direction"]; exists {
+			if dirStr, ok := dir.(string); ok {
+				return dirStr
+			}
+		}
+	}
+	
+	return "ranged"
+}
+
+// GetLiquidationFull retrieves liquidation data with zones fully parsed.
+func (r *RedisRepository) GetLiquidationFull(ctx context.Context, symbol string) (*LiquidationDataFull, error) {
+	key := r.liquidationKey(symbol)
+	data, err := r.client.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to get liquidation")
+		return nil, err
+	}
+
+	var result LiquidationDataFull
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to parse liquidation data")
+		return nil, err
+	}
+
+	return &result, nil
+}
+
+// ExecutionData represents trade execution data stored in Redis.
+type ExecutionData struct {
+	Symbol           string                 `json:"symbol"`
+	Direction        string                 `json:"direction"`
+	EntryPrice       float64                `json:"entry_price"`
+	SLPrice          float64                `json:"sl_price"`
+	TPPrice          float64                `json:"tp_price"`
+	Quantity         float64                `json:"quantity"`
+	Timestamp        string                 `json:"timestamp"`
+	PatternCandle    *CandleData            `json:"pattern_candle,omitempty"`
+	SLDistance       float64                `json:"sl_distance"`
+	SLDistancePct    float64                `json:"sl_distance_pct"`
+	TPMultiplierUsed float64                `json:"tp_multiplier_used"`
+	TPMultiplierSrc  string                 `json:"tp_multiplier_source"`
+	OrderResult      interface{}            `json:"order_result,omitempty"`
+}
+
+// GetExecution retrieves execution data for a symbol.
+func (r *RedisRepository) GetExecution(ctx context.Context, symbol string) (*ExecutionData, error) {
+	key := r.executionKey(symbol)
+	data, err := r.client.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to get execution")
+		return nil, err
+	}
+
+	var result ExecutionData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to parse execution data")
+		return nil, err
+	}
+
+	return &result, nil
+}
+
+// SetExecution stores execution data for a symbol with TTL.
+func (r *RedisRepository) SetExecution(ctx context.Context, symbol string, data *ExecutionData, ttlSeconds int) error {
+	key := r.executionKey(symbol)
+	
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal execution data")
+		return err
+	}
+
+	ttl := time.Duration(ttlSeconds) * time.Second
+	if err := r.client.SetEx(ctx, key, jsonData, ttl).Err(); err != nil {
+		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to set execution")
+		return err
+	}
+
+	return nil
+}

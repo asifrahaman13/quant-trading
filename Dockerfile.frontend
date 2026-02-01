@@ -1,0 +1,22 @@
+# Frontend Dockerfile (Next.js UI)
+#
+# Uses the Next.js app under src/ui.
+
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Install deps first for better caching
+COPY src/ui/package.json ./
+RUN npm install
+
+# Copy source
+COPY src/ui/ ./
+
+# Build
+RUN npm run build
+
+EXPOSE 3000
+
+CMD ["npm", "start"]
+

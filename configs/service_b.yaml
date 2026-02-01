@@ -1,0 +1,22 @@
+redis:
+  # Service B (Liquidation) overrides
+  liquidation_ttl: 180000
+  analysis_interval_seconds: 600
+
+  ranged_max_resistance_zones: 1
+  ranged_max_support_zones: 1
+
+  manipulation_filter_enabled: true
+  manipulation_wick_threshold: 0.65
+  manipulation_atr_multiplier: 3.0
+
+strategy:
+  smart_money_liquidation:
+    zone_tolerance: 0.0
+
+  # Service B uses these FVG settings from smart_money_execution (kept for parity)
+  smart_money_execution:
+    fvg_zones_enabled: false
+    fvg_atr_multiplier: 0.15
+    fvg_atr_period: 20
+

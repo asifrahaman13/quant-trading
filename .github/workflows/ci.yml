@@ -1,0 +1,91 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+
+jobs:
+  go-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: true
+
+      - name: Go fmt (check)
+        run: |
+          test -z "$(gofmt -l .)"
+
+      - name: Go vet
+        run: |
+          go vet ./...
+
+      - name: Go test
+        run: |
+          go test ./...
+
+      - name: Go build
+        run: |
+          go build ./...
+
+  ui-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: src/ui/package.json
+
+      - name: Install dependencies
+        run: |
+          cd src/ui
+          npm install
+
+      - name: Lint
+        run: |
+          cd src/ui
+          npm run lint
+
+      - name: Build
+        run: |
+          cd src/ui
+          npm run build
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile.backend
+          push: false
+          tags: go-smc-backend:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build frontend Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile.frontend
+          push: false
+          tags: go-smc-frontend:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+

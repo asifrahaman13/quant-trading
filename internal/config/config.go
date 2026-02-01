@@ -1,0 +1,389 @@
+// Package config handles configuration loading from YAML and environment variables.
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/joho/godotenv"
+	"gopkg.in/yaml.v3"
+)
+
+// Config represents the complete application configuration.
+type Config struct {
+	Redis           RedisConfig           `yaml:"redis"`
+	MongoDB         MongoDBConfig         `yaml:"mongodb"`
+	RiskManagement  RiskManagementConfig  `yaml:"risk_management"`
+	Strategy        StrategyConfig        `yaml:"strategy"`
+	Exchange        ExchangeConfig        `yaml:"exchange"`
+	Logging         LoggingConfig         `yaml:"logging"`
+	TrailingStop    TrailingStopConfig    `yaml:"trailing_stop"`
+	Market          MarketConfig          `yaml:"market"`
+}
+
+// RedisConfig holds Redis connection and SMC analysis parameters.
+type RedisConfig struct {
+	Host                         string       `yaml:"host"`
+	Port                         int          `yaml:"port"`
+	DB                           int          `yaml:"db"`
+	Password                     *string      `yaml:"password"`
+	KeyPrefix                    string       `yaml:"key_prefix"`
+	DirectionTTL                 int          `yaml:"direction_ttl"`
+	LiquidationTTL               int          `yaml:"liquidation_ttl"`
+	AnalysisIntervalSeconds      int          `yaml:"analysis_interval_seconds"`
+	ExecutionIntervalSeconds     int          `yaml:"execution_interval_seconds"`
+	AnalysisTimeframe            string       `yaml:"analysis_timeframe"`
+	DirectionDetectionCascade    [][]int      `yaml:"direction_detection_cascade"`
+	MinSwingsRequired            int          `yaml:"min_swings_required"`
+	SubsequenceThresholdPct      float64      `yaml:"subsequence_threshold_pct"`
+	TiebreakerDeltaThresholdPct  float64      `yaml:"tiebreaker_delta_threshold_pct"`
+	ManipulationFilterEnabled    bool         `yaml:"manipulation_filter_enabled"`
+	ManipulationWickThreshold    float64      `yaml:"manipulation_wick_threshold"`
+	ManipulationATRMultiplier    float64      `yaml:"manipulation_atr_multiplier"`
+	LiquidityMode                string       `yaml:"liquidity_mode"`
+	RangedMaxResistanceZones     int          `yaml:"ranged_max_resistance_zones"`
+	RangedMaxSupportZones        int          `yaml:"ranged_max_support_zones"`
+}
+
+// MongoDBConfig holds MongoDB connection settings.
+type MongoDBConfig struct {
+	Enabled  bool    `yaml:"enabled"`
+	Host     string  `yaml:"host"`
+	Port     int     `yaml:"port"`
+	Database string  `yaml:"database"`
+	Username *string `yaml:"username"`
+	Password *string `yaml:"password"`
+}
+
+// RiskManagementConfig holds risk management parameters.
+type RiskManagementConfig struct {
+	StopLossPercent       float64                   `yaml:"stop_loss_percent"`
+	TakeProfitPercent     float64                   `yaml:"take_profit_percent"`
+	RiskRewardRatio       float64                   `yaml:"risk_reward_ratio"`
+	TradingFeePercent     float64                   `yaml:"trading_fee_percent"`
+	TPMultiplierBullish   float64                   `yaml:"tp_multiplier_bullish"`
+	TPMultiplierBearish   float64                   `yaml:"tp_multiplier_bearish"`
+	TPMultiplierRanged    float64                   `yaml:"tp_multiplier_ranged"`
+	AdaptiveTPMultiplier  AdaptiveTPMultiplierConfig `yaml:"adaptive_tp_multiplier"`
+	TPMultiplierByPattern map[string]PatternTPConfig `yaml:"tp_multiplier_by_pattern"`
+}
+
+// AdaptiveTPMultiplierConfig holds adaptive TP settings.
+type AdaptiveTPMultiplierConfig struct {
+	Enabled              bool              `yaml:"enabled"`
+	ATRPeriod            int               `yaml:"atr_period"`
+	MaxSLDistancePctCap  float64           `yaml:"max_sl_distance_pct_cap"`
+	SkipIfSLExceedsCap   bool              `yaml:"skip_if_sl_exceeds_cap"`
+	MinSLDistancePct     float64           `yaml:"min_sl_distance_pct"`
+	DefaultMultiplier    float64           `yaml:"default_multiplier"`
+	Brackets             []TPBracketConfig `yaml:"brackets"`
+}
+
+// PatternTPConfig holds TP multiplier configuration for a pattern.
+type PatternTPConfig struct {
+	Enabled           bool               `yaml:"enabled"`
+	DefaultMultiplier float64            `yaml:"default_multiplier"`
+	Brackets          []TPBracketConfig  `yaml:"brackets"`
+}
+
+// TPBracketConfig defines a TP multiplier bracket.
+type TPBracketConfig struct {
+	MaxSLDistancePct float64 `yaml:"max_sl_distance_pct"`
+	TPMultiplier     float64 `yaml:"tp_multiplier"`
+}
+
+// StrategyConfig holds strategy parameters.
+type StrategyConfig struct {
+	SmartMoneyLiquidation SmartMoneyLiquidationConfig `yaml:"smart_money_liquidation"`
+	SmartMoneyExecution   SmartMoneyExecutionConfig   `yaml:"smart_money_execution"`
+}
+
+// SmartMoneyLiquidationConfig holds liquidation zone settings.
+type SmartMoneyLiquidationConfig struct {
+	ZoneTolerance float64 `yaml:"zone_tolerance"`
+}
+
+// SmartMoneyExecutionConfig holds execution settings.
+type SmartMoneyExecutionConfig struct {
+	Enabled                           bool    `yaml:"enabled"`
+	TradeBullishMarkets               bool    `yaml:"trade_bullish_markets"`
+	TradeBearishMarkets               bool    `yaml:"trade_bearish_markets"`
+	TradeRangedMarkets                bool    `yaml:"trade_ranged_markets"`
+	CandlesRequired                   int     `yaml:"candles_required"`
+	AnalysisCandles                   int     `yaml:"analysis_candles"`
+	SwingPointEnabled                 bool    `yaml:"swing_point_enabled"`
+	PatternDetectionLookback          int     `yaml:"pattern_detection_lookback"`
+	StrongWickRatio                   float64 `yaml:"strong_wick_ratio"`
+	WickRespectCandles                int     `yaml:"wick_respect_candles"`
+	WickRespectRatio                  float64 `yaml:"wick_respect_ratio"`
+	WickRespectRatioAfter             float64 `yaml:"wick_respect_ratio_after"`
+	SwingPointConfirmationCandles     int     `yaml:"swing_point_confirmation_candles"`
+	FVGZonesEnabled                   bool    `yaml:"fvg_zones_enabled"`
+	FVGATRMultiplier                  float64 `yaml:"fvg_atr_multiplier"`
+	FVGATRPeriod                      int     `yaml:"fvg_atr_period"`
+	ConfirmationMarginPercent         float64 `yaml:"confirmation_margin_percent"`
+	WickRespectTolerance              float64 `yaml:"wick_respect_tolerance"`
+	ZoneBreakoutConfirmationEnabled   bool    `yaml:"zone_breakout_confirmation_enabled"`
+	BreakoutCandleEnabled             bool    `yaml:"breakout_candle_enabled"`
+	BreakoutCandleScanCandles         int     `yaml:"breakout_candle_scan_candles"`
+	BreakoutCandleATRPeriod           int     `yaml:"breakout_candle_atr_period"`
+	BreakoutCandleATRMultiplier       float64 `yaml:"breakout_candle_atr_multiplier"`
+	BreakoutCandleMinBodyRatio        float64 `yaml:"breakout_candle_min_body_ratio"`
+	BreakoutCandleRespectCandles      int     `yaml:"breakout_candle_respect_candles"`
+	BreakoutBodyInvalidationPct       float64 `yaml:"breakout_body_invalidation_pct"`
+	DisplacementEntryEnabled          bool    `yaml:"displacement_entry_enabled"`
+	DisplacementLookbackCandles       int     `yaml:"displacement_lookback_candles"`
+	DisplacementMaxWickPct            float64 `yaml:"displacement_max_wick_pct"`
+	DisplacementATRPeriod             int     `yaml:"displacement_atr_period"`
+	DisplacementATRMultiplier         float64 `yaml:"displacement_atr_multiplier"`
+	DisplacementRejectionEnabled      bool    `yaml:"displacement_rejection_enabled"`
+	DisplacementRejectionPct          float64 `yaml:"displacement_rejection_pct"`
+	DisplacementSignalMinWickPct      float64 `yaml:"displacement_signal_min_wick_pct"`
+	DisplacementZonePenetrationPct    float64 `yaml:"displacement_zone_penetration_pct"`
+	ExecutionTimeframe                string  `yaml:"execution_timeframe"`
+	TradeAmountUSDT                   float64 `yaml:"trade_amount_usdt"`
+	SLType                            string  `yaml:"sl_type"`
+	SLBufferPercent                   float64 `yaml:"sl_buffer_percent"`
+	OrderType                         string  `yaml:"order_type"`
+	LimitEntryDisplacementPct         float64 `yaml:"limit_entry_displacement_pct"`
+	LimitEntrySwingPointPct           float64 `yaml:"limit_entry_swing_point_pct"`
+	LimitEntryBreakoutPct             float64 `yaml:"limit_entry_breakout_pct"`
+}
+
+// ExchangeConfig holds exchange API settings.
+type ExchangeConfig struct {
+	BaseURL string `yaml:"base_url"`
+}
+
+// LoggingConfig holds logging settings.
+type LoggingConfig struct {
+	Level       string `yaml:"level"`
+	File        string `yaml:"file"`
+	MaxBytes    int    `yaml:"max_bytes"`
+	BackupCount int    `yaml:"backup_count"`
+}
+
+// TrailingStopConfig holds trailing stop settings.
+type TrailingStopConfig struct {
+	Enabled                   bool    `yaml:"enabled"`
+	ActivationProfitPct       float64 `yaml:"activation_profit_pct"`
+	TrailingDistancePct       float64 `yaml:"trailing_distance_pct"`
+	MinTrailingDistancePct    float64 `yaml:"min_trailing_distance_pct"`
+	MaxTrailingDistancePct    float64 `yaml:"max_trailing_distance_pct"`
+	TrailingTPEnabled         bool    `yaml:"trailing_tp_enabled"`
+	TPActivationProfitPct     float64 `yaml:"tp_activation_profit_pct"`
+	TPTrailingDistancePct     float64 `yaml:"tp_trailing_distance_pct"`
+	TPMinDistancePct          float64 `yaml:"tp_min_distance_pct"`
+	TPMaxDistancePct          float64 `yaml:"tp_max_distance_pct"`
+	BreakEvenEnabled          bool    `yaml:"break_even_enabled"`
+	BreakEvenProfitPct        float64 `yaml:"break_even_profit_pct"`
+	LeverageIncreaseEnabled   bool    `yaml:"leverage_increase_enabled"`
+	LeverageIncreaseProfitPct float64 `yaml:"leverage_increase_profit_pct"`
+	LeverageIncreaseMultiplier float64 `yaml:"leverage_increase_multiplier"`
+	MaxLeverage               float64 `yaml:"max_leverage"`
+	PartialProfitEnabled      bool    `yaml:"partial_profit_enabled"`
+	PartialProfitPct          float64 `yaml:"partial_profit_pct"`
+	PartialProfitSize         float64 `yaml:"partial_profit_size"`
+}
+
+// MarketConfig holds market-related settings.
+type MarketConfig struct {
+	Timeframe    string   `yaml:"timeframe"`
+	Leverage     int      `yaml:"leverage"`
+	Symbols      []string `yaml:"symbols"`
+	MinTradeSize float64  `yaml:"min_trade_size"`
+}
+
+// APICredentials holds API credentials loaded from environment.
+type APICredentials struct {
+	APIKey    string
+	APISecret string
+}
+
+// Load loads configuration from a YAML file.
+func Load(configPath string) (*Config, error) {
+	// Support split config: if a sibling shared.yaml exists, merge it with the service config.
+	//
+	// Example:
+	// - configs/shared.yaml
+	// - configs/service_c.yaml
+	//
+	// service file overrides shared.
+	var merged map[string]any
+	p := filepath.Clean(configPath)
+	sharedPath := filepath.Join(filepath.Dir(p), "shared.yaml")
+	if filepath.Base(p) != "shared.yaml" {
+		if _, err := os.Stat(sharedPath); err == nil {
+			sharedBytes, err := os.ReadFile(sharedPath)
+			if err != nil {
+				return nil, fmt.Errorf("failed to read shared config file: %w", err)
+			}
+			serviceBytes, err := os.ReadFile(p)
+			if err != nil {
+				return nil, fmt.Errorf("failed to read config file: %w", err)
+			}
+
+			var shared map[string]any
+			var svc map[string]any
+			if err := yaml.Unmarshal(sharedBytes, &shared); err != nil {
+				return nil, fmt.Errorf("failed to parse shared config file: %w", err)
+			}
+			if err := yaml.Unmarshal(serviceBytes, &svc); err != nil {
+				return nil, fmt.Errorf("failed to parse config file: %w", err)
+			}
+
+			merged = deepMerge(shared, svc)
+		}
+	}
+
+	if merged == nil {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read config file: %w", err)
+		}
+		if err := yaml.Unmarshal(data, &merged); err != nil {
+			return nil, fmt.Errorf("failed to parse config file: %w", err)
+		}
+	}
+
+	mergedBytes, err := yaml.Marshal(merged)
+	if err != nil {
+		return nil, fmt.Errorf("failed to re-marshal merged config: %w", err)
+	}
+
+	var cfg Config
+	if err := yaml.Unmarshal(mergedBytes, &cfg); err != nil {
+		return nil, fmt.Errorf("failed to parse merged config: %w", err)
+	}
+
+	// Set defaults
+	cfg.setDefaults()
+
+	return &cfg, nil
+}
+
+func deepMerge(base map[string]any, override map[string]any) map[string]any {
+	out := make(map[string]any, len(base))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range override {
+		bv, ok := out[k]
+		if ok {
+			bm, bok := bv.(map[string]any)
+			om, ook := v.(map[string]any)
+			if bok && ook {
+				out[k] = deepMerge(bm, om)
+				continue
+			}
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// setDefaults sets default values for configuration fields.
+func (c *Config) setDefaults() {
+	// Redis defaults
+	if c.Redis.Host == "" {
+		c.Redis.Host = "localhost"
+	}
+	if c.Redis.Port == 0 {
+		c.Redis.Port = 6379
+	}
+	if c.Redis.KeyPrefix == "" {
+		c.Redis.KeyPrefix = "smc"
+	}
+	if c.Redis.DirectionTTL == 0 {
+		c.Redis.DirectionTTL = 30000
+	}
+	if c.Redis.AnalysisIntervalSeconds == 0 {
+		c.Redis.AnalysisIntervalSeconds = 600
+	}
+	if c.Redis.AnalysisTimeframe == "" {
+		c.Redis.AnalysisTimeframe = "4h"
+	}
+	if len(c.Redis.DirectionDetectionCascade) == 0 {
+		c.Redis.DirectionDetectionCascade = [][]int{{120, 5}, {70, 3}, {30, 3}}
+	}
+	if c.Redis.MinSwingsRequired == 0 {
+		c.Redis.MinSwingsRequired = 3
+	}
+	if c.Redis.SubsequenceThresholdPct == 0 {
+		c.Redis.SubsequenceThresholdPct = 50.0
+	}
+	if c.Redis.TiebreakerDeltaThresholdPct == 0 {
+		c.Redis.TiebreakerDeltaThresholdPct = 3.0
+	}
+	if c.Redis.ManipulationWickThreshold == 0 {
+		c.Redis.ManipulationWickThreshold = 0.65
+	}
+	if c.Redis.ManipulationATRMultiplier == 0 {
+		c.Redis.ManipulationATRMultiplier = 3.0
+	}
+
+	// Exchange defaults
+	if c.Exchange.BaseURL == "" {
+		c.Exchange.BaseURL = "https://api.coindcx.com"
+	}
+
+	// Logging defaults
+	if c.Logging.Level == "" {
+		c.Logging.Level = "INFO"
+	}
+
+	// Strategy defaults (execution)
+	if c.Strategy.SmartMoneyExecution.WickRespectRatioAfter == 0 {
+		c.Strategy.SmartMoneyExecution.WickRespectRatioAfter = c.Strategy.SmartMoneyExecution.WickRespectRatio
+	}
+	if c.Strategy.SmartMoneyExecution.BreakoutBodyInvalidationPct == 0 {
+		c.Strategy.SmartMoneyExecution.BreakoutBodyInvalidationPct = 0.50
+	}
+}
+
+// LoadAPICredentials loads API credentials from environment variables.
+func LoadAPICredentials(envPath string) (*APICredentials, error) {
+	// Try to load .env file if it exists
+	if envPath != "" {
+		_ = godotenv.Load(envPath)
+	} else {
+		// Try common locations
+		for _, path := range []string{".env", "../.env", "../../.env"} {
+			if _, err := os.Stat(path); err == nil {
+				_ = godotenv.Load(path)
+				break
+			}
+		}
+	}
+
+	apiKey := os.Getenv("COINDCX_API_KEY")
+	apiSecret := os.Getenv("COINDCX_API_SECRET")
+
+	if apiKey == "" || apiSecret == "" {
+		return nil, fmt.Errorf("COINDCX_API_KEY and COINDCX_API_SECRET must be set")
+	}
+
+	return &APICredentials{
+		APIKey:    apiKey,
+		APISecret: apiSecret,
+	}, nil
+}
+
+// FindConfigPath attempts to find the config file in common locations.
+func FindConfigPath(basePath string) string {
+	paths := []string{
+		filepath.Join(basePath, "config.yaml"),
+		filepath.Join(basePath, "..", "config.yaml"),
+		filepath.Join(basePath, "..", "..", "config.yaml"),
+		"config.yaml",
+	}
+
+	for _, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+
+	return "config.yaml"
+}

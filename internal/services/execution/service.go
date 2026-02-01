@@ -1,0 +1,1269 @@
+// Package execution implements Service C: Execution Service.
+package execution
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/asifr/go-scalping/internal/config"
+	"github.com/asifr/go-scalping/internal/core"
+	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/repository"
+	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/google/uuid"
+)
+
+// SLType represents stop loss calculation type.
+type SLType string
+
+const (
+	SLTypeBehindCandle  SLType = "behind_candle"
+	SLTypeLiquidityZone SLType = "liquidity_zone"
+)
+
+// OrderType represents order type.
+type OrderType string
+
+const (
+	OrderTypeMarket OrderType = "market"
+	OrderTypeLimit  OrderType = "limit"
+)
+
+// ExecutionConfig holds configuration for execution service.
+type ExecutionConfig struct {
+	Timeframe               string
+	ExecutionTTL            int
+	AnalysisIntervalSeconds int
+	CandlesRequired         int
+	AnalysisCandles         int
+	Leverage                int
+
+	// Pattern detection
+	PatternConfig core.PatternConfig
+
+	// SL/TP settings
+	SLType                    SLType
+	SLBufferPercent           float64
+	ConfirmationMarginPercent float64
+	TradeAmountUSDT           float64
+
+	// TP multipliers
+	TPMultiplierBullish float64
+	TPMultiplierBearish float64
+	TPMultiplierRanged  float64
+
+	// Adaptive TP
+	AdaptiveTPEnabled         bool
+	AdaptiveTPATRPeriod       int
+	AdaptiveTPMaxSLDistPctCap float64
+	AdaptiveTPMinSLDistPct    float64
+	SkipIfSLExceedsCap        bool
+	AdaptiveTPDefault         float64
+	AdaptiveTPBrackets        []TPBracket
+	TPMultiplierByPattern     map[string]PatternTPConfig
+
+	// Market direction filters
+	TradeBullishMarkets bool
+	TradeBearishMarkets bool
+	TradeRangedMarkets  bool
+
+	// Order type
+	OrderType                 OrderType
+	LimitEntryDisplacementPct float64
+	LimitEntrySwingPointPct   float64
+	LimitEntryBreakoutPct     float64
+}
+
+// TPBracket represents a TP multiplier bracket.
+type TPBracket struct {
+	MaxSLDistancePct float64 `json:"max_sl_distance_pct"`
+	TPMultiplier     float64 `json:"tp_multiplier"`
+}
+
+// PatternTPConfig holds per-pattern TP configuration.
+type PatternTPConfig struct {
+	Enabled           bool        `json:"enabled"`
+	DefaultMultiplier float64     `json:"default_multiplier"`
+	Brackets          []TPBracket `json:"brackets"`
+}
+
+// TradeResult holds the result of trade execution.
+type TradeResult struct {
+	Symbol    string
+	Success   bool
+	Direction string
+	Error     error
+}
+
+// Service is the Execution Service (Service C).
+type Service struct {
+	config  ExecutionConfig
+	symbols []string
+	redis   *repository.RedisRepository
+	api     *exchange.CoinDCXAPI
+	logger  *logger.Logger
+	mongo   *repository.MongoDBStorage
+}
+
+// NewService creates a new Execution Service.
+func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Logger) (*Service, error) {
+	// Setup Redis
+	redisCfg := repository.RedisConfig{
+		Host:      cfg.Redis.Host,
+		Port:      cfg.Redis.Port,
+		DB:        cfg.Redis.DB,
+		KeyPrefix: cfg.Redis.KeyPrefix,
+	}
+	if cfg.Redis.Password != nil {
+		redisCfg.Password = *cfg.Redis.Password
+	}
+
+	redis, err := repository.NewRedisRepository(redisCfg, log)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
+	}
+
+	// Setup API
+	api := exchange.NewCoinDCXAPI(
+		creds.APIKey,
+		creds.APISecret,
+		cfg.Exchange.BaseURL,
+		log,
+		true,
+	)
+
+	smc := cfg.Strategy.SmartMoneyExecution
+	risk := cfg.RiskManagement
+
+	// Parse pattern config
+	patternCfg := core.PatternConfig{
+		SwingPointEnabled:               smc.SwingPointEnabled,
+		StrongWickRatio:                 smc.StrongWickRatio,
+		WickRespectCandles:              smc.WickRespectCandles,
+		WickRespectRatio:                smc.WickRespectRatio,
+		WickRespectRatioAfter:           smc.WickRespectRatioAfter,
+		WickRespectTolerance:            smc.WickRespectTolerance,
+		ZoneBreakoutConfirmationEnabled: smc.ZoneBreakoutConfirmationEnabled,
+		PatternDetectionLookback:        smc.PatternDetectionLookback,
+		SwingPointConfirmationCandles:   smc.SwingPointConfirmationCandles,
+
+		BreakoutCandleEnabled:        smc.BreakoutCandleEnabled,
+		BreakoutCandleScanCandles:    smc.BreakoutCandleScanCandles,
+		BreakoutCandleATRPeriod:      smc.BreakoutCandleATRPeriod,
+		BreakoutCandleATRMultiplier:  smc.BreakoutCandleATRMultiplier,
+		BreakoutCandleMinBodyRatio:   smc.BreakoutCandleMinBodyRatio,
+		BreakoutCandleRespectCandles: smc.BreakoutCandleRespectCandles,
+		BreakoutBodyInvalidationPct:  smc.BreakoutBodyInvalidationPct,
+
+		DisplacementEntryEnabled:       smc.DisplacementEntryEnabled,
+		DisplacementLookbackCandles:    smc.DisplacementLookbackCandles,
+		DisplacementMaxWickPct:         smc.DisplacementMaxWickPct,
+		DisplacementATRPeriod:          smc.DisplacementATRPeriod,
+		DisplacementATRMultiplier:      smc.DisplacementATRMultiplier,
+		DisplacementRejectionEnabled:   smc.DisplacementRejectionEnabled,
+		DisplacementRejectionPct:       smc.DisplacementRejectionPct,
+		DisplacementSignalMinWickPct:   smc.DisplacementSignalMinWickPct,
+		DisplacementZonePenetrationPct: smc.DisplacementZonePenetrationPct,
+	}
+
+	// Parse SL type
+	slType := SLTypeBehindCandle
+	if smc.SLType == "liquidity_zone" {
+		slType = SLTypeLiquidityZone
+	}
+
+	// Parse order type
+	orderType := OrderTypeMarket
+	if smc.OrderType == "limit" {
+		orderType = OrderTypeLimit
+	}
+
+	// Parse adaptive TP brackets
+	var brackets []TPBracket
+	if risk.AdaptiveTPMultiplier.Brackets != nil {
+		for _, b := range risk.AdaptiveTPMultiplier.Brackets {
+			brackets = append(brackets, TPBracket{
+				MaxSLDistancePct: b.MaxSLDistancePct,
+				TPMultiplier:     b.TPMultiplier,
+			})
+		}
+	}
+
+	// Parse per-pattern TP config
+	patternTP := make(map[string]PatternTPConfig)
+	for k, v := range risk.TPMultiplierByPattern {
+		brs := make([]TPBracket, 0, len(v.Brackets))
+		for _, b := range v.Brackets {
+			brs = append(brs, TPBracket{
+				MaxSLDistancePct: b.MaxSLDistancePct,
+				TPMultiplier:     b.TPMultiplier,
+			})
+		}
+		patternTP[k] = PatternTPConfig{
+			Enabled:           v.Enabled,
+			DefaultMultiplier: v.DefaultMultiplier,
+			Brackets:          brs,
+		}
+	}
+
+	execCfg := ExecutionConfig{
+		Timeframe:                 smc.ExecutionTimeframe,
+		ExecutionTTL:              3600,
+		AnalysisIntervalSeconds:   cfg.Redis.ExecutionIntervalSeconds,
+		CandlesRequired:           smc.CandlesRequired,
+		AnalysisCandles:           smc.AnalysisCandles,
+		Leverage:                  cfg.Market.Leverage,
+		PatternConfig:             patternCfg,
+		SLType:                    slType,
+		SLBufferPercent:           smc.SLBufferPercent,
+		ConfirmationMarginPercent: smc.ConfirmationMarginPercent,
+		TradeAmountUSDT:           smc.TradeAmountUSDT,
+		TPMultiplierBullish:       risk.TPMultiplierBullish,
+		TPMultiplierBearish:       risk.TPMultiplierBearish,
+		TPMultiplierRanged:        risk.TPMultiplierRanged,
+		AdaptiveTPEnabled:         risk.AdaptiveTPMultiplier.Enabled,
+		AdaptiveTPATRPeriod:       risk.AdaptiveTPMultiplier.ATRPeriod,
+		AdaptiveTPMaxSLDistPctCap: risk.AdaptiveTPMultiplier.MaxSLDistancePctCap,
+		AdaptiveTPMinSLDistPct:    risk.AdaptiveTPMultiplier.MinSLDistancePct,
+		SkipIfSLExceedsCap:        risk.AdaptiveTPMultiplier.SkipIfSLExceedsCap,
+		AdaptiveTPDefault:         risk.AdaptiveTPMultiplier.DefaultMultiplier,
+		AdaptiveTPBrackets:        brackets,
+		TPMultiplierByPattern:     patternTP,
+		TradeBullishMarkets:       smc.TradeBullishMarkets,
+		TradeBearishMarkets:       smc.TradeBearishMarkets,
+		TradeRangedMarkets:        smc.TradeRangedMarkets,
+		OrderType:                 orderType,
+		LimitEntryDisplacementPct: smc.LimitEntryDisplacementPct,
+		LimitEntrySwingPointPct:   smc.LimitEntrySwingPointPct,
+		LimitEntryBreakoutPct:     smc.LimitEntryBreakoutPct,
+	}
+
+	bullish := "✅"
+	bearish := "✅"
+	ranged := "✅"
+	if !execCfg.TradeBullishMarkets {
+		bullish = "❌"
+	}
+	if !execCfg.TradeBearishMarkets {
+		bearish = "❌"
+	}
+	if !execCfg.TradeRangedMarkets {
+		ranged = "❌"
+	}
+
+	swingStatus := "disabled"
+	if patternCfg.SwingPointEnabled {
+		swingStatus = "enabled"
+	}
+	breakoutStatus := "disabled"
+	if patternCfg.BreakoutCandleEnabled {
+		breakoutStatus = "enabled"
+	}
+	displStatus := "disabled"
+	if patternCfg.DisplacementEntryEnabled {
+		displStatus = "enabled"
+	}
+
+	log.Info().
+		Str("timeframe", execCfg.Timeframe).
+		Int("symbols", len(cfg.Market.Symbols)).
+		Int("interval", execCfg.AnalysisIntervalSeconds).
+		Str("swing_point", swingStatus).
+		Str("breakout_candle", breakoutStatus).
+		Str("displacement", displStatus).
+		Str("order_type", string(execCfg.OrderType)).
+		Str("markets", fmt.Sprintf("Bullish=%s Bearish=%s Ranged=%s", bullish, bearish, ranged)).
+		Msg("🚀 Execution Service (Service C) initialized")
+
+	mongoCfg := repository.MongoDBConfig{
+		Enabled:  cfg.MongoDB.Enabled,
+		Host:     cfg.MongoDB.Host,
+		Port:     cfg.MongoDB.Port,
+		Database: cfg.MongoDB.Database,
+		Username: cfg.MongoDB.Username,
+		Password: cfg.MongoDB.Password,
+	}
+	mongo := repository.NewMongoDBStorage(mongoCfg, log)
+	// Connect only when enabled; log failures (don’t silently ignore).
+	if cfg.MongoDB.Enabled {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := mongo.Connect(ctx); err != nil {
+			log.Error().Err(err).Msg("MongoDB connect failed (Mongo persistence disabled for this run)")
+		}
+	}
+
+	return &Service{
+		config:  execCfg,
+		symbols: cfg.Market.Symbols,
+		redis:   redis,
+		api:     api,
+		logger:  log,
+		mongo:   mongo,
+	}, nil
+}
+
+// Close closes all connections.
+func (s *Service) Close() error {
+	_ = s.mongo.Close(context.Background())
+	return s.redis.Close()
+}
+
+// getTPMultiplier gets TP multiplier based on market direction.
+func (s *Service) getTPMultiplier(direction string) float64 {
+	switch direction {
+	case "bullish":
+		return s.config.TPMultiplierBullish
+	case "bearish":
+		return s.config.TPMultiplierBearish
+	default:
+		return s.config.TPMultiplierRanged
+	}
+}
+
+// getAdaptiveTPMultiplier gets adaptive TP multiplier from SL distance.
+func (s *Service) getAdaptiveTPMultiplier(slDistance, entryPrice float64) (float64, float64) {
+	if len(s.config.AdaptiveTPBrackets) == 0 || entryPrice <= 0 {
+		return s.config.AdaptiveTPDefault, 0.0
+	}
+
+	distancePct := (slDistance / entryPrice) * 100
+	cap := s.config.AdaptiveTPMaxSLDistPctCap
+	distancePctUsed := distancePct
+	if cap > 0 && distancePct > cap {
+		distancePctUsed = cap
+	}
+
+	for _, b := range s.config.AdaptiveTPBrackets {
+		if distancePctUsed < b.MaxSLDistancePct {
+			return b.TPMultiplier, distancePctUsed
+		}
+	}
+
+	return s.config.AdaptiveTPDefault, distancePctUsed
+}
+
+func (s *Service) getPatternTPMultiplier(patternType core.PatternType, slDistance, entryPrice float64) (float64, float64, string) {
+	// Mirrors Python _get_pattern_tp_multiplier:
+	// - if tp_multiplier_by_pattern[patternType] enabled: use its brackets/default
+	// - else if adaptive_tp_enabled: use global adaptive brackets
+	// - else fixed
+	if entryPrice <= 0 {
+		return s.config.AdaptiveTPDefault, 0.0, "fixed"
+	}
+
+	distancePct := (slDistance / entryPrice) * 100
+	cap := s.config.AdaptiveTPMaxSLDistPctCap
+	distancePctUsed := distancePct
+	if cap > 0 && distancePct > cap {
+		distancePctUsed = cap
+	}
+
+	if cfg, ok := s.config.TPMultiplierByPattern[string(patternType)]; ok && cfg.Enabled {
+		brackets := make([]TPBracket, 0, len(cfg.Brackets))
+		brackets = append(brackets, cfg.Brackets...)
+		// sort by MaxSLDistancePct ascending (small slice; insertion sort is fine)
+		for i := 1; i < len(brackets); i++ {
+			for j := i; j > 0 && brackets[j-1].MaxSLDistancePct > brackets[j].MaxSLDistancePct; j-- {
+				brackets[j-1], brackets[j] = brackets[j], brackets[j-1]
+			}
+		}
+		for _, b := range brackets {
+			if distancePctUsed < b.MaxSLDistancePct {
+				return b.TPMultiplier, distancePctUsed, fmt.Sprintf("adaptive:%s", patternType)
+			}
+		}
+		// If no bracket matched, use default
+		defaultMult := cfg.DefaultMultiplier
+		if defaultMult <= 0 {
+			defaultMult = s.config.AdaptiveTPDefault
+		}
+		return defaultMult, distancePctUsed, fmt.Sprintf("adaptive:%s", patternType)
+	}
+
+	if s.config.AdaptiveTPEnabled {
+		m, used := s.getAdaptiveTPMultiplier(slDistance, entryPrice)
+		return m, used, "adaptive"
+	}
+
+	return 0.0, distancePctUsed, "fixed"
+}
+
+// calculateSLTP calculates SL and TP prices.
+func (s *Service) calculateSLTP(
+	direction string,
+	entryPrice float64,
+	zoneLow, zoneHigh float64,
+	patternType core.PatternType,
+	patternSLPrice float64,
+) (slPrice, tpPrice, slDistance, tpMultiplier float64, tpSource string, skip bool) {
+	buffer := s.config.SLBufferPercent
+
+	// Calculate SL
+	if s.config.SLType == SLTypeBehindCandle && patternSLPrice > 0 {
+		if direction == "long" {
+			slPrice = patternSLPrice * (1 - buffer)
+		} else {
+			slPrice = patternSLPrice * (1 + buffer)
+		}
+		slDistance = math.Abs(entryPrice - slPrice)
+	} else {
+		// Zone-based SL
+		if direction == "long" {
+			slPrice = zoneLow * (1 - buffer)
+		} else {
+			slPrice = zoneHigh * (1 + buffer)
+		}
+		slDistance = math.Abs(zoneHigh - zoneLow)
+	}
+
+	// Apply SL cap
+	cap := s.config.AdaptiveTPMaxSLDistPctCap
+	if cap > 0 {
+		rawDistPct := (slDistance / entryPrice) * 100
+		if rawDistPct > cap {
+			if s.config.SkipIfSLExceedsCap {
+				return 0, 0, 0, 0, "skipped", true
+			}
+			// Clamp SL to cap
+			slDistance = entryPrice * (cap / 100.0)
+			if direction == "long" {
+				slPrice = entryPrice - slDistance
+			} else {
+				slPrice = entryPrice + slDistance
+			}
+		}
+	}
+
+	// Get TP multiplier
+	m, _, src := s.getPatternTPMultiplier(patternType, slDistance, entryPrice)
+	if src != "fixed" && m > 0 {
+		tpMultiplier = m
+		tpSource = src
+	} else {
+		// Python falls back to _get_tp_multiplier("ranged") for fixed
+		tpMultiplier = s.getTPMultiplier("ranged")
+		tpSource = "fixed"
+	}
+
+	// Calculate TP
+	if direction == "long" {
+		tpPrice = entryPrice + (slDistance * tpMultiplier)
+	} else {
+		tpPrice = entryPrice - (slDistance * tpMultiplier)
+	}
+
+	return slPrice, tpPrice, slDistance, tpMultiplier, tpSource, false
+}
+
+func candleToCandleData(c *core.Candle) *repository.CandleData {
+	if c == nil {
+		return nil
+	}
+	return &repository.CandleData{
+		Timestamp: c.Timestamp.Format(time.RFC3339),
+		Open:      c.Open,
+		High:      c.High,
+		Low:       c.Low,
+		Close:     c.Close,
+		Volume:    c.Volume,
+	}
+}
+
+func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult) (float64, bool) {
+	// Mirrors Python limit-entry calculations.
+	switch pattern.PatternType {
+	case core.PatternDisplacement:
+		// Uses swing_candle (execution-zone candle: candle before breakout) body
+		if pattern.SwingCandle == nil {
+			return 0, false
+		}
+		bodyTop := math.Max(pattern.SwingCandle.Open, pattern.SwingCandle.Close)
+		bodyBottom := math.Min(pattern.SwingCandle.Open, pattern.SwingCandle.Close)
+		bodyRange := bodyTop - bodyBottom
+		pct := s.config.LimitEntryDisplacementPct
+		if direction == "long" {
+			return bodyBottom + (bodyRange * pct), true
+		}
+		return bodyTop - (bodyRange * pct), true
+	case core.PatternSwingPoint:
+		// Uses pattern_candle (signal candle) body
+		if pattern.PatternCandle == nil {
+			return 0, false
+		}
+		bodyTop := math.Max(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
+		bodyBottom := math.Min(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
+		bodyRange := bodyTop - bodyBottom
+		pct := s.config.LimitEntrySwingPointPct
+		if direction == "long" {
+			return bodyBottom + (bodyRange * pct), true
+		}
+		return bodyTop - (bodyRange * pct), true
+	case core.PatternBreakoutCandle:
+		// Uses pattern_candle (breakout candle) body
+		if pattern.PatternCandle == nil {
+			return 0, false
+		}
+		bodyTop := math.Max(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
+		bodyBottom := math.Min(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
+		bodyRange := bodyTop - bodyBottom
+		pct := s.config.LimitEntryBreakoutPct
+		if direction == "long" {
+			return bodyBottom + (bodyRange * pct), true
+		}
+		return bodyTop - (bodyRange * pct), true
+	default:
+		return 0, false
+	}
+}
+
+func (s *Service) determineEntryPrice(symbol string, direction string, pattern *core.PatternResult, marketPrice float64) (float64, OrderType) {
+	if s.config.OrderType != OrderTypeLimit {
+		return marketPrice, OrderTypeMarket
+	}
+
+	limitPrice, ok := s.calculateLimitEntryPrice(direction, pattern)
+	if ok && limitPrice > 0 {
+		s.logger.WithSymbol(symbol).Info().
+			Float64("limit", limitPrice).
+			Float64("market", marketPrice).
+			Msg("Using LIMIT order entry")
+		return limitPrice, OrderTypeLimit
+	}
+
+	s.logger.WithSymbol(symbol).Warn().Msg("Limit price calc failed; falling back to MARKET")
+	return marketPrice, OrderTypeMarket
+}
+
+func validateEntryVsZone(direction string, entryPrice float64, zoneLow float64, zoneHigh float64) bool {
+	// Mirrors Python _validate_entry_vs_zone
+	if direction == "long" && entryPrice <= zoneLow {
+		return false
+	}
+	if direction == "short" && entryPrice >= zoneHigh {
+		return false
+	}
+	return true
+}
+
+func validateSLTPVsEntry(direction string, entryPrice, slPrice, tpPrice float64) error {
+	if entryPrice <= 0 {
+		return fmt.Errorf("invalid entry price %f", entryPrice)
+	}
+	if slPrice <= 0 {
+		return fmt.Errorf("invalid SL price %f", slPrice)
+	}
+	if tpPrice <= 0 {
+		return fmt.Errorf("invalid TP price %f", tpPrice)
+	}
+	switch direction {
+	case "long":
+		// Exchange requires SL below entry for buy orders.
+		if slPrice >= entryPrice {
+			return fmt.Errorf("invalid long SL: sl=%f must be < entry=%f", slPrice, entryPrice)
+		}
+		if tpPrice <= entryPrice {
+			return fmt.Errorf("invalid long TP: tp=%f must be > entry=%f", tpPrice, entryPrice)
+		}
+	case "short":
+		// Exchange requires SL above entry for sell orders.
+		if slPrice <= entryPrice {
+			return fmt.Errorf("invalid short SL: sl=%f must be > entry=%f", slPrice, entryPrice)
+		}
+		if tpPrice >= entryPrice {
+			return fmt.Errorf("invalid short TP: tp=%f must be < entry=%f", tpPrice, entryPrice)
+		}
+	default:
+		return fmt.Errorf("unknown direction %q", direction)
+	}
+	return nil
+}
+
+// AnalyzeSymbol analyzes and potentially executes trades for a symbol.
+func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult {
+	log := s.logger.WithSymbol(symbol)
+
+	// Get zone data
+	zoneData, err := s.redis.GetLiquidationFull(ctx, symbol)
+	if err != nil || zoneData == nil {
+		log.Debug().Msg("No liquidation data in Redis (skipping)")
+		return nil
+	}
+
+	// Extract direction
+	marketStructure := zoneData.GetDirection()
+
+	// Check market direction filter
+	skipMarket := (marketStructure == "bullish" && !s.config.TradeBullishMarkets) ||
+		(marketStructure == "bearish" && !s.config.TradeBearishMarkets) ||
+		(marketStructure == "ranged" && !s.config.TradeRangedMarkets)
+	if skipMarket {
+		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
+		return nil
+	}
+
+	zones := zoneData.LiquidationZones
+	if len(zones) == 0 {
+		log.Debug().Msg("No liquidation zones (skipping)")
+		return nil
+	}
+
+	log.Info().Str("direction", marketStructure).Int("zones", len(zones)).Msg("Analyzing")
+
+	// Fetch candles
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.CandlesRequired)
+	if err != nil || len(candles) < s.config.AnalysisCandles {
+		log.Debug().Msg("Insufficient candles")
+		return nil
+	}
+
+	// Check each zone for patterns
+	for zoneIdx, zone := range zones {
+		poiLow := zone.Low
+		poiHigh := zone.High
+		zoneType := zone.Type
+
+		if poiLow <= 0 || poiHigh <= 0 || poiHigh <= poiLow {
+			log.Debug().
+				Int("zone", zoneIdx+1).
+				Str("type", zoneType).
+				Float64("low", poiLow).
+				Float64("high", poiHigh).
+				Msg("Skipping invalid zone bounds")
+			continue
+		}
+
+		log.Debug().
+			Int("zone", zoneIdx+1).
+			Str("type", zoneType).
+			Float64("low", poiLow).
+			Float64("high", poiHigh).
+			Str("market_structure", marketStructure).
+			Msg("Checking zone")
+
+		// Determine pattern bias
+		patternBias := marketStructure
+		if marketStructure == "ranged" {
+			if zoneType == "support" || zoneType == "demand" {
+				patternBias = "bullish"
+			} else if zoneType == "resistance" || zoneType == "supply" {
+				patternBias = "bearish"
+			} else {
+				continue
+			}
+		}
+
+		// Try patterns
+		var pattern *core.PatternResult
+
+		// Zone-scoped debug hook so invalidation logs include zone details.
+		pcfg := s.config.PatternConfig
+		pcfg.DebugLog = func(msg string, fields map[string]any) {
+			ev := log.Debug().
+				Int("zone", zoneIdx+1).
+				Str("zone_type", zoneType).
+				Float64("zone_low", poiLow).
+				Float64("zone_high", poiHigh).
+				Str("pattern_bias", patternBias).
+				Str("market_structure", marketStructure)
+			for k, v := range fields {
+				ev = ev.Interface(k, v)
+			}
+			ev.Msg(msg)
+		}
+
+		// Breakout Candle
+		if pcfg.BreakoutCandleEnabled {
+			pattern = core.DetectBreakoutCandlePattern(candles, patternBias, poiLow, poiHigh, pcfg)
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Str("pattern_candle_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+					Msg("🔔 BREAKOUT CANDLE detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No breakout candle pattern")
+			}
+		}
+
+		// Swing Point
+		if pcfg.SwingPointEnabled && pattern == nil {
+			pattern = core.DetectSwingPointPattern(candles, patternBias, poiLow, poiHigh, pcfg)
+			if pattern != nil {
+				swingTs := ""
+				if pattern.SwingCandle != nil {
+					swingTs = pattern.SwingCandle.Timestamp.Format(time.RFC3339)
+				}
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Str("swing_ts", swingTs).
+					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+					Msg("🔔 SWING POINT detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No swing point pattern")
+			}
+		}
+
+		// Displacement Entry
+		if pcfg.DisplacementEntryEnabled && pattern == nil {
+			pattern = core.DetectDisplacementEntry(candles, patternBias, poiLow, poiHigh, pcfg)
+			if pattern != nil {
+				zoneTs := ""
+				if pattern.SwingCandle != nil {
+					zoneTs = pattern.SwingCandle.Timestamp.Format(time.RFC3339)
+				}
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Str("exec_zone_ts", zoneTs).
+					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+					Msg("🔔 DISPLACEMENT ENTRY detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No displacement entry pattern")
+			}
+		}
+
+		if pattern != nil {
+			success := s.executeTrade(ctx, symbol, pattern, zone, zoneIdx+1, candles, marketStructure)
+			if success {
+				return &TradeResult{
+					Symbol:    symbol,
+					Success:   true,
+					Direction: string(pattern.Direction),
+				}
+			}
+		}
+	}
+
+	log.Debug().
+		Str("market_structure", marketStructure).
+		Int("zones", len(zones)).
+		Msg("No patterns found in any zone")
+	return nil
+}
+
+// executeTrade executes a trade with SL and TP.
+func (s *Service) executeTrade(
+	ctx context.Context,
+	symbol string,
+	pattern *core.PatternResult,
+	zone repository.LiquidationZoneData,
+	zoneIdx int,
+	candles core.CandleSlice,
+	marketStructure string,
+) bool {
+	log := s.logger.WithSymbol(symbol)
+
+	direction := string(pattern.Direction)
+
+	// Get market price
+	marketPrice, err := s.api.GetTicker(ctx, symbol)
+	if err != nil || marketPrice == nil || marketPrice.LastPrice <= 0 {
+		log.Error().Err(err).Msg("Failed to get market price")
+		return false
+	}
+
+	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.LastPrice)
+	if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
+		log.Info().
+			Int("zone", zoneIdx).
+			Str("zone_type", zone.Type).
+			Float64("zone_low", zone.Low).
+			Float64("zone_high", zone.High).
+			Str("direction", direction).
+			Float64("entry", entryPrice).
+			Msg("⏭️ SKIPPING: Entry price invalid vs zone")
+		return false
+	}
+
+	// Calculate SL/TP
+	slPrice, tpPrice, slDistance, tpMultiplier, tpSource, skip := s.calculateSLTP(
+		direction,
+		entryPrice,
+		zone.Low,
+		zone.High,
+		pattern.PatternType,
+		pattern.PatternSLPrice,
+	)
+
+	if skip {
+		log.Info().Msg("⏭️ SKIPPING: SL distance exceeds cap")
+		return false
+	}
+
+	// Validate SL distance
+	finalDistPct := (slDistance / entryPrice) * 100
+	if s.config.AdaptiveTPMinSLDistPct > 0 && finalDistPct < s.config.AdaptiveTPMinSLDistPct {
+		log.Info().Msg("⏭️ SKIPPING: SL distance too small")
+		return false
+	}
+
+	// Calculate quantity
+	quantity := s.config.TradeAmountUSDT / entryPrice
+	if quantity < 0.001 {
+		quantity = 0.001
+	}
+
+	// Guardrail: if LIMIT order would be rejected by CoinDCX (SL/TP relative to entry or qty cap),
+	// fallback to MARKET with a fresh entry & recalculated SL/TP/qty (closer to how Python "falls back").
+	if orderType == OrderTypeLimit {
+		if err := validateSLTPVsEntry(direction, entryPrice, slPrice, tpPrice); err != nil {
+			log.Warn().
+				Int("zone", zoneIdx).
+				Str("zone_type", zone.Type).
+				Float64("zone_low", zone.Low).
+				Float64("zone_high", zone.High).
+				Str("pattern", string(pattern.PatternType)).
+				Str("direction", direction).
+				Float64("limit_entry", entryPrice).
+				Float64("market_entry", marketPrice.LastPrice).
+				Float64("sl", slPrice).
+				Float64("tp", tpPrice).
+				Float64("qty", quantity).
+				Err(err).
+				Msg("LIMIT order params invalid; falling back to MARKET")
+
+			entryPrice = marketPrice.LastPrice
+			orderType = OrderTypeMarket
+
+			// Re-check entry vs zone for the new (market) entry
+			if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
+				log.Info().
+					Int("zone", zoneIdx).
+					Str("zone_type", zone.Type).
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Str("direction", direction).
+					Float64("entry", entryPrice).
+					Msg("⏭️ SKIPPING: MARKET entry price invalid vs zone after fallback")
+				return false
+			}
+
+			// Recalculate SL/TP and quantity using market entry.
+			slPrice, tpPrice, slDistance, tpMultiplier, tpSource, skip = s.calculateSLTP(
+				direction,
+				entryPrice,
+				zone.Low,
+				zone.High,
+				pattern.PatternType,
+				pattern.PatternSLPrice,
+			)
+			if skip {
+				log.Info().Msg("⏭️ SKIPPING: SL distance exceeds cap (after market fallback)")
+				return false
+			}
+			finalDistPct = (slDistance / entryPrice) * 100
+			if s.config.AdaptiveTPMinSLDistPct > 0 && finalDistPct < s.config.AdaptiveTPMinSLDistPct {
+				log.Info().Msg("⏭️ SKIPPING: SL distance too small (after market fallback)")
+				return false
+			}
+			quantity = s.config.TradeAmountUSDT / entryPrice
+			if quantity < 0.001 {
+				quantity = 0.001
+			}
+
+			if err := validateSLTPVsEntry(direction, entryPrice, slPrice, tpPrice); err != nil {
+				log.Info().
+					Int("zone", zoneIdx).
+					Str("zone_type", zone.Type).
+					Str("pattern", string(pattern.PatternType)).
+					Str("direction", direction).
+					Float64("entry", entryPrice).
+					Float64("sl", slPrice).
+					Float64("tp", tpPrice).
+					Err(err).
+					Msg("⏭️ SKIPPING: invalid SL/TP relative to entry (even after market fallback)")
+				return false
+			}
+		}
+
+		// CoinDCX limit-order qty cap parity with Python client (9500).
+		// If the position sizing requires more than the exchange allows for LIMIT, fallback to MARKET.
+		if quantity >= 9500.0 {
+			log.Warn().
+				Int("zone", zoneIdx).
+				Str("zone_type", zone.Type).
+				Str("pattern", string(pattern.PatternType)).
+				Str("direction", direction).
+				Float64("limit_entry", entryPrice).
+				Float64("market_entry", marketPrice.LastPrice).
+				Float64("qty", quantity).
+				Msg("LIMIT qty exceeds CoinDCX cap (9500); falling back to MARKET")
+
+			entryPrice = marketPrice.LastPrice
+			orderType = OrderTypeMarket
+
+			if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
+				log.Info().
+					Int("zone", zoneIdx).
+					Str("zone_type", zone.Type).
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Str("direction", direction).
+					Float64("entry", entryPrice).
+					Msg("⏭️ SKIPPING: MARKET entry price invalid vs zone after qty fallback")
+				return false
+			}
+
+			// Recalculate SL/TP and quantity using market entry.
+			slPrice, tpPrice, slDistance, tpMultiplier, tpSource, skip = s.calculateSLTP(
+				direction,
+				entryPrice,
+				zone.Low,
+				zone.High,
+				pattern.PatternType,
+				pattern.PatternSLPrice,
+			)
+			if skip {
+				log.Info().Msg("⏭️ SKIPPING: SL distance exceeds cap (after qty fallback)")
+				return false
+			}
+			finalDistPct = (slDistance / entryPrice) * 100
+			if s.config.AdaptiveTPMinSLDistPct > 0 && finalDistPct < s.config.AdaptiveTPMinSLDistPct {
+				log.Info().Msg("⏭️ SKIPPING: SL distance too small (after qty fallback)")
+				return false
+			}
+			quantity = s.config.TradeAmountUSDT / entryPrice
+			if quantity < 0.001 {
+				quantity = 0.001
+			}
+			// Now orderType is market, so qty cap no longer applies, but SL/TP must still be valid.
+			if err := validateSLTPVsEntry(direction, entryPrice, slPrice, tpPrice); err != nil {
+				log.Info().
+					Int("zone", zoneIdx).
+					Str("zone_type", zone.Type).
+					Str("pattern", string(pattern.PatternType)).
+					Str("direction", direction).
+					Float64("entry", entryPrice).
+					Float64("sl", slPrice).
+					Float64("tp", tpPrice).
+					Err(err).
+					Msg("⏭️ SKIPPING: invalid SL/TP relative to entry (after qty fallback)")
+				return false
+			}
+		}
+	}
+
+	// Final guardrail (applies to both MARKET and LIMIT after any fallback):
+	// never send SL/TP that violates CoinDCX rules for the side.
+	if err := validateSLTPVsEntry(direction, entryPrice, slPrice, tpPrice); err != nil {
+		log.Info().
+			Int("zone", zoneIdx).
+			Str("zone_type", zone.Type).
+			Str("pattern", string(pattern.PatternType)).
+			Str("direction", direction).
+			Float64("entry", entryPrice).
+			Float64("sl", slPrice).
+			Float64("tp", tpPrice).
+			Str("order_type", string(orderType)).
+			Err(err).
+			Msg("⏭️ SKIPPING: invalid SL/TP relative to entry (guardrail)")
+		return false
+	}
+
+	// Check for existing position (Python: skip if already active)
+	openPositions, err := s.api.GetOpenPositions(ctx)
+	if err == nil && len(openPositions) > 0 {
+		active := make(map[string]bool, len(openPositions))
+		for _, item := range openPositions {
+			pairVal, _ := item["pair"].(string)
+			activePos := 0.0
+			switch v := item["active_pos"].(type) {
+			case float64:
+				activePos = v
+			case int:
+				activePos = float64(v)
+			case string:
+				if f, e := strconv.ParseFloat(v, 64); e == nil {
+					activePos = f
+				}
+			}
+
+			if activePos != 0.0 && pairVal != "" {
+				normalized := strings.ReplaceAll(strings.ReplaceAll(pairVal, "B-", ""), "_", "")
+				active[normalized] = true
+			}
+		}
+		if active[symbol] {
+			log.Info().Msg("⏭️ Skipping trade: existing open position")
+			return false
+		}
+	}
+
+	// Log trade details
+	log.Info().
+		Int("zone", zoneIdx).
+		Str("zone_type", zone.Type).
+		Float64("zone_low", zone.Low).
+		Float64("zone_high", zone.High).
+		Str("pattern", string(pattern.PatternType)).
+		Str("direction", direction).
+		Float64("entry", entryPrice).
+		Float64("sl", slPrice).
+		Float64("tp", tpPrice).
+		Float64("tp_mult", tpMultiplier).
+		Str("tp_mult_src", tpSource).
+		Float64("quantity", quantity).
+		Float64("sl_distance", slDistance).
+		Float64("sl_distance_pct", finalDistPct).
+		Str("order_type", string(orderType)).
+		Int("leverage", s.config.Leverage).
+		Msg("📈 Executing trade")
+
+	// Place order
+	side := "buy"
+	if direction == "short" {
+		side = "sell"
+	}
+
+	orderResult, err := s.api.PlaceOrder(
+		ctx,
+		symbol,
+		entryPrice,
+		side,
+		string(orderType),
+		quantity,
+		slPrice,
+		tpPrice,
+		s.config.Leverage,
+	)
+
+	if err != nil {
+		log.Error().
+			Err(err).
+			Int("zone", zoneIdx).
+			Str("zone_type", zone.Type).
+			Float64("zone_low", zone.Low).
+			Float64("zone_high", zone.High).
+			Str("pattern", string(pattern.PatternType)).
+			Str("side", side).
+			Float64("entry", entryPrice).
+			Float64("sl", slPrice).
+			Float64("tp", tpPrice).
+			Float64("quantity", quantity).
+			Str("order_type", string(orderType)).
+			Int("leverage", s.config.Leverage).
+			Msg("❌ Order placement failed")
+		return false
+	}
+
+	log.Info().
+		Int("zone", zoneIdx).
+		Str("zone_type", zone.Type).
+		Str("pattern", string(pattern.PatternType)).
+		Str("order_id", orderResult.OrderID).
+		Str("status", orderResult.Status).
+		Msg("✅ Order placed")
+
+	// Save execution data
+	execData := &repository.ExecutionData{
+		Symbol:           symbol,
+		Direction:        direction,
+		EntryPrice:       entryPrice,
+		SLPrice:          slPrice,
+		TPPrice:          tpPrice,
+		Quantity:         quantity,
+		Timestamp:        time.Now().UTC().Format(time.RFC3339),
+		PatternCandle:    candleToCandleData(pattern.PatternCandle),
+		SLDistance:       slDistance,
+		SLDistancePct:    finalDistPct,
+		TPMultiplierUsed: tpMultiplier,
+		TPMultiplierSrc:  tpSource,
+		OrderResult:      orderResult.Raw,
+	}
+
+	if err := s.redis.SetExecution(ctx, symbol, execData, s.config.ExecutionTTL); err != nil {
+		log.Error().Err(err).Msg("Failed to save execution data")
+	}
+
+	// Save to MongoDB (matches Python behavior when mongodb.enabled=true)
+	if s.mongo != nil {
+		orderID := uuid.NewString()
+		tradeRecord := map[string]interface{}{
+			"order_id":             orderID,
+			"symbol":               symbol,
+			"direction":            direction,
+			"market_structure":     marketStructure,
+			"trend_direction":      marketStructure,
+			"timestamp":            execData.Timestamp,
+			"entry_price":          execData.EntryPrice,
+			"sl_price":             execData.SLPrice,
+			"tp_price":             execData.TPPrice,
+			"quantity":             execData.Quantity,
+			"sl_distance":          execData.SLDistance,
+			"tp_multiplier_used":   execData.TPMultiplierUsed,
+			"tp_multiplier_source": execData.TPMultiplierSrc,
+			"poi_zone": map[string]interface{}{
+				"low":  zone.Low,
+				"high": zone.High,
+				"type": zone.Type,
+			},
+			"pattern_type": string(pattern.PatternType),
+			"status":       "open",
+			// keep full exchange response for debugging / parity
+			"order_result": execData.OrderResult,
+		}
+		if err := s.mongo.SaveOrderExecution(ctx, tradeRecord); err != nil {
+			log.Error().Err(err).Msg("Failed to save trade to MongoDB")
+		} else {
+			log.Info().Str("order_id", orderID).Msg("✅ Trade saved to MongoDB")
+		}
+	}
+
+	log.Info().Msg("✅ Trade executed successfully")
+	return true
+}
+
+// getActiveSymbols gets symbols that have POI zones from Service B.
+func (s *Service) getActiveSymbols(ctx context.Context) []string {
+	symbols, err := s.redis.GetActiveLiquidationSymbols(ctx)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("Failed to get active symbols")
+		return nil
+	}
+
+	var activeSymbols []string
+	for _, symbol := range symbols {
+		zoneData, err := s.redis.GetLiquidationFull(ctx, symbol)
+		if err != nil || zoneData == nil {
+			continue
+		}
+		if len(zoneData.LiquidationZones) > 0 {
+			activeSymbols = append(activeSymbols, symbol)
+		}
+	}
+
+	return activeSymbols
+}
+
+// RunAnalysisCycle runs one complete analysis cycle.
+func (s *Service) RunAnalysisCycle(ctx context.Context) error {
+	s.logger.Info().Msg("🔄 Starting execution analysis cycle")
+
+	startTime := time.Now()
+
+	activeSymbols := s.getActiveSymbols(ctx)
+	s.logger.Info().Int("symbols_with_zones", len(activeSymbols)).Msg("🎯 Active symbols")
+
+	if len(activeSymbols) == 0 {
+		s.logger.Info().Str("duration", time.Since(startTime).String()).Msg("✅ Cycle completed")
+		return nil
+	}
+
+	results := s.analyzeAllSymbols(ctx, activeSymbols)
+
+	tradesExecuted := 0
+	patternsFound := 0
+	for _, r := range results {
+		if r != nil {
+			patternsFound++
+			if r.Success {
+				tradesExecuted++
+			}
+		}
+	}
+
+	if patternsFound > 0 {
+		s.logger.Info().
+			Int("patterns_found", patternsFound).
+			Int("trades_executed", tradesExecuted).
+			Msg("📊 Pattern summary")
+	}
+
+	s.logger.Info().Str("duration", time.Since(startTime).String()).Msg("✅ Cycle completed")
+	return nil
+}
+
+// analyzeAllSymbols analyzes all symbols concurrently.
+func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) []*TradeResult {
+	maxWorkers := 50
+	jobs := make(chan string, len(symbols))
+	resultsChan := make(chan *TradeResult, len(symbols))
+
+	var wg sync.WaitGroup
+	for w := 0; w < maxWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for symbol := range jobs {
+				result := s.AnalyzeSymbol(ctx, symbol)
+				resultsChan <- result
+			}
+		}()
+	}
+
+	for _, symbol := range symbols {
+		jobs <- symbol
+	}
+	close(jobs)
+
+	go func() {
+		wg.Wait()
+		close(resultsChan)
+	}()
+
+	var results []*TradeResult
+	for result := range resultsChan {
+		results = append(results, result)
+	}
+
+	return results
+}
+
+// Run runs the execution service continuously.
+func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
+	if intervalSeconds == 0 {
+		intervalSeconds = s.config.AnalysisIntervalSeconds
+	}
+
+	s.logger.Info().Msg("🎯 Starting Execution Service (Service C)")
+	s.logger.Info().Int("interval_seconds", intervalSeconds).Msg("   Interval")
+	s.logger.Info().Msg("================================================================================")
+
+	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
+	defer ticker.Stop()
+
+	// Run first cycle immediately
+	if err := s.RunAnalysisCycle(ctx); err != nil {
+		s.logger.Error().Err(err).Msg("Analysis cycle failed")
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			s.logger.Info().Msg("🛑 Service stopped")
+			return ctx.Err()
+		case <-ticker.C:
+			if err := s.RunAnalysisCycle(ctx); err != nil {
+				s.logger.Error().Err(err).Msg("Analysis cycle failed")
+			}
+		}
+	}
+}
