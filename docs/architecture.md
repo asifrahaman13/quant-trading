@@ -1,0 +1,188 @@
+# Service Architecture (Go)
+
+This document describes the **Go** architecture of the Smart Money Concept (SMC) trading system in this repository (`go-scalping/`).
+
+The system is intentionally split into **three services** that communicate through **Redis**, with optional **MongoDB** persistence for trade history (used by the UI).
+
+---
+
+## Design principles (as implemented in Go)
+
+1. **Separation of concerns**
+   - `internal/services/*`: orchestration (fetch, analyze, publish/execute)
+   - `internal/core/*`: pure algorithms (swings, BOS, FVG, patterns)
+   - `internal/exchange/*`: CoinDCX HTTP + signing + precision/rounding
+   - `internal/repository/*`: Redis + MongoDB storage
+
+2. **Config-driven behavior**
+   - All runtime behavior is controlled via YAML configs under `configs/`.
+   - **Deep-merge** behavior: `configs/shared.yaml` + `configs/service_*.yaml` are merged automatically by the config loader.
+
+3. **Explicit logging / observability**
+   - Services log cycle summaries, publishing steps, and pattern rejection reasons.
+   - Logs are written to `logs/` with rotation.
+
+4. **Reusing production code in “scripts”**
+   - Go equivalents of Python `scripts/` live under `cmd/`.
+   - Validators call the same core/service logic (no duplicated implementations).
+
+---
+
+## High-level pipeline
+
+```
+CoinDCX Market Data (candles/ticker)
+          |
+          v
+Service A: Direction (trend)
+  -> publishes direction payload to Redis
+          |
+          v
+Service B: Liquidation / POI zones
+  -> publishes liquidation zones payload to Redis
+          |
+          v
+Service C: Execution
+  -> detects patterns in zones and places orders
+  -> saves execution payload to Redis
+  -> optionally saves trade record to MongoDB (for UI history)
+```
+
+---
+
+## Service A: Direction
+
+- **Entry point**: `cmd/service_a/main.go`
+- **Service**: `internal/services/direction/service.go`
+- **Core algorithms**:
+  - Swings + subsequences: `internal/core/swing_analysis.go`
+  - Candle utilities: `internal/core/candle.go`
+  - ATR / manipulation filter: `internal/core/atr.go`
+- **External integration**:
+  - Candles API: `internal/exchange/coindcx.go`
+  - Redis: `internal/repository/redis.go`
+
+### Responsibilities
+
+- Fetch N candles for each symbol (analysis timeframe).
+- Detect swing highs/lows.
+- Run subsequence (LIS/LDS) market structure classification.
+- Run **cascade detection** (multiple windows) to get a stable direction.
+- Publish to Redis with TTL so downstream services can consume.
+
+---
+
+## Service B: Liquidation / POI zones
+
+- **Entry point**: `cmd/service_b/main.go`
+- **Service**: `internal/services/liquidation/service.go`
+- **Core algorithms**:
+  - BOS detection: `internal/core/bos_detection.go`
+  - FVG analysis: `internal/core/fvg_analysis.go`
+  - POI zone building: `internal/core/poi_zones.go`
+  - Swings: `internal/core/swing_analysis.go`
+- **External integration**:
+  - Candles API: `internal/exchange/coindcx.go`
+  - Redis: `internal/repository/redis.go`
+
+### Responsibilities
+
+- Read direction data from Redis (Service A output).
+- Fetch candles for the same analysis timeframe.
+- Detect swings and structure events (BOS, optional FVG).
+- Build POI zones (support/resistance) with origin candle metadata.
+- Publish liquidation zones to Redis with TTL.
+
+---
+
+## Service C: Execution
+
+- **Entry point**: `cmd/service_c/main.go`
+- **Service**: `internal/services/execution/service.go`
+- **Core algorithms**:
+  - Pattern detection: `internal/core/pattern_detection.go`
+  - Candle / ATR utilities: `internal/core/candle.go`, `internal/core/atr.go`
+- **External integration**:
+  - Candles + ticker + order placement: `internal/exchange/coindcx.go`
+  - Redis: `internal/repository/redis.go`
+  - MongoDB: `internal/repository/mongodb.go` (optional)
+
+### Responsibilities
+
+- Read liquidation zones from Redis (Service B output).
+- Fetch execution-timeframe candles.
+- For each zone, try patterns (in configured order):
+  - Breakout candle
+  - Swing point
+  - Displacement entry
+- When a pattern matches:
+  - compute entry (market or limit based on config)
+  - compute SL/TP based on config + pattern
+  - place order (CoinDCX futures API)
+  - save execution payload to Redis
+  - optionally save trade record to MongoDB for the UI
+
+### Guardrails
+
+Service C includes practical guardrails for exchange constraints, such as:
+
+- **Limit order quantity cap** (CoinDCX rejects limit orders with quantity ≥ 9500).
+- **SL vs entry validation**:
+  - long/buy: SL must be **below** entry
+  - short/sell: SL must be **above** entry
+
+If a limit order would be rejected due to these constraints, the service can fall back to market entry (depending on current implementation/config).
+
+---
+
+## Configuration loading and merging
+
+- **Loader**: `internal/config/config.go`
+- Behavior:
+  - When you pass `--config configs/service_a.yaml`, the loader deep-merges:
+    - `configs/shared.yaml` + `configs/service_a.yaml`
+  - Same for `service_b.yaml` and `service_c.yaml`
+
+This mirrors the split-config approach used in the Python repo.
+
+---
+
+## Go “scripts” (CLI tools)
+
+All operational “scripts” live under `cmd/` and are intended to be runnable with `go run`.
+
+Common ones:
+
+- `cmd/validate_step1_direction`: validate Service A on a single symbol (verbose by default)
+- `cmd/validate_step2_liquidation`: validate Service B zone generation on a single symbol (verbose by default)
+- `cmd/validate_step3_execution`: safe Service C validator (does **not** place orders)
+- `cmd/monitor_services`: check Redis keys and system status
+- `cmd/parity_check`: compare Python vs Go Redis payloads
+- `cmd/market_precision`: (re)generate `static/markets_details.json`
+
+See `CONTRIBUTING.md` for full usage.
+
+---
+
+## UI (Next.js)
+
+- **Location**: `src/ui`
+- **API routes**: `src/ui/app/api/*`
+- **Data sources**:
+  - Redis (directions, liquidation zones, execution payloads)
+  - MongoDB (trade history, comments/status, analytics)
+
+The UI is designed to be run either locally (`npm run dev`) or via Docker.
+
+---
+
+## Docker
+
+This repo includes:
+
+- `Dockerfile.backend`: builds Go service binaries
+- `Dockerfile.frontend`: builds the Next.js UI
+- `nginx.conf`: optional proxy config
+
+If you run the stack via Compose (if present in your environment), ensure the UI container receives the same Redis/Mongo environment variables as your services and uses the same Redis key prefix.
+
