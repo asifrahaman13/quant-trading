@@ -386,6 +386,7 @@ func (r *RedisRepository) GetLiquidationFull(ctx context.Context, symbol string)
 type ExecutionData struct {
 	Symbol           string                 `json:"symbol"`
 	Direction        string                 `json:"direction"`
+	OrderType        string                 `json:"order_type,omitempty"`
 	EntryPrice       float64                `json:"entry_price"`
 	SLPrice          float64                `json:"sl_price"`
 	TPPrice          float64                `json:"tp_price"`

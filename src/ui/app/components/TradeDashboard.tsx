@@ -6,6 +6,7 @@ interface TradeRecord {
   _id: string;
   symbol: string;
   direction: string;
+  order_type?: string; // "market" | "limit"
   entry_price?: number;
   stop_loss_price?: number;
   take_profit_price?: number;
@@ -436,6 +437,9 @@ export default function TradeDashboard() {
                         <td className="px-4 py-4">
                           <div className="text-sm font-medium text-white">
                             {trade.entry_price ? formatCurrency(trade.entry_price) : 'N/A'}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            Order: {trade.order_type ? trade.order_type.toUpperCase() : 'N/A'}
                           </div>
                           <div className="text-xs text-slate-500">
                             SL: {(trade.stop_loss_price ?? trade.sl_price) != null ? formatCurrency(trade.stop_loss_price ?? trade.sl_price ?? 0) : 'N/A'}
