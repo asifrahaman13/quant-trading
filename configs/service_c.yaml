@@ -87,12 +87,12 @@ strategy:
     # If enabled, after a successful order Service C will set a Redis key for the symbol
     # and skip placing another order for that same symbol until the TTL expires.
     trade_cooldown_enabled: true
-    trade_cooldown_minutes: 90
+    trade_cooldown_minutes: 5
     # **Position sizing**
-    trade_amount_usdt: 10.0  # fixed USDT amount per trade
+    trade_amount_usdt: 15.0  # fixed USDT amount per trade
 
     # **Stop Loss Configuration**
-    sl_type: "behind_candle"
+    sl_type: "liquidity_zone"  # behind_candle or liquidity_zone
     sl_buffer_percent: 0.002
 
     # **Order Type Configuration**

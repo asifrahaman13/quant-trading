@@ -118,13 +118,15 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 	pair := api.ConvertSymbolToPair(symbol)
 	
 	// Convert interval to CoinDCX resolution format
-	// Resolution: '1' OR '5' OR '60' OR '1D' for 1min, 5min, 1hour, 1day respectively
+	// CoinDCX candlestick endpoint accepts `resolution` as minutes (e.g. 60, 120, 240)
+	// plus some string resolutions like 1D/1W.
 	resolutionMap := map[string]string{
 		"1m":  "1",
 		"5m":  "5",
 		"15m": "15",
 		"30m": "30",
 		"1h":  "60",
+		"2h":  "120",
 		"4h":  "240",
 		"1d":  "1D",
 		"1w":  "1W",
@@ -145,6 +147,7 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 		"15m": 15,
 		"30m": 30,
 		"1h":  60,
+		"2h":  120,
 		"4h":  240,
 		"1d":  1440,
 		"1w":  10080,

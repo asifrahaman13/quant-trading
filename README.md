@@ -7,8 +7,11 @@ A Go implementation of the Smart Money Concept (SMC) trading system for CoinDCX 
 This project is organized as services that communicate via Redis:
 
 - **Service A (Direction)**: analyzes market structure (swings + subsequences) to classify market direction (`bullish` / `bearish` / `ranged`)
-- **Service B (Liquidation / POI Zones)**: uses direction + structure (BOS/FVG) to publish Points of Interest (POI) zones
-- **Service C (Execution)**: monitors POI zones and executes trades when configured patterns form inside them
+- **Service B (Liquidation / POI Zones)**: publishes Points of Interest (POI) zones:
+  - **Trending markets**: Fibonacci retracement zones (configurable band, default 0.618–0.786) built from swing-to-swing moves
+  - **Ranged markets**: swing-based wick zones (support/resistance)
+  - Optional: FVG zones (config-driven)
+- **Service C (Execution)**: monitors POI zones and executes trades when configured patterns form inside them (swing point / breakout candle / displacement)
 - **Service D (Order Manager)**: periodically cancels stale **open** futures orders (safety/cleanup for limit orders)
 
 The UI reads the same Redis + MongoDB data to show directions, zones and executed trades.
@@ -182,6 +185,12 @@ Logs are written to `go-scalping/logs/` (created automatically):
 
 Validators also print verbose output by default (most have `--quiet` to reduce noise).
 
+### Notable Service C log markers
+
+- Breakout candle detected: `🟢 🔔 BREAKOUT CANDLE detected`
+- Breakout trade about to be placed (all checks passed): `🚀🚀🚀 BREAKOUT conditions satisfied`
+- Displacement troubleshooting: `Displacement breakout scan summary` (shows scanned candles + rejection counts)
+
 ## Validation & CLI tools (Go “scripts”)
 
 This repo ports the Python `scripts/` folder into Go CLI commands under `cmd/`.
@@ -220,8 +229,10 @@ For a full list and more details, see `CONTRIBUTING.md`.
 ### Service B: POI zones
 
 - Consume direction payload from Redis
-- Detect BOS (break of structure) events and optionally FVGs
-- Create POI zones (support/resistance) from structure events
+- Create POI zones (support/resistance):
+  - Trending: Fibonacci retracement band between `fib_retracement_low` and `fib_retracement_high`
+  - Ranged: swing-wick zones
+  - Optional: FVG zones (if enabled)
 - Publish zones to Redis (TTL-controlled)
 
 ### Service C: Execution patterns

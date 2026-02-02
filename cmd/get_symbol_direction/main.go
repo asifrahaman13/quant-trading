@@ -22,6 +22,7 @@ func main() {
 	timeframe := flag.String("timeframe", "", "Timeframe for analysis (default from config.redis.analysis_timeframe)")
 	useRedis := flag.Bool("use-redis", true, "Read direction from Redis first (Service A output)")
 	noRedis := flag.Bool("no-redis", false, "Do not use Redis; analyze from scratch")
+	printJSON := flag.Bool("json", true, "Print full direction payload as pretty JSON (when available)")
 	configPath := flag.String("config", "", "Path to service config YAML (merged with configs/shared.yaml if present)")
 	envPath := flag.String("env", "", "Path to .env file")
 	flag.Parse()
@@ -83,7 +84,8 @@ func main() {
 			defer redisRepo.Close()
 			dd, err := redisRepo.GetDirection(ctx, sym)
 			if err == nil && dd != nil {
-				fmt.Printf("✅ Direction from Redis: %s (ts=%s)\n", strings.ToUpper(dd.Direction), dd.Timestamp)
+				fmt.Println("✅ Direction from Redis")
+				printDirectionDetails(sym, dd, *printJSON)
 				exitForDirection(dd.Direction)
 			}
 		}
@@ -115,6 +117,9 @@ func main() {
 	}
 
 	finalDir := "ranged"
+	var chosen core.MarketStructureResult
+	var chosenWindow int
+	var chosenLookback int
 	for _, c := range cfg.Redis.DirectionDetectionCascade {
 		if len(c) < 2 {
 			continue
@@ -138,18 +143,49 @@ func main() {
 			continue
 		}
 		finalDir = ms.Direction
+		chosen = ms
+		chosenWindow = candlesRequired
+		chosenLookback = lookback
 		if finalDir == "bullish" || finalDir == "bearish" {
 			break
 		}
 	}
 
-	// Print minimal output (and some debug-friendly context)
-	meta, _ := json.Marshal(map[string]any{
-		"symbol":    sym,
-		"timeframe": cfg.Redis.AnalysisTimeframe,
-		"direction": finalDir,
-	})
-	fmt.Println(string(meta))
+	// Print detailed output for from-scratch analysis.
+	fmt.Println("🧠 Direction computed from scratch (not Redis)")
+	fmt.Printf("- symbol: %s\n", sym)
+	fmt.Printf("- timeframe: %s\n", cfg.Redis.AnalysisTimeframe)
+	fmt.Printf("- direction: %s\n", strings.ToUpper(finalDir))
+	if chosenWindow > 0 {
+		fmt.Printf("- cascade_window: %d candles (lookback=%d)\n", chosenWindow, chosenLookback)
+	}
+	fmt.Printf("- swings: highs=%d lows=%d\n", len(chosen.SwingHighs), len(chosen.SwingLows))
+	if len(chosen.SwingHighs) > 0 {
+		fmt.Println("  swing_highs:")
+		for _, sh := range chosen.SwingHighs {
+			fmt.Printf("    - idx=%d price=%v\n", sh.Index, sh.Price)
+		}
+	}
+	if len(chosen.SwingLows) > 0 {
+		fmt.Println("  swing_lows:")
+		for _, sl := range chosen.SwingLows {
+			fmt.Printf("    - idx=%d price=%v\n", sl.Index, sl.Price)
+		}
+	}
+	if chosen.Reason != "" {
+		fmt.Printf("- reason: %s\n", chosen.Reason)
+	}
+	if *printJSON {
+		payload, _ := json.MarshalIndent(map[string]any{
+			"symbol":        sym,
+			"timeframe":     cfg.Redis.AnalysisTimeframe,
+			"direction":     finalDir,
+			"candles_total": len(candles),
+			"swing_highs":   chosen.SwingHighs,
+			"swing_lows":    chosen.SwingLows,
+		}, "", "  ")
+		fmt.Println(string(payload))
+	}
 	exitForDirection(finalDir)
 }
 
@@ -163,6 +199,43 @@ func exitForDirection(direction string) {
 		os.Exit(2)
 	default:
 		os.Exit(3)
+	}
+}
+
+func printDirectionDetails(symbol string, dd *repository.DirectionData, printJSON bool) {
+	fmt.Printf("- symbol: %s\n", symbol)
+	fmt.Printf("- direction: %s\n", strings.ToUpper(dd.Direction))
+	if dd.Timeframe != "" {
+		fmt.Printf("- timeframe: %s\n", dd.Timeframe)
+	}
+	if dd.Timestamp != "" {
+		fmt.Printf("- timestamp: %s\n", dd.Timestamp)
+	}
+	if dd.CandlesAnalyzed > 0 {
+		fmt.Printf("- candles_analyzed: %d\n", dd.CandlesAnalyzed)
+	}
+	fmt.Printf("- filtered_highs: %d\n", len(dd.FilteredHighs))
+	for _, h := range dd.FilteredHighs {
+		fmt.Printf("  - idx=%d price=%v\n", h.Index, h.Price)
+	}
+	fmt.Printf("- filtered_lows: %d\n", len(dd.FilteredLows))
+	for _, l := range dd.FilteredLows {
+		fmt.Printf("  - idx=%d price=%v\n", l.Index, l.Price)
+	}
+	if dd.LastCandle != nil {
+		fmt.Println("- last_candle:")
+		fmt.Printf("  - timestamp: %s\n", dd.LastCandle.Timestamp)
+		fmt.Printf("  - open: %v\n", dd.LastCandle.Open)
+		fmt.Printf("  - high: %v\n", dd.LastCandle.High)
+		fmt.Printf("  - low: %v\n", dd.LastCandle.Low)
+		fmt.Printf("  - close: %v\n", dd.LastCandle.Close)
+		fmt.Printf("  - volume: %v\n", dd.LastCandle.Volume)
+	}
+
+	if printJSON {
+		raw, _ := json.MarshalIndent(dd, "", "  ")
+		fmt.Println("— raw payload —")
+		fmt.Println(string(raw))
 	}
 }
 

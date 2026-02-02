@@ -13,7 +13,8 @@ A microservices-based trading system implementing Smart Money Concept analysis f
    - [Swing Filtering by Market Direction](#swing-filtering-by-market-direction)
 3. [Service B: Liquidation Zone Identification](#service-b-liquidation-zone-identification)
    - [POI Zone Creation Algorithm](#poi-zone-creation-algorithm)
-   - [Break of Structure (BOS) Detection](#break-of-structure-bos-detection)
+   - [Fibonacci Retracement POIs (Trending Markets)](#fibonacci-retracement-pois-trending-markets)
+   - [Break of Structure (BOS) Detection (Legacy / Reference)](#break-of-structure-bos-detection-legacy--reference)
    - [Fair Value Gap (FVG) Detection](#fair-value-gap-fvg-detection)
 4. [Service C: Trade Execution](#service-c-trade-execution)
    - [Reversal Pattern Detection](#reversal-pattern-detection)
@@ -27,7 +28,7 @@ A microservices-based trading system implementing Smart Money Concept analysis f
 
 ## Architecture Overview
 
-The system consists of three independent microservices communicating via Redis:
+The system consists of Go services communicating via Redis (with optional MongoDB persistence for trade history used by the UI):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
@@ -40,12 +41,12 @@ The system consists of three independent microservices communicating via Redis:
          ▼                              ▼                              ▼
 ┌─────────────────────┐     ┌─────────────────────┐     ┌─────────────────────┐
 │   SERVICE A         │     │   SERVICE B         │     │   SERVICE C         │
-│   Direction         │────▶│   Liquidation       │────▶│   Execution         │
+│   Direction         │────▶│   Liquidation / POI  │────▶│   Execution         │
 │                     │     │                     │     │                     │
 │ • Configurable      │     │ • Configurable      │     │ • Configurable      │
 │   timeframe candles │     │   timeframe candles │     │   execution         │
 │ • N candle window   │     │ • POI zones         │     │   timeframe candles │
-│ • Swing Subsequence │     │ • FVG detection     │     │ • Pattern detection │
+│ • Swing Subsequence │     │ • Fib POIs / FVG     │     │ • Pattern detection │
 │ • Configurable      │     │ • Configurable      │     │ • Order execution   │
 │   interval          │     │   interval          │     │ • Configurable      │
 │                     │     │                     │     │   interval          │
@@ -69,8 +70,15 @@ The system consists of three independent microservices communicating via Redis:
 | Service | Timeframe | Interval | Input | Output |
 |---------|-----------|----------|-------|--------|
 | **A: Direction** | Configurable (default: 4h) | Configurable (default: 10 min) | Raw candles | Direction + Filtered swings |
-| **B: Liquidation** | Configurable (default: 4h) | Configurable (default: 10 min) | Direction data | POI zones + FVG zones |
+| **B: Liquidation** | Configurable (default: 4h) | Configurable (default: 10 min) | Direction data | POI zones (Fib in trending, wick zones in ranged) + optional FVG zones |
 | **C: Execution** | Configurable (default: 15m) | Configurable (default: 3 min) | POI zones | Trade orders |
+
+### Service D: Order Manager (safety)
+
+Service D periodically fetches **open** futures orders from CoinDCX and cancels any that are still open beyond a configured age. See:
+
+- `cmd/service_d/main.go`
+- `internal/services/order_manager/service.go`
 
 ---
 
@@ -653,6 +661,8 @@ POI zones are price ranges derived from swing candles where institutional orders
 
 The zone boundaries differ based on market direction:
 
+> Note: In the current Go Service B implementation, **ranged** markets use these swing-derived wick zones. **Trending** markets use the Fibonacci retracement POI bands documented below.
+
 ```
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │                    BULLISH / BEARISH MARKETS                                   │
@@ -826,9 +836,35 @@ func CreatePOIZonesFromSwings(
 
 ---
 
-### Break of Structure (BOS) Detection
+### Fibonacci Retracement POIs (Trending Markets)
+
+**Current Go implementation (Service B)**:
+
+- **Bullish market**:
+  - For each **swing low**, find the **next swing high** (by index / time).
+  - Define the move range: \(range = high - low\)
+  - Mark a **support POI band** between configurable fib levels:
+    - `zoneLow  = high - range * fib_retracement_high`
+    - `zoneHigh = high - range * fib_retracement_low`
+- **Bearish market**:
+  - For each **swing high**, find the **next swing low** (by index / time).
+  - Define the move range: \(range = high - low\)
+  - Mark a **resistance POI band** between configurable fib levels:
+    - `zoneLow  = low + range * fib_retracement_low`
+    - `zoneHigh = low + range * fib_retracement_high`
+
+**Config keys** (in `configs/service_b.yaml` under `strategy.smart_money_liquidation`):
+
+- `fib_retracement_low` (default `0.618`)
+- `fib_retracement_high` (default `0.786`)
+
+---
+
+### Break of Structure (BOS) Detection (Legacy / Reference)
 
 A Break of Structure occurs when price closes beyond a swing level, indicating a shift in market momentum.
+
+**Note**: BOS-based POIs are kept in the codebase for reference/experimentation, but Service B’s trending-market POI generation was updated to prefer **Fibonacci retracement POIs**.
 
 #### Algorithm
 
@@ -1535,7 +1571,16 @@ Only enabled patterns are tried; if one returns a valid signal, the rest are ski
 
 ### Displacement Entry (Momentum Zone Rejection Pattern)
 
-A momentum-based entry that identifies **displacement candles** (strong momentum candles with minimal wicks) and enters when a subsequent signal candle **wicks into the unvisited zone** but **closes with rejection**.
+**Current Go implementation (updated)**:
+
+A momentum-based entry that:
+
+- finds a **breakout/displacement candle** in older **closed** candles (strong body + small wicks),
+- defines an **execution zone candle** as the candle immediately **before** that breakout candle,
+- uses the **forming candle (-1)** as the signal candle,
+- triggers only if the signal candle shows a wick-based rejection while interacting with the execution zone.
+
+This implementation is zone-aware (it is evaluated per liquidation zone), and can optionally enforce that both the breakout and signal candles touch the liquidation zone by **body overlap**.
 
 #### What is a Displacement Candle?
 
@@ -1550,13 +1595,15 @@ A displacement candle shows **strong commitment** in a direction:
 |----------|------|-------------|
 | **-1** (forming) | **Signal Candle** | Current forming candle. Its wick is checked in real-time for zone entry. |
 | **-2** (last closed) | **SKIPPED** | Too close to signal candle. Cannot be a displacement candle. |
-| **-3 to -21** | **Displacement Search** | Lookback range where displacement candles are searched (configurable via `displacement_lookback_candles`). |
+| **older closed candles** | **Breakout/Displacement Search** | Search window is capped by `displacement_lookback_candles` and the candles available (`candles_required`). |
 
 **Why skip -2?**
 - The signal candle needs at least one candle of "space" from the displacement candle
 - If -2 were the displacement, the signal candle would be immediately after it with no time for price to move away and return
 
 #### Algorithm Steps
+
+> Note: The diagrams below describe an earlier “unvisited zone” interpretation. The current Go implementation uses an **execution-zone candle** (candle before breakout) plus wick/close checks (see the “Current Go implementation” note above).
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────┐
@@ -1683,12 +1730,12 @@ Price ↑
           Position:     -3          -2              -1 (forming)
 ```
 
-#### Stop Loss and Take Profit
+#### Stop Loss and Take Profit (current behavior)
 
 | Direction | Stop Loss Placement | Take Profit |
 |-----------|---------------------|-------------|
-| SHORT | Top of displacement candle body | Adaptive TP based on SL distance |
-| LONG | Bottom of displacement candle body | Adaptive TP based on SL distance |
+| SHORT | Beyond the **execution-zone candle high** (+ SL buffer in Service C) | Adaptive TP based on SL distance |
+| LONG | Beyond the **execution-zone candle low** (+ SL buffer in Service C) | Adaptive TP based on SL distance |
 
 #### Configuration
 
@@ -1696,12 +1743,15 @@ Price ↑
 |-----------|---------|-------------|
 | `displacement_entry_enabled` | `true` | Enable/disable displacement entry |
 | `displacement_lookback_candles` | `20` | Number of candles to scan for displacement candles |
+| `displacement_min_candles_away` | `0` | Require breakout candle to be at least N candles behind the forming signal candle (0 disables) |
 | `displacement_max_wick_pct` | `0.20` | Max wick size as % of candle range for displacement candle |
 | `displacement_atr_period` | `14` | ATR period for body size validation |
 | `displacement_atr_multiplier` | `2.0` | Displacement body must be >= ATR × this value |
-| `displacement_rejection_pct` | `0.50` | Signal must close respecting this % of displacement body |
+| `displacement_rejection_enabled` | `false` | Enable/disable execution-zone invalidation check |
+| `displacement_rejection_pct` | `0.50` | Invalidate if candles after breakout already retraced into the execution-zone candle body beyond this pct |
 | `displacement_signal_min_wick_pct` | `0.30` | Signal candle min wick size as % of its range |
-| `displacement_zone_penetration_pct` | `0.50` | Wick must penetrate at least this % into the zone |
+| `displacement_zone_penetration_pct` | `0.50` | Signal wick must penetrate at least this % into the **execution-zone candle range** |
+| `displacement_require_liquidation_zone_touch` | `false` | If true, both breakout and signal candle **bodies** must overlap the liquidation zone \([poiLow, poiHigh]\) |
 
 ---
 
@@ -2137,12 +2187,15 @@ strategy:
     
     # Displacement Entry Parameters
     displacement_lookback_candles: 20   # Candles to scan for displacement candles
+    displacement_min_candles_away: 0    # Require breakout candle to be at least N candles behind the signal candle (0 disables)
     displacement_max_wick_pct: 0.20     # Max wick size as % of range for displacement candle
     displacement_atr_period: 14         # ATR period for body size validation
     displacement_atr_multiplier: 2.0    # Body must be >= ATR × this value
-    displacement_rejection_pct: 0.50    # Signal must close respecting this % of body
+    displacement_rejection_enabled: false # Enable/disable execution-zone invalidation check
+    displacement_rejection_pct: 0.50      # Invalidate if candles after breakout retraced into exec-zone body beyond this pct
     displacement_signal_min_wick_pct: 0.30  # Signal candle min wick size as % of its range
-    displacement_zone_penetration_pct: 0.50  # Wick must penetrate this % into the zone
+    displacement_zone_penetration_pct: 0.50  # Signal wick must penetrate this % into the execution-zone candle range
+    displacement_require_liquidation_zone_touch: false # If true, breakout+signal candle bodies must overlap the liquidation zone
     
     # Swing Point Parameters
     pattern_detection_lookback: 3     # Candles to scan for patterns (configurable)

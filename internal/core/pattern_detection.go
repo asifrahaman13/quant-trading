@@ -754,24 +754,20 @@ func DetectDisplacementEntry(
 		// Optional: require BOTH breakout/displacement candle and signal candle to
 		// touch (overlap) the liquidation zone bounds.
 		if cfg.DisplacementRequireLiquidationZoneTouch && poiHigh > poiLow {
-			breakoutBodyHigh := math.Max(c.breakout.Open, c.breakout.Close)
-			breakoutBodyLow := math.Min(c.breakout.Open, c.breakout.Close)
-			signalBodyHigh := math.Max(signalOpen, signalClose)
-			signalBodyLow := math.Min(signalOpen, signalClose)
-
-			// Definition: "touch" based on BODY overlap (open/close range), not full wick range.
-			breakoutTouches := breakoutBodyHigh >= poiLow && breakoutBodyLow <= poiHigh
-			signalTouches := signalBodyHigh >= poiLow && signalBodyLow <= poiHigh
+			// Definition: "touch" based on RANGE overlap (high/low), i.e. any intersection
+			// with the liquidation zone bounds [poiLow, poiHigh].
+			breakoutTouches := c.breakout.High >= poiLow && c.breakout.Low <= poiHigh
+			signalTouches := signalHigh >= poiLow && signalLow <= poiHigh
 			if !breakoutTouches || !signalTouches {
 				debug(cfg, "Displacement rejected: breakout/signal not in liquidation zone", map[string]any{
 					"poi_low":         poiLow,
 					"poi_high":        poiHigh,
 					"breakout_ts":     c.breakout.Timestamp.Format(time.RFC3339),
-					"breakout_body_high": breakoutBodyHigh,
-					"breakout_body_low":  breakoutBodyLow,
+					"breakout_high":   c.breakout.High,
+					"breakout_low":    c.breakout.Low,
 					"signal_ts":       signalCandle.Timestamp.Format(time.RFC3339),
-					"signal_body_high": signalBodyHigh,
-					"signal_body_low":  signalBodyLow,
+					"signal_high":     signalHigh,
+					"signal_low":      signalLow,
 					"breakout_touches": breakoutTouches,
 					"signal_touches":   signalTouches,
 				})

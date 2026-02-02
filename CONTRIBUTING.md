@@ -41,6 +41,7 @@ REDIS_PASSWORD=...
 ```
 
 Most commands accept:
+
 - `--env /path/to/.env` (optional; default loader also tries common locations)
 - `--config /path/to/config.yaml`
 
@@ -222,4 +223,3 @@ redis-cli KEYS "smc:direction:*"
 redis-cli KEYS "smc:liquidation:*"
 redis-cli KEYS "smc:execution:*"
 ```
-

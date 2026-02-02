@@ -81,7 +81,7 @@ Service D: Order Manager
 - **Entry point**: `cmd/service_b/main.go`
 - **Service**: `internal/services/liquidation/service.go`
 - **Core algorithms**:
-  - BOS detection: `internal/core/bos_detection.go`
+  - Fibonacci retracement POIs (trending): `internal/services/liquidation/service.go`
   - FVG analysis: `internal/core/fvg_analysis.go`
   - POI zone building: `internal/core/poi_zones.go`
   - Swings: `internal/core/swing_analysis.go`
@@ -93,8 +93,10 @@ Service D: Order Manager
 
 - Read direction data from Redis (Service A output).
 - Fetch candles for the same analysis timeframe.
-- Detect swings and structure events (BOS, optional FVG).
-- Build POI zones (support/resistance) with origin candle metadata.
+- Build POI zones (support/resistance) with origin candle metadata:
+  - **Ranged**: swing-based wick zones via `internal/core/poi_zones.go`
+  - **Trending**: Fibonacci retracement band between `fib_retracement_low` and `fib_retracement_high` using swing-to-swing moves
+  - Optional: FVG zones (config-driven)
 - Publish liquidation zones to Redis with TTL.
 
 ---
@@ -125,6 +127,15 @@ Service D: Order Manager
   - place order (CoinDCX futures API)
   - save execution payload to Redis
   - optionally save trade record to MongoDB for the UI
+
+#### Displacement entry (recent updates)
+
+The displacement pattern implementation supports additional filters (all config-driven), including:
+
+- **Minimum age** of the breakout candle: `displacement_min_candles_away`
+- **Minimum penetration** of the signal candle wick into the execution-zone candle: `displacement_zone_penetration_pct`
+- **Optional invalidation** if the execution-zone candle body is already retraced after breakout: `displacement_rejection_enabled` + `displacement_rejection_pct`
+- **Optional liquidation-zone enforcement** requiring BOTH breakout and signal candle **bodies** to overlap the liquidation zone: `displacement_require_liquidation_zone_touch`
 
 ### Guardrails
 
@@ -190,6 +201,17 @@ See `CONTRIBUTING.md` for full usage.
 - **Data sources**:
   - Redis (directions, liquidation zones, execution payloads)
   - MongoDB (trade history, comments/status, analytics)
+
+### Pages
+
+- `/analytics`: performance/balance
+- `/directions`: market bias per symbol (Service A output)
+- `/liquidation`: liquidation/POI zones per symbol (Service B output)
+- `/trades`: trade history (MongoDB, plus derived fields for UI)
+
+### Redis key prefix
+
+UI and Go services must share the same Redis key prefix (see `configs/shared.yaml` → `redis.key_prefix`). If they differ, UI pages will appear empty.
 
 The UI is designed to be run either locally (`npm run dev`) or via Docker.
 
