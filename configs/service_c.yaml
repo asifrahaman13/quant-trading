@@ -63,10 +63,10 @@ strategy:
     # - Zone is NOT invalidated by later touches (no "unvisited zone" logic)
     displacement_entry_enabled: true
     displacement_lookback_candles: 70  # how far back to search for breakout/displacement candles
-    displacement_min_candles_away: 15   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
+    displacement_min_candles_away: 7   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
     displacement_max_wick_pct: 0.50
     displacement_atr_period: 14
-    displacement_atr_multiplier: 1.3
+    displacement_atr_multiplier: 2.5
     # If enabled, invalidate a displacement setup if subsequent candles have already
     # retraced into the execution-zone candle body beyond the threshold below.
     displacement_rejection_enabled: false
