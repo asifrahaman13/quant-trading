@@ -5,7 +5,8 @@ const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379');
 const REDIS_PASSWORD = process.env.REDIS_PASSWORD || undefined;
 const REDIS_DB = parseInt(process.env.REDIS_DB || '0');
-const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || 'smc';
+// Must match backend `redis.key_prefix` (configs/shared.yaml defaults to "smc_go").
+const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || 'smc_go';
 const DIRECTION_TTL = parseInt(process.env.DIRECTION_TTL || '30000'); // Default 30000 seconds
 
 interface DirectionData {

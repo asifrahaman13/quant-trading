@@ -14,16 +14,22 @@ export default function Navigation() {
       description: 'Performance & Balance'
     },
     {
-      name: 'Trades',
-      href: '/trades',
-      icon: '📋',
-      description: 'Trade History'
-    },
-    {
       name: 'Directions',
       href: '/directions',
       icon: '🧭',
       description: 'Market Bias'
+    },
+    {
+      name: 'Liquidation',
+      href: '/liquidation',
+      icon: '🧊',
+      description: 'POI Zones'
+    },
+    {
+      name: 'Trades',
+      href: '/trades',
+      icon: '📋',
+      description: 'Trade History'
     }
   ];
 
@@ -54,7 +60,7 @@ export default function Navigation() {
                 <Link
                   key={item.name}
                   href={item.href}
-                  className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+                  className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer ${
                     isActive
                       ? 'bg-gradient-to-r from-blue-600/20 to-purple-600/20 text-blue-400 border border-blue-500/30 shadow-lg shadow-blue-500/10'
                       : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'

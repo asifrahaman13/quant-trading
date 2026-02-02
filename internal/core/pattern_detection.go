@@ -56,6 +56,9 @@ type PatternConfig struct {
 	// Displacement Entry
 	DisplacementEntryEnabled      bool
 	DisplacementLookbackCandles   int
+	// Require the breakout/displacement candle to be at least N candles behind the
+	// signal (forming) candle. 0 disables the filter.
+	DisplacementMinCandlesAway    int
 	DisplacementMaxWickPct        float64
 	DisplacementATRPeriod         int
 	DisplacementATRMultiplier     float64
@@ -93,6 +96,7 @@ func DefaultPatternConfig() PatternConfig {
 
 		DisplacementEntryEnabled:       false,
 		DisplacementLookbackCandles:    20,
+		DisplacementMinCandlesAway:     0,
 		DisplacementMaxWickPct:         0.20,
 		DisplacementATRPeriod:          14,
 		DisplacementATRMultiplier:      2.0,
@@ -755,6 +759,56 @@ func DetectDisplacementEntry(
 			continue
 		}
 
+		// Optional: require the signal candle to penetrate into the execution-zone candle
+		// by at least N% of that candle's range (legacy setting).
+		//
+		// Interpretation:
+		// - Bullish: signal wick must push DOWN into zone by pct (lower prices)
+		// - Bearish: signal wick must push UP into zone by pct (higher prices)
+		penPct := cfg.DisplacementZonePenetrationPct
+		if penPct > 0 {
+			// Clamp to [0,1] to avoid accidental misconfig (e.g. 10 instead of 0.10).
+			if penPct > 1 {
+				penPct = 1
+			}
+			zoneRange := zoneTop - zoneBottom
+			if zoneRange > 0 {
+				need := zoneRange * penPct
+				if direction == "bullish" {
+					requiredLow := zoneTop - need
+					if signalLow > requiredLow {
+						debug(cfg, "Displacement rejected: insufficient zone penetration (bullish)", map[string]any{
+							"signal_ts":      signalCandle.Timestamp.Format(time.RFC3339),
+							"signal_low":     signalLow,
+							"zone_low":       zoneBottom,
+							"zone_high":      zoneTop,
+							"penetration_pct": cfg.DisplacementZonePenetrationPct,
+							"required_low":   requiredLow,
+							"breakout_ts":    c.breakout.Timestamp.Format(time.RFC3339),
+							"exec_zone_ts":   c.zoneCandle.Timestamp.Format(time.RFC3339),
+						})
+						continue
+					}
+				}
+				if direction == "bearish" {
+					requiredHigh := zoneBottom + need
+					if signalHigh < requiredHigh {
+						debug(cfg, "Displacement rejected: insufficient zone penetration (bearish)", map[string]any{
+							"signal_ts":       signalCandle.Timestamp.Format(time.RFC3339),
+							"signal_high":     signalHigh,
+							"zone_low":        zoneBottom,
+							"zone_high":       zoneTop,
+							"penetration_pct": cfg.DisplacementZonePenetrationPct,
+							"required_high":   requiredHigh,
+							"breakout_ts":     c.breakout.Timestamp.Format(time.RFC3339),
+							"exec_zone_ts":    c.zoneCandle.Timestamp.Format(time.RFC3339),
+						})
+						continue
+					}
+				}
+			}
+		}
+
 		if direction == "bearish" && c.isBearish {
 			// 1) Strong upper wick (same config as before)
 			if signalUpperWick < minWickRequired {
@@ -897,6 +951,21 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 		}
 		if direction == "bullish" && !isBullish {
 			continue
+		}
+
+		// Optional: require breakout/displacement candle to be at least N candles away
+		// from the signal (forming) candle so we don't trade "too close" breakouts.
+		if cfg.DisplacementMinCandlesAway > 0 {
+			away := (len(candles) - 1) - i // distance from forming candle index
+			if away < cfg.DisplacementMinCandlesAway {
+				debug(cfg, "Displacement rejected: breakout too close to signal", map[string]any{
+					"breakout_idx": i,
+					"breakout_ts":  candle.Timestamp.Format(time.RFC3339),
+					"away":         away,
+					"min_away":     cfg.DisplacementMinCandlesAway,
+				})
+				continue
+			}
 		}
 
 		// Check body size

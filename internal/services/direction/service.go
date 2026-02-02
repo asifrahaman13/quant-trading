@@ -323,7 +323,7 @@ func (s *Service) publishDirection(ctx context.Context, symbol string, result Ca
 
 	// Build candle data for last candle
 	var lastCandle *repository.CandleData
-	if result.Candles != nil && len(result.Candles) > 0 {
+	if len(result.Candles) > 0 {
 		last := result.Candles.Last()
 		if last != nil {
 			lastCandle = &repository.CandleData{
@@ -452,10 +452,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) map[string][]string {
 func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, results map[string][]string) {
 	s.logger.Info().Msg("")
 	s.logger.Info().Msg("======================================================================")
-	s.logger.Info().
-		Int64("cycle_id", cycleID).
-		Str("duration", cycleTime.String()).
-		Msg("📊 CYCLE SUMMARY")
+
 	s.logger.Info().Msg("======================================================================")
 
 	total := 0
@@ -494,6 +491,11 @@ func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, resu
 			}
 		}
 	}
+
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Str("duration", cycleTime.String()).
+		Msg("📊 CYCLE SUMMARY")
 
 	s.logger.Info().Msg("======================================================================")
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,8 @@ type LiquidationConfig struct {
 	RangedMaxResistanceZones  int
 	RangedMaxSupportZones     int
 	ZoneTolerance             float64
+	FibRetracementLow         float64
+	FibRetracementHigh        float64
 	ManipulationFilterEnabled bool
 	ManipulationWickThreshold float64
 	ManipulationATRMultiplier float64
@@ -114,9 +117,19 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		RangedMaxResistanceZones:  cfg.Redis.RangedMaxResistanceZones,
 		RangedMaxSupportZones:     cfg.Redis.RangedMaxSupportZones,
 		ZoneTolerance:             cfg.Strategy.SmartMoneyLiquidation.ZoneTolerance,
+		FibRetracementLow:         cfg.Strategy.SmartMoneyLiquidation.FibRetracementLow,
+		FibRetracementHigh:        cfg.Strategy.SmartMoneyLiquidation.FibRetracementHigh,
 		ManipulationFilterEnabled: cfg.Redis.ManipulationFilterEnabled,
 		ManipulationWickThreshold: cfg.Redis.ManipulationWickThreshold,
 		ManipulationATRMultiplier: cfg.Redis.ManipulationATRMultiplier,
+	}
+
+	// Sanity: fib levels must be within (0,1) and low < high; otherwise fall back to defaults.
+	if liqCfg.FibRetracementLow <= 0 || liqCfg.FibRetracementLow >= 1 ||
+		liqCfg.FibRetracementHigh <= 0 || liqCfg.FibRetracementHigh >= 1 ||
+		liqCfg.FibRetracementLow >= liqCfg.FibRetracementHigh {
+		liqCfg.FibRetracementLow = 0.618
+		liqCfg.FibRetracementHigh = 0.786
 	}
 
 	fvgStatus := "❌ disabled"
@@ -237,22 +250,16 @@ func (s *Service) findLiquidationZones(
 			})
 		}
 	} else {
-		// For trending markets, use BOS-based zones
-		var bosZones []core.BOSZone
-		if direction == "bullish" {
-			bosZones = core.FindBullishBOSZones(candles, swingHighs)
-		} else {
-			bosZones = core.FindBearishBOSZones(candles, swingLows)
-		}
-
-		for _, bz := range bosZones {
-			rawZones = append(rawZones, rawPOIZone{
-				zoneLow:   bz.POICandle.Low,
-				zoneHigh:  bz.POICandle.High,
-				zoneType:  bz.ZoneType,
-				poiCandle: bz.POICandle,
-			})
-		}
+		// For trending markets, use Fibonacci retracement zones (0.618 - 0.786)
+		// based on swing low->next swing high (bullish) or swing high->next swing low (bearish).
+		rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
+			candles,
+			swingHighs,
+			swingLows,
+			direction,
+			s.config.FibRetracementLow,
+			s.config.FibRetracementHigh,
+		)...)
 
 		// Add FVG zones if enabled
 		if s.config.FVGZonesEnabled {
@@ -292,6 +299,111 @@ type rawPOIZone struct {
 	zoneHigh  float64
 	zoneType  string
 	poiCandle *core.Candle
+}
+
+// buildFibonacciRetracementPOIZones builds fib retracement POI zones:
+// - Bullish: for each swing low, take next swing high => retracement zone [0.618, 0.786] of the move.
+// - Bearish: for each swing high, take next swing low => retracement zone [0.618, 0.786] of the move.
+//
+// Zone boundaries:
+// - Bullish (support): [high - range*0.786, high - range*0.618]
+// - Bearish (resistance): [low + range*0.618, low + range*0.786]
+func buildFibonacciRetracementPOIZones(
+	candles core.CandleSlice,
+	swingHighs []core.SwingPoint,
+	swingLows []core.SwingPoint,
+	direction string,
+	fibLow float64,
+	fibHigh float64,
+) []rawPOIZone {
+	if direction != "bullish" && direction != "bearish" {
+		return nil
+	}
+
+	// Ensure swings are processed chronologically.
+	highs := make([]core.SwingPoint, len(swingHighs))
+	copy(highs, swingHighs)
+	lows := make([]core.SwingPoint, len(swingLows))
+	copy(lows, swingLows)
+
+	sort.Slice(highs, func(i, j int) bool { return highs[i].Index < highs[j].Index })
+	sort.Slice(lows, func(i, j int) bool { return lows[i].Index < lows[j].Index })
+
+	var zones []rawPOIZone
+
+	if direction == "bullish" {
+		hi := 0
+		for _, lo := range lows {
+			for hi < len(highs) && highs[hi].Index <= lo.Index {
+				hi++
+			}
+			if hi >= len(highs) {
+				break
+			}
+			h := highs[hi]
+
+			// Range: swing low -> next swing high
+			if h.Price <= lo.Price {
+				continue
+			}
+			rng := h.Price - lo.Price
+			zoneHigh := h.Price - (rng * fibLow)
+			zoneLow := h.Price - (rng * fibHigh)
+			if zoneHigh <= zoneLow {
+				continue
+			}
+
+			var poi *core.Candle
+			if h.Index >= 0 && h.Index < len(candles) {
+				poi = &candles[h.Index]
+			}
+
+			zones = append(zones, rawPOIZone{
+				zoneLow:   zoneLow,
+				zoneHigh:  zoneHigh,
+				zoneType:  "support",
+				poiCandle: poi,
+			})
+		}
+		return zones
+	}
+
+	// Bearish
+	li := 0
+	for _, h := range highs {
+		for li < len(lows) && lows[li].Index <= h.Index {
+			li++
+		}
+		if li >= len(lows) {
+			break
+		}
+		lo := lows[li]
+
+		// Range: swing high -> next swing low
+		if h.Price <= lo.Price {
+			continue
+		}
+		rng := h.Price - lo.Price
+		zoneLow := lo.Price + (rng * fibLow)
+		zoneHigh := lo.Price + (rng * fibHigh)
+		if zoneHigh <= zoneLow {
+			continue
+		}
+
+		var poi *core.Candle
+		if lo.Index >= 0 && lo.Index < len(candles) {
+			poi = &candles[lo.Index]
+		}
+
+		zones = append(zones, rawPOIZone{
+			zoneLow:   zoneLow,
+			zoneHigh:  zoneHigh,
+			zoneType:  "resistance",
+			poiCandle: poi,
+		})
+	}
+
+	return zones
 }
 
 // buildLiquidationZone builds a LiquidationZone from raw POI zone data.

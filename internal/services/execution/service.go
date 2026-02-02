@@ -166,6 +166,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 
 		DisplacementEntryEnabled:       smc.DisplacementEntryEnabled,
 		DisplacementLookbackCandles:    smc.DisplacementLookbackCandles,
+		DisplacementMinCandlesAway:     smc.DisplacementMinCandlesAway,
 		DisplacementMaxWickPct:         smc.DisplacementMaxWickPct,
 		DisplacementATRPeriod:          smc.DisplacementATRPeriod,
 		DisplacementATRMultiplier:      smc.DisplacementATRMultiplier,

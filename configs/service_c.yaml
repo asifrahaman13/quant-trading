@@ -63,6 +63,7 @@ strategy:
     # - Zone is NOT invalidated by later touches (no "unvisited zone" logic)
     displacement_entry_enabled: true
     displacement_lookback_candles: 50  # how far back to search for breakout/displacement candles
+    displacement_min_candles_away: 5   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
     displacement_max_wick_pct: 0.50
     displacement_atr_period: 14
     displacement_atr_multiplier: 1.5
@@ -71,7 +72,7 @@ strategy:
     displacement_rejection_enabled: true
     displacement_rejection_pct: 0.50
     displacement_signal_min_wick_pct: 0.35  # min wick % of signal range (forming candle)
-    displacement_zone_penetration_pct: 0.10  # legacy (currently NOT used)
+    displacement_zone_penetration_pct: 0.50  # legacy (currently NOT used)
 
     # **Execution timeframe**
     execution_timeframe: "15m"
@@ -84,14 +85,14 @@ strategy:
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 90
     # **Position sizing**
-    trade_amount_usdt: 75.0  # fixed USDT amount per trade
+    trade_amount_usdt: 10.0  # fixed USDT amount per trade
 
     # **Stop Loss Configuration**
     sl_type: "behind_candle"
     sl_buffer_percent: 0.002
 
     # **Order Type Configuration**
-    order_type: "limit" # market or limit
+    order_type: "market" # market or limit
     # **Limit Order Entry Price Settings**
     limit_entry_displacement_pct: 0.60
     limit_entry_swing_point_pct: 0.50

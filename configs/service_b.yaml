@@ -13,6 +13,8 @@ redis:
 strategy:
   smart_money_liquidation:
     zone_tolerance: 0.0
+    fib_retracement_low: 0.618
+    fib_retracement_high: 0.786
 
   # Service B uses these FVG settings from smart_money_execution (kept for parity)
   smart_money_execution:

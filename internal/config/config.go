@@ -111,7 +111,9 @@ type OrderManagerConfig struct {
 
 // SmartMoneyLiquidationConfig holds liquidation zone settings.
 type SmartMoneyLiquidationConfig struct {
-	ZoneTolerance float64 `yaml:"zone_tolerance"`
+	ZoneTolerance       float64 `yaml:"zone_tolerance"`
+	FibRetracementLow   float64 `yaml:"fib_retracement_low"`
+	FibRetracementHigh  float64 `yaml:"fib_retracement_high"`
 }
 
 // SmartMoneyExecutionConfig holds execution settings.
@@ -144,6 +146,7 @@ type SmartMoneyExecutionConfig struct {
 	BreakoutBodyInvalidationPct       float64 `yaml:"breakout_body_invalidation_pct"`
 	DisplacementEntryEnabled          bool    `yaml:"displacement_entry_enabled"`
 	DisplacementLookbackCandles       int     `yaml:"displacement_lookback_candles"`
+	DisplacementMinCandlesAway        int     `yaml:"displacement_min_candles_away"`
 	DisplacementMaxWickPct            float64 `yaml:"displacement_max_wick_pct"`
 	DisplacementATRPeriod             int     `yaml:"displacement_atr_period"`
 	DisplacementATRMultiplier         float64 `yaml:"displacement_atr_multiplier"`
@@ -365,6 +368,14 @@ func (c *Config) setDefaults() {
 	}
 	if c.Strategy.SmartMoneyExecution.BreakoutBodyInvalidationPct == 0 {
 		c.Strategy.SmartMoneyExecution.BreakoutBodyInvalidationPct = 0.50
+	}
+
+	// Strategy defaults (liquidation)
+	if c.Strategy.SmartMoneyLiquidation.FibRetracementLow == 0 {
+		c.Strategy.SmartMoneyLiquidation.FibRetracementLow = 0.618
+	}
+	if c.Strategy.SmartMoneyLiquidation.FibRetracementHigh == 0 {
+		c.Strategy.SmartMoneyLiquidation.FibRetracementHigh = 0.786
 	}
 }
 
