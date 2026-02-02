@@ -66,6 +66,11 @@ type PatternConfig struct {
 	DisplacementRejectionPct      float64
 	DisplacementSignalMinWickPct  float64
 	DisplacementZonePenetrationPct float64
+	// If enabled, require BOTH:
+	// - breakout/displacement candle, and
+	// - signal (forming) candle
+	// to touch (overlap) the current liquidation zone [poiLow, poiHigh].
+	DisplacementRequireLiquidationZoneTouch bool
 
 	// Optional debug hook (for detailed Service C logs).
 	// When set, core pattern detection can emit reason-level debug info
@@ -104,6 +109,7 @@ func DefaultPatternConfig() PatternConfig {
 		DisplacementRejectionPct:       0.50,
 		DisplacementSignalMinWickPct:   0.30,
 		DisplacementZonePenetrationPct: 0.50,
+		DisplacementRequireLiquidationZoneTouch: false,
 		DebugLog:                       nil,
 	}
 }
@@ -745,6 +751,34 @@ func DetectDisplacementEntry(
 		zoneTop := c.zoneHigh
 		zoneBottom := c.zoneLow
 
+		// Optional: require BOTH breakout/displacement candle and signal candle to
+		// touch (overlap) the liquidation zone bounds.
+		if cfg.DisplacementRequireLiquidationZoneTouch && poiHigh > poiLow {
+			breakoutBodyHigh := math.Max(c.breakout.Open, c.breakout.Close)
+			breakoutBodyLow := math.Min(c.breakout.Open, c.breakout.Close)
+			signalBodyHigh := math.Max(signalOpen, signalClose)
+			signalBodyLow := math.Min(signalOpen, signalClose)
+
+			// Definition: "touch" based on BODY overlap (open/close range), not full wick range.
+			breakoutTouches := breakoutBodyHigh >= poiLow && breakoutBodyLow <= poiHigh
+			signalTouches := signalBodyHigh >= poiLow && signalBodyLow <= poiHigh
+			if !breakoutTouches || !signalTouches {
+				debug(cfg, "Displacement rejected: breakout/signal not in liquidation zone", map[string]any{
+					"poi_low":         poiLow,
+					"poi_high":        poiHigh,
+					"breakout_ts":     c.breakout.Timestamp.Format(time.RFC3339),
+					"breakout_body_high": breakoutBodyHigh,
+					"breakout_body_low":  breakoutBodyLow,
+					"signal_ts":       signalCandle.Timestamp.Format(time.RFC3339),
+					"signal_body_high": signalBodyHigh,
+					"signal_body_low":  signalBodyLow,
+					"breakout_touches": breakoutTouches,
+					"signal_touches":   signalTouches,
+				})
+				continue
+			}
+		}
+
 		// Require signal candle to overlap the execution zone.
 		if !(signalHigh >= zoneBottom && signalLow <= zoneTop) {
 			debug(cfg, "Displacement rejected: signal does not overlap exec-zone", map[string]any{
@@ -928,8 +962,21 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 	}
 	endIdx := len(closedCandles) - 1 // exclude -2 (last closed candle)
 
+	// Debug counters so logs can show whether we truly scanned older candles.
+	scanned := 0
+	rejectRange := 0
+	rejectDirection := 0
+	rejectTooClose := 0
+	rejectBody := 0
+	rejectWick := 0
+	rejectZoneInvalid := 0
+	rejectExecZoneInvalidated := 0
+	replacedConsecutive := 0
+
 	// Need i-1 to exist for the execution zone candle.
-	for i := maxInt(1, startIdx); i < endIdx; i++ {
+	scanStart := maxInt(1, startIdx)
+	for i := scanStart; i < endIdx; i++ {
+		scanned++
 		candle := &closedCandles[i]
 		candleOpen := candle.Open
 		candleClose := candle.Close
@@ -938,6 +985,7 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 		candleRange := candleHigh - candleLow
 
 		if candleRange <= 0 {
+			rejectRange++
 			continue
 		}
 
@@ -947,9 +995,11 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 
 		// Check direction matches market
 		if direction == "bearish" && !isBearish {
+			rejectDirection++
 			continue
 		}
 		if direction == "bullish" && !isBullish {
+			rejectDirection++
 			continue
 		}
 
@@ -958,6 +1008,7 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 		if cfg.DisplacementMinCandlesAway > 0 {
 			away := (len(candles) - 1) - i // distance from forming candle index
 			if away < cfg.DisplacementMinCandlesAway {
+				rejectTooClose++
 				debug(cfg, "Displacement rejected: breakout too close to signal", map[string]any{
 					"breakout_idx": i,
 					"breakout_ts":  candle.Timestamp.Format(time.RFC3339),
@@ -970,6 +1021,7 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 
 		// Check body size
 		if bodySize < minBodySize {
+			rejectBody++
 			continue
 		}
 
@@ -985,6 +1037,7 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 
 		maxWickAllowed := candleRange * cfg.DisplacementMaxWickPct
 		if upperWick > maxWickAllowed || lowerWick > maxWickAllowed {
+			rejectWick++
 			continue
 		}
 
@@ -993,6 +1046,7 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 		zoneTop := zoneCandle.High
 		zoneBottom := zoneCandle.Low
 		if zoneTop <= zoneBottom {
+			rejectZoneInvalid++
 			continue
 		}
 
@@ -1000,6 +1054,7 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 		// retraced/visited by subsequent candles beyond a configured threshold.
 		if cfg.DisplacementRejectionEnabled && cfg.DisplacementRejectionPct > 0 {
 			if !validateDisplacementExecutionZoneBodyNotInvalidated(closedCandles, i, zoneCandle, direction, cfg) {
+				rejectExecZoneInvalidated++
 				continue
 			}
 		}
@@ -1019,10 +1074,38 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 		// Example: if indices (older->newer) ... i-2, i-1, i all qualify, we keep only i.
 		if len(result) > 0 && result[len(result)-1].breakoutIdx == i-1 {
 			result[len(result)-1] = cand
+			replacedConsecutive++
 			continue
 		}
 		result = append(result, cand)
 	}
+
+	// Summary: helps verify whether we actually scanned deeper than the most recent candles.
+	debug(cfg, "Displacement breakout scan summary", map[string]any{
+		"dir":                    direction,
+		"candles_total":          len(candles),
+		"closed_candles":         len(closedCandles),
+		"lookback_cfg":           cfg.DisplacementLookbackCandles,
+		"lookback_used":          lookback,
+		"scan_start_idx":         scanStart,
+		"scan_end_excl":          endIdx,
+		"scanned":                scanned,
+		"atr":                    atr,
+		"min_body_size":          minBodySize,
+		"min_away":               cfg.DisplacementMinCandlesAway,
+		"max_wick_pct":           cfg.DisplacementMaxWickPct,
+		"rejection_enabled":      cfg.DisplacementRejectionEnabled,
+		"rejection_pct":          cfg.DisplacementRejectionPct,
+		"reject_range":           rejectRange,
+		"reject_direction":       rejectDirection,
+		"reject_too_close":       rejectTooClose,
+		"reject_body":            rejectBody,
+		"reject_wick":            rejectWick,
+		"reject_zone_invalid":    rejectZoneInvalid,
+		"reject_zone_invalidated": rejectExecZoneInvalidated,
+		"candidates":             len(result),
+		"replaced_consecutive":   replacedConsecutive,
+	})
 
 	return result
 }

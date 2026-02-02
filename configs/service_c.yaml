@@ -19,8 +19,8 @@ strategy:
     trade_ranged_markets: false
 
     # **Data requirements**
-    candles_required: 20
-    analysis_candles: 18
+    candles_required: 70
+    analysis_candles: 70
 
     # ============================================
     # Pattern: Swing Point
@@ -62,17 +62,21 @@ strategy:
     #   - Bullish: signal has strong lower wick AND closes above execution-zone low
     # - Zone is NOT invalidated by later touches (no "unvisited zone" logic)
     displacement_entry_enabled: true
-    displacement_lookback_candles: 50  # how far back to search for breakout/displacement candles
-    displacement_min_candles_away: 5   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
+    displacement_lookback_candles: 70  # how far back to search for breakout/displacement candles
+    displacement_min_candles_away: 15   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
     displacement_max_wick_pct: 0.50
     displacement_atr_period: 14
-    displacement_atr_multiplier: 1.5
+    displacement_atr_multiplier: 1.3
     # If enabled, invalidate a displacement setup if subsequent candles have already
     # retraced into the execution-zone candle body beyond the threshold below.
-    displacement_rejection_enabled: true
-    displacement_rejection_pct: 0.50
+    displacement_rejection_enabled: false
+    displacement_rejection_pct: 0.70 # Works only if the displacement_rejection_enabled is true
+
     displacement_signal_min_wick_pct: 0.35  # min wick % of signal range (forming candle)
-    displacement_zone_penetration_pct: 0.50  # legacy (currently NOT used)
+    displacement_zone_penetration_pct: 0.20
+    # If enabled, BOTH the breakout/displacement candle and the signal (forming) candle
+    # must touch (overlap) the liquidation zone being evaluated.
+    displacement_require_liquidation_zone_touch: true
 
     # **Execution timeframe**
     execution_timeframe: "15m"

@@ -174,6 +174,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		DisplacementRejectionPct:       smc.DisplacementRejectionPct,
 		DisplacementSignalMinWickPct:   smc.DisplacementSignalMinWickPct,
 		DisplacementZonePenetrationPct: smc.DisplacementZonePenetrationPct,
+		DisplacementRequireLiquidationZoneTouch: smc.DisplacementRequireLiquidationZoneTouch,
 	}
 
 	// Parse SL type
@@ -709,7 +710,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Str("direction", string(pattern.Direction)).
 					Str("pattern", string(pattern.PatternType)).
 					Str("pattern_candle_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🔔 BREAKOUT CANDLE detected")
+					Msg("🟢 🔔 BREAKOUT CANDLE detected")
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
@@ -1061,6 +1062,20 @@ func (s *Service) executeTrade(
 	side := "buy"
 	if direction == "short" {
 		side = "sell"
+	}
+
+	// Highlight confirmed breakout trades (all checks passed; we are placing the order now).
+	if pattern.PatternType == core.PatternBreakoutCandle {
+		log.Info().
+			Int("zone", zoneIdx).
+			Str("zone_type", zone.Type).
+			Str("direction", direction).
+			Str("side", side).
+			Str("order_type", string(orderType)).
+			Float64("entry", entryPrice).
+			Float64("sl", slPrice).
+			Float64("tp", tpPrice).
+			Msg("🚀🚀🚀 BREAKOUT conditions satisfied")
 	}
 
 	orderResult, err := s.api.PlaceOrder(
