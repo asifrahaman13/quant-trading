@@ -25,7 +25,7 @@ strategy:
     # ============================================
     # Pattern: Swing Point
     # ============================================
-    swing_point_enabled: false  # set true to enable swing-point entries
+    swing_point_enabled: true  # set true to enable swing-point entries
     pattern_detection_lookback: 3
     strong_wick_ratio: 0.3
     wick_respect_candles: 50
@@ -61,7 +61,7 @@ strategy:
     #   - Bearish: signal has strong upper wick AND closes below execution-zone high
     #   - Bullish: signal has strong lower wick AND closes above execution-zone low
     # - Zone is NOT invalidated by later touches (no "unvisited zone" logic)
-    displacement_entry_enabled: false
+    displacement_entry_enabled: true
     displacement_lookback_candles: 30  # how far back to search for breakout/displacement candles
     displacement_min_candles_away: 3   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
     displacement_max_wick_pct: 0.50
@@ -93,7 +93,7 @@ strategy:
     # ============================================
     # Change of Character detection using precise market structure analysis
     # Detects when market structure shifts on lower timeframe and aligns with HTF
-    choch_enabled: true
+    choch_enabled: false
     # Timeframe for CHOCH analysis (typically 5m for precision)
     choch_timeframe: "5m"
     # Number of candles to fetch for structure analysis
@@ -119,7 +119,7 @@ strategy:
     trade_amount_usdt: 15.0  # fixed USDT amount per trade
 
     # **Stop Loss Configuration**
-    sl_type: "behind_candle"  # behind_candle or liquidity_zone
+    sl_type: "liquidity_zone"  # behind_candle or liquidity_zone
     sl_buffer_percent: 0.002
 
     # **Order Type Configuration**
