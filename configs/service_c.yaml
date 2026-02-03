@@ -62,18 +62,18 @@ strategy:
     #   - Bullish: signal has strong lower wick AND closes above execution-zone low
     # - Zone is NOT invalidated by later touches (no "unvisited zone" logic)
     displacement_entry_enabled: true
-    displacement_lookback_candles: 30  # how far back to search for breakout/displacement candles
+    displacement_lookback_candles: 50  # how far back to search for breakout/displacement candles
     displacement_min_candles_away: 3   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
     displacement_max_wick_pct: 0.50
     displacement_atr_period: 14
-    displacement_atr_multiplier: 2.5
+    displacement_atr_multiplier: 2.0
     # If enabled, invalidate a displacement setup if subsequent candles have already
     # retraced into the execution-zone candle body beyond the threshold below.
     displacement_rejection_enabled: false
     displacement_rejection_pct: 0.70 # Works only if the displacement_rejection_enabled is true
 
-    displacement_signal_min_wick_pct: 0.35  # min wick % of signal range (forming candle)
-    displacement_zone_penetration_pct: 0.20
+    displacement_signal_min_wick_pct: 0.2  # min wick % of signal range (forming candle)
+    displacement_zone_penetration_pct: 0.1
     # If enabled, BOTH the breakout/displacement candle and the signal (forming) candle
     # must touch (overlap) the liquidation zone being evaluated.
     displacement_require_liquidation_zone_touch: true
@@ -116,11 +116,11 @@ strategy:
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 5
     # **Position sizing**
-    trade_amount_usdt: 15.0  # fixed USDT amount per trade
+    trade_amount_usdt: 200.0  # fixed USDT amount per trade
 
     # **Stop Loss Configuration**
     sl_type: "liquidity_zone"  # behind_candle or liquidity_zone
-    sl_buffer_percent: 0.002
+    sl_buffer_percent: 0.007
 
     # **Order Type Configuration**
     order_type: "market" # market or limit

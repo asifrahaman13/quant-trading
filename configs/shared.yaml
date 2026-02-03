@@ -29,7 +29,7 @@ redis:
   direction_detection_cascade:
     # - [120, 7]
     - [70, 5]
-    # - [30, 3]
+    - [30, 3]
 
   # Liquidity filtering mode (quality vs quantity of POI zones).
   # - permissive: keep more zones
@@ -188,7 +188,7 @@ market:
   # Default timeframe used by Service C for execution candles (can be overridden in service_c.yaml).
   timeframe: "15m"
   # Default leverage used by execution/position sizing logic.
-  leverage: 1
+  leverage: 7
   # The universe of symbols the services will iterate over.
   # Keep this list aligned with what your exchange account supports.
   symbols:
