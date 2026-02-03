@@ -16,6 +16,7 @@ import (
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
 	"github.com/google/uuid"
+	"golang.org/x/time/rate"
 )
 
 // SLType represents stop loss calculation type.
@@ -81,6 +82,9 @@ type ExecutionConfig struct {
 	// Per-symbol cooldown after placing an order
 	TradeCooldownEnabled bool
 	TradeCooldownMinutes int
+
+	// API Rate Limiting
+	APIRateLimiting config.APIRateLimitingConfig
 }
 
 // TPBracket represents a TP multiplier bracket.
@@ -106,12 +110,13 @@ type TradeResult struct {
 
 // Service is the Execution Service (Service C).
 type Service struct {
-	config  ExecutionConfig
-	symbols []string
-	redis   *repository.RedisRepository
-	api     *exchange.CoinDCXAPI
-	logger  *logger.Logger
-	mongo   *repository.MongoDBStorage
+	config     ExecutionConfig
+	symbols    []string
+	redis      *repository.RedisRepository
+	api        *exchange.CoinDCXAPI
+	logger     *logger.Logger
+	mongo      *repository.MongoDBStorage
+	rateLimiter *rate.Limiter // API rate limiter shared across all goroutines
 }
 
 // NewService creates a new Execution Service.
@@ -164,19 +169,25 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		BreakoutCandleRespectCandles: smc.BreakoutCandleRespectCandles,
 		BreakoutBodyInvalidationPct:  smc.BreakoutBodyInvalidationPct,
 
-		DisplacementEntryEnabled:       smc.DisplacementEntryEnabled,
-		DisplacementLookbackCandles:    smc.DisplacementLookbackCandles,
-		DisplacementMinCandlesAway:     smc.DisplacementMinCandlesAway,
-		DisplacementMaxWickPct:         smc.DisplacementMaxWickPct,
-		DisplacementATRPeriod:          smc.DisplacementATRPeriod,
-		DisplacementATRMultiplier:      smc.DisplacementATRMultiplier,
-		DisplacementRejectionEnabled:   smc.DisplacementRejectionEnabled,
-		DisplacementRejectionPct:       smc.DisplacementRejectionPct,
-		DisplacementSignalMinWickPct:   smc.DisplacementSignalMinWickPct,
-		DisplacementZonePenetrationPct: smc.DisplacementZonePenetrationPct,
+		DisplacementEntryEnabled:                smc.DisplacementEntryEnabled,
+		DisplacementLookbackCandles:             smc.DisplacementLookbackCandles,
+		DisplacementMinCandlesAway:              smc.DisplacementMinCandlesAway,
+		DisplacementMaxWickPct:                  smc.DisplacementMaxWickPct,
+		DisplacementATRPeriod:                   smc.DisplacementATRPeriod,
+		DisplacementATRMultiplier:               smc.DisplacementATRMultiplier,
+		DisplacementRejectionEnabled:            smc.DisplacementRejectionEnabled,
+		DisplacementRejectionPct:                smc.DisplacementRejectionPct,
+		DisplacementSignalMinWickPct:            smc.DisplacementSignalMinWickPct,
+		DisplacementZonePenetrationPct:          smc.DisplacementZonePenetrationPct,
 		DisplacementRequireLiquidationZoneTouch: smc.DisplacementRequireLiquidationZoneTouch,
 		SMCBlindLimitEnabled:                    smc.SMCBlindLimitEnabled,
 		SMCBlindLimitMaxDistancePct:             smc.SMCBlindLimitMaxDistancePct,
+		CHOCHEnabled:                            smc.CHOCHEnabled,
+		CHOCHTimeframe:                          smc.CHOCHTimeframe,
+		CHOCHCandles:                            smc.CHOCHCandles,
+		CHOCHAnalysisCandles:                    smc.CHOCHAnalysisCandles,
+		CHOCHSwingLookback:                      smc.CHOCHSwingLookback,
+		CHOCHRequireLiquidationZoneTouch:        smc.CHOCHRequireLiquidationZoneTouch,
 	}
 
 	// Parse SL type
@@ -251,6 +262,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		LimitEntryBreakoutPct:     smc.LimitEntryBreakoutPct,
 		TradeCooldownEnabled:      smc.TradeCooldownEnabled,
 		TradeCooldownMinutes:      smc.TradeCooldownMinutes,
+		APIRateLimiting:           smc.APIRateLimiting,
 	}
 
 	bullish := "✅"
@@ -308,13 +320,28 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		}
 	}
 
+	// Initialize API rate limiter if enabled
+	var rateLimiter *rate.Limiter
+	if execCfg.APIRateLimiting.Enabled {
+		rps := float64(execCfg.APIRateLimiting.RequestsPerSecond)
+		burst := execCfg.APIRateLimiting.BurstCapacity
+		rateLimiter = rate.NewLimiter(rate.Limit(rps), burst)
+		log.Info().
+			Float64("requests_per_second", rps).
+			Int("burst_capacity", burst).
+			Msg("API rate limiter enabled")
+	} else {
+		log.Info().Msg("API rate limiter disabled")
+	}
+
 	return &Service{
-		config:  execCfg,
-		symbols: cfg.Market.Symbols,
-		redis:   redis,
-		api:     api,
-		logger:  log,
-		mongo:   mongo,
+		config:      execCfg,
+		symbols:     cfg.Market.Symbols,
+		redis:       redis,
+		api:         api,
+		logger:      log,
+		mongo:       mongo,
+		rateLimiter: rateLimiter,
 	}, nil
 }
 
@@ -529,12 +556,30 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 		return bodyTop - (bodyRange * pct), true
 	case core.PatternSMCBlindLimit:
 		// SMC Blind Limit: Entry directly at zone boundaries
-		// Long: limit order at zone high (expecting reversal from resistance) 
+		// Long: limit order at zone high (expecting reversal from resistance)
 		// Short: limit order at zone low (expecting reversal from support)
 		if direction == "long" {
-			return zoneHigh, true  // Enter at resistance expecting reversal
+			return zoneHigh, true // Enter at resistance expecting reversal
 		}
-		return zoneLow, true  // Enter at support expecting reversal
+		return zoneLow, true // Enter at support expecting reversal
+	case core.PatternCHOCH:
+		// CHOCH: Use break candle body for limit entry (momentum continuation)
+		// Entry at middle of the pattern candle body for better fill probability
+		if pattern.PatternCandle == nil {
+			return 0, false
+		}
+		bodyTop := math.Max(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
+		bodyBottom := math.Min(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
+		bodyRange := bodyTop - bodyBottom
+		if bodyRange == 0 {
+			// Doji candle, use close price
+			return pattern.PatternCandle.Close, true
+		}
+		// Use 50% of body for CHOCH entry
+		if direction == "long" {
+			return bodyBottom + (bodyRange * 0.5), true
+		}
+		return bodyTop - (bodyRange * 0.5), true
 	default:
 		return 0, false
 	}
@@ -646,11 +691,25 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 	log.Info().Str("direction", marketStructure).Int("zones", len(zones)).Msg("Analyzing")
 
+	// Apply rate limiting before API call
+	if s.rateLimiter != nil {
+		if err := s.rateLimiter.Wait(ctx); err != nil {
+			log.Debug().Err(err).Msg("Rate limiter wait failed")
+		}
+	}
+
 	// Fetch candles
 	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.CandlesRequired)
 	if err != nil || len(candles) < s.config.AnalysisCandles {
 		log.Debug().Msg("Insufficient candles")
 		return nil
+	}
+
+	// Apply rate limiting before API call
+	if s.rateLimiter != nil {
+		if err := s.rateLimiter.Wait(ctx); err != nil {
+			log.Debug().Err(err).Msg("Rate limiter wait failed")
+		}
 	}
 
 	// Get current market price for distance validation
@@ -660,6 +719,30 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		return nil
 	}
 	currentPrice := marketPrice.LastPrice
+
+	// Pre-fetch CHOCH candles once per symbol (if CHOCH is enabled)
+	// This prevents duplicate API calls for each zone of the same symbol
+	var chochCandles core.CandleSlice
+	pcfg := s.config.PatternConfig
+	if pcfg.CHOCHEnabled {
+		// Apply rate limiting before API call
+		if s.rateLimiter != nil {
+			if err := s.rateLimiter.Wait(ctx); err != nil {
+				log.Debug().Err(err).Msg("Rate limiter wait failed")
+			}
+		}
+
+		chochCandles, err = s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, pcfg.CHOCHCandles)
+		if err != nil {
+			log.Debug().
+				Err(err).
+				Str("choch_timeframe", pcfg.CHOCHTimeframe).
+				Int("choch_candles", pcfg.CHOCHCandles).
+				Msg("CHOCH API call failed for symbol (CHOCH disabled for this symbol)")
+			// Set chochCandles to nil to disable CHOCH for this symbol
+			chochCandles = nil
+		}
+	}
 
 	// Check each zone for patterns
 	for zoneIdx, zone := range zones {
@@ -701,7 +784,6 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		var pattern *core.PatternResult
 
 		// Zone-scoped debug hook so invalidation logs include zone details.
-		pcfg := s.config.PatternConfig
 		pcfg.DebugLog = func(msg string, fields map[string]any) {
 			ev := log.Debug().
 				Int("zone", zoneIdx+1).
@@ -807,6 +889,29 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Msg("No SMC blind limit pattern")
+			}
+		}
+
+		// CHOCH (Change of Character) Entry
+		if pcfg.CHOCHEnabled && pattern == nil && chochCandles != nil {
+			// Use pre-fetched CHOCH candles (fetched once per symbol outside zone loop)
+			pattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
+			
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+					Msg("🚀🚀🚀 CHOCH detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No CHOCH pattern")
 			}
 		}
 

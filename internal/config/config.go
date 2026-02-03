@@ -157,6 +157,12 @@ type SmartMoneyExecutionConfig struct {
 	DisplacementRequireLiquidationZoneTouch bool    `yaml:"displacement_require_liquidation_zone_touch"`
 	SMCBlindLimitEnabled                    bool    `yaml:"smc_blind_limit_enabled"`
 	SMCBlindLimitMaxDistancePct             float64 `yaml:"smc_blind_limit_max_distance_pct"`
+	CHOCHEnabled                            bool    `yaml:"choch_enabled"`
+	CHOCHTimeframe                          string  `yaml:"choch_timeframe"`
+	CHOCHCandles                            int     `yaml:"choch_candles"`
+	CHOCHAnalysisCandles                    int     `yaml:"choch_analysis_candles"`
+	CHOCHSwingLookback                      int     `yaml:"choch_swing_lookback"`
+	CHOCHRequireLiquidationZoneTouch        bool    `yaml:"choch_require_liquidation_zone_touch"`
 	ExecutionTimeframe                      string  `yaml:"execution_timeframe"`
 	TradeCooldownEnabled              bool    `yaml:"trade_cooldown_enabled"`
 	TradeCooldownMinutes              int     `yaml:"trade_cooldown_minutes"`
@@ -167,6 +173,14 @@ type SmartMoneyExecutionConfig struct {
 	LimitEntryDisplacementPct         float64 `yaml:"limit_entry_displacement_pct"`
 	LimitEntrySwingPointPct           float64 `yaml:"limit_entry_swing_point_pct"`
 	LimitEntryBreakoutPct             float64 `yaml:"limit_entry_breakout_pct"`
+	APIRateLimiting                   APIRateLimitingConfig `yaml:"api_rate_limiting"`
+}
+
+// APIRateLimitingConfig holds API request throttling settings.
+type APIRateLimitingConfig struct {
+	Enabled           bool `yaml:"enabled"`
+	RequestsPerSecond int  `yaml:"requests_per_second"`
+	BurstCapacity     int  `yaml:"burst_capacity"`
 }
 
 // ExchangeConfig holds exchange API settings.
@@ -376,6 +390,30 @@ func (c *Config) setDefaults() {
 	// SMCBlindLimitMaxDistancePct defaults to 1.0 (1%)
 	if c.Strategy.SmartMoneyExecution.SMCBlindLimitMaxDistancePct == 0 {
 		c.Strategy.SmartMoneyExecution.SMCBlindLimitMaxDistancePct = 1.0
+	}
+
+	// CHOCH (Change of Character) Entry defaults
+	// CHOCHEnabled defaults to false (no explicit default needed)
+	if c.Strategy.SmartMoneyExecution.CHOCHTimeframe == "" {
+		c.Strategy.SmartMoneyExecution.CHOCHTimeframe = "5m"
+	}
+	if c.Strategy.SmartMoneyExecution.CHOCHCandles == 0 {
+		c.Strategy.SmartMoneyExecution.CHOCHCandles = 50
+	}
+	if c.Strategy.SmartMoneyExecution.CHOCHAnalysisCandles == 0 {
+		c.Strategy.SmartMoneyExecution.CHOCHAnalysisCandles = 25
+	}
+	if c.Strategy.SmartMoneyExecution.CHOCHSwingLookback == 0 {
+		c.Strategy.SmartMoneyExecution.CHOCHSwingLookback = 2
+	}
+	// CHOCHRequireLiquidationZoneTouch defaults to true (recommended for better signals)
+
+	// API Rate Limiting defaults
+	if c.Strategy.SmartMoneyExecution.APIRateLimiting.RequestsPerSecond == 0 {
+		c.Strategy.SmartMoneyExecution.APIRateLimiting.RequestsPerSecond = 10
+	}
+	if c.Strategy.SmartMoneyExecution.APIRateLimiting.BurstCapacity == 0 {
+		c.Strategy.SmartMoneyExecution.APIRateLimiting.BurstCapacity = 20
 	}
 
 	// Strategy defaults (liquidation)

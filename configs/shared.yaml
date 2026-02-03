@@ -146,6 +146,24 @@ risk_management:
         - max_sl_distance_pct: 1.00
           tp_multiplier: 2.0
 
+    # CHOCH (Change of Character) Entry TP Multiplier
+    choch:
+      enabled: true
+      default_multiplier: 3.0
+      brackets:
+        - max_sl_distance_pct: 0.08
+          tp_multiplier: 5.0
+        - max_sl_distance_pct: 0.15
+          tp_multiplier: 4.0
+        - max_sl_distance_pct: 0.25
+          tp_multiplier: 3.5
+        - max_sl_distance_pct: 0.40
+          tp_multiplier: 3.0
+        - max_sl_distance_pct: 0.60
+          tp_multiplier: 2.5
+        - max_sl_distance_pct: 1.00
+          tp_multiplier: 2.0
+
 exchange:
   # =========================
   # Exchange API (shared)

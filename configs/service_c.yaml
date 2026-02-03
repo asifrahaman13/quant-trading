@@ -84,9 +84,26 @@ strategy:
     # Places limit orders directly at liquidation zone boundaries
     # Long: limit at zone high (expecting reversal from resistance)
     # Short: limit at zone low (expecting reversal from support)
-    smc_blind_limit_enabled: true
+    smc_blind_limit_enabled: false
     # Maximum distance from current price to zone boundary (as percentage)
     smc_blind_limit_max_distance_pct: 1.0
+
+    # ============================================
+    # Pattern: CHOCH (Change of Character) Entry
+    # ============================================
+    # Change of Character detection using precise market structure analysis
+    # Detects when market structure shifts on lower timeframe and aligns with HTF
+    choch_enabled: true
+    # Timeframe for CHOCH analysis (typically 5m for precision)
+    choch_timeframe: "5m"
+    # Number of candles to fetch for structure analysis
+    choch_candles: 50
+    # Number of closed candles to use for structure detection
+    choch_analysis_candles: 25
+    # Swing point lookback for structure identification (2 is optimal for 5m)
+    choch_swing_lookback: 2
+    # Require break candle to touch the liquidation zone (recommended: true)
+    choch_require_liquidation_zone_touch: true
 
     # **Execution timeframe**
     execution_timeframe: "15m"
@@ -102,13 +119,22 @@ strategy:
     trade_amount_usdt: 15.0  # fixed USDT amount per trade
 
     # **Stop Loss Configuration**
-    sl_type: "liquidity_zone"  # behind_candle or liquidity_zone
+    sl_type: "behind_candle"  # behind_candle or liquidity_zone
     sl_buffer_percent: 0.002
 
     # **Order Type Configuration**
-    order_type: "limit" # market or limit
+    order_type: "market" # market or limit
     # **Limit Order Entry Price Settings**
     limit_entry_displacement_pct: 0.60
     limit_entry_swing_point_pct: 0.50
     limit_entry_breakout_pct: 0.50
+
+# **API Rate Limiting Configuration**
+# Controls the rate of API requests to prevent exchange rate limiting (HTTP 429)
+api_rate_limiting:
+  enabled: true
+  # Maximum requests per second across all goroutines
+  requests_per_second: 10
+  # Burst capacity - allows short bursts above the rate limit
+  burst_capacity: 20
 
