@@ -28,7 +28,7 @@ redis:
   # Service A tries each row until it finds a conclusive direction.
   direction_detection_cascade:
     # - [120, 7]
-    - [70, 3]
+    - [70, 5]
     # - [30, 3]
 
   # Liquidity filtering mode (quality vs quantity of POI zones).
@@ -127,6 +127,22 @@ risk_management:
           tp_multiplier: 2.0
         - max_sl_distance_pct: 0.70
           tp_multiplier: 2.0
+        - max_sl_distance_pct: 1.00
+          tp_multiplier: 2.0
+    smc_blind_limit:
+      enabled: true
+      default_multiplier: 2.5
+      brackets:
+        - max_sl_distance_pct: 0.10
+          tp_multiplier: 4.0
+        - max_sl_distance_pct: 0.20
+          tp_multiplier: 3.0
+        - max_sl_distance_pct: 0.30
+          tp_multiplier: 2.5
+        - max_sl_distance_pct: 0.50
+          tp_multiplier: 2.0
+        - max_sl_distance_pct: 0.70
+          tp_multiplier: 2.0 
         - max_sl_distance_pct: 1.00
           tp_multiplier: 2.0
 

@@ -175,6 +175,8 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		DisplacementSignalMinWickPct:   smc.DisplacementSignalMinWickPct,
 		DisplacementZonePenetrationPct: smc.DisplacementZonePenetrationPct,
 		DisplacementRequireLiquidationZoneTouch: smc.DisplacementRequireLiquidationZoneTouch,
+		SMCBlindLimitEnabled:                    smc.SMCBlindLimitEnabled,
+		SMCBlindLimitMaxDistancePct:             smc.SMCBlindLimitMaxDistancePct,
 	}
 
 	// Parse SL type
@@ -483,7 +485,7 @@ func candleToCandleData(c *core.Candle) *repository.CandleData {
 	}
 }
 
-func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult) (float64, bool) {
+func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
 	// Mirrors Python limit-entry calculations.
 	switch pattern.PatternType {
 	case core.PatternDisplacement:
@@ -525,17 +527,25 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 			return bodyBottom + (bodyRange * pct), true
 		}
 		return bodyTop - (bodyRange * pct), true
+	case core.PatternSMCBlindLimit:
+		// SMC Blind Limit: Entry directly at zone boundaries
+		// Long: limit order at zone high (expecting reversal from resistance) 
+		// Short: limit order at zone low (expecting reversal from support)
+		if direction == "long" {
+			return zoneHigh, true  // Enter at resistance expecting reversal
+		}
+		return zoneLow, true  // Enter at support expecting reversal
 	default:
 		return 0, false
 	}
 }
 
-func (s *Service) determineEntryPrice(symbol string, direction string, pattern *core.PatternResult, marketPrice float64) (float64, OrderType) {
+func (s *Service) determineEntryPrice(symbol string, direction string, pattern *core.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
 	if s.config.OrderType != OrderTypeLimit {
 		return marketPrice, OrderTypeMarket
 	}
 
-	limitPrice, ok := s.calculateLimitEntryPrice(direction, pattern)
+	limitPrice, ok := s.calculateLimitEntryPrice(direction, pattern, zoneLow, zoneHigh)
 	if ok && limitPrice > 0 {
 		s.logger.WithSymbol(symbol).Info().
 			Float64("limit", limitPrice).
@@ -642,6 +652,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		log.Debug().Msg("Insufficient candles")
 		return nil
 	}
+
+	// Get current market price for distance validation
+	marketPrice, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to get market price")
+		return nil
+	}
+	currentPrice := marketPrice.LastPrice
 
 	// Check each zone for patterns
 	for zoneIdx, zone := range zones {
@@ -771,8 +789,29 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			}
 		}
 
+		// SMC Blind Limit Entry
+		if pcfg.SMCBlindLimitEnabled && pattern == nil {
+			pattern = core.DetectSMCBlindLimitPattern(candles, patternBias, poiLow, poiHigh, currentPrice, pcfg)
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+					Msg("🔔 SMC BLIND LIMIT detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No SMC blind limit pattern")
+			}
+		}
+
 		if pattern != nil {
-			success := s.executeTrade(ctx, symbol, pattern, zone, zoneIdx+1, candles, marketStructure)
+			success := s.executeTrade(ctx, symbol, pattern, zone, zoneIdx+1, candles, marketStructure, marketPrice)
 			if success {
 				return &TradeResult{
 					Symbol:    symbol,
@@ -799,19 +838,13 @@ func (s *Service) executeTrade(
 	zoneIdx int,
 	candles core.CandleSlice,
 	marketStructure string,
+	marketPrice *exchange.TickerData,
 ) bool {
 	log := s.logger.WithSymbol(symbol)
 
 	direction := string(pattern.Direction)
 
-	// Get market price
-	marketPrice, err := s.api.GetTicker(ctx, symbol)
-	if err != nil || marketPrice == nil || marketPrice.LastPrice <= 0 {
-		log.Error().Err(err).Msg("Failed to get market price")
-		return false
-	}
-
-	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.LastPrice)
+	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.LastPrice, zone.Low, zone.High)
 	if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
 		log.Info().
 			Int("zone", zoneIdx).

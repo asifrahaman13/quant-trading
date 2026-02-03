@@ -25,7 +25,7 @@ strategy:
     # ============================================
     # Pattern: Swing Point
     # ============================================
-    swing_point_enabled: true  # set true to enable swing-point entries
+    swing_point_enabled: false  # set true to enable swing-point entries
     pattern_detection_lookback: 3
     strong_wick_ratio: 0.3
     wick_respect_candles: 50
@@ -61,7 +61,7 @@ strategy:
     #   - Bearish: signal has strong upper wick AND closes below execution-zone high
     #   - Bullish: signal has strong lower wick AND closes above execution-zone low
     # - Zone is NOT invalidated by later touches (no "unvisited zone" logic)
-    displacement_entry_enabled: true
+    displacement_entry_enabled: false
     displacement_lookback_candles: 30  # how far back to search for breakout/displacement candles
     displacement_min_candles_away: 3   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
     displacement_max_wick_pct: 0.50
@@ -77,6 +77,16 @@ strategy:
     # If enabled, BOTH the breakout/displacement candle and the signal (forming) candle
     # must touch (overlap) the liquidation zone being evaluated.
     displacement_require_liquidation_zone_touch: true
+
+    # ============================================
+    # Pattern: SMC Blind Limit Entry
+    # ============================================
+    # Places limit orders directly at liquidation zone boundaries
+    # Long: limit at zone high (expecting reversal from resistance)
+    # Short: limit at zone low (expecting reversal from support)
+    smc_blind_limit_enabled: true
+    # Maximum distance from current price to zone boundary (as percentage)
+    smc_blind_limit_max_distance_pct: 1.0
 
     # **Execution timeframe**
     execution_timeframe: "15m"
@@ -96,7 +106,7 @@ strategy:
     sl_buffer_percent: 0.002
 
     # **Order Type Configuration**
-    order_type: "market" # market or limit
+    order_type: "limit" # market or limit
     # **Limit Order Entry Price Settings**
     limit_entry_displacement_pct: 0.60
     limit_entry_swing_point_pct: 0.50

@@ -12,6 +12,7 @@ const (
 	PatternSwingPoint     PatternType = "swing_point"
 	PatternBreakoutCandle PatternType = "breakout_candle"
 	PatternDisplacement   PatternType = "displacement"
+	PatternSMCBlindLimit  PatternType = "smc_blind_limit"
 )
 
 // TradeDirection represents trade direction.
@@ -72,6 +73,10 @@ type PatternConfig struct {
 	// to touch (overlap) the current liquidation zone [poiLow, poiHigh].
 	DisplacementRequireLiquidationZoneTouch bool
 
+	// SMC Blind Limit Entry
+	SMCBlindLimitEnabled        bool
+	SMCBlindLimitMaxDistancePct float64
+
 	// Optional debug hook (for detailed Service C logs).
 	// When set, core pattern detection can emit reason-level debug info
 	// (e.g., why a breakout candle was invalidated).
@@ -110,7 +115,9 @@ func DefaultPatternConfig() PatternConfig {
 		DisplacementSignalMinWickPct:   0.30,
 		DisplacementZonePenetrationPct: 0.50,
 		DisplacementRequireLiquidationZoneTouch: false,
-		DebugLog:                       nil,
+		SMCBlindLimitEnabled:                    false,
+		SMCBlindLimitMaxDistancePct:             1.0,
+		DebugLog:                                nil,
 	}
 }
 
@@ -1190,6 +1197,91 @@ func validateDisplacementExecutionZoneBodyNotInvalidated(
 
 	// Unknown direction: don't invalidate.
 	return true
+}
+
+// DetectSMCBlindLimitPattern detects SMC Blind Limit pattern.
+// This pattern simply identifies the current liquidation zone for blind limit entry.
+// Entry: Long at zone high, Short at zone low
+// Validates that the zone is within the configured distance from current price.
+func DetectSMCBlindLimitPattern(
+	candles CandleSlice,
+	direction string,
+	poiLow, poiHigh float64,
+	currentPrice float64,
+	cfg PatternConfig,
+) *PatternResult {
+	if !cfg.SMCBlindLimitEnabled || len(candles) < 3 {
+		debug(cfg, "SMCBlindLimit skipped: disabled or insufficient candles", map[string]any{
+			"enabled": cfg.SMCBlindLimitEnabled,
+			"candles": len(candles),
+		})
+		return nil
+	}
+
+	// For SMC Blind Limit, we always return a valid pattern if the zone is valid
+	if poiHigh <= poiLow {
+		debug(cfg, "SMCBlindLimit rejected: invalid zone", map[string]any{
+			"poi_low":  poiLow,
+			"poi_high": poiHigh,
+		})
+		return nil
+	}
+
+	// Validate distance from current price to zone boundary
+	var entryPrice float64
+	if direction == "bullish" {
+		entryPrice = poiHigh // Long entry at zone high
+	} else {
+		entryPrice = poiLow // Short entry at zone low
+	}
+
+	distancePct := math.Abs(entryPrice-currentPrice) / currentPrice * 100
+	if distancePct > cfg.SMCBlindLimitMaxDistancePct {
+		debug(cfg, "SMCBlindLimit rejected: zone too far from current price", map[string]any{
+			"current_price":  currentPrice,
+			"entry_price":    entryPrice,
+			"distance_pct":   distancePct,
+			"max_distance":   cfg.SMCBlindLimitMaxDistancePct,
+			"direction":      direction,
+		})
+		return nil
+	}
+
+	// Use the last closed candle as the pattern candle (for reference only)
+	patternCandleIdx := len(candles) - 2 // last closed candle
+	if patternCandleIdx < 0 {
+		patternCandleIdx = 0
+	}
+	patternCandle := &candles[patternCandleIdx]
+
+	debug(cfg, "SMCBlindLimit accepted", map[string]any{
+		"direction":     direction,
+		"current_price": currentPrice,
+		"entry_price":   entryPrice,
+		"distance_pct":  distancePct,
+		"poi_low":       poiLow,
+		"poi_high":      poiHigh,
+		"pattern_idx":   patternCandleIdx,
+		"pattern_ts":    patternCandle.Timestamp.Format(time.RFC3339),
+	})
+
+	// Convert string direction to TradeDirection
+	var tradeDir TradeDirection
+	if direction == "bullish" {
+		tradeDir = DirectionLong
+	} else {
+		tradeDir = DirectionShort
+	}
+
+	return &PatternResult{
+		PatternType:   PatternSMCBlindLimit,
+		Direction:     tradeDir,
+		PatternCandle: patternCandle,
+		// For SMC Blind Limit, we don't need specific swing/zone candles
+		// The entry logic will use the zone boundaries directly
+		SwingCandle:   nil,
+		PatternSLPrice: 0, // Will be calculated based on zone in execution
+	}
 }
 
 func maxInt(a, b int) int {
