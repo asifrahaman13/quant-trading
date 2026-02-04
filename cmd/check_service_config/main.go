@@ -66,4 +66,3 @@ func main() {
 	fmt.Println()
 	fmt.Println("✅ Config loaded successfully:", cfgPath)
 }
-

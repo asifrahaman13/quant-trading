@@ -189,11 +189,56 @@ go run ./cmd/backtest_simple --config ./configs/service_c.yaml --exec-tf 15m
 
 ## Code style / quality
 
+### Code Formatting
+
+Before committing code, always run the Go formatter to ensure consistent code style:
+
 ```bash
+# Format all Go files in the project (recommended)
+go fmt ./...
+
+# Alternative: Use gofmt directly
 gofmt -w .
-go test ./...
-go vet ./...
 ```
+
+### Check Formatting (Without Changing Files)
+
+To see which files need formatting without modifying them:
+
+```bash
+gofmt -l .
+```
+
+### Quality Checks
+
+Run these commands to ensure code quality (same as CI pipeline):
+
+```bash
+# Format code
+go fmt ./...
+
+# Check for potential issues
+go vet ./...
+
+# Run tests
+go test ./...
+
+# Verify build
+go build ./...
+```
+
+### Pre-commit Checklist
+
+Before pushing code, run:
+
+```bash
+# One-liner quality check
+go fmt ./... && go vet ./... && go test ./... && go build ./...
+```
+
+### IDE Integration
+
+Most Go IDEs can be configured to automatically run `go fmt` on file save. This is highly recommended to maintain consistent formatting.
 
 ## Troubleshooting
 

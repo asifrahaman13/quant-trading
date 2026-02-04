@@ -182,4 +182,3 @@ func main() {
 	fmt.Printf("TP mult: %.4f (%s)\n", tpMult, tpSource)
 	fmt.Printf("TP: %.6f\n", tpPrice)
 }
-

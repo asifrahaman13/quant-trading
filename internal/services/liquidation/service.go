@@ -39,17 +39,17 @@ type LiquidationConfig struct {
 
 // LiquidationZone represents a POI zone with full metadata.
 type LiquidationZone struct {
-	Low            float64
-	High           float64
-	RawLow         float64
-	RawHigh        float64
-	ZoneType       string
-	Direction      string
-	Confidence     float64
+	Low             float64
+	High            float64
+	RawLow          float64
+	RawHigh         float64
+	ZoneType        string
+	Direction       string
+	Confidence      float64
 	CandlesAnalyzed int
-	LastPrice      float64
-	SizePercent    float64
-	OriginCandle   *repository.CandleData
+	LastPrice       float64
+	SizePercent     float64
+	OriginCandle    *repository.CandleData
 }
 
 // LiquidationResult holds the result of liquidation zone analysis.
@@ -497,13 +497,13 @@ func (s *Service) publishLiquidationData(
 
 	// Store the full direction data object like Python does
 	directionDataMap := map[string]interface{}{
-		"symbol":          directionData.Symbol,
-		"direction":       directionData.Direction,
-		"timestamp":       directionData.Timestamp,
-		"timeframe":       directionData.Timeframe,
+		"symbol":           directionData.Symbol,
+		"direction":        directionData.Direction,
+		"timestamp":        directionData.Timestamp,
+		"timeframe":        directionData.Timeframe,
 		"candles_analyzed": directionData.CandlesAnalyzed,
-		"filtered_highs":  directionData.FilteredHighs,
-		"filtered_lows":   directionData.FilteredLows,
+		"filtered_highs":   directionData.FilteredHighs,
+		"filtered_lows":    directionData.FilteredLows,
 	}
 	if directionData.LastCandle != nil {
 		directionDataMap["last_candle"] = directionData.LastCandle
@@ -513,9 +513,9 @@ func (s *Service) publishLiquidationData(
 		Symbol:    symbol,
 		Direction: directionDataMap,
 		// Match Python's datetime.now().isoformat() (no timezone, microsecond-ish)
-		Timestamp: time.Now().Format("2006-01-02T15:04:05.999999"),
-		Timeframe: s.config.Timeframe,
-		POIZones:  zonesData,
+		Timestamp:      time.Now().Format("2006-01-02T15:04:05.999999"),
+		Timeframe:      s.config.Timeframe,
+		POIZones:       zonesData,
 		ServiceVersion: "B_v1.0",
 	}
 

@@ -89,9 +89,9 @@ func main() {
 
 	fmt.Println("🔍 Testing Change of Structure Detection")
 	fmt.Println("========================================")
-	
+
 	testSymbols := cfg.Market.Symbols
-	
+
 	fmt.Printf("📊 Analyzing %d symbols with %s timeframe (%d candles) using %d workers\n", len(testSymbols), *timeframe, *candles, *workers)
 	fmt.Println("========================================")
 
@@ -105,7 +105,7 @@ func main() {
 		defer wg.Done()
 		for symbol := range symbols {
 			result := analyzeSymbolChangeOfStructure(ctx, symbol, redis, api, *debug, *timeframe, *candles, *analysisCandles)
-			
+
 			mu.Lock()
 			processed++
 			if !*debug {
@@ -113,7 +113,7 @@ func main() {
 			} else {
 				fmt.Printf("✅ %d/%d: %s\n", processed, len(testSymbols), symbol)
 			}
-			
+
 			if result.Changed {
 				results = append(results, result)
 			}
@@ -142,7 +142,7 @@ func main() {
 
 	// Wait for all workers to complete
 	wg.Wait()
-	
+
 	if !*debug {
 		fmt.Print("\n") // Clear the progress line
 	}
@@ -157,18 +157,18 @@ func main() {
 
 	if len(results) == 0 {
 		fmt.Println("No change of structure detected in any symbols.")
-		
+
 		if *debug && len(debugResults) > 0 {
 			fmt.Println("\n🔍 Debug Information (All Structure Changes):")
 			fmt.Println("============================================")
-			
+
 			// Show any structure changes (even without HTF alignment)
 			potentialChanges := 0
 			for _, result := range debugResults {
-				if result.PrevDirection != "" && result.CurrDirection != "" && 
-				   result.PrevDirection != result.CurrDirection {
-					fmt.Printf("📊 %s: %s -> %s (HTF: %s) %s\n", 
-						result.Symbol, 
+				if result.PrevDirection != "" && result.CurrDirection != "" &&
+					result.PrevDirection != result.CurrDirection {
+					fmt.Printf("📊 %s: %s -> %s (HTF: %s) %s\n",
+						result.Symbol,
 						strings.ToUpper(result.PrevDirection),
 						strings.ToUpper(result.CurrDirection),
 						strings.ToUpper(result.HTFDirection),
@@ -187,18 +187,18 @@ func main() {
 		}
 	} else {
 		for _, result := range results {
-			fmt.Printf("✅ %s: %s -> %s\n", 
-				result.Symbol, 
-				strings.ToUpper(result.PrevDirection), 
+			fmt.Printf("✅ %s: %s -> %s\n",
+				result.Symbol,
+				strings.ToUpper(result.PrevDirection),
 				strings.ToUpper(result.CurrDirection))
 		}
 	}
 }
 
 func analyzeSymbolChangeOfStructure(
-	ctx context.Context, 
-	symbol string, 
-	redis *repository.RedisRepository, 
+	ctx context.Context,
+	symbol string,
+	redis *repository.RedisRepository,
 	api *exchange.CoinDCXAPI,
 	debug bool,
 	timeframe string,
@@ -252,14 +252,14 @@ func analyzeSymbolChangeOfStructure(
 
 	// Run the unified CHOCH detection (handles both CHOCH and normal alignment)
 	patternResult := core.DetectCHOCHPattern(
-		closedCandles,           // main candles
-		currentHTFDirection,     // direction (not used in CHOCH)
-		0, 100000,              // poi range (dummy for test)
-		currentHTFDirection,    // HTF direction
-		closedCandles,          // CHOCH candles
-		patternCfg,             // pattern config
+		closedCandles,       // main candles
+		currentHTFDirection, // direction (not used in CHOCH)
+		0, 100000,           // poi range (dummy for test)
+		currentHTFDirection, // HTF direction
+		closedCandles,       // CHOCH candles
+		patternCfg,          // pattern config
 	)
-	
+
 	// Determine result based on pattern detection
 	if patternResult != nil {
 		result.Changed = true
@@ -268,9 +268,9 @@ func analyzeSymbolChangeOfStructure(
 		if len(closedCandles) > 0 {
 			result.Timestamp = closedCandles[len(closedCandles)-1].Timestamp.Format(time.RFC3339)
 		}
-		
+
 		if debug {
-			fmt.Printf("  🎯 %s: PATTERN DETECTED! Type=CHOCH/Alignment, Direction=%s (HTF=%s, SL=%.6f)\n", 
+			fmt.Printf("  🎯 %s: PATTERN DETECTED! Type=CHOCH/Alignment, Direction=%s (HTF=%s, SL=%.6f)\n",
 				symbol, patternResult.Direction, currentHTFDirection, patternResult.PatternSLPrice)
 		}
 	} else {
@@ -278,7 +278,7 @@ func analyzeSymbolChangeOfStructure(
 		if debug {
 			// Run structure analysis separately for debug info
 			structure := core.DetermineCurrentStructureDetailed(closedCandles, 2)
-			fmt.Printf("  %s: HTF=%s, Structure=%s, Protected=%.6f\n", 
+			fmt.Printf("  %s: HTF=%s, Structure=%s, Protected=%.6f\n",
 				symbol, currentHTFDirection, structure.Direction, structure.ProtectedSwing)
 		}
 	}
@@ -288,12 +288,12 @@ func analyzeSymbolChangeOfStructure(
 
 // CHOCHResult represents the result of CHOCH detection
 type CHOCHResult struct {
-	HasCHOCH        bool
-	PrevStructure   string
-	NewStructure    string
-	ProtectedSwing  float64
-	BreakPrice      float64
-	BreakCandleIdx  int
+	HasCHOCH       bool
+	PrevStructure  string
+	NewStructure   string
+	ProtectedSwing float64
+	BreakPrice     float64
+	BreakCandleIdx int
 }
 
 // detectCHOCH implements the precise CHOCH detection algorithm
@@ -303,7 +303,7 @@ func detectCHOCH(candles core.CandleSlice, htfDirection string, debug bool, symb
 		PrevStructure: "ranged",
 		NewStructure:  "ranged",
 	}
-	
+
 	if len(candles) < 15 {
 		return result
 	}
@@ -312,23 +312,23 @@ func detectCHOCH(candles core.CandleSlice, htfDirection string, debug bool, symb
 	structure := determineCurrentStructureDetailed(candles)
 	result.PrevStructure = structure.Direction
 	result.ProtectedSwing = structure.ProtectedSwing
-	
+
 	if structure.Direction == "ranged" {
 		return result
 	}
 
 	// Step 2: Look for CHOCH in recent candles (check last 5 candles for break)
 	startIdx := len(candles) - 5
-	if startIdx < structure.SwingIndex + 1 {
+	if startIdx < structure.SwingIndex+1 {
 		startIdx = structure.SwingIndex + 1
 	}
-	
+
 	var chochCandles []int
-	
+
 	// Step 3: Check for CLOSE-based break of protected swing
 	for i := startIdx; i < len(candles); i++ {
 		candle := candles[i]
-		
+
 		if structure.Direction == "bullish" {
 			// Bearish CHOCH: CLOSE below last Higher Low
 			if candle.Close < structure.ProtectedSwing {
@@ -339,7 +339,7 @@ func detectCHOCH(candles core.CandleSlice, htfDirection string, debug bool, symb
 				}
 			}
 		} else if structure.Direction == "bearish" {
-			// Bullish CHOCH: CLOSE above last Lower High  
+			// Bullish CHOCH: CLOSE above last Lower High
 			if candle.Close > structure.ProtectedSwing {
 				chochCandles = append(chochCandles, i)
 				if debug {
@@ -349,24 +349,24 @@ func detectCHOCH(candles core.CandleSlice, htfDirection string, debug bool, symb
 			}
 		}
 	}
-	
+
 	// Step 4: Validate CHOCH timing (1-2 candle rule)
 	if len(chochCandles) == 0 {
 		return result
 	}
-	
+
 	// Find the first valid CHOCH (within 1-2 candles)
 	var validCHOCHIdx int = -1
-	
+
 	for _, chochIdx := range chochCandles {
 		// Check if this is a valid 1-2 candle break
 		candlesSinceSwing := chochIdx - structure.SwingIndex
-		
+
 		if candlesSinceSwing <= 2 {
 			validCHOCHIdx = chochIdx
 			break
 		}
-		
+
 		// Also check if it's a clean single-candle break
 		candle := candles[chochIdx]
 		if structure.Direction == "bullish" {
@@ -376,23 +376,23 @@ func detectCHOCH(candles core.CandleSlice, htfDirection string, debug bool, symb
 				break
 			}
 		} else {
-			// Single candle: open below LH, close above LH  
+			// Single candle: open below LH, close above LH
 			if candle.Open <= structure.ProtectedSwing && candle.Close > structure.ProtectedSwing {
 				validCHOCHIdx = chochIdx
 				break
 			}
 		}
 	}
-	
+
 	if validCHOCHIdx == -1 {
 		return result
 	}
-	
+
 	// Step 5: Check for invalidation (reclaim of protected swing)
 	invalidated := false
 	for i := validCHOCHIdx + 1; i < len(candles); i++ {
 		candle := candles[i]
-		
+
 		if structure.Direction == "bullish" {
 			// Invalidation: price closes back above HL after bearish CHOCH
 			if candle.Close >= structure.ProtectedSwing {
@@ -415,11 +415,11 @@ func detectCHOCH(candles core.CandleSlice, htfDirection string, debug bool, symb
 			}
 		}
 	}
-	
+
 	if invalidated {
 		return result
 	}
-	
+
 	// Step 6: Check alignment with HTF direction
 	var newDirection string
 	if structure.Direction == "bullish" {
@@ -427,7 +427,7 @@ func detectCHOCH(candles core.CandleSlice, htfDirection string, debug bool, symb
 	} else {
 		newDirection = "bullish"
 	}
-	
+
 	// Only signal if CHOCH aligns with HTF direction
 	if newDirection == htfDirection {
 		result.HasCHOCH = true
@@ -435,15 +435,15 @@ func detectCHOCH(candles core.CandleSlice, htfDirection string, debug bool, symb
 		result.BreakPrice = candles[validCHOCHIdx].Close
 		result.BreakCandleIdx = validCHOCHIdx
 	}
-	
+
 	return result
 }
 
 // determineCurrentStructureDetailed provides detailed structure analysis
 func determineCurrentStructureDetailed(candles core.CandleSlice) MarketStructure {
 	// Find swing highs and lows using a tighter algorithm for 5m
-	swingHighs := findSwingPoints(candles, true, 2)   
-	swingLows := findSwingPoints(candles, false, 2)   
+	swingHighs := findSwingPoints(candles, true, 2)
+	swingLows := findSwingPoints(candles, false, 2)
 
 	if len(swingHighs) < 3 || len(swingLows) < 3 {
 		return MarketStructure{Direction: "ranged"}
@@ -452,27 +452,27 @@ func determineCurrentStructureDetailed(candles core.CandleSlice) MarketStructure
 	// Get the most recent swings (focus on last 6-8 swings)
 	recentHighs := swingHighs
 	recentLows := swingLows
-	
+
 	if len(swingHighs) > 4 {
 		recentHighs = swingHighs[len(swingHighs)-4:]
 	}
 	if len(swingLows) > 4 {
 		recentLows = swingLows[len(swingLows)-4:]
 	}
-	
-	// Check for bullish structure: HH → HL → HH pattern  
+
+	// Check for bullish structure: HH → HL → HH pattern
 	if len(recentHighs) >= 2 && len(recentLows) >= 2 {
 		lastTwoHighs := recentHighs[len(recentHighs)-2:]
 		lastTwoLows := recentLows[len(recentLows)-2:]
-		
+
 		// Ensure we have proper sequence timing
 		if len(lastTwoHighs) >= 2 && len(lastTwoLows) >= 2 {
 			higherHighs := lastTwoHighs[1].Price > lastTwoHighs[0].Price
 			higherLows := lastTwoLows[1].Price > lastTwoLows[0].Price
-			
+
 			// Additional validation: make sure the swing timing makes sense
 			lastHL := lastTwoLows[len(lastTwoLows)-1]
-			
+
 			if higherHighs && higherLows && lastHL.Index < len(candles)-1 {
 				return MarketStructure{
 					Direction:      "bullish",
@@ -481,14 +481,14 @@ func determineCurrentStructureDetailed(candles core.CandleSlice) MarketStructure
 				}
 			}
 		}
-		
+
 		// Check for bearish structure: LL → LH → LL pattern
 		if len(lastTwoHighs) >= 2 && len(lastTwoLows) >= 2 {
 			lowerHighs := lastTwoHighs[1].Price < lastTwoHighs[0].Price
 			lowerLows := lastTwoLows[1].Price < lastTwoLows[0].Price
-			
+
 			lastLH := lastTwoHighs[len(lastTwoHighs)-1]
-			
+
 			if lowerHighs && lowerLows && lastLH.Index < len(candles)-1 {
 				return MarketStructure{
 					Direction:      "bearish",
@@ -498,7 +498,7 @@ func determineCurrentStructureDetailed(candles core.CandleSlice) MarketStructure
 			}
 		}
 	}
-	
+
 	return MarketStructure{Direction: "ranged"}
 }
 
@@ -515,8 +515,8 @@ func analyzeMarketStructure(candles core.CandleSlice) string {
 	}
 
 	// Find swing highs and lows using a simple algorithm
-	swingHighs := findSwingPoints(candles, true, 2)   // swing highs (reduced lookback for 5m)
-	swingLows := findSwingPoints(candles, false, 2)   // swing lows
+	swingHighs := findSwingPoints(candles, true, 2) // swing highs (reduced lookback for 5m)
+	swingLows := findSwingPoints(candles, false, 2) // swing lows
 
 	if len(swingHighs) < 3 || len(swingLows) < 3 {
 		return "ranged"
@@ -533,37 +533,37 @@ func determineCurrentStructure(highs []core.SwingPoint, lows []core.SwingPoint) 
 		Point core.SwingPoint
 		Type  string // "high" or "low"
 	}
-	
+
 	for _, high := range highs {
 		allSwings = append(allSwings, struct {
 			Point core.SwingPoint
 			Type  string
 		}{high, "high"})
 	}
-	
+
 	for _, low := range lows {
 		allSwings = append(allSwings, struct {
 			Point core.SwingPoint
 			Type  string
 		}{low, "low"})
 	}
-	
+
 	// Sort by index (chronological order)
 	sort.Slice(allSwings, func(i, j int) bool {
 		return allSwings[i].Point.Index < allSwings[j].Point.Index
 	})
-	
+
 	if len(allSwings) < 6 {
 		return MarketStructure{Direction: "ranged"}
 	}
-	
+
 	// Look for valid structure patterns in recent swings
 	// We need at least 3 swings of each type to determine structure
 	recentSwings := allSwings
 	if len(allSwings) > 10 {
 		recentSwings = allSwings[len(allSwings)-10:] // Focus on last 10 swings
 	}
-	
+
 	// Extract recent highs and lows separately
 	var recentHighs, recentLows []core.SwingPoint
 	for _, swing := range recentSwings {
@@ -573,22 +573,22 @@ func determineCurrentStructure(highs []core.SwingPoint, lows []core.SwingPoint) 
 			recentLows = append(recentLows, swing.Point)
 		}
 	}
-	
+
 	if len(recentHighs) < 2 || len(recentLows) < 2 {
 		return MarketStructure{Direction: "ranged"}
 	}
-	
+
 	// Check for bullish structure: HH → HL → HH pattern
 	// Need at least 2 highs and 2 lows, with the pattern being higher highs and higher lows
 	if len(recentHighs) >= 2 && len(recentLows) >= 2 {
 		lastTwoHighs := recentHighs[len(recentHighs)-2:]
 		lastTwoLows := recentLows[len(recentLows)-2:]
-		
+
 		// Check if we have higher highs and higher lows
 		if len(lastTwoHighs) >= 2 && len(lastTwoLows) >= 2 {
 			higherHighs := lastTwoHighs[1].Price > lastTwoHighs[0].Price
 			higherLows := lastTwoLows[1].Price > lastTwoLows[0].Price
-			
+
 			if higherHighs && higherLows {
 				// Bullish structure: protected swing is the last Higher Low
 				return MarketStructure{
@@ -598,44 +598,44 @@ func determineCurrentStructure(highs []core.SwingPoint, lows []core.SwingPoint) 
 				}
 			}
 		}
-		
+
 		// Check for bearish structure: LL → LH → LL pattern
 		if len(lastTwoHighs) >= 2 && len(lastTwoLows) >= 2 {
 			lowerHighs := lastTwoHighs[1].Price < lastTwoHighs[0].Price
 			lowerLows := lastTwoLows[1].Price < lastTwoLows[0].Price
-			
+
 			if lowerHighs && lowerLows {
 				// Bearish structure: protected swing is the last Lower High
 				return MarketStructure{
-					Direction:      "bearish", 
+					Direction:      "bearish",
 					ProtectedSwing: lastTwoHighs[1].Price,
 					SwingIndex:     lastTwoHighs[1].Index,
 				}
 			}
 		}
 	}
-	
+
 	return MarketStructure{Direction: "ranged"}
 }
 
 func findSwingPoints(candles core.CandleSlice, isHigh bool, lookback int) []core.SwingPoint {
 	var swings []core.SwingPoint
-	
+
 	// Use smaller lookback for 5m timeframe to catch more granular swings
 	if lookback > len(candles)/8 {
 		lookback = max(1, len(candles)/8)
 	}
-	
+
 	for i := lookback; i < len(candles)-lookback; i++ {
 		current := candles[i]
 		isSwing := true
-		
+
 		// Check if current candle is higher/lower than surrounding candles
-		for j := i - lookback; j <= i + lookback; j++ {
+		for j := i - lookback; j <= i+lookback; j++ {
 			if j == i {
 				continue
 			}
-			
+
 			if isHigh {
 				// For swing high: current should be highest
 				if current.High <= candles[j].High {
@@ -650,20 +650,20 @@ func findSwingPoints(candles core.CandleSlice, isHigh bool, lookback int) []core
 				}
 			}
 		}
-		
+
 		if isSwing {
 			price := current.High
 			if !isHigh {
 				price = current.Low
 			}
-			
+
 			swings = append(swings, core.SwingPoint{
 				Index: i,
 				Price: price,
 			})
 		}
 	}
-	
+
 	return swings
 }
 

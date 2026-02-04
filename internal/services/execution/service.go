@@ -110,12 +110,12 @@ type TradeResult struct {
 
 // Service is the Execution Service (Service C).
 type Service struct {
-	config     ExecutionConfig
-	symbols    []string
-	redis      *repository.RedisRepository
-	api        *exchange.CoinDCXAPI
-	logger     *logger.Logger
-	mongo      *repository.MongoDBStorage
+	config      ExecutionConfig
+	symbols     []string
+	redis       *repository.RedisRepository
+	api         *exchange.CoinDCXAPI
+	logger      *logger.Logger
+	mongo       *repository.MongoDBStorage
 	rateLimiter *rate.Limiter // API rate limiter shared across all goroutines
 }
 
@@ -188,6 +188,9 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		CHOCHAnalysisCandles:                    smc.CHOCHAnalysisCandles,
 		CHOCHSwingLookback:                      smc.CHOCHSwingLookback,
 		CHOCHRequireLiquidationZoneTouch:        smc.CHOCHRequireLiquidationZoneTouch,
+		TouchAndGoEnabled:                       smc.TouchAndGoEnabled,
+		TouchAndGoLookback:                      smc.TouchAndGoLookback,
+		TouchAndGoMinWickPct:                    smc.TouchAndGoMinWickPct,
 	}
 
 	// Parse SL type
@@ -896,7 +899,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		if pcfg.CHOCHEnabled && pattern == nil && chochCandles != nil {
 			// Use pre-fetched CHOCH candles (fetched once per symbol outside zone loop)
 			pattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
-			
+
 			if pattern != nil {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -912,6 +915,27 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Msg("No CHOCH pattern")
+			}
+		}
+
+		// Touch and Go Entry
+		if pcfg.TouchAndGoEnabled && pattern == nil {
+			pattern = core.DetectTouchAndGoPattern(candles, patternBias, poiLow, poiHigh, pcfg)
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+					Msg("🎯 TOUCH AND GO detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No touch and go pattern")
 			}
 		}
 

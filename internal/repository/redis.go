@@ -31,7 +31,7 @@ type RedisConfig struct {
 // NewRedisRepository creates a new Redis repository.
 func NewRedisRepository(cfg RedisConfig, log *logger.Logger) (*RedisRepository, error) {
 	password := cfg.Password
-	
+
 	client := redis.NewClient(&redis.Options{
 		Addr:     fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
 		Password: password,
@@ -110,14 +110,14 @@ func (r *RedisRepository) SetTradeCooldown(ctx context.Context, symbol string, t
 
 // DirectionData represents the direction analysis result stored in Redis.
 type DirectionData struct {
-	Symbol          string          `json:"symbol"`
-	Direction       string          `json:"direction"`
-	Timestamp       string          `json:"timestamp"`
-	Timeframe       string          `json:"timeframe"`
-	CandlesAnalyzed int             `json:"candles_analyzed"`
-	FilteredHighs   []SwingPoint    `json:"filtered_highs"`
-	FilteredLows    []SwingPoint    `json:"filtered_lows"`
-	LastCandle      *CandleData     `json:"last_candle,omitempty"`
+	Symbol          string       `json:"symbol"`
+	Direction       string       `json:"direction"`
+	Timestamp       string       `json:"timestamp"`
+	Timeframe       string       `json:"timeframe"`
+	CandlesAnalyzed int          `json:"candles_analyzed"`
+	FilteredHighs   []SwingPoint `json:"filtered_highs"`
+	FilteredLows    []SwingPoint `json:"filtered_lows"`
+	LastCandle      *CandleData  `json:"last_candle,omitempty"`
 }
 
 // SwingPoint represents a swing point with index and price.
@@ -160,7 +160,7 @@ func (r *RedisRepository) GetDirection(ctx context.Context, symbol string) (*Dir
 // SetDirection stores direction data for a symbol with TTL.
 func (r *RedisRepository) SetDirection(ctx context.Context, symbol string, data *DirectionData, ttlSeconds int) error {
 	key := r.directionKey(symbol)
-	
+
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal direction data")
@@ -204,13 +204,13 @@ func (r *RedisRepository) GetAllDirections(ctx context.Context) ([]DirectionData
 
 // LiquidationData represents liquidation zone data stored in Redis.
 type LiquidationData struct {
-	Symbol     string      `json:"symbol"`
-	Direction  interface{} `json:"direction"` // Full direction data object or string
-	Timestamp  string      `json:"timestamp"`
-	Timeframe  string      `json:"timeframe"`
-	POIZones   interface{} `json:"liquidation_zones"` // Match Python field name
-	ServiceVersion string   `json:"service_version,omitempty"`
-	FVGZones   interface{} `json:"fvg_zones,omitempty"`
+	Symbol         string      `json:"symbol"`
+	Direction      interface{} `json:"direction"` // Full direction data object or string
+	Timestamp      string      `json:"timestamp"`
+	Timeframe      string      `json:"timeframe"`
+	POIZones       interface{} `json:"liquidation_zones"` // Match Python field name
+	ServiceVersion string      `json:"service_version,omitempty"`
+	FVGZones       interface{} `json:"fvg_zones,omitempty"`
 }
 
 // GetLiquidation retrieves liquidation data for a symbol.
@@ -237,7 +237,7 @@ func (r *RedisRepository) GetLiquidation(ctx context.Context, symbol string) (*L
 // SetLiquidation stores liquidation data for a symbol with TTL.
 func (r *RedisRepository) SetLiquidation(ctx context.Context, symbol string, data *LiquidationData, ttlSeconds int) error {
 	key := r.liquidationKey(symbol)
-	
+
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal liquidation data")
@@ -315,17 +315,17 @@ func (r *RedisRepository) GetActiveExecutionSymbols(ctx context.Context) ([]stri
 
 // LiquidationZoneData represents a single liquidation zone from Redis.
 type LiquidationZoneData struct {
-	Low            float64     `json:"low"`
-	High           float64     `json:"high"`
-	RawLow         float64     `json:"raw_low"`
-	RawHigh        float64     `json:"raw_high"`
-	Type           string      `json:"type"`
-	SizePercent    float64     `json:"size_percent"`
-	Direction      string      `json:"direction"`
-	Confidence     float64     `json:"confidence"`
-	CandlesAnalyzed int        `json:"candles_analyzed"`
-	LastPrice      float64     `json:"last_price"`
-	OriginCandle   *CandleData `json:"origin_candle,omitempty"`
+	Low             float64     `json:"low"`
+	High            float64     `json:"high"`
+	RawLow          float64     `json:"raw_low"`
+	RawHigh         float64     `json:"raw_high"`
+	Type            string      `json:"type"`
+	SizePercent     float64     `json:"size_percent"`
+	Direction       string      `json:"direction"`
+	Confidence      float64     `json:"confidence"`
+	CandlesAnalyzed int         `json:"candles_analyzed"`
+	LastPrice       float64     `json:"last_price"`
+	OriginCandle    *CandleData `json:"origin_candle,omitempty"`
 }
 
 // LiquidationDataFull represents full liquidation data with zones parsed.
@@ -343,12 +343,12 @@ func (l *LiquidationDataFull) GetDirection() string {
 	if l.Direction == nil {
 		return "ranged"
 	}
-	
+
 	// If it's a string, return it directly
 	if dirStr, ok := l.Direction.(string); ok {
 		return dirStr
 	}
-	
+
 	// If it's a map, extract the "direction" field
 	if dirMap, ok := l.Direction.(map[string]interface{}); ok {
 		if dir, exists := dirMap["direction"]; exists {
@@ -357,7 +357,7 @@ func (l *LiquidationDataFull) GetDirection() string {
 			}
 		}
 	}
-	
+
 	return "ranged"
 }
 
@@ -384,21 +384,21 @@ func (r *RedisRepository) GetLiquidationFull(ctx context.Context, symbol string)
 
 // ExecutionData represents trade execution data stored in Redis.
 type ExecutionData struct {
-	Symbol           string                 `json:"symbol"`
-	Direction        string                 `json:"direction"`
-	OrderID          string                 `json:"order_id,omitempty"`
-	OrderType        string                 `json:"order_type,omitempty"`
-	EntryPrice       float64                `json:"entry_price"`
-	SLPrice          float64                `json:"sl_price"`
-	TPPrice          float64                `json:"tp_price"`
-	Quantity         float64                `json:"quantity"`
-	Timestamp        string                 `json:"timestamp"`
-	PatternCandle    *CandleData            `json:"pattern_candle,omitempty"`
-	SLDistance       float64                `json:"sl_distance"`
-	SLDistancePct    float64                `json:"sl_distance_pct"`
-	TPMultiplierUsed float64                `json:"tp_multiplier_used"`
-	TPMultiplierSrc  string                 `json:"tp_multiplier_source"`
-	OrderResult      interface{}            `json:"order_result,omitempty"`
+	Symbol           string      `json:"symbol"`
+	Direction        string      `json:"direction"`
+	OrderID          string      `json:"order_id,omitempty"`
+	OrderType        string      `json:"order_type,omitempty"`
+	EntryPrice       float64     `json:"entry_price"`
+	SLPrice          float64     `json:"sl_price"`
+	TPPrice          float64     `json:"tp_price"`
+	Quantity         float64     `json:"quantity"`
+	Timestamp        string      `json:"timestamp"`
+	PatternCandle    *CandleData `json:"pattern_candle,omitempty"`
+	SLDistance       float64     `json:"sl_distance"`
+	SLDistancePct    float64     `json:"sl_distance_pct"`
+	TPMultiplierUsed float64     `json:"tp_multiplier_used"`
+	TPMultiplierSrc  string      `json:"tp_multiplier_source"`
+	OrderResult      interface{} `json:"order_result,omitempty"`
 }
 
 // GetExecution retrieves execution data for a symbol.
@@ -425,7 +425,7 @@ func (r *RedisRepository) GetExecution(ctx context.Context, symbol string) (*Exe
 // SetExecution stores execution data for a symbol with TTL.
 func (r *RedisRepository) SetExecution(ctx context.Context, symbol string, data *ExecutionData, ttlSeconds int) error {
 	key := r.executionKey(symbol)
-	
+
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		r.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal execution data")

@@ -87,7 +87,7 @@ func (api *CoinDCXAPI) ConvertPairToSymbol(pair string) string {
 
 // CandlestickResponse represents the API response for candlesticks.
 type CandlestickResponse struct {
-	Status string           `json:"s"`
+	Status string            `json:"s"`
 	Data   []CandlestickData `json:"data"`
 }
 
@@ -116,7 +116,7 @@ func parseCandleTime(t int64) time.Time {
 // Uses public.coindcx.com/market_data/candlesticks endpoint.
 func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, limit int) (core.CandleSlice, error) {
 	pair := api.ConvertSymbolToPair(symbol)
-	
+
 	// Convert interval to CoinDCX resolution format
 	// CoinDCX candlestick endpoint accepts `resolution` as minutes (e.g. 60, 120, 240)
 	// plus some string resolutions like 1D/1W.
@@ -131,7 +131,7 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 		"1d":  "1D",
 		"1w":  "1W",
 	}
-	
+
 	resolution, ok := resolutionMap[interval]
 	if !ok {
 		resolution = "1"
@@ -139,7 +139,7 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 
 	// Calculate time range
 	endTime := time.Now().Unix()
-	
+
 	// Estimate start time based on interval and limit
 	intervalMinutes := map[string]int{
 		"1m":  1,
@@ -281,24 +281,24 @@ func (api *CoinDCXAPI) GetTicker(ctx context.Context, symbol string) (*TickerDat
 
 // OrderResult represents the result of placing an order.
 type OrderResult struct {
-	OrderID   string  `json:"order_id"`
-	Symbol    string  `json:"symbol"`
-	Price     float64 `json:"price"`
-	Quantity  float64 `json:"quantity"`
-	Side      string  `json:"side"`
-	Status    string  `json:"status"`
-	Raw       interface{} `json:"-"`
+	OrderID  string      `json:"order_id"`
+	Symbol   string      `json:"symbol"`
+	Price    float64     `json:"price"`
+	Quantity float64     `json:"quantity"`
+	Side     string      `json:"side"`
+	Status   string      `json:"status"`
+	Raw      interface{} `json:"-"`
 }
 
 // FuturesOrder represents a futures order returned by CoinDCX.
 type FuturesOrder struct {
-	ID        string    `json:"id"`
-	Pair      string    `json:"pair"`
-	Side      string    `json:"side"`
-	Status    string    `json:"status"`
-	OrderType string    `json:"order_type"`
-	CreatedAt time.Time `json:"-"`
-	UpdatedAt time.Time `json:"-"`
+	ID        string                 `json:"id"`
+	Pair      string                 `json:"pair"`
+	Side      string                 `json:"side"`
+	Status    string                 `json:"status"`
+	OrderType string                 `json:"order_type"`
+	CreatedAt time.Time              `json:"-"`
+	UpdatedAt time.Time              `json:"-"`
 	Raw       map[string]interface{} `json:"-"`
 }
 
@@ -323,10 +323,10 @@ func parseMillisField(v interface{}) (time.Time, bool) {
 // Mirrors the Python snippet: POST /exchange/v1/derivatives/futures/orders
 func (api *CoinDCXAPI) GetFuturesOrders(ctx context.Context, status, side string, page, size int) ([]FuturesOrder, error) {
 	body := map[string]interface{}{
-		"status": "open",
-		"side":   strings.ToLower(side),
-		"page":   strconv.Itoa(page),
-		"size":   strconv.Itoa(size),
+		"status":                     "open",
+		"side":                       strings.ToLower(side),
+		"page":                       strconv.Itoa(page),
+		"size":                       strconv.Itoa(size),
 		"margin_currency_short_name": []string{"USDT"},
 	}
 	if status != "" {
@@ -425,7 +425,14 @@ func (api *CoinDCXAPI) PlaceOrder(
 		if md, err := api.marketInfo.get(symbol); err == nil {
 			qStep := md.Instrument.QuantityIncrement
 			if qStep > 0 {
+				oldQuantity := quantity
 				quantity = roundToStep(quantity, qStep)
+				api.logger.Info().
+					Str("symbol", symbol).
+					Float64("original_quantity", oldQuantity).
+					Float64("rounded_quantity", quantity).
+					Float64("quantity_step", qStep).
+					Msg("Applied quantity rounding")
 			}
 			// Price precision based on price_increment
 			pInc := md.Instrument.PriceIncrement
@@ -435,7 +442,16 @@ func (api *CoinDCXAPI) PlaceOrder(
 				stopLoss = roundToDecimals(stopLoss, dec)
 				takeProfit = roundToDecimals(takeProfit, dec)
 			}
+		} else {
+			api.logger.Warn().
+				Str("symbol", symbol).
+				Err(err).
+				Msg("Failed to get market details for symbol - proceeding with raw values")
 		}
+	} else {
+		api.logger.Warn().
+			Str("symbol", symbol).
+			Msg("Market info cache is nil - proceeding with raw values")
 	}
 
 	apiOrderType := ""
@@ -453,10 +469,10 @@ func (api *CoinDCXAPI) PlaceOrder(
 		"pair":           pair,
 		"order_type":     apiOrderType,
 		"total_quantity": quantity,
-		"leverage":      leverage,
-		"notification":  "no_notification",
-		"hidden":        false,
-		"post_only":     false,
+		"leverage":       leverage,
+		"notification":   "no_notification",
+		"hidden":         false,
+		"post_only":      false,
 	}
 
 	// Python: With 1x leverage and USDT balance, specify USDT margin currency

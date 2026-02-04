@@ -2,12 +2,12 @@ package core
 
 // BOSZone represents a Break of Structure zone.
 type BOSZone struct {
-	BOSCandleIdx    int
-	SwingIdx        int
-	SwingPrice      float64
-	BOSPrice        float64
-	POICandle       *Candle
-	ZoneType        string // "support" or "resistance"
+	BOSCandleIdx int
+	SwingIdx     int
+	SwingPrice   float64
+	BOSPrice     float64
+	POICandle    *Candle
+	ZoneType     string // "support" or "resistance"
 }
 
 // FindBullishBOSZones finds bullish Break of Structure zones.
@@ -24,7 +24,7 @@ func FindBullishBOSZones(candles CandleSlice, swingHighs []SwingPoint) []BOSZone
 		// Look for candle that breaks above swing high
 		for i := swingIdx + 1; i < len(candles); i++ {
 			candle := &candles[i]
-			
+
 			// Check if this candle closes above swing high and is bullish
 			if candle.Close > swingHighPrice && candle.Close > candle.Open {
 				// The candle before becomes POI
@@ -61,7 +61,7 @@ func FindBearishBOSZones(candles CandleSlice, swingLows []SwingPoint) []BOSZone 
 		// Look for candle that breaks below swing low
 		for i := swingIdx + 1; i < len(candles); i++ {
 			candle := &candles[i]
-			
+
 			// Check if this candle closes below swing low and is bearish
 			if candle.Close < swingLowPrice && candle.Close < candle.Open {
 				// The candle before becomes POI

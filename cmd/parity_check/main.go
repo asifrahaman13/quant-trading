@@ -34,8 +34,8 @@ func main() {
 		// NOTE: last_candle is often a *forming* candle and changes continuously; it will not be stable
 		// between two services unless both run at the exact same moment. We ignore it by default to
 		// compare only the deterministic analysis outputs.
-		ignoreCSV   = flag.String("ignore", "timestamp,service_version,order_result,candles_analyzed,direction.timestamp,direction.candles_analyzed,last_candle,direction.last_candle", "Comma-separated dotted paths to remove before diff")
-		limit       = flag.Int("limit", 25, "Max symbols to compare (from config.market.symbols)")
+		ignoreCSV = flag.String("ignore", "timestamp,service_version,order_result,candles_analyzed,direction.timestamp,direction.candles_analyzed,last_candle,direction.last_candle", "Comma-separated dotted paths to remove before diff")
+		limit     = flag.Int("limit", 25, "Max symbols to compare (from config.market.symbols)")
 	)
 	flag.Parse()
 
@@ -328,4 +328,3 @@ func parseAnyTime(s string) (time.Time, bool) {
 
 	return time.Time{}, false
 }
-

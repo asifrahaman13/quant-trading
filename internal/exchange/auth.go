@@ -48,4 +48,3 @@ func (api *CoinDCXAPI) doAuthedJSON(ctx context.Context, method, endpoint string
 	}
 	return resp, jsonBody, nil
 }
-

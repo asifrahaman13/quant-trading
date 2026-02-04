@@ -135,4 +135,3 @@ func fetchInstrument(ctx context.Context, client *http.Client, symbol string) (a
 	}
 	return data, nil
 }
-

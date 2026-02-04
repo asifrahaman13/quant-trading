@@ -115,4 +115,3 @@ func (m *MongoDBStorage) SaveOrderExecution(ctx context.Context, orderData map[s
 	_, err := m.db.Collection("orders").InsertOne(ctx, orderData)
 	return err
 }
-

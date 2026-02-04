@@ -19,12 +19,12 @@ type marketDetailsCache struct {
 }
 
 type marketDetail struct {
-	Symbol     string          `json:"symbol"`
+	Symbol     string           `json:"symbol"`
 	Instrument marketInstrument `json:"instrument"`
 }
 
 type marketInstrument struct {
-	Pair             string  `json:"pair"`
+	Pair              string  `json:"pair"`
 	PriceIncrement    float64 `json:"price_increment"`
 	QuantityIncrement float64 `json:"quantity_increment"`
 }
@@ -109,4 +109,3 @@ func (c *marketDetailsCache) get(symbol string) (marketDetail, error) {
 	}
 	return marketDetail{}, errors.New("symbol not found in markets_details")
 }
-

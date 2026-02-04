@@ -36,4 +36,3 @@ func decimalsFromIncrement(inc float64) int {
 	}
 	return dec
 }
-

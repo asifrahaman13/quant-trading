@@ -15,6 +15,7 @@ const (
 	PatternDisplacement   PatternType = "displacement"
 	PatternSMCBlindLimit  PatternType = "smc_blind_limit"
 	PatternCHOCH          PatternType = "choch"
+	PatternTouchAndGo     PatternType = "touch_and_go"
 )
 
 // TradeDirection represents trade direction.
@@ -37,37 +38,37 @@ type PatternResult struct {
 // PatternConfig holds configuration for pattern detection.
 type PatternConfig struct {
 	// Swing Point
-	SwingPointEnabled             bool
-	StrongWickRatio               float64
-	WickRespectCandles            int
-	WickRespectRatio              float64
-	WickRespectRatioAfter         float64
-	WickRespectTolerance          float64
+	SwingPointEnabled               bool
+	StrongWickRatio                 float64
+	WickRespectCandles              int
+	WickRespectRatio                float64
+	WickRespectRatioAfter           float64
+	WickRespectTolerance            float64
 	ZoneBreakoutConfirmationEnabled bool
-	PatternDetectionLookback      int
-	SwingPointConfirmationCandles int
+	PatternDetectionLookback        int
+	SwingPointConfirmationCandles   int
 
 	// Breakout Candle
-	BreakoutCandleEnabled         bool
-	BreakoutCandleScanCandles     int
-	BreakoutCandleATRPeriod       int
-	BreakoutCandleATRMultiplier   float64
-	BreakoutCandleMinBodyRatio    float64
-	BreakoutCandleRespectCandles  int
-	BreakoutBodyInvalidationPct   float64
+	BreakoutCandleEnabled        bool
+	BreakoutCandleScanCandles    int
+	BreakoutCandleATRPeriod      int
+	BreakoutCandleATRMultiplier  float64
+	BreakoutCandleMinBodyRatio   float64
+	BreakoutCandleRespectCandles int
+	BreakoutBodyInvalidationPct  float64
 
 	// Displacement Entry
-	DisplacementEntryEnabled      bool
-	DisplacementLookbackCandles   int
+	DisplacementEntryEnabled    bool
+	DisplacementLookbackCandles int
 	// Require the breakout/displacement candle to be at least N candles behind the
 	// signal (forming) candle. 0 disables the filter.
-	DisplacementMinCandlesAway    int
-	DisplacementMaxWickPct        float64
-	DisplacementATRPeriod         int
-	DisplacementATRMultiplier     float64
-	DisplacementRejectionEnabled  bool
-	DisplacementRejectionPct      float64
-	DisplacementSignalMinWickPct  float64
+	DisplacementMinCandlesAway     int
+	DisplacementMaxWickPct         float64
+	DisplacementATRPeriod          int
+	DisplacementATRMultiplier      float64
+	DisplacementRejectionEnabled   bool
+	DisplacementRejectionPct       float64
+	DisplacementSignalMinWickPct   float64
 	DisplacementZonePenetrationPct float64
 	// If enabled, require BOTH:
 	// - breakout/displacement candle, and
@@ -80,13 +81,18 @@ type PatternConfig struct {
 	SMCBlindLimitMaxDistancePct float64
 
 	// CHOCH (Change of Character) Entry
-	CHOCHEnabled             bool
-	CHOCHTimeframe           string
-	CHOCHCandles             int
-	CHOCHAnalysisCandles     int
-	CHOCHSwingLookback       int
+	CHOCHEnabled         bool
+	CHOCHTimeframe       string
+	CHOCHCandles         int
+	CHOCHAnalysisCandles int
+	CHOCHSwingLookback   int
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
+
+	// Touch And Go Entry
+	TouchAndGoEnabled    bool
+	TouchAndGoLookback   int     // Number of completed candles to look back, excluding forming candle (default: 2)
+	TouchAndGoMinWickPct float64 // Minimum wick percentage of candle range (default: 0.35 = 35%)
 
 	// Optional debug hook (for detailed Service C logs).
 	// When set, core pattern detection can emit reason-level debug info
@@ -97,34 +103,34 @@ type PatternConfig struct {
 // DefaultPatternConfig returns the default pattern configuration.
 func DefaultPatternConfig() PatternConfig {
 	return PatternConfig{
-		SwingPointEnabled:              true,
-		StrongWickRatio:                0.3,
-		WickRespectCandles:             10,
-		WickRespectRatio:               0.5,
-		WickRespectRatioAfter:          0.5,
-		WickRespectTolerance:           0.002,
+		SwingPointEnabled:               true,
+		StrongWickRatio:                 0.3,
+		WickRespectCandles:              10,
+		WickRespectRatio:                0.5,
+		WickRespectRatioAfter:           0.5,
+		WickRespectTolerance:            0.002,
 		ZoneBreakoutConfirmationEnabled: true,
-		PatternDetectionLookback:       3,
-		SwingPointConfirmationCandles:  0,
+		PatternDetectionLookback:        3,
+		SwingPointConfirmationCandles:   0,
 
-		BreakoutCandleEnabled:         false,
-		BreakoutCandleScanCandles:     2,
-		BreakoutCandleATRPeriod:       14,
-		BreakoutCandleATRMultiplier:   0.3,
-		BreakoutCandleMinBodyRatio:    0.2,
-		BreakoutCandleRespectCandles:  5,
-		BreakoutBodyInvalidationPct:   0.50,
+		BreakoutCandleEnabled:        false,
+		BreakoutCandleScanCandles:    2,
+		BreakoutCandleATRPeriod:      14,
+		BreakoutCandleATRMultiplier:  0.3,
+		BreakoutCandleMinBodyRatio:   0.2,
+		BreakoutCandleRespectCandles: 5,
+		BreakoutBodyInvalidationPct:  0.50,
 
-		DisplacementEntryEnabled:       false,
-		DisplacementLookbackCandles:    20,
-		DisplacementMinCandlesAway:     0,
-		DisplacementMaxWickPct:         0.20,
-		DisplacementATRPeriod:          14,
-		DisplacementATRMultiplier:      2.0,
-		DisplacementRejectionEnabled:   false,
-		DisplacementRejectionPct:       0.50,
-		DisplacementSignalMinWickPct:   0.30,
-		DisplacementZonePenetrationPct: 0.50,
+		DisplacementEntryEnabled:                false,
+		DisplacementLookbackCandles:             20,
+		DisplacementMinCandlesAway:              0,
+		DisplacementMaxWickPct:                  0.20,
+		DisplacementATRPeriod:                   14,
+		DisplacementATRMultiplier:               2.0,
+		DisplacementRejectionEnabled:            false,
+		DisplacementRejectionPct:                0.50,
+		DisplacementSignalMinWickPct:            0.30,
+		DisplacementZonePenetrationPct:          0.50,
 		DisplacementRequireLiquidationZoneTouch: false,
 		SMCBlindLimitEnabled:                    false,
 		SMCBlindLimitMaxDistancePct:             1.0,
@@ -134,6 +140,9 @@ func DefaultPatternConfig() PatternConfig {
 		CHOCHAnalysisCandles:                    25,
 		CHOCHSwingLookback:                      2,
 		CHOCHRequireLiquidationZoneTouch:        true,
+		TouchAndGoEnabled:                       false,
+		TouchAndGoLookback:                      2,
+		TouchAndGoMinWickPct:                    0.35, // 35%
 		DebugLog:                                nil,
 	}
 }
@@ -208,11 +217,11 @@ func DetectSwingPointPattern(
 	}
 
 	debug(cfg, "SwingPoint: no valid pattern in lookback", map[string]any{
-		"dir":          direction,
-		"lookback_n":   cfg.PatternDetectionLookback,
-		"candles":      len(candles),
-		"poi_low":      poiLow,
-		"poi_high":     poiHigh,
+		"dir":           direction,
+		"lookback_n":    cfg.PatternDetectionLookback,
+		"candles":       len(candles),
+		"poi_low":       poiLow,
+		"poi_high":      poiHigh,
 		"lookbackStart": lookbackStart,
 		"lookbackEnd":   lookbackEnd,
 	})
@@ -274,11 +283,11 @@ func checkBullishSwingPoint(
 	for checkIdx := lookbackStart; checkIdx < candleAIdx; checkIdx++ {
 		if candles[checkIdx].Low < effectiveLevelPrev {
 			debug(cfg, "SwingPoint rejected: prior candle breached respect (bullish)", map[string]any{
-				"candidate_idx":      candleAIdx,
-				"candidate_ts":       candleA.Timestamp.Format(time.RFC3339),
-				"prior_idx":          checkIdx,
-				"prior_ts":           candles[checkIdx].Timestamp.Format(time.RFC3339),
-				"prior_low":          candles[checkIdx].Low,
+				"candidate_idx":        candleAIdx,
+				"candidate_ts":         candleA.Timestamp.Format(time.RFC3339),
+				"prior_idx":            checkIdx,
+				"prior_ts":             candles[checkIdx].Timestamp.Format(time.RFC3339),
+				"prior_low":            candles[checkIdx].Low,
 				"effective_level_prev": effectiveLevelPrev,
 			})
 			return nil
@@ -291,11 +300,11 @@ func checkBullishSwingPoint(
 	for checkIdx := candleAIdx + 1; checkIdx < len(candles); checkIdx++ {
 		if candles[checkIdx].Low < effectiveLevelAfter {
 			debug(cfg, "SwingPoint rejected: subsequent candle breached respect (bullish)", map[string]any{
-				"candidate_idx":       candleAIdx,
-				"candidate_ts":        candleA.Timestamp.Format(time.RFC3339),
-				"after_idx":           checkIdx,
-				"after_ts":            candles[checkIdx].Timestamp.Format(time.RFC3339),
-				"after_low":           candles[checkIdx].Low,
+				"candidate_idx":         candleAIdx,
+				"candidate_ts":          candleA.Timestamp.Format(time.RFC3339),
+				"after_idx":             checkIdx,
+				"after_ts":              candles[checkIdx].Timestamp.Format(time.RFC3339),
+				"after_low":             candles[checkIdx].Low,
 				"effective_level_after": effectiveLevelAfter,
 			})
 			return nil
@@ -405,11 +414,11 @@ func checkBearishSwingPoint(
 	for checkIdx := lookbackStart; checkIdx < candleAIdx; checkIdx++ {
 		if candles[checkIdx].High > effectiveLevelPrev {
 			debug(cfg, "SwingPoint rejected: prior candle breached respect (bearish)", map[string]any{
-				"candidate_idx":      candleAIdx,
-				"candidate_ts":       candleA.Timestamp.Format(time.RFC3339),
-				"prior_idx":          checkIdx,
-				"prior_ts":           candles[checkIdx].Timestamp.Format(time.RFC3339),
-				"prior_high":         candles[checkIdx].High,
+				"candidate_idx":        candleAIdx,
+				"candidate_ts":         candleA.Timestamp.Format(time.RFC3339),
+				"prior_idx":            checkIdx,
+				"prior_ts":             candles[checkIdx].Timestamp.Format(time.RFC3339),
+				"prior_high":           candles[checkIdx].High,
 				"effective_level_prev": effectiveLevelPrev,
 			})
 			return nil
@@ -422,11 +431,11 @@ func checkBearishSwingPoint(
 	for checkIdx := candleAIdx + 1; checkIdx < len(candles); checkIdx++ {
 		if candles[checkIdx].High > effectiveLevelAfter {
 			debug(cfg, "SwingPoint rejected: subsequent candle breached respect (bearish)", map[string]any{
-				"candidate_idx":       candleAIdx,
-				"candidate_ts":        candleA.Timestamp.Format(time.RFC3339),
-				"after_idx":           checkIdx,
-				"after_ts":            candles[checkIdx].Timestamp.Format(time.RFC3339),
-				"after_high":          candles[checkIdx].High,
+				"candidate_idx":         candleAIdx,
+				"candidate_ts":          candleA.Timestamp.Format(time.RFC3339),
+				"after_idx":             checkIdx,
+				"after_ts":              candles[checkIdx].Timestamp.Format(time.RFC3339),
+				"after_high":            candles[checkIdx].High,
 				"effective_level_after": effectiveLevelAfter,
 			})
 			return nil
@@ -703,24 +712,24 @@ func validateBreakoutRespect(
 	for i := priorStart; i < candleIdx; i++ {
 		if direction == "bullish" && closedCandles[i].High >= candleClose {
 			debug(cfg, "Breakout rejected: respect filter failed (bullish)", map[string]any{
-				"breakout_idx":  candleIdx,
-				"breakout_ts":   closedCandles[candleIdx].Timestamp.Format(time.RFC3339),
-				"respect_n":     respectN,
-				"prior_idx":     i,
-				"prior_ts":      closedCandles[i].Timestamp.Format(time.RFC3339),
-				"prior_high":    closedCandles[i].High,
+				"breakout_idx":   candleIdx,
+				"breakout_ts":    closedCandles[candleIdx].Timestamp.Format(time.RFC3339),
+				"respect_n":      respectN,
+				"prior_idx":      i,
+				"prior_ts":       closedCandles[i].Timestamp.Format(time.RFC3339),
+				"prior_high":     closedCandles[i].High,
 				"breakout_close": candleClose,
 			})
 			return false
 		}
 		if direction == "bearish" && closedCandles[i].Low <= candleClose {
 			debug(cfg, "Breakout rejected: respect filter failed (bearish)", map[string]any{
-				"breakout_idx":  candleIdx,
-				"breakout_ts":   closedCandles[candleIdx].Timestamp.Format(time.RFC3339),
-				"respect_n":     respectN,
-				"prior_idx":     i,
-				"prior_ts":      closedCandles[i].Timestamp.Format(time.RFC3339),
-				"prior_low":     closedCandles[i].Low,
+				"breakout_idx":   candleIdx,
+				"breakout_ts":    closedCandles[candleIdx].Timestamp.Format(time.RFC3339),
+				"respect_n":      respectN,
+				"prior_idx":      i,
+				"prior_ts":       closedCandles[i].Timestamp.Format(time.RFC3339),
+				"prior_low":      closedCandles[i].Low,
 				"breakout_close": candleClose,
 			})
 			return false
@@ -784,14 +793,14 @@ func DetectDisplacementEntry(
 			signalTouches := signalHigh >= poiLow && signalLow <= poiHigh
 			if !breakoutTouches || !signalTouches {
 				debug(cfg, "Displacement rejected: breakout/signal not in liquidation zone", map[string]any{
-					"poi_low":         poiLow,
-					"poi_high":        poiHigh,
-					"breakout_ts":     c.breakout.Timestamp.Format(time.RFC3339),
-					"breakout_high":   c.breakout.High,
-					"breakout_low":    c.breakout.Low,
-					"signal_ts":       signalCandle.Timestamp.Format(time.RFC3339),
-					"signal_high":     signalHigh,
-					"signal_low":      signalLow,
+					"poi_low":          poiLow,
+					"poi_high":         poiHigh,
+					"breakout_ts":      c.breakout.Timestamp.Format(time.RFC3339),
+					"breakout_high":    c.breakout.High,
+					"breakout_low":     c.breakout.Low,
+					"signal_ts":        signalCandle.Timestamp.Format(time.RFC3339),
+					"signal_high":      signalHigh,
+					"signal_low":       signalLow,
 					"breakout_touches": breakoutTouches,
 					"signal_touches":   signalTouches,
 				})
@@ -802,7 +811,7 @@ func DetectDisplacementEntry(
 		// Require signal candle to overlap the execution zone.
 		if !(signalHigh >= zoneBottom && signalLow <= zoneTop) {
 			debug(cfg, "Displacement rejected: signal does not overlap exec-zone", map[string]any{
-				"signal_ts":  signalCandle.Timestamp.Format(time.RFC3339),
+				"signal_ts":   signalCandle.Timestamp.Format(time.RFC3339),
 				"signal_high": signalHigh,
 				"signal_low":  signalLow,
 				"zone_low":    zoneBottom,
@@ -832,14 +841,14 @@ func DetectDisplacementEntry(
 					requiredLow := zoneTop - need
 					if signalLow > requiredLow {
 						debug(cfg, "Displacement rejected: insufficient zone penetration (bullish)", map[string]any{
-							"signal_ts":      signalCandle.Timestamp.Format(time.RFC3339),
-							"signal_low":     signalLow,
-							"zone_low":       zoneBottom,
-							"zone_high":      zoneTop,
+							"signal_ts":       signalCandle.Timestamp.Format(time.RFC3339),
+							"signal_low":      signalLow,
+							"zone_low":        zoneBottom,
+							"zone_high":       zoneTop,
 							"penetration_pct": cfg.DisplacementZonePenetrationPct,
-							"required_low":   requiredLow,
-							"breakout_ts":    c.breakout.Timestamp.Format(time.RFC3339),
-							"exec_zone_ts":   c.zoneCandle.Timestamp.Format(time.RFC3339),
+							"required_low":    requiredLow,
+							"breakout_ts":     c.breakout.Timestamp.Format(time.RFC3339),
+							"exec_zone_ts":    c.zoneCandle.Timestamp.Format(time.RFC3339),
 						})
 						continue
 					}
@@ -867,23 +876,23 @@ func DetectDisplacementEntry(
 			// 1) Strong upper wick (same config as before)
 			if signalUpperWick < minWickRequired {
 				debug(cfg, "Displacement rejected: weak upper wick (bearish)", map[string]any{
-					"signal_ts":        signalCandle.Timestamp.Format(time.RFC3339),
-					"upper_wick":       signalUpperWick,
-					"min_required":     minWickRequired,
-					"min_wick_pct":     cfg.DisplacementSignalMinWickPct,
-					"signal_range":     signalRange,
-					"zone_low":         zoneBottom,
-					"zone_high":        zoneTop,
-					"breakout_ts":      c.breakout.Timestamp.Format(time.RFC3339),
-					"exec_zone_ts":     c.zoneCandle.Timestamp.Format(time.RFC3339),
+					"signal_ts":    signalCandle.Timestamp.Format(time.RFC3339),
+					"upper_wick":   signalUpperWick,
+					"min_required": minWickRequired,
+					"min_wick_pct": cfg.DisplacementSignalMinWickPct,
+					"signal_range": signalRange,
+					"zone_low":     zoneBottom,
+					"zone_high":    zoneTop,
+					"breakout_ts":  c.breakout.Timestamp.Format(time.RFC3339),
+					"exec_zone_ts": c.zoneCandle.Timestamp.Format(time.RFC3339),
 				})
 				continue
 			}
 			// 2) Close below the TOP of the execution zone
 			if signalClose < zoneTop {
 				return &PatternResult{
-					Direction:      DirectionShort,
-					PatternType:    PatternDisplacement,
+					Direction:   DirectionShort,
+					PatternType: PatternDisplacement,
 					// SL anchor: execution-zone candle (candle before breakout).
 					// This keeps SL placement consistent for both MARKET and LIMIT entries.
 					PatternSLPrice: c.zoneCandle.High,
@@ -903,23 +912,23 @@ func DetectDisplacementEntry(
 			// 1) Strong lower wick (same config as before)
 			if signalLowerWick < minWickRequired {
 				debug(cfg, "Displacement rejected: weak lower wick (bullish)", map[string]any{
-					"signal_ts":        signalCandle.Timestamp.Format(time.RFC3339),
-					"lower_wick":       signalLowerWick,
-					"min_required":     minWickRequired,
-					"min_wick_pct":     cfg.DisplacementSignalMinWickPct,
-					"signal_range":     signalRange,
-					"zone_low":         zoneBottom,
-					"zone_high":        zoneTop,
-					"breakout_ts":      c.breakout.Timestamp.Format(time.RFC3339),
-					"exec_zone_ts":     c.zoneCandle.Timestamp.Format(time.RFC3339),
+					"signal_ts":    signalCandle.Timestamp.Format(time.RFC3339),
+					"lower_wick":   signalLowerWick,
+					"min_required": minWickRequired,
+					"min_wick_pct": cfg.DisplacementSignalMinWickPct,
+					"signal_range": signalRange,
+					"zone_low":     zoneBottom,
+					"zone_high":    zoneTop,
+					"breakout_ts":  c.breakout.Timestamp.Format(time.RFC3339),
+					"exec_zone_ts": c.zoneCandle.Timestamp.Format(time.RFC3339),
 				})
 				continue
 			}
 			// 2) Close above the LOW of the execution zone
 			if signalClose > zoneBottom {
 				return &PatternResult{
-					Direction:      DirectionLong,
-					PatternType:    PatternDisplacement,
+					Direction:   DirectionLong,
+					PatternType: PatternDisplacement,
 					// SL anchor: execution-zone candle (candle before breakout).
 					// This keeps SL placement consistent for both MARKET and LIMIT entries.
 					PatternSLPrice: c.zoneCandle.Low,
@@ -1102,29 +1111,29 @@ func findDisplacementBreakoutCandidates(candles CandleSlice, direction string, c
 
 	// Summary: helps verify whether we actually scanned deeper than the most recent candles.
 	debug(cfg, "Displacement breakout scan summary", map[string]any{
-		"dir":                    direction,
-		"candles_total":          len(candles),
-		"closed_candles":         len(closedCandles),
-		"lookback_cfg":           cfg.DisplacementLookbackCandles,
-		"lookback_used":          lookback,
-		"scan_start_idx":         scanStart,
-		"scan_end_excl":          endIdx,
-		"scanned":                scanned,
-		"atr":                    atr,
-		"min_body_size":          minBodySize,
-		"min_away":               cfg.DisplacementMinCandlesAway,
-		"max_wick_pct":           cfg.DisplacementMaxWickPct,
-		"rejection_enabled":      cfg.DisplacementRejectionEnabled,
-		"rejection_pct":          cfg.DisplacementRejectionPct,
-		"reject_range":           rejectRange,
-		"reject_direction":       rejectDirection,
-		"reject_too_close":       rejectTooClose,
-		"reject_body":            rejectBody,
-		"reject_wick":            rejectWick,
-		"reject_zone_invalid":    rejectZoneInvalid,
+		"dir":                     direction,
+		"candles_total":           len(candles),
+		"closed_candles":          len(closedCandles),
+		"lookback_cfg":            cfg.DisplacementLookbackCandles,
+		"lookback_used":           lookback,
+		"scan_start_idx":          scanStart,
+		"scan_end_excl":           endIdx,
+		"scanned":                 scanned,
+		"atr":                     atr,
+		"min_body_size":           minBodySize,
+		"min_away":                cfg.DisplacementMinCandlesAway,
+		"max_wick_pct":            cfg.DisplacementMaxWickPct,
+		"rejection_enabled":       cfg.DisplacementRejectionEnabled,
+		"rejection_pct":           cfg.DisplacementRejectionPct,
+		"reject_range":            rejectRange,
+		"reject_direction":        rejectDirection,
+		"reject_too_close":        rejectTooClose,
+		"reject_body":             rejectBody,
+		"reject_wick":             rejectWick,
+		"reject_zone_invalid":     rejectZoneInvalid,
 		"reject_zone_invalidated": rejectExecZoneInvalidated,
-		"candidates":             len(result),
-		"replaced_consecutive":   replacedConsecutive,
+		"candidates":              len(result),
+		"replaced_consecutive":    replacedConsecutive,
 	})
 
 	return result
@@ -1171,16 +1180,16 @@ func validateDisplacementExecutionZoneBodyNotInvalidated(
 		for i := breakoutIdx + 1; i < len(closedCandles); i++ {
 			if closedCandles[i].Low <= invalidateLevel {
 				debug(cfg, "Displacement invalidated: exec-zone body retraced too much (bullish)", map[string]any{
-					"breakout_idx":      breakoutIdx,
-					"breakout_ts":       closedCandles[breakoutIdx].Timestamp.Format(time.RFC3339),
-					"zone_ts":           zoneCandle.Timestamp.Format(time.RFC3339),
-					"zone_body_top":     bodyTop,
-					"zone_body_bottom":  bodyBottom,
-					"invalidate_pct":    cfg.DisplacementRejectionPct,
-					"invalidate_level":  invalidateLevel,
-					"violator_idx":      i,
-					"violator_ts":       closedCandles[i].Timestamp.Format(time.RFC3339),
-					"violator_low":      closedCandles[i].Low,
+					"breakout_idx":     breakoutIdx,
+					"breakout_ts":      closedCandles[breakoutIdx].Timestamp.Format(time.RFC3339),
+					"zone_ts":          zoneCandle.Timestamp.Format(time.RFC3339),
+					"zone_body_top":    bodyTop,
+					"zone_body_bottom": bodyBottom,
+					"invalidate_pct":   cfg.DisplacementRejectionPct,
+					"invalidate_level": invalidateLevel,
+					"violator_idx":     i,
+					"violator_ts":      closedCandles[i].Timestamp.Format(time.RFC3339),
+					"violator_low":     closedCandles[i].Low,
 				})
 				return false
 			}
@@ -1195,16 +1204,16 @@ func validateDisplacementExecutionZoneBodyNotInvalidated(
 		for i := breakoutIdx + 1; i < len(closedCandles); i++ {
 			if closedCandles[i].High >= invalidateLevel {
 				debug(cfg, "Displacement invalidated: exec-zone body retraced too much (bearish)", map[string]any{
-					"breakout_idx":      breakoutIdx,
-					"breakout_ts":       closedCandles[breakoutIdx].Timestamp.Format(time.RFC3339),
-					"zone_ts":           zoneCandle.Timestamp.Format(time.RFC3339),
-					"zone_body_top":     bodyTop,
-					"zone_body_bottom":  bodyBottom,
-					"invalidate_pct":    cfg.DisplacementRejectionPct,
-					"invalidate_level":  invalidateLevel,
-					"violator_idx":      i,
-					"violator_ts":       closedCandles[i].Timestamp.Format(time.RFC3339),
-					"violator_high":     closedCandles[i].High,
+					"breakout_idx":     breakoutIdx,
+					"breakout_ts":      closedCandles[breakoutIdx].Timestamp.Format(time.RFC3339),
+					"zone_ts":          zoneCandle.Timestamp.Format(time.RFC3339),
+					"zone_body_top":    bodyTop,
+					"zone_body_bottom": bodyBottom,
+					"invalidate_pct":   cfg.DisplacementRejectionPct,
+					"invalidate_level": invalidateLevel,
+					"violator_idx":     i,
+					"violator_ts":      closedCandles[i].Timestamp.Format(time.RFC3339),
+					"violator_high":    closedCandles[i].High,
 				})
 				return false
 			}
@@ -1255,11 +1264,11 @@ func DetectSMCBlindLimitPattern(
 	distancePct := math.Abs(entryPrice-currentPrice) / currentPrice * 100
 	if distancePct > cfg.SMCBlindLimitMaxDistancePct {
 		debug(cfg, "SMCBlindLimit rejected: zone too far from current price", map[string]any{
-			"current_price":  currentPrice,
-			"entry_price":    entryPrice,
-			"distance_pct":   distancePct,
-			"max_distance":   cfg.SMCBlindLimitMaxDistancePct,
-			"direction":      direction,
+			"current_price": currentPrice,
+			"entry_price":   entryPrice,
+			"distance_pct":  distancePct,
+			"max_distance":  cfg.SMCBlindLimitMaxDistancePct,
+			"direction":     direction,
 		})
 		return nil
 	}
@@ -1296,7 +1305,7 @@ func DetectSMCBlindLimitPattern(
 		PatternCandle: patternCandle,
 		// For SMC Blind Limit, we don't need specific swing/zone candles
 		// The entry logic will use the zone boundaries directly
-		SwingCandle:   nil,
+		SwingCandle:    nil,
 		PatternSLPrice: 0, // Will be calculated based on zone in execution
 	}
 }
@@ -1317,12 +1326,12 @@ type MarketStructure struct {
 
 // CHOCHResult represents the result of CHOCH detection
 type CHOCHResult struct {
-	HasCHOCH        bool
-	PrevStructure   string
-	NewStructure    string
-	ProtectedSwing  float64
-	BreakPrice      float64
-	BreakCandleIdx  int
+	HasCHOCH       bool
+	PrevStructure  string
+	NewStructure   string
+	ProtectedSwing float64
+	BreakPrice     float64
+	BreakCandleIdx int
 }
 
 // DetectCHOCHPattern detects Change of Character (CHOCH) pattern.
@@ -1357,18 +1366,18 @@ func DetectCHOCHPattern(
 
 	// First detect current market structure
 	structure := DetermineCurrentStructureDetailed(closedCandles, cfg.CHOCHSwingLookback)
-	
+
 	// Check for NORMAL ALIGNMENT first (structure already aligned with HTF)
 	if structure.Direction != "ranged" && structure.Direction == htfDirection {
 		debug(cfg, "NORMAL ALIGNMENT detected", map[string]any{
 			"structure_direction": structure.Direction,
-			"htf_direction":      htfDirection,
-			"protected_swing":    structure.ProtectedSwing,
+			"htf_direction":       htfDirection,
+			"protected_swing":     structure.ProtectedSwing,
 		})
-		
+
 		// For normal alignment, use the most recent candle as the "pattern candle"
 		latestCandle := &closedCandles[len(closedCandles)-1]
-		
+
 		// Convert string direction to TradeDirection
 		var tradeDir TradeDirection
 		if structure.Direction == "bullish" {
@@ -1376,30 +1385,30 @@ func DetectCHOCHPattern(
 		} else {
 			tradeDir = DirectionShort
 		}
-		
+
 		debug(cfg, "✅ NORMAL ALIGNMENT SIGNAL", map[string]any{
 			"signal_type": "ALIGNMENT_TRADING_SIGNAL",
 			"direction":   structure.Direction,
 		})
-		
+
 		return &PatternResult{
 			PatternType:    PatternCHOCH,
 			Direction:      tradeDir,
 			PatternCandle:  latestCandle,
-			SwingCandle:    nil, // Normal alignment doesn't use swing candle reference
+			SwingCandle:    nil,                      // Normal alignment doesn't use swing candle reference
 			PatternSLPrice: structure.ProtectedSwing, // Use protected swing for behind_candle SL
 		}
 	}
 
 	// If not already aligned, proceed with CHOCH (structure change) detection
-	chochResult := detectCHOCH(closedCandles, htfDirection, cfg, "")  // Remove symbol param from debug
-	
+	chochResult := detectCHOCH(closedCandles, htfDirection, cfg, "") // Remove symbol param from debug
+
 	if !chochResult.HasCHOCH {
 		debug(cfg, "CHOCH rejected: no valid structure change", map[string]any{
-			"prev_structure":    chochResult.PrevStructure,
-			"curr_structure":    chochResult.NewStructure,
-			"htf_direction":     htfDirection,
-			"protected_swing":   chochResult.ProtectedSwing,
+			"prev_structure":  chochResult.PrevStructure,
+			"curr_structure":  chochResult.NewStructure,
+			"htf_direction":   htfDirection,
+			"protected_swing": chochResult.ProtectedSwing,
 		})
 		return nil
 	}
@@ -1444,7 +1453,7 @@ func DetectCHOCHPattern(
 		PatternType:    PatternCHOCH,
 		Direction:      tradeDir,
 		PatternCandle:  patternCandle,
-		SwingCandle:    nil, // CHOCH doesn't use swing candle reference
+		SwingCandle:    nil,                        // CHOCH doesn't use swing candle reference
 		PatternSLPrice: chochResult.ProtectedSwing, // Use protected swing for behind_candle SL
 	}
 }
@@ -1456,10 +1465,10 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		PrevStructure: "ranged",
 		NewStructure:  "ranged",
 	}
-	
+
 	if len(candles) < 15 {
 		debug(cfg, "CHOCH rejected: insufficient candles", map[string]any{
-			"candles_count": len(candles),
+			"candles_count":    len(candles),
 			"minimum_required": 15,
 		})
 		return result
@@ -1469,12 +1478,12 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 	structure := DetermineCurrentStructureDetailed(candles, cfg.CHOCHSwingLookback)
 	result.PrevStructure = structure.Direction
 	result.ProtectedSwing = structure.ProtectedSwing
-	
+
 	// Debug: Show detailed structure analysis
 	debug(cfg, "Market structure analysis", map[string]any{
-		"direction": structure.Direction,
+		"direction":       structure.Direction,
 		"protected_swing": structure.ProtectedSwing,
-		"swing_index": structure.SwingIndex,
+		"swing_index":     structure.SwingIndex,
 		"swing_timestamp": func() string {
 			if structure.SwingIndex >= 0 && structure.SwingIndex < len(candles) {
 				return candles[structure.SwingIndex].Timestamp.Format("15:04:05")
@@ -1482,7 +1491,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 			return "N/A"
 		}(),
 	})
-	
+
 	if structure.Direction == "ranged" {
 		debug(cfg, "CHOCH rejected: ranged market structure", map[string]any{
 			"htf_direction": htfDirection,
@@ -1492,49 +1501,49 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 
 	// Step 2: Look for CHOCH in recent candles (check last 5 candles for break)
 	startIdx := len(candles) - 5
-	if startIdx < structure.SwingIndex + 1 {
+	if startIdx < structure.SwingIndex+1 {
 		startIdx = structure.SwingIndex + 1
 	}
-	
+
 	var chochCandles []int
-	
+
 	debug(cfg, "Scanning for CHOCH breaks", map[string]any{
-		"scan_range": fmt.Sprintf("candles %d to %d", startIdx, len(candles)-1),
-		"protected_swing": structure.ProtectedSwing,
+		"scan_range":          fmt.Sprintf("candles %d to %d", startIdx, len(candles)-1),
+		"protected_swing":     structure.ProtectedSwing,
 		"structure_direction": structure.Direction,
 	})
-	
+
 	// Step 3: Check for CLOSE-based break of protected swing
 	for i := startIdx; i < len(candles); i++ {
 		candle := candles[i]
-		
+
 		if structure.Direction == "bullish" {
 			// Bearish CHOCH: CLOSE below last Higher Low
 			if candle.Close < structure.ProtectedSwing {
 				chochCandles = append(chochCandles, i)
 				debug(cfg, "Potential bearish CHOCH break", map[string]any{
-					"candle_index": i,
-					"candle_time": candle.Timestamp.Format("15:04:05"),
-					"close_price": candle.Close,
+					"candle_index":    i,
+					"candle_time":     candle.Timestamp.Format("15:04:05"),
+					"close_price":     candle.Close,
 					"protected_swing": structure.ProtectedSwing,
-					"break_amount": structure.ProtectedSwing - candle.Close,
+					"break_amount":    structure.ProtectedSwing - candle.Close,
 				})
 			}
 		} else if structure.Direction == "bearish" {
-			// Bullish CHOCH: CLOSE above last Lower High  
+			// Bullish CHOCH: CLOSE above last Lower High
 			if candle.Close > structure.ProtectedSwing {
 				chochCandles = append(chochCandles, i)
 				debug(cfg, "Potential bullish CHOCH break", map[string]any{
-					"candle_index": i,
-					"candle_time": candle.Timestamp.Format("15:04:05"),
-					"close_price": candle.Close,
+					"candle_index":    i,
+					"candle_time":     candle.Timestamp.Format("15:04:05"),
+					"close_price":     candle.Close,
 					"protected_swing": structure.ProtectedSwing,
-					"break_amount": candle.Close - structure.ProtectedSwing,
+					"break_amount":    candle.Close - structure.ProtectedSwing,
 				})
 			}
 		}
 	}
-	
+
 	// Step 4: Validate CHOCH timing - SIMPLIFIED for immediate structure change detection
 	if len(chochCandles) == 0 {
 		debug(cfg, "CHOCH rejected: no break candles found", map[string]any{
@@ -1543,38 +1552,38 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		})
 		return result
 	}
-	
+
 	debug(cfg, "Found potential CHOCH breaks", map[string]any{
 		"break_candles_count": len(chochCandles),
-		"break_indices": chochCandles,
+		"break_indices":       chochCandles,
 	})
-	
+
 	// SIMPLIFIED: Take the FIRST break as valid CHOCH (structure invalidation = immediate change)
 	// This aligns with SMC principle: "first swing invalidation means change of structure"
 	validCHOCHIdx := chochCandles[0]
-	
+
 	debug(cfg, "Using first break as valid CHOCH", map[string]any{
-		"valid_choch_idx": validCHOCHIdx,
+		"valid_choch_idx":   validCHOCHIdx,
 		"break_candle_time": candles[validCHOCHIdx].Timestamp.Format("15:04:05"),
-		"break_price": candles[validCHOCHIdx].Close,
-		"protected_swing": structure.ProtectedSwing,
+		"break_price":       candles[validCHOCHIdx].Close,
+		"protected_swing":   structure.ProtectedSwing,
 	})
-	
+
 	// Step 5: Check for invalidation (reclaim of protected swing)
 	invalidated := false
 	for i := validCHOCHIdx + 1; i < len(candles); i++ {
 		candle := candles[i]
-		
+
 		if structure.Direction == "bullish" {
 			// Invalidation: price closes back above HL after bearish CHOCH
 			if candle.Close >= structure.ProtectedSwing {
 				invalidated = true
 				debug(cfg, "CHOCH invalidated", map[string]any{
-					"invalidation_candle_idx": i,
+					"invalidation_candle_idx":  i,
 					"invalidation_candle_time": candle.Timestamp.Format("15:04:05"),
-					"close_price": candle.Close,
-					"protected_swing": structure.ProtectedSwing,
-					"reason": "price closed back above HL",
+					"close_price":              candle.Close,
+					"protected_swing":          structure.ProtectedSwing,
+					"reason":                   "price closed back above HL",
 				})
 				break
 			}
@@ -1583,21 +1592,21 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 			if candle.Close <= structure.ProtectedSwing {
 				invalidated = true
 				debug(cfg, "CHOCH invalidated", map[string]any{
-					"invalidation_candle_idx": i,
+					"invalidation_candle_idx":  i,
 					"invalidation_candle_time": candle.Timestamp.Format("15:04:05"),
-					"close_price": candle.Close,
-					"protected_swing": structure.ProtectedSwing,
-					"reason": "price closed back below LH",
+					"close_price":              candle.Close,
+					"protected_swing":          structure.ProtectedSwing,
+					"reason":                   "price closed back below LH",
 				})
 				break
 			}
 		}
 	}
-	
+
 	if invalidated {
 		return result
 	}
-	
+
 	// Step 6: Determine CHOCH direction and check HTF alignment
 	var newDirection string
 	if structure.Direction == "bullish" {
@@ -1605,26 +1614,26 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 	} else {
 		newDirection = "bullish" // Bearish structure → bullish CHOCH
 	}
-	
+
 	// Check for different types of alignment
 	isHTFAligned := newDirection == htfDirection
-	isHTFCounter := (htfDirection == "bearish" && newDirection == "bullish") || 
-					(htfDirection == "bullish" && newDirection == "bearish")
+	isHTFCounter := (htfDirection == "bearish" && newDirection == "bullish") ||
+		(htfDirection == "bullish" && newDirection == "bearish")
 	isCurrentlyAligned := structure.Direction == htfDirection // ALREADY aligned with HTF
-	
+
 	debug(cfg, "CHOCH pattern analysis", map[string]any{
-		"prev_structure":     structure.Direction,
-		"new_direction":      newDirection,
-		"htf_direction":      htfDirection,
-		"htf_aligned_choch":  isHTFAligned,
-		"htf_counter_choch":  isHTFCounter,
-		"currently_aligned":  isCurrentlyAligned,
-		"break_price":        candles[validCHOCHIdx].Close,
-		"protected_swing":    structure.ProtectedSwing,
-		"break_candle_idx":   validCHOCHIdx,
-		"break_candle_time":  candles[validCHOCHIdx].Timestamp.Format("15:04:05"),
+		"prev_structure":    structure.Direction,
+		"new_direction":     newDirection,
+		"htf_direction":     htfDirection,
+		"htf_aligned_choch": isHTFAligned,
+		"htf_counter_choch": isHTFCounter,
+		"currently_aligned": isCurrentlyAligned,
+		"break_price":       candles[validCHOCHIdx].Close,
+		"protected_swing":   structure.ProtectedSwing,
+		"break_candle_idx":  validCHOCHIdx,
+		"break_candle_time": candles[validCHOCHIdx].Timestamp.Format("15:04:05"),
 	})
-	
+
 	// Signal CHOCH when it aligns with HTF direction (structure change TO HTF direction)
 	if isHTFAligned {
 		result.HasCHOCH = true
@@ -1633,7 +1642,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		result.BreakCandleIdx = validCHOCHIdx
 		debug(cfg, "✅ HTF-ALIGNED CHOCH SIGNAL (Structure Change)", map[string]any{
 			"signal_type": "CHOCH_TRADING_SIGNAL",
-			"direction": fmt.Sprintf("%s -> %s", structure.Direction, newDirection),
+			"direction":   fmt.Sprintf("%s -> %s", structure.Direction, newDirection),
 		})
 	} else if isHTFCounter {
 		// Counter-trend CHOCH detected but not signaled for trading
@@ -1642,19 +1651,19 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		result.BreakCandleIdx = validCHOCHIdx
 		debug(cfg, "📊 COUNTER-TREND CHOCH (No trading signal)", map[string]any{
 			"signal_type": "ANALYSIS_ONLY",
-			"direction": fmt.Sprintf("%s -> %s", structure.Direction, newDirection),
+			"direction":   fmt.Sprintf("%s -> %s", structure.Direction, newDirection),
 		})
 		// HasCHOCH remains false - no trading signal
 	}
-	
+
 	return result
 }
 
 // DetermineCurrentStructureDetailed provides detailed structure analysis for CHOCH
 func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) MarketStructure {
 	// Find swing highs and lows using the configured lookback
-	swingHighs := findSwingPointsForCHOCH(candles, true, swingLookback)   
-	swingLows := findSwingPointsForCHOCH(candles, false, swingLookback)   
+	swingHighs := findSwingPointsForCHOCH(candles, true, swingLookback)
+	swingLows := findSwingPointsForCHOCH(candles, false, swingLookback)
 
 	// Create a simple debug function for this analysis
 	debugLog := func(msg string) {
@@ -1664,7 +1673,7 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 	// Debug: Show all detected swing points
 	debugLog("🔍 SWING ANALYSIS:")
 	debugLog(fmt.Sprintf("  • Found %d swing highs, %d swing lows", len(swingHighs), len(swingLows)))
-	
+
 	if len(swingHighs) > 0 {
 		recentHighsStr := "  • Recent swing highs: "
 		for i, sh := range swingHighs {
@@ -1674,7 +1683,7 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 		}
 		debugLog(recentHighsStr)
 	}
-	
+
 	if len(swingLows) > 0 {
 		recentLowsStr := "  • Recent swing lows:  "
 		for i, sl := range swingLows {
@@ -1693,33 +1702,33 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 	// Get the most recent swings (focus on last 4 swings of each type)
 	recentHighs := swingHighs
 	recentLows := swingLows
-	
+
 	if len(swingHighs) > 4 {
 		recentHighs = swingHighs[len(swingHighs)-4:]
 	}
 	if len(swingLows) > 4 {
 		recentLows = swingLows[len(swingLows)-4:]
 	}
-	
-	// Check for bullish structure: HH → HL → HH pattern  
+
+	// Check for bullish structure: HH → HL → HH pattern
 	if len(recentHighs) >= 2 && len(recentLows) >= 2 {
 		lastTwoHighs := recentHighs[len(recentHighs)-2:]
 		lastTwoLows := recentLows[len(recentLows)-2:]
-		
+
 		// Ensure we have proper sequence timing
 		if len(lastTwoHighs) >= 2 && len(lastTwoLows) >= 2 {
 			higherHighs := lastTwoHighs[1].Price > lastTwoHighs[0].Price
 			higherLows := lastTwoLows[1].Price > lastTwoLows[0].Price
-			
+
 			debugLog(fmt.Sprintf("  📊 BULLISH CHECK: HH=%.6f>%.6f(%v), HL=%.6f>%.6f(%v)",
 				lastTwoHighs[1].Price, lastTwoHighs[0].Price, higherHighs,
 				lastTwoLows[1].Price, lastTwoLows[0].Price, higherLows))
-			
+
 			// Additional validation: make sure the swing timing makes sense
 			lastHL := lastTwoLows[len(lastTwoLows)-1]
-			
+
 			if higherHighs && higherLows && lastHL.Index < len(candles)-1 {
-				debugLog(fmt.Sprintf("  ✅ BULLISH STRUCTURE DETECTED! Protected HL=%.6f @candle[%d]", 
+				debugLog(fmt.Sprintf("  ✅ BULLISH STRUCTURE DETECTED! Protected HL=%.6f @candle[%d]",
 					lastHL.Price, lastHL.Index))
 				return MarketStructure{
 					Direction:      "bullish",
@@ -1728,20 +1737,20 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 				}
 			}
 		}
-		
+
 		// Check for bearish structure: LL → LH → LL pattern
 		if len(lastTwoHighs) >= 2 && len(lastTwoLows) >= 2 {
 			lowerHighs := lastTwoHighs[1].Price < lastTwoHighs[0].Price
 			lowerLows := lastTwoLows[1].Price < lastTwoLows[0].Price
-			
+
 			debugLog(fmt.Sprintf("  📊 BEARISH CHECK: LH=%.6f<%.6f(%v), LL=%.6f<%.6f(%v)",
 				lastTwoHighs[1].Price, lastTwoHighs[0].Price, lowerHighs,
 				lastTwoLows[1].Price, lastTwoLows[0].Price, lowerLows))
-			
+
 			lastLH := lastTwoHighs[len(lastTwoHighs)-1]
-			
+
 			if lowerHighs && lowerLows && lastLH.Index < len(candles)-1 {
-				debugLog(fmt.Sprintf("  ✅ BEARISH STRUCTURE DETECTED! Protected LH=%.6f @candle[%d]", 
+				debugLog(fmt.Sprintf("  ✅ BEARISH STRUCTURE DETECTED! Protected LH=%.6f @candle[%d]",
 					lastLH.Price, lastLH.Index))
 				return MarketStructure{
 					Direction:      "bearish",
@@ -1751,7 +1760,7 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 			}
 		}
 	}
-	
+
 	debugLog("  ⚪ RANGED STRUCTURE (no clear HH/HL or LL/LH pattern)")
 	return MarketStructure{Direction: "ranged"}
 }
@@ -1759,22 +1768,22 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 // findSwingPointsForCHOCH finds swing points optimized for CHOCH analysis
 func findSwingPointsForCHOCH(candles CandleSlice, isHigh bool, lookback int) []SwingPoint {
 	var swings []SwingPoint
-	
+
 	// Use configurable lookback, but ensure it's reasonable for the dataset
 	if lookback > len(candles)/8 {
 		lookback = maxInt(1, len(candles)/8)
 	}
-	
+
 	for i := lookback; i < len(candles)-lookback; i++ {
 		current := candles[i]
 		isSwing := true
-		
+
 		// Check if current candle is higher/lower than surrounding candles
-		for j := i - lookback; j <= i + lookback; j++ {
+		for j := i - lookback; j <= i+lookback; j++ {
 			if j == i {
 				continue
 			}
-			
+
 			if isHigh {
 				// For swing high: current should be highest
 				if current.High <= candles[j].High {
@@ -1789,19 +1798,157 @@ func findSwingPointsForCHOCH(candles CandleSlice, isHigh bool, lookback int) []S
 				}
 			}
 		}
-		
+
 		if isSwing {
 			price := current.High
 			if !isHigh {
 				price = current.Low
 			}
-			
+
 			swings = append(swings, SwingPoint{
 				Index: i,
 				Price: price,
 			})
 		}
 	}
-	
+
 	return swings
+}
+
+// DetectTouchAndGoPattern detects Touch and Go patterns.
+// This pattern occurs when a candle "touches" the liquidation zone with a wick
+// but closes outside the zone in the favorable direction.
+//
+// For SHORT (bearish bias):
+// - Candle wick touches/crosses into the zone (high >= zoneBottom)
+// - Candle closes below the zone (close < zoneBottom)
+// - Wick must be at least MinWickPct of the candle range
+//
+// For LONG (bullish bias):
+// - Candle wick touches/crosses into the zone (low <= zoneTop)
+// - Candle closes above the zone (close > zoneTop)
+// - Wick must be at least MinWickPct of the candle range
+//
+// Lookback: checks the last N completed candles (EXCLUDING current forming candle)
+func DetectTouchAndGoPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig) *PatternResult {
+	// Need at least lookback + 1 candles (lookback completed + 1 forming)
+	if len(candles) < cfg.TouchAndGoLookback+1 {
+		debug(cfg, "Touch and Go: insufficient candles", map[string]any{
+			"candles_len":  len(candles),
+			"lookback":     cfg.TouchAndGoLookback,
+			"min_required": cfg.TouchAndGoLookback + 1,
+		})
+		return nil
+	}
+
+	// Check the last N completed candles (EXCLUDING the forming candle at index len-1)
+	// If we have 100 candles and lookback=1, we check candle at index: 98 (the -2 candle)
+	// If we have 100 candles and lookback=2, we check candles at indices: 97, 98 (the -3, -2 candles)
+	// (index 99 is the developing candle that we exclude)
+	startIdx := len(candles) - cfg.TouchAndGoLookback - 1
+	endIdx := len(candles) - 1 // Exclude the forming candle
+
+	for i := startIdx; i < endIdx; i++ {
+		candle := &candles[i]
+		candleRange := candle.High - candle.Low
+
+		if candleRange <= 0 {
+			continue // Skip invalid candles
+		}
+
+		// Check for SHORT pattern (bearish bias)
+		if direction == "bearish" {
+			// 1. Wick must touch/cross into the zone (high >= poiLow)
+			if candle.High >= poiLow {
+				// 2. Must close below the zone (close < poiLow)
+				if candle.Close < poiLow {
+					// 3. Check wick size requirement
+					upperWick := candle.High - math.Max(candle.Open, candle.Close)
+					wickPct := upperWick / candleRange
+
+					if wickPct >= cfg.TouchAndGoMinWickPct {
+						debug(cfg, "Touch and Go SHORT pattern detected", map[string]any{
+							"candle_idx":   i,
+							"candle_high":  candle.High,
+							"candle_close": candle.Close,
+							"zone_low":     poiLow,
+							"zone_high":    poiHigh,
+							"upper_wick":   upperWick,
+							"wick_pct":     wickPct,
+							"min_wick_pct": cfg.TouchAndGoMinWickPct,
+						})
+
+						return &PatternResult{
+							Direction:      DirectionShort,
+							PatternType:    PatternTouchAndGo,
+							PatternSLPrice: poiHigh, // SL above the zone
+							PatternCandle:  candle,
+						}
+					} else {
+						debug(cfg, "Touch and Go SHORT: wick too small", map[string]any{
+							"wick_pct":     wickPct,
+							"min_wick_pct": cfg.TouchAndGoMinWickPct,
+						})
+					}
+				} else {
+					debug(cfg, "Touch and Go SHORT: candle didn't close below zone", map[string]any{
+						"candle_close": candle.Close,
+						"zone_low":     poiLow,
+					})
+				}
+			}
+		}
+
+		// Check for LONG pattern (bullish bias)
+		if direction == "bullish" {
+			// 1. Wick must touch/cross into the zone (low <= poiHigh)
+			if candle.Low <= poiHigh {
+				// 2. Must close above the zone (close > poiHigh)
+				if candle.Close > poiHigh {
+					// 3. Check wick size requirement
+					lowerWick := math.Min(candle.Open, candle.Close) - candle.Low
+					wickPct := lowerWick / candleRange
+
+					if wickPct >= cfg.TouchAndGoMinWickPct {
+						debug(cfg, "Touch and Go LONG pattern detected", map[string]any{
+							"candle_idx":   i,
+							"candle_low":   candle.Low,
+							"candle_close": candle.Close,
+							"zone_low":     poiLow,
+							"zone_high":    poiHigh,
+							"lower_wick":   lowerWick,
+							"wick_pct":     wickPct,
+							"min_wick_pct": cfg.TouchAndGoMinWickPct,
+						})
+
+						return &PatternResult{
+							Direction:      DirectionLong,
+							PatternType:    PatternTouchAndGo,
+							PatternSLPrice: poiLow, // SL below the zone
+							PatternCandle:  candle,
+						}
+					} else {
+						debug(cfg, "Touch and Go LONG: wick too small", map[string]any{
+							"wick_pct":     wickPct,
+							"min_wick_pct": cfg.TouchAndGoMinWickPct,
+						})
+					}
+				} else {
+					debug(cfg, "Touch and Go LONG: candle didn't close above zone", map[string]any{
+						"candle_close": candle.Close,
+						"zone_high":    poiHigh,
+					})
+				}
+			}
+		}
+	}
+
+	debug(cfg, "Touch and Go: no pattern found", map[string]any{
+		"direction": direction,
+		"zone_low":  poiLow,
+		"zone_high": poiHigh,
+		"lookback":  cfg.TouchAndGoLookback,
+	})
+
+	return nil
 }

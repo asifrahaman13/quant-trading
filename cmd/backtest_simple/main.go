@@ -86,30 +86,30 @@ func main() {
 	// Build pattern config from execution config
 	smc := cfg.Strategy.SmartMoneyExecution
 	pcfg := core.PatternConfig{
-		SwingPointEnabled:              smc.SwingPointEnabled,
-		StrongWickRatio:                smc.StrongWickRatio,
-		WickRespectCandles:             smc.WickRespectCandles,
-		WickRespectRatio:               smc.WickRespectRatio,
-		WickRespectRatioAfter:          smc.WickRespectRatioAfter,
-		WickRespectTolerance:           smc.WickRespectTolerance,
+		SwingPointEnabled:               smc.SwingPointEnabled,
+		StrongWickRatio:                 smc.StrongWickRatio,
+		WickRespectCandles:              smc.WickRespectCandles,
+		WickRespectRatio:                smc.WickRespectRatio,
+		WickRespectRatioAfter:           smc.WickRespectRatioAfter,
+		WickRespectTolerance:            smc.WickRespectTolerance,
 		ZoneBreakoutConfirmationEnabled: smc.ZoneBreakoutConfirmationEnabled,
-		PatternDetectionLookback:       smc.PatternDetectionLookback,
-		SwingPointConfirmationCandles:  smc.SwingPointConfirmationCandles,
-		BreakoutCandleEnabled:          smc.BreakoutCandleEnabled,
-		BreakoutCandleScanCandles:      smc.BreakoutCandleScanCandles,
-		BreakoutCandleATRPeriod:        smc.BreakoutCandleATRPeriod,
-		BreakoutCandleATRMultiplier:    smc.BreakoutCandleATRMultiplier,
-		BreakoutCandleMinBodyRatio:     smc.BreakoutCandleMinBodyRatio,
-		BreakoutCandleRespectCandles:   smc.BreakoutCandleRespectCandles,
-		BreakoutBodyInvalidationPct:    smc.BreakoutBodyInvalidationPct,
-		DisplacementEntryEnabled:       smc.DisplacementEntryEnabled,
-		DisplacementLookbackCandles:    smc.DisplacementLookbackCandles,
-		DisplacementMaxWickPct:         smc.DisplacementMaxWickPct,
-		DisplacementATRPeriod:          smc.DisplacementATRPeriod,
-		DisplacementATRMultiplier:      smc.DisplacementATRMultiplier,
-		DisplacementRejectionPct:       smc.DisplacementRejectionPct,
-		DisplacementSignalMinWickPct:   smc.DisplacementSignalMinWickPct,
-		DisplacementZonePenetrationPct: smc.DisplacementZonePenetrationPct,
+		PatternDetectionLookback:        smc.PatternDetectionLookback,
+		SwingPointConfirmationCandles:   smc.SwingPointConfirmationCandles,
+		BreakoutCandleEnabled:           smc.BreakoutCandleEnabled,
+		BreakoutCandleScanCandles:       smc.BreakoutCandleScanCandles,
+		BreakoutCandleATRPeriod:         smc.BreakoutCandleATRPeriod,
+		BreakoutCandleATRMultiplier:     smc.BreakoutCandleATRMultiplier,
+		BreakoutCandleMinBodyRatio:      smc.BreakoutCandleMinBodyRatio,
+		BreakoutCandleRespectCandles:    smc.BreakoutCandleRespectCandles,
+		BreakoutBodyInvalidationPct:     smc.BreakoutBodyInvalidationPct,
+		DisplacementEntryEnabled:        smc.DisplacementEntryEnabled,
+		DisplacementLookbackCandles:     smc.DisplacementLookbackCandles,
+		DisplacementMaxWickPct:          smc.DisplacementMaxWickPct,
+		DisplacementATRPeriod:           smc.DisplacementATRPeriod,
+		DisplacementATRMultiplier:       smc.DisplacementATRMultiplier,
+		DisplacementRejectionPct:        smc.DisplacementRejectionPct,
+		DisplacementSignalMinWickPct:    smc.DisplacementSignalMinWickPct,
+		DisplacementZonePenetrationPct:  smc.DisplacementZonePenetrationPct,
 	}
 
 	// Minimal “reuse” of Service A/B by instantiating them (they will publish to redis too).
@@ -211,4 +211,3 @@ func (m *multiFlag) Set(v string) error {
 	*m = append(*m, v)
 	return nil
 }
-

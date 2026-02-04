@@ -238,4 +238,3 @@ func printDirectionDetails(symbol string, dd *repository.DirectionData, printJSO
 		fmt.Println(string(raw))
 	}
 }
-

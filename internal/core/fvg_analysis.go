@@ -2,15 +2,15 @@ package core
 
 // FVGZone represents a Fair Value Gap zone.
 type FVGZone struct {
-	FVGType       string            // "bullish" or "bearish"
-	FVGCandleIdx  int               // Index of C3 (confirmation candle)
-	GapSize       float64           // Absolute size of the gap
-	GapTop        float64           // Upper boundary of gap
-	GapBottom     float64           // Lower boundary of gap
-	POICandle     *Candle           // The confirmation candle (C3)
-	ZoneType      string            // "support" or "resistance"
-	ATR           float64           // ATR value used
-	ATRMultiplier float64           // Multiplier used
+	FVGType       string  // "bullish" or "bearish"
+	FVGCandleIdx  int     // Index of C3 (confirmation candle)
+	GapSize       float64 // Absolute size of the gap
+	GapTop        float64 // Upper boundary of gap
+	GapBottom     float64 // Lower boundary of gap
+	POICandle     *Candle // The confirmation candle (C3)
+	ZoneType      string  // "support" or "resistance"
+	ATR           float64 // ATR value used
+	ATRMultiplier float64 // Multiplier used
 }
 
 // FVGConfig holds configuration for FVG detection.
@@ -31,12 +31,12 @@ func DefaultFVGConfig() FVGConfig {
 //
 // Algorithm:
 // 1. BULLISH FVG (support): C3.low > C1.high (upward gap, price jumped UP)
-//    - C2 should be bullish (impulse candle)
-//    - Creates SUPPORT zone (price may bounce when retesting)
+//   - C2 should be bullish (impulse candle)
+//   - Creates SUPPORT zone (price may bounce when retesting)
 //
 // 2. BEARISH FVG (resistance): C1.low > C3.high (downward gap, price dropped DOWN)
-//    - C2 should be bearish (impulse candle)
-//    - Creates RESISTANCE zone (price may reject when retesting)
+//   - C2 should be bearish (impulse candle)
+//   - Creates RESISTANCE zone (price may reject when retesting)
 func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []FVGZone {
 	if len(candles) < 3 {
 		return nil

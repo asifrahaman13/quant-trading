@@ -116,4 +116,3 @@ func printStatus(ctx context.Context, r *repository.RedisRepository) {
 		}
 	}
 }
-

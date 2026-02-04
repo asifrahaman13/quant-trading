@@ -161,7 +161,7 @@ func (s *Service) getMaxCandlesRequired() int {
 	if len(s.config.DirectionCascade) == 0 {
 		return 120
 	}
-	
+
 	maxCandles := 0
 	for _, cfg := range s.config.DirectionCascade {
 		if len(cfg) > 0 && cfg[0] > maxCandles {
@@ -176,7 +176,7 @@ func (s *Service) getMinCandlesRequired() int {
 	if len(s.config.DirectionCascade) == 0 {
 		return 30
 	}
-	
+
 	minCandles := s.config.DirectionCascade[0][0]
 	for _, cfg := range s.config.DirectionCascade {
 		if len(cfg) > 0 && cfg[0] < minCandles {
@@ -400,7 +400,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) map[string][]string {
 
 	// Use worker pool with configurable concurrency
 	maxWorkers := 50 // Concurrent API requests
-	
+
 	// Create channels
 	jobs := make(chan string, len(s.symbols))
 	resultsChan := make(chan AnalysisResult, len(s.symbols))
@@ -479,7 +479,7 @@ func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, resu
 		if len(symbols) > 0 {
 			// Sort symbols for consistent output
 			sort.Strings(symbols)
-			
+
 			// Print in chunks of 5
 			for j := 0; j < len(symbols); j += 5 {
 				end := j + 5

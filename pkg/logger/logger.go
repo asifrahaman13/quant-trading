@@ -17,11 +17,11 @@ type Logger struct {
 
 // Config holds logger configuration.
 type Config struct {
-	Name       string
-	Level      string
-	LogFile    string
-	Console    bool
-	MaxBytes   int
+	Name        string
+	Level       string
+	LogFile     string
+	Console     bool
+	MaxBytes    int
 	BackupCount int
 }
 

@@ -33,7 +33,7 @@ func DefaultSwingConfig() SwingConfig {
 // A swing low is a candle whose low is less than all candles within lookback on both sides.
 func FindSwingPoints(candles CandleSlice, cfg SwingConfig) (swingHighs, swingLows []SwingPoint) {
 	n := len(candles)
-	
+
 	// Need at least lookback*2 + 1 candles for swing detection
 	minCandles := cfg.Lookback*2 + 1
 	if n < minCandles {

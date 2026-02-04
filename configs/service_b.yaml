@@ -13,7 +13,7 @@ redis:
 strategy:
   smart_money_liquidation:
     zone_tolerance: 0.0
-    fib_retracement_low: 0.618
+    fib_retracement_low: 0.786
     # fib_retracement_high: 0.786
     fib_retracement_high: 0.95
 

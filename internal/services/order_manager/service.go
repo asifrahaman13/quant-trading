@@ -168,4 +168,3 @@ func (s *Service) runOnce(ctx context.Context) {
 		Str("duration", time.Since(start).String()).
 		Msg("✅ Order manager cycle completed")
 }
-

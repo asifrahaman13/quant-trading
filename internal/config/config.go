@@ -12,39 +12,39 @@ import (
 
 // Config represents the complete application configuration.
 type Config struct {
-	Redis           RedisConfig           `yaml:"redis"`
-	MongoDB         MongoDBConfig         `yaml:"mongodb"`
-	RiskManagement  RiskManagementConfig  `yaml:"risk_management"`
-	Strategy        StrategyConfig        `yaml:"strategy"`
-	OrderManager    OrderManagerConfig    `yaml:"order_manager"`
-	Exchange        ExchangeConfig        `yaml:"exchange"`
-	Logging         LoggingConfig         `yaml:"logging"`
-	TrailingStop    TrailingStopConfig    `yaml:"trailing_stop"`
-	Market          MarketConfig          `yaml:"market"`
+	Redis          RedisConfig          `yaml:"redis"`
+	MongoDB        MongoDBConfig        `yaml:"mongodb"`
+	RiskManagement RiskManagementConfig `yaml:"risk_management"`
+	Strategy       StrategyConfig       `yaml:"strategy"`
+	OrderManager   OrderManagerConfig   `yaml:"order_manager"`
+	Exchange       ExchangeConfig       `yaml:"exchange"`
+	Logging        LoggingConfig        `yaml:"logging"`
+	TrailingStop   TrailingStopConfig   `yaml:"trailing_stop"`
+	Market         MarketConfig         `yaml:"market"`
 }
 
 // RedisConfig holds Redis connection and SMC analysis parameters.
 type RedisConfig struct {
-	Host                         string       `yaml:"host"`
-	Port                         int          `yaml:"port"`
-	DB                           int          `yaml:"db"`
-	Password                     *string      `yaml:"password"`
-	KeyPrefix                    string       `yaml:"key_prefix"`
-	DirectionTTL                 int          `yaml:"direction_ttl"`
-	LiquidationTTL               int          `yaml:"liquidation_ttl"`
-	AnalysisIntervalSeconds      int          `yaml:"analysis_interval_seconds"`
-	ExecutionIntervalSeconds     int          `yaml:"execution_interval_seconds"`
-	AnalysisTimeframe            string       `yaml:"analysis_timeframe"`
-	DirectionDetectionCascade    [][]int      `yaml:"direction_detection_cascade"`
-	MinSwingsRequired            int          `yaml:"min_swings_required"`
-	SubsequenceThresholdPct      float64      `yaml:"subsequence_threshold_pct"`
-	TiebreakerDeltaThresholdPct  float64      `yaml:"tiebreaker_delta_threshold_pct"`
-	ManipulationFilterEnabled    bool         `yaml:"manipulation_filter_enabled"`
-	ManipulationWickThreshold    float64      `yaml:"manipulation_wick_threshold"`
-	ManipulationATRMultiplier    float64      `yaml:"manipulation_atr_multiplier"`
-	LiquidityMode                string       `yaml:"liquidity_mode"`
-	RangedMaxResistanceZones     int          `yaml:"ranged_max_resistance_zones"`
-	RangedMaxSupportZones        int          `yaml:"ranged_max_support_zones"`
+	Host                        string  `yaml:"host"`
+	Port                        int     `yaml:"port"`
+	DB                          int     `yaml:"db"`
+	Password                    *string `yaml:"password"`
+	KeyPrefix                   string  `yaml:"key_prefix"`
+	DirectionTTL                int     `yaml:"direction_ttl"`
+	LiquidationTTL              int     `yaml:"liquidation_ttl"`
+	AnalysisIntervalSeconds     int     `yaml:"analysis_interval_seconds"`
+	ExecutionIntervalSeconds    int     `yaml:"execution_interval_seconds"`
+	AnalysisTimeframe           string  `yaml:"analysis_timeframe"`
+	DirectionDetectionCascade   [][]int `yaml:"direction_detection_cascade"`
+	MinSwingsRequired           int     `yaml:"min_swings_required"`
+	SubsequenceThresholdPct     float64 `yaml:"subsequence_threshold_pct"`
+	TiebreakerDeltaThresholdPct float64 `yaml:"tiebreaker_delta_threshold_pct"`
+	ManipulationFilterEnabled   bool    `yaml:"manipulation_filter_enabled"`
+	ManipulationWickThreshold   float64 `yaml:"manipulation_wick_threshold"`
+	ManipulationATRMultiplier   float64 `yaml:"manipulation_atr_multiplier"`
+	LiquidityMode               string  `yaml:"liquidity_mode"`
+	RangedMaxResistanceZones    int     `yaml:"ranged_max_resistance_zones"`
+	RangedMaxSupportZones       int     `yaml:"ranged_max_support_zones"`
 }
 
 // MongoDBConfig holds MongoDB connection settings.
@@ -59,33 +59,33 @@ type MongoDBConfig struct {
 
 // RiskManagementConfig holds risk management parameters.
 type RiskManagementConfig struct {
-	StopLossPercent       float64                   `yaml:"stop_loss_percent"`
-	TakeProfitPercent     float64                   `yaml:"take_profit_percent"`
-	RiskRewardRatio       float64                   `yaml:"risk_reward_ratio"`
-	TradingFeePercent     float64                   `yaml:"trading_fee_percent"`
-	TPMultiplierBullish   float64                   `yaml:"tp_multiplier_bullish"`
-	TPMultiplierBearish   float64                   `yaml:"tp_multiplier_bearish"`
-	TPMultiplierRanged    float64                   `yaml:"tp_multiplier_ranged"`
+	StopLossPercent       float64                    `yaml:"stop_loss_percent"`
+	TakeProfitPercent     float64                    `yaml:"take_profit_percent"`
+	RiskRewardRatio       float64                    `yaml:"risk_reward_ratio"`
+	TradingFeePercent     float64                    `yaml:"trading_fee_percent"`
+	TPMultiplierBullish   float64                    `yaml:"tp_multiplier_bullish"`
+	TPMultiplierBearish   float64                    `yaml:"tp_multiplier_bearish"`
+	TPMultiplierRanged    float64                    `yaml:"tp_multiplier_ranged"`
 	AdaptiveTPMultiplier  AdaptiveTPMultiplierConfig `yaml:"adaptive_tp_multiplier"`
 	TPMultiplierByPattern map[string]PatternTPConfig `yaml:"tp_multiplier_by_pattern"`
 }
 
 // AdaptiveTPMultiplierConfig holds adaptive TP settings.
 type AdaptiveTPMultiplierConfig struct {
-	Enabled              bool              `yaml:"enabled"`
-	ATRPeriod            int               `yaml:"atr_period"`
-	MaxSLDistancePctCap  float64           `yaml:"max_sl_distance_pct_cap"`
-	SkipIfSLExceedsCap   bool              `yaml:"skip_if_sl_exceeds_cap"`
-	MinSLDistancePct     float64           `yaml:"min_sl_distance_pct"`
-	DefaultMultiplier    float64           `yaml:"default_multiplier"`
-	Brackets             []TPBracketConfig `yaml:"brackets"`
+	Enabled             bool              `yaml:"enabled"`
+	ATRPeriod           int               `yaml:"atr_period"`
+	MaxSLDistancePctCap float64           `yaml:"max_sl_distance_pct_cap"`
+	SkipIfSLExceedsCap  bool              `yaml:"skip_if_sl_exceeds_cap"`
+	MinSLDistancePct    float64           `yaml:"min_sl_distance_pct"`
+	DefaultMultiplier   float64           `yaml:"default_multiplier"`
+	Brackets            []TPBracketConfig `yaml:"brackets"`
 }
 
 // PatternTPConfig holds TP multiplier configuration for a pattern.
 type PatternTPConfig struct {
-	Enabled           bool               `yaml:"enabled"`
-	DefaultMultiplier float64            `yaml:"default_multiplier"`
-	Brackets          []TPBracketConfig  `yaml:"brackets"`
+	Enabled           bool              `yaml:"enabled"`
+	DefaultMultiplier float64           `yaml:"default_multiplier"`
+	Brackets          []TPBracketConfig `yaml:"brackets"`
 }
 
 // TPBracketConfig defines a TP multiplier bracket.
@@ -111,69 +111,72 @@ type OrderManagerConfig struct {
 
 // SmartMoneyLiquidationConfig holds liquidation zone settings.
 type SmartMoneyLiquidationConfig struct {
-	ZoneTolerance       float64 `yaml:"zone_tolerance"`
-	FibRetracementLow   float64 `yaml:"fib_retracement_low"`
-	FibRetracementHigh  float64 `yaml:"fib_retracement_high"`
+	ZoneTolerance      float64 `yaml:"zone_tolerance"`
+	FibRetracementLow  float64 `yaml:"fib_retracement_low"`
+	FibRetracementHigh float64 `yaml:"fib_retracement_high"`
 }
 
 // SmartMoneyExecutionConfig holds execution settings.
 type SmartMoneyExecutionConfig struct {
-	Enabled                           bool    `yaml:"enabled"`
-	TradeBullishMarkets               bool    `yaml:"trade_bullish_markets"`
-	TradeBearishMarkets               bool    `yaml:"trade_bearish_markets"`
-	TradeRangedMarkets                bool    `yaml:"trade_ranged_markets"`
-	CandlesRequired                   int     `yaml:"candles_required"`
-	AnalysisCandles                   int     `yaml:"analysis_candles"`
-	SwingPointEnabled                 bool    `yaml:"swing_point_enabled"`
-	PatternDetectionLookback          int     `yaml:"pattern_detection_lookback"`
-	StrongWickRatio                   float64 `yaml:"strong_wick_ratio"`
-	WickRespectCandles                int     `yaml:"wick_respect_candles"`
-	WickRespectRatio                  float64 `yaml:"wick_respect_ratio"`
-	WickRespectRatioAfter             float64 `yaml:"wick_respect_ratio_after"`
-	SwingPointConfirmationCandles     int     `yaml:"swing_point_confirmation_candles"`
-	FVGZonesEnabled                   bool    `yaml:"fvg_zones_enabled"`
-	FVGATRMultiplier                  float64 `yaml:"fvg_atr_multiplier"`
-	FVGATRPeriod                      int     `yaml:"fvg_atr_period"`
-	ConfirmationMarginPercent         float64 `yaml:"confirmation_margin_percent"`
-	WickRespectTolerance              float64 `yaml:"wick_respect_tolerance"`
-	ZoneBreakoutConfirmationEnabled   bool    `yaml:"zone_breakout_confirmation_enabled"`
-	BreakoutCandleEnabled             bool    `yaml:"breakout_candle_enabled"`
-	BreakoutCandleScanCandles         int     `yaml:"breakout_candle_scan_candles"`
-	BreakoutCandleATRPeriod           int     `yaml:"breakout_candle_atr_period"`
-	BreakoutCandleATRMultiplier       float64 `yaml:"breakout_candle_atr_multiplier"`
-	BreakoutCandleMinBodyRatio        float64 `yaml:"breakout_candle_min_body_ratio"`
-	BreakoutCandleRespectCandles      int     `yaml:"breakout_candle_respect_candles"`
-	BreakoutBodyInvalidationPct       float64 `yaml:"breakout_body_invalidation_pct"`
-	DisplacementEntryEnabled          bool    `yaml:"displacement_entry_enabled"`
-	DisplacementLookbackCandles       int     `yaml:"displacement_lookback_candles"`
-	DisplacementMinCandlesAway        int     `yaml:"displacement_min_candles_away"`
-	DisplacementMaxWickPct            float64 `yaml:"displacement_max_wick_pct"`
-	DisplacementATRPeriod             int     `yaml:"displacement_atr_period"`
-	DisplacementATRMultiplier         float64 `yaml:"displacement_atr_multiplier"`
-	DisplacementRejectionEnabled      bool    `yaml:"displacement_rejection_enabled"`
-	DisplacementRejectionPct          float64 `yaml:"displacement_rejection_pct"`
-	DisplacementSignalMinWickPct      float64 `yaml:"displacement_signal_min_wick_pct"`
-	DisplacementZonePenetrationPct    float64 `yaml:"displacement_zone_penetration_pct"`
-	DisplacementRequireLiquidationZoneTouch bool    `yaml:"displacement_require_liquidation_zone_touch"`
-	SMCBlindLimitEnabled                    bool    `yaml:"smc_blind_limit_enabled"`
-	SMCBlindLimitMaxDistancePct             float64 `yaml:"smc_blind_limit_max_distance_pct"`
-	CHOCHEnabled                            bool    `yaml:"choch_enabled"`
-	CHOCHTimeframe                          string  `yaml:"choch_timeframe"`
-	CHOCHCandles                            int     `yaml:"choch_candles"`
-	CHOCHAnalysisCandles                    int     `yaml:"choch_analysis_candles"`
-	CHOCHSwingLookback                      int     `yaml:"choch_swing_lookback"`
-	CHOCHRequireLiquidationZoneTouch        bool    `yaml:"choch_require_liquidation_zone_touch"`
-	ExecutionTimeframe                      string  `yaml:"execution_timeframe"`
-	TradeCooldownEnabled              bool    `yaml:"trade_cooldown_enabled"`
-	TradeCooldownMinutes              int     `yaml:"trade_cooldown_minutes"`
-	TradeAmountUSDT                   float64 `yaml:"trade_amount_usdt"`
-	SLType                            string  `yaml:"sl_type"`
-	SLBufferPercent                   float64 `yaml:"sl_buffer_percent"`
-	OrderType                         string  `yaml:"order_type"`
-	LimitEntryDisplacementPct         float64 `yaml:"limit_entry_displacement_pct"`
-	LimitEntrySwingPointPct           float64 `yaml:"limit_entry_swing_point_pct"`
-	LimitEntryBreakoutPct             float64 `yaml:"limit_entry_breakout_pct"`
-	APIRateLimiting                   APIRateLimitingConfig `yaml:"api_rate_limiting"`
+	Enabled                                 bool                  `yaml:"enabled"`
+	TradeBullishMarkets                     bool                  `yaml:"trade_bullish_markets"`
+	TradeBearishMarkets                     bool                  `yaml:"trade_bearish_markets"`
+	TradeRangedMarkets                      bool                  `yaml:"trade_ranged_markets"`
+	CandlesRequired                         int                   `yaml:"candles_required"`
+	AnalysisCandles                         int                   `yaml:"analysis_candles"`
+	SwingPointEnabled                       bool                  `yaml:"swing_point_enabled"`
+	PatternDetectionLookback                int                   `yaml:"pattern_detection_lookback"`
+	StrongWickRatio                         float64               `yaml:"strong_wick_ratio"`
+	WickRespectCandles                      int                   `yaml:"wick_respect_candles"`
+	WickRespectRatio                        float64               `yaml:"wick_respect_ratio"`
+	WickRespectRatioAfter                   float64               `yaml:"wick_respect_ratio_after"`
+	SwingPointConfirmationCandles           int                   `yaml:"swing_point_confirmation_candles"`
+	FVGZonesEnabled                         bool                  `yaml:"fvg_zones_enabled"`
+	FVGATRMultiplier                        float64               `yaml:"fvg_atr_multiplier"`
+	FVGATRPeriod                            int                   `yaml:"fvg_atr_period"`
+	ConfirmationMarginPercent               float64               `yaml:"confirmation_margin_percent"`
+	WickRespectTolerance                    float64               `yaml:"wick_respect_tolerance"`
+	ZoneBreakoutConfirmationEnabled         bool                  `yaml:"zone_breakout_confirmation_enabled"`
+	BreakoutCandleEnabled                   bool                  `yaml:"breakout_candle_enabled"`
+	BreakoutCandleScanCandles               int                   `yaml:"breakout_candle_scan_candles"`
+	BreakoutCandleATRPeriod                 int                   `yaml:"breakout_candle_atr_period"`
+	BreakoutCandleATRMultiplier             float64               `yaml:"breakout_candle_atr_multiplier"`
+	BreakoutCandleMinBodyRatio              float64               `yaml:"breakout_candle_min_body_ratio"`
+	BreakoutCandleRespectCandles            int                   `yaml:"breakout_candle_respect_candles"`
+	BreakoutBodyInvalidationPct             float64               `yaml:"breakout_body_invalidation_pct"`
+	DisplacementEntryEnabled                bool                  `yaml:"displacement_entry_enabled"`
+	DisplacementLookbackCandles             int                   `yaml:"displacement_lookback_candles"`
+	DisplacementMinCandlesAway              int                   `yaml:"displacement_min_candles_away"`
+	DisplacementMaxWickPct                  float64               `yaml:"displacement_max_wick_pct"`
+	DisplacementATRPeriod                   int                   `yaml:"displacement_atr_period"`
+	DisplacementATRMultiplier               float64               `yaml:"displacement_atr_multiplier"`
+	DisplacementRejectionEnabled            bool                  `yaml:"displacement_rejection_enabled"`
+	DisplacementRejectionPct                float64               `yaml:"displacement_rejection_pct"`
+	DisplacementSignalMinWickPct            float64               `yaml:"displacement_signal_min_wick_pct"`
+	DisplacementZonePenetrationPct          float64               `yaml:"displacement_zone_penetration_pct"`
+	DisplacementRequireLiquidationZoneTouch bool                  `yaml:"displacement_require_liquidation_zone_touch"`
+	SMCBlindLimitEnabled                    bool                  `yaml:"smc_blind_limit_enabled"`
+	SMCBlindLimitMaxDistancePct             float64               `yaml:"smc_blind_limit_max_distance_pct"`
+	CHOCHEnabled                            bool                  `yaml:"choch_enabled"`
+	CHOCHTimeframe                          string                `yaml:"choch_timeframe"`
+	CHOCHCandles                            int                   `yaml:"choch_candles"`
+	CHOCHAnalysisCandles                    int                   `yaml:"choch_analysis_candles"`
+	CHOCHSwingLookback                      int                   `yaml:"choch_swing_lookback"`
+	CHOCHRequireLiquidationZoneTouch        bool                  `yaml:"choch_require_liquidation_zone_touch"`
+	TouchAndGoEnabled                       bool                  `yaml:"touch_and_go_enabled"`
+	TouchAndGoLookback                      int                   `yaml:"touch_and_go_lookback"`
+	TouchAndGoMinWickPct                    float64               `yaml:"touch_and_go_min_wick_pct"`
+	ExecutionTimeframe                      string                `yaml:"execution_timeframe"`
+	TradeCooldownEnabled                    bool                  `yaml:"trade_cooldown_enabled"`
+	TradeCooldownMinutes                    int                   `yaml:"trade_cooldown_minutes"`
+	TradeAmountUSDT                         float64               `yaml:"trade_amount_usdt"`
+	SLType                                  string                `yaml:"sl_type"`
+	SLBufferPercent                         float64               `yaml:"sl_buffer_percent"`
+	OrderType                               string                `yaml:"order_type"`
+	LimitEntryDisplacementPct               float64               `yaml:"limit_entry_displacement_pct"`
+	LimitEntrySwingPointPct                 float64               `yaml:"limit_entry_swing_point_pct"`
+	LimitEntryBreakoutPct                   float64               `yaml:"limit_entry_breakout_pct"`
+	APIRateLimiting                         APIRateLimitingConfig `yaml:"api_rate_limiting"`
 }
 
 // APIRateLimitingConfig holds API request throttling settings.
@@ -198,25 +201,25 @@ type LoggingConfig struct {
 
 // TrailingStopConfig holds trailing stop settings.
 type TrailingStopConfig struct {
-	Enabled                   bool    `yaml:"enabled"`
-	ActivationProfitPct       float64 `yaml:"activation_profit_pct"`
-	TrailingDistancePct       float64 `yaml:"trailing_distance_pct"`
-	MinTrailingDistancePct    float64 `yaml:"min_trailing_distance_pct"`
-	MaxTrailingDistancePct    float64 `yaml:"max_trailing_distance_pct"`
-	TrailingTPEnabled         bool    `yaml:"trailing_tp_enabled"`
-	TPActivationProfitPct     float64 `yaml:"tp_activation_profit_pct"`
-	TPTrailingDistancePct     float64 `yaml:"tp_trailing_distance_pct"`
-	TPMinDistancePct          float64 `yaml:"tp_min_distance_pct"`
-	TPMaxDistancePct          float64 `yaml:"tp_max_distance_pct"`
-	BreakEvenEnabled          bool    `yaml:"break_even_enabled"`
-	BreakEvenProfitPct        float64 `yaml:"break_even_profit_pct"`
-	LeverageIncreaseEnabled   bool    `yaml:"leverage_increase_enabled"`
-	LeverageIncreaseProfitPct float64 `yaml:"leverage_increase_profit_pct"`
+	Enabled                    bool    `yaml:"enabled"`
+	ActivationProfitPct        float64 `yaml:"activation_profit_pct"`
+	TrailingDistancePct        float64 `yaml:"trailing_distance_pct"`
+	MinTrailingDistancePct     float64 `yaml:"min_trailing_distance_pct"`
+	MaxTrailingDistancePct     float64 `yaml:"max_trailing_distance_pct"`
+	TrailingTPEnabled          bool    `yaml:"trailing_tp_enabled"`
+	TPActivationProfitPct      float64 `yaml:"tp_activation_profit_pct"`
+	TPTrailingDistancePct      float64 `yaml:"tp_trailing_distance_pct"`
+	TPMinDistancePct           float64 `yaml:"tp_min_distance_pct"`
+	TPMaxDistancePct           float64 `yaml:"tp_max_distance_pct"`
+	BreakEvenEnabled           bool    `yaml:"break_even_enabled"`
+	BreakEvenProfitPct         float64 `yaml:"break_even_profit_pct"`
+	LeverageIncreaseEnabled    bool    `yaml:"leverage_increase_enabled"`
+	LeverageIncreaseProfitPct  float64 `yaml:"leverage_increase_profit_pct"`
 	LeverageIncreaseMultiplier float64 `yaml:"leverage_increase_multiplier"`
-	MaxLeverage               float64 `yaml:"max_leverage"`
-	PartialProfitEnabled      bool    `yaml:"partial_profit_enabled"`
-	PartialProfitPct          float64 `yaml:"partial_profit_pct"`
-	PartialProfitSize         float64 `yaml:"partial_profit_size"`
+	MaxLeverage                float64 `yaml:"max_leverage"`
+	PartialProfitEnabled       bool    `yaml:"partial_profit_enabled"`
+	PartialProfitPct           float64 `yaml:"partial_profit_pct"`
+	PartialProfitSize          float64 `yaml:"partial_profit_size"`
 }
 
 // MarketConfig holds market-related settings.
