@@ -28,6 +28,7 @@ type DirectionConfig struct {
 	ManipulationFilterEnabled   bool
 	ManipulationWickThreshold   float64
 	ManipulationATRMultiplier   float64
+	MaxWorkers                  int
 }
 
 // DirectionResult holds the result of direction analysis.
@@ -98,6 +99,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		ManipulationFilterEnabled:   cfg.Redis.ManipulationFilterEnabled,
 		ManipulationWickThreshold:   cfg.Redis.ManipulationWickThreshold,
 		ManipulationATRMultiplier:   cfg.Redis.ManipulationATRMultiplier,
+		MaxWorkers:                  cfg.Redis.MaxWorkers,
 	}
 
 	log.Info().
@@ -399,7 +401,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) map[string][]string {
 	}
 
 	// Use worker pool with configurable concurrency
-	maxWorkers := 50 // Concurrent API requests
+	maxWorkers := s.config.MaxWorkers // Concurrent API requests
 
 	// Create channels
 	jobs := make(chan string, len(s.symbols))

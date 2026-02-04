@@ -35,6 +35,7 @@ type LiquidationConfig struct {
 	ManipulationFilterEnabled bool
 	ManipulationWickThreshold float64
 	ManipulationATRMultiplier float64
+	MaxWorkers                int
 }
 
 // LiquidationZone represents a POI zone with full metadata.
@@ -122,6 +123,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		ManipulationFilterEnabled: cfg.Redis.ManipulationFilterEnabled,
 		ManipulationWickThreshold: cfg.Redis.ManipulationWickThreshold,
 		ManipulationATRMultiplier: cfg.Redis.ManipulationATRMultiplier,
+		MaxWorkers:                cfg.Redis.MaxWorkers,
 	}
 
 	// Sanity: fib levels must be within (0,1) and low < high; otherwise fall back to defaults.
@@ -584,7 +586,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 // analyzeAllSymbols analyzes all symbols concurrently.
 func (s *Service) analyzeAllSymbols(ctx context.Context) []LiquidationResult {
-	maxWorkers := 50
+	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan string, len(s.symbols))
 	resultsChan := make(chan LiquidationResult, len(s.symbols))
 

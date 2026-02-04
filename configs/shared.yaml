@@ -23,6 +23,9 @@ redis:
   # Analysis timeframe used by Service A (direction) + Service B (liquidation zones).
   analysis_timeframe: "4h"
 
+  # Worker pool configuration for concurrent processing
+  max_workers: 300
+
   # Cascading direction detection:
   # Each entry is: [validation_candles, swing_point_lookback]
   # Service A tries each row until it finds a conclusive direction.

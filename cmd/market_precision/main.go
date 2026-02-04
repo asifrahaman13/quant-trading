@@ -56,7 +56,7 @@ func main() {
 	resultsCh := make(chan fetchResult, len(cfg.Market.Symbols))
 
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 50)
+	sem := make(chan struct{}, cfg.Redis.MaxWorkers)
 
 	for _, sym := range cfg.Market.Symbols {
 		wg.Add(1)

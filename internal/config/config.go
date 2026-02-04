@@ -35,6 +35,7 @@ type RedisConfig struct {
 	AnalysisIntervalSeconds     int     `yaml:"analysis_interval_seconds"`
 	ExecutionIntervalSeconds    int     `yaml:"execution_interval_seconds"`
 	AnalysisTimeframe           string  `yaml:"analysis_timeframe"`
+	MaxWorkers                  int     `yaml:"max_workers"`
 	DirectionDetectionCascade   [][]int `yaml:"direction_detection_cascade"`
 	MinSwingsRequired           int     `yaml:"min_swings_required"`
 	SubsequenceThresholdPct     float64 `yaml:"subsequence_threshold_pct"`
@@ -363,6 +364,9 @@ func (c *Config) setDefaults() {
 	}
 	if c.Redis.ManipulationATRMultiplier == 0 {
 		c.Redis.ManipulationATRMultiplier = 3.0
+	}
+	if c.Redis.MaxWorkers == 0 {
+		c.Redis.MaxWorkers = 300
 	}
 
 	// Exchange defaults

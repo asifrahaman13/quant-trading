@@ -85,6 +85,9 @@ type ExecutionConfig struct {
 
 	// API Rate Limiting
 	APIRateLimiting config.APIRateLimitingConfig
+	
+	// Worker pool configuration
+	MaxWorkers int
 }
 
 // TPBracket represents a TP multiplier bracket.
@@ -272,6 +275,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		TradeCooldownEnabled:      smc.TradeCooldownEnabled,
 		TradeCooldownMinutes:      smc.TradeCooldownMinutes,
 		APIRateLimiting:           smc.APIRateLimiting,
+		MaxWorkers:                cfg.Redis.MaxWorkers,
 	}
 
 	bullish := "✅"
@@ -1474,7 +1478,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 // analyzeAllSymbols analyzes all symbols concurrently.
 func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) []*TradeResult {
-	maxWorkers := 50
+	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan string, len(symbols))
 	resultsChan := make(chan *TradeResult, len(symbols))
 
