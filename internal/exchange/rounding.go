@@ -1,7 +1,9 @@
 package exchange
 
 import (
+	"fmt"
 	"math"
+	"strings"
 )
 
 func roundToDecimals(v float64, decimals int) float64 {
@@ -16,7 +18,30 @@ func roundToStep(v float64, step float64) float64 {
 	if step <= 0 {
 		return v
 	}
-	return math.Round(v/step) * step
+
+	// Calculate how many decimal places the step has
+	stepStr := fmt.Sprintf("%.10f", step)
+	parts := strings.Split(stepStr, ".")
+	if len(parts) != 2 {
+		// Integer step, use simple rounding
+		return math.Round(v/step) * step
+	}
+
+	// Count decimal places in step
+	decimals := 0
+	for i := len(parts[1]) - 1; i >= 0; i-- {
+		if parts[1][i] != '0' {
+			decimals = i + 1
+			break
+		}
+	}
+
+	// Round to step and then round to appropriate decimal places
+	rounded := math.Round(v/step) * step
+
+	// Apply decimal precision to avoid floating point artifacts
+	multiplier := math.Pow(10, float64(decimals))
+	return math.Round(rounded*multiplier) / multiplier
 }
 
 func decimalsFromIncrement(inc float64) int {

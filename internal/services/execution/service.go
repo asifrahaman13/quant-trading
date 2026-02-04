@@ -191,6 +191,12 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		TouchAndGoEnabled:                       smc.TouchAndGoEnabled,
 		TouchAndGoLookback:                      smc.TouchAndGoLookback,
 		TouchAndGoMinWickPct:                    smc.TouchAndGoMinWickPct,
+		LiquidityInvalidation: core.LiquidityInvalidationConfig{
+			Enabled:                 smc.LiquidityInvalidationEnabled,
+			CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
+			SwingRetracementEnabled: smc.LiquiditySwingRetracementEnabled,
+			SwingRetracementPct:     smc.LiquiditySwingRetracementPct,
+		},
 	}
 
 	// Parse SL type
@@ -389,11 +395,19 @@ func (s *Service) getAdaptiveTPMultiplier(slDistance, entryPrice float64) (float
 }
 
 func (s *Service) getPatternTPMultiplier(patternType core.PatternType, slDistance, entryPrice float64) (float64, float64, string) {
+	// Add debug logging to see what's happening
+	s.logger.Debug().
+		Str("pattern_type", string(patternType)).
+		Float64("sl_distance", slDistance).
+		Float64("entry_price", entryPrice).
+		Msg("🔍 Looking up TP multiplier for pattern")
+
 	// Mirrors Python _get_pattern_tp_multiplier:
 	// - if tp_multiplier_by_pattern[patternType] enabled: use its brackets/default
 	// - else if adaptive_tp_enabled: use global adaptive brackets
 	// - else fixed
 	if entryPrice <= 0 {
+		s.logger.Warn().Msg("❌ Entry price <= 0, returning default")
 		return s.config.AdaptiveTPDefault, 0.0, "fixed"
 	}
 
@@ -404,7 +418,18 @@ func (s *Service) getPatternTPMultiplier(patternType core.PatternType, slDistanc
 		distancePctUsed = cap
 	}
 
+	s.logger.Debug().
+		Float64("distance_pct", distancePct).
+		Float64("distance_pct_used", distancePctUsed).
+		Msg("🔍 Calculated SL distance percentage")
+
 	if cfg, ok := s.config.TPMultiplierByPattern[string(patternType)]; ok && cfg.Enabled {
+		s.logger.Debug().
+			Str("pattern_type", string(patternType)).
+			Bool("enabled", cfg.Enabled).
+			Float64("default_multiplier", cfg.DefaultMultiplier).
+			Int("brackets_count", len(cfg.Brackets)).
+			Msg("✅ Found pattern config in TPMultiplierByPattern")
 		brackets := make([]TPBracket, 0, len(cfg.Brackets))
 		brackets = append(brackets, cfg.Brackets...)
 		// sort by MaxSLDistancePct ascending (small slice; insertion sort is fine)
@@ -426,11 +451,25 @@ func (s *Service) getPatternTPMultiplier(patternType core.PatternType, slDistanc
 		return defaultMult, distancePctUsed, fmt.Sprintf("adaptive:%s", patternType)
 	}
 
+	// Pattern not found in config - this is the issue!
+	s.logger.Warn().
+		Str("pattern_type", string(patternType)).
+		Interface("available_patterns", func() []string {
+			var patterns []string
+			for k := range s.config.TPMultiplierByPattern {
+				patterns = append(patterns, k)
+			}
+			return patterns
+		}()).
+		Msg("❌ Pattern NOT found in TPMultiplierByPattern config")
+
 	if s.config.AdaptiveTPEnabled {
+		s.logger.Debug().Msg("🔄 Falling back to global adaptive TP")
 		m, used := s.getAdaptiveTPMultiplier(slDistance, entryPrice)
 		return m, used, "adaptive"
 	}
 
+	s.logger.Warn().Msg("❌ No TP multiplier found - returning 0")
 	return 0.0, distancePctUsed, "fixed"
 }
 
@@ -482,13 +521,12 @@ func (s *Service) calculateSLTP(
 
 	// Get TP multiplier
 	m, _, src := s.getPatternTPMultiplier(patternType, slDistance, entryPrice)
-	if src != "fixed" && m > 0 {
+	if m > 0 {
 		tpMultiplier = m
 		tpSource = src
 	} else {
-		// Python falls back to _get_tp_multiplier("ranged") for fixed
-		tpMultiplier = s.getTPMultiplier("ranged")
-		tpSource = "fixed"
+		// No fallback - if pattern multiplier fails, we have a problem
+		return 0, 0, 0, 0, "error:no_multiplier", true
 	}
 
 	// Calculate TP
@@ -761,6 +799,29 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 				Float64("high", poiHigh).
 				Msg("Skipping invalid zone bounds")
 			continue
+		}
+
+		// Check if zone should be invalidated based on subsequent price action
+		// Only perform invalidation checks if enabled in config
+		if pcfg.LiquidityInvalidation.Enabled && len(candles) >= 20 {
+			// We need to estimate when this zone was created - use a reasonable lookback
+			zoneCreatedTime := candles[len(candles)-20].Timestamp // Assume zone was created ~20 candles ago
+			invalidationResult := core.CheckLiquidityZoneInvalidation(
+				poiLow, poiHigh, zoneType, zoneCreatedTime, candles, pcfg.LiquidityInvalidation,
+			)
+
+			if invalidationResult.IsInvalidated {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("type", zoneType).
+					Float64("low", poiLow).
+					Float64("high", poiHigh).
+					Str("invalidation_reason", invalidationResult.Reason).
+					Str("invalidated_by", invalidationResult.InvalidatedBy).
+					Interface("details", invalidationResult.Details).
+					Msg("🚫 ZONE INVALIDATED - Skipping")
+				continue
+			}
 		}
 
 		log.Debug().

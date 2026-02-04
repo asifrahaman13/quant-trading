@@ -118,65 +118,72 @@ type SmartMoneyLiquidationConfig struct {
 
 // SmartMoneyExecutionConfig holds execution settings.
 type SmartMoneyExecutionConfig struct {
-	Enabled                                 bool                  `yaml:"enabled"`
-	TradeBullishMarkets                     bool                  `yaml:"trade_bullish_markets"`
-	TradeBearishMarkets                     bool                  `yaml:"trade_bearish_markets"`
-	TradeRangedMarkets                      bool                  `yaml:"trade_ranged_markets"`
-	CandlesRequired                         int                   `yaml:"candles_required"`
-	AnalysisCandles                         int                   `yaml:"analysis_candles"`
-	SwingPointEnabled                       bool                  `yaml:"swing_point_enabled"`
-	PatternDetectionLookback                int                   `yaml:"pattern_detection_lookback"`
-	StrongWickRatio                         float64               `yaml:"strong_wick_ratio"`
-	WickRespectCandles                      int                   `yaml:"wick_respect_candles"`
-	WickRespectRatio                        float64               `yaml:"wick_respect_ratio"`
-	WickRespectRatioAfter                   float64               `yaml:"wick_respect_ratio_after"`
-	SwingPointConfirmationCandles           int                   `yaml:"swing_point_confirmation_candles"`
-	FVGZonesEnabled                         bool                  `yaml:"fvg_zones_enabled"`
-	FVGATRMultiplier                        float64               `yaml:"fvg_atr_multiplier"`
-	FVGATRPeriod                            int                   `yaml:"fvg_atr_period"`
-	ConfirmationMarginPercent               float64               `yaml:"confirmation_margin_percent"`
-	WickRespectTolerance                    float64               `yaml:"wick_respect_tolerance"`
-	ZoneBreakoutConfirmationEnabled         bool                  `yaml:"zone_breakout_confirmation_enabled"`
-	BreakoutCandleEnabled                   bool                  `yaml:"breakout_candle_enabled"`
-	BreakoutCandleScanCandles               int                   `yaml:"breakout_candle_scan_candles"`
-	BreakoutCandleATRPeriod                 int                   `yaml:"breakout_candle_atr_period"`
-	BreakoutCandleATRMultiplier             float64               `yaml:"breakout_candle_atr_multiplier"`
-	BreakoutCandleMinBodyRatio              float64               `yaml:"breakout_candle_min_body_ratio"`
-	BreakoutCandleRespectCandles            int                   `yaml:"breakout_candle_respect_candles"`
-	BreakoutBodyInvalidationPct             float64               `yaml:"breakout_body_invalidation_pct"`
-	DisplacementEntryEnabled                bool                  `yaml:"displacement_entry_enabled"`
-	DisplacementLookbackCandles             int                   `yaml:"displacement_lookback_candles"`
-	DisplacementMinCandlesAway              int                   `yaml:"displacement_min_candles_away"`
-	DisplacementMaxWickPct                  float64               `yaml:"displacement_max_wick_pct"`
-	DisplacementATRPeriod                   int                   `yaml:"displacement_atr_period"`
-	DisplacementATRMultiplier               float64               `yaml:"displacement_atr_multiplier"`
-	DisplacementRejectionEnabled            bool                  `yaml:"displacement_rejection_enabled"`
-	DisplacementRejectionPct                float64               `yaml:"displacement_rejection_pct"`
-	DisplacementSignalMinWickPct            float64               `yaml:"displacement_signal_min_wick_pct"`
-	DisplacementZonePenetrationPct          float64               `yaml:"displacement_zone_penetration_pct"`
-	DisplacementRequireLiquidationZoneTouch bool                  `yaml:"displacement_require_liquidation_zone_touch"`
-	SMCBlindLimitEnabled                    bool                  `yaml:"smc_blind_limit_enabled"`
-	SMCBlindLimitMaxDistancePct             float64               `yaml:"smc_blind_limit_max_distance_pct"`
-	CHOCHEnabled                            bool                  `yaml:"choch_enabled"`
-	CHOCHTimeframe                          string                `yaml:"choch_timeframe"`
-	CHOCHCandles                            int                   `yaml:"choch_candles"`
-	CHOCHAnalysisCandles                    int                   `yaml:"choch_analysis_candles"`
-	CHOCHSwingLookback                      int                   `yaml:"choch_swing_lookback"`
-	CHOCHRequireLiquidationZoneTouch        bool                  `yaml:"choch_require_liquidation_zone_touch"`
-	TouchAndGoEnabled                       bool                  `yaml:"touch_and_go_enabled"`
-	TouchAndGoLookback                      int                   `yaml:"touch_and_go_lookback"`
-	TouchAndGoMinWickPct                    float64               `yaml:"touch_and_go_min_wick_pct"`
-	ExecutionTimeframe                      string                `yaml:"execution_timeframe"`
-	TradeCooldownEnabled                    bool                  `yaml:"trade_cooldown_enabled"`
-	TradeCooldownMinutes                    int                   `yaml:"trade_cooldown_minutes"`
-	TradeAmountUSDT                         float64               `yaml:"trade_amount_usdt"`
-	SLType                                  string                `yaml:"sl_type"`
-	SLBufferPercent                         float64               `yaml:"sl_buffer_percent"`
-	OrderType                               string                `yaml:"order_type"`
-	LimitEntryDisplacementPct               float64               `yaml:"limit_entry_displacement_pct"`
-	LimitEntrySwingPointPct                 float64               `yaml:"limit_entry_swing_point_pct"`
-	LimitEntryBreakoutPct                   float64               `yaml:"limit_entry_breakout_pct"`
-	APIRateLimiting                         APIRateLimitingConfig `yaml:"api_rate_limiting"`
+	Enabled                                 bool    `yaml:"enabled"`
+	TradeBullishMarkets                     bool    `yaml:"trade_bullish_markets"`
+	TradeBearishMarkets                     bool    `yaml:"trade_bearish_markets"`
+	TradeRangedMarkets                      bool    `yaml:"trade_ranged_markets"`
+	CandlesRequired                         int     `yaml:"candles_required"`
+	AnalysisCandles                         int     `yaml:"analysis_candles"`
+	SwingPointEnabled                       bool    `yaml:"swing_point_enabled"`
+	PatternDetectionLookback                int     `yaml:"pattern_detection_lookback"`
+	StrongWickRatio                         float64 `yaml:"strong_wick_ratio"`
+	WickRespectCandles                      int     `yaml:"wick_respect_candles"`
+	WickRespectRatio                        float64 `yaml:"wick_respect_ratio"`
+	WickRespectRatioAfter                   float64 `yaml:"wick_respect_ratio_after"`
+	SwingPointConfirmationCandles           int     `yaml:"swing_point_confirmation_candles"`
+	FVGZonesEnabled                         bool    `yaml:"fvg_zones_enabled"`
+	FVGATRMultiplier                        float64 `yaml:"fvg_atr_multiplier"`
+	FVGATRPeriod                            int     `yaml:"fvg_atr_period"`
+	ConfirmationMarginPercent               float64 `yaml:"confirmation_margin_percent"`
+	WickRespectTolerance                    float64 `yaml:"wick_respect_tolerance"`
+	ZoneBreakoutConfirmationEnabled         bool    `yaml:"zone_breakout_confirmation_enabled"`
+	BreakoutCandleEnabled                   bool    `yaml:"breakout_candle_enabled"`
+	BreakoutCandleScanCandles               int     `yaml:"breakout_candle_scan_candles"`
+	BreakoutCandleATRPeriod                 int     `yaml:"breakout_candle_atr_period"`
+	BreakoutCandleATRMultiplier             float64 `yaml:"breakout_candle_atr_multiplier"`
+	BreakoutCandleMinBodyRatio              float64 `yaml:"breakout_candle_min_body_ratio"`
+	BreakoutCandleRespectCandles            int     `yaml:"breakout_candle_respect_candles"`
+	BreakoutBodyInvalidationPct             float64 `yaml:"breakout_body_invalidation_pct"`
+	DisplacementEntryEnabled                bool    `yaml:"displacement_entry_enabled"`
+	DisplacementLookbackCandles             int     `yaml:"displacement_lookback_candles"`
+	DisplacementMinCandlesAway              int     `yaml:"displacement_min_candles_away"`
+	DisplacementMaxWickPct                  float64 `yaml:"displacement_max_wick_pct"`
+	DisplacementATRPeriod                   int     `yaml:"displacement_atr_period"`
+	DisplacementATRMultiplier               float64 `yaml:"displacement_atr_multiplier"`
+	DisplacementRejectionEnabled            bool    `yaml:"displacement_rejection_enabled"`
+	DisplacementRejectionPct                float64 `yaml:"displacement_rejection_pct"`
+	DisplacementSignalMinWickPct            float64 `yaml:"displacement_signal_min_wick_pct"`
+	DisplacementZonePenetrationPct          float64 `yaml:"displacement_zone_penetration_pct"`
+	DisplacementRequireLiquidationZoneTouch bool    `yaml:"displacement_require_liquidation_zone_touch"`
+	SMCBlindLimitEnabled                    bool    `yaml:"smc_blind_limit_enabled"`
+	SMCBlindLimitMaxDistancePct             float64 `yaml:"smc_blind_limit_max_distance_pct"`
+	CHOCHEnabled                            bool    `yaml:"choch_enabled"`
+	CHOCHTimeframe                          string  `yaml:"choch_timeframe"`
+	CHOCHCandles                            int     `yaml:"choch_candles"`
+	CHOCHAnalysisCandles                    int     `yaml:"choch_analysis_candles"`
+	CHOCHSwingLookback                      int     `yaml:"choch_swing_lookback"`
+	CHOCHRequireLiquidationZoneTouch        bool    `yaml:"choch_require_liquidation_zone_touch"`
+	TouchAndGoEnabled                       bool    `yaml:"touch_and_go_enabled"`
+	TouchAndGoLookback                      int     `yaml:"touch_and_go_lookback"`
+	TouchAndGoMinWickPct                    float64 `yaml:"touch_and_go_min_wick_pct"`
+
+	// Liquidity Zone Invalidation Settings
+	LiquidityInvalidationEnabled     bool    `yaml:"liquidity_invalidation_enabled"`
+	LiquidityCloseBeyondEnabled      bool    `yaml:"liquidity_close_beyond_enabled"`
+	LiquiditySwingRetracementEnabled bool    `yaml:"liquidity_swing_retracement_enabled"`
+	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
+
+	ExecutionTimeframe        string                `yaml:"execution_timeframe"`
+	TradeCooldownEnabled      bool                  `yaml:"trade_cooldown_enabled"`
+	TradeCooldownMinutes      int                   `yaml:"trade_cooldown_minutes"`
+	TradeAmountUSDT           float64               `yaml:"trade_amount_usdt"`
+	SLType                    string                `yaml:"sl_type"`
+	SLBufferPercent           float64               `yaml:"sl_buffer_percent"`
+	OrderType                 string                `yaml:"order_type"`
+	LimitEntryDisplacementPct float64               `yaml:"limit_entry_displacement_pct"`
+	LimitEntrySwingPointPct   float64               `yaml:"limit_entry_swing_point_pct"`
+	LimitEntryBreakoutPct     float64               `yaml:"limit_entry_breakout_pct"`
+	APIRateLimiting           APIRateLimitingConfig `yaml:"api_rate_limiting"`
 }
 
 // APIRateLimitingConfig holds API request throttling settings.
@@ -425,6 +432,12 @@ func (c *Config) setDefaults() {
 	}
 	if c.Strategy.SmartMoneyLiquidation.FibRetracementHigh == 0 {
 		c.Strategy.SmartMoneyLiquidation.FibRetracementHigh = 0.786
+	}
+
+	// Liquidity invalidation defaults - only set percentage if not configured
+	// Don't override explicit enable/disable settings from config files
+	if c.Strategy.SmartMoneyExecution.LiquiditySwingRetracementPct == 0 {
+		c.Strategy.SmartMoneyExecution.LiquiditySwingRetracementPct = 0.60
 	}
 }
 

@@ -94,6 +94,9 @@ type PatternConfig struct {
 	TouchAndGoLookback   int     // Number of completed candles to look back, excluding forming candle (default: 2)
 	TouchAndGoMinWickPct float64 // Minimum wick percentage of candle range (default: 0.35 = 35%)
 
+	// Liquidity Zone Invalidation Settings
+	LiquidityInvalidation LiquidityInvalidationConfig
+
 	// Optional debug hook (for detailed Service C logs).
 	// When set, core pattern detection can emit reason-level debug info
 	// (e.g., why a breakout candle was invalidated).
@@ -143,6 +146,7 @@ func DefaultPatternConfig() PatternConfig {
 		TouchAndGoEnabled:                       false,
 		TouchAndGoLookback:                      2,
 		TouchAndGoMinWickPct:                    0.35, // 35%
+		LiquidityInvalidation:                   DefaultLiquidityInvalidationConfig(),
 		DebugLog:                                nil,
 	}
 }
@@ -550,11 +554,6 @@ func checkBreakoutCandle(
 	// Validate body ratio
 	bodyRatio := body / candleRange
 	if bodyRatio < cfg.BreakoutCandleMinBodyRatio {
-		return nil
-	}
-
-	// Validate respect filter
-	if !validateBreakoutRespect(closedCandles, candleIdx, candle.Close, direction, cfg) {
 		return nil
 	}
 

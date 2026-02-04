@@ -21,14 +21,15 @@ redis:
   key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
 
   # Analysis timeframe used by Service A (direction) + Service B (liquidation zones).
-  analysis_timeframe: "15m"
+  analysis_timeframe: "4h"
 
   # Cascading direction detection:
   # Each entry is: [validation_candles, swing_point_lookback]
   # Service A tries each row until it finds a conclusive direction.
   direction_detection_cascade:
-    - [120, 5]
+    # - [120, 7]
     - [70, 5]
+    - [50, 5]
     - [30, 3]
 
   # Liquidity filtering mode (quality vs quantity of POI zones).
@@ -167,20 +168,20 @@ risk_management:
     # Touch and Go Entry TP Multiplier
     touch_and_go:
       enabled: true
-      default_multiplier: 2.5
+      default_multiplier: 2.0
       brackets:
         - max_sl_distance_pct: 0.10
-          tp_multiplier: 2.5
+          tp_multiplier: 2.0
         - max_sl_distance_pct: 0.20
-          tp_multiplier: 2.5
+          tp_multiplier: 2.0
         - max_sl_distance_pct: 0.30
-          tp_multiplier: 2.5
+          tp_multiplier: 2.0
         - max_sl_distance_pct: 0.50
-          tp_multiplier: 2.5 
+          tp_multiplier: 2.0 
         - max_sl_distance_pct: 0.70
-          tp_multiplier: 2.5 
+          tp_multiplier: 2.0 
         - max_sl_distance_pct: 1.00
-          tp_multiplier: 2.5
+          tp_multiplier: 2.0
 
 exchange:
   # =========================
