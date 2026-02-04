@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import ChartModalLiquidation from '../components/ChartModalLiquidation';
 
 interface LiquidationZone {
   low: number;
@@ -32,6 +33,7 @@ export default function LiquidationPage() {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
+  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
 
   const fetchLiquidations = async () => {
     try {
@@ -185,6 +187,9 @@ export default function LiquidationPage() {
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-48">
                     Last Updated
                   </th>
+                  <th className="text-center px-4 py-3 text-slate-400 font-medium text-sm w-20">
+                    Chart
+                  </th>
                   <th className="text-right px-4 py-3 text-slate-400 font-medium text-sm w-24">
                     Details
                   </th>
@@ -193,13 +198,13 @@ export default function LiquidationPage() {
               <tbody>
                 {loading && filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                       Loading zones...
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                       No liquidation zones found. Make sure Service B is running and publishing zones.
                     </td>
                   </tr>
@@ -222,6 +227,14 @@ export default function LiquidationPage() {
                             <div className="text-slate-400 text-sm">{timeSince(x.timestamp)}</div>
                             <div className="text-slate-600 text-xs">{formatTimestamp(x.timestamp)}</div>
                           </td>
+                          <td className="px-4 py-3 text-center">
+                            <button
+                              onClick={() => setSelectedSymbol(x.symbol)}
+                              className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                            >
+                              Chart
+                            </button>
+                          </td>
                           <td className="px-4 py-3 text-right">
                             <button
                               onClick={() =>
@@ -236,7 +249,7 @@ export default function LiquidationPage() {
 
                         {isOpen && (
                           <tr className="border-b border-slate-800/50">
-                            <td colSpan={6} className="px-4 py-4 bg-slate-950/20">
+                            <td colSpan={7} className="px-4 py-4 bg-slate-950/20">
                               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                                 {zones.length === 0 ? (
                                   <div className="text-slate-500 text-sm">No zones for this symbol.</div>
@@ -297,6 +310,18 @@ export default function LiquidationPage() {
           </div>
         </div>
       </div>
+
+      {/* Chart Modal */}
+      {selectedSymbol && (
+        <ChartModalLiquidation
+          symbol={selectedSymbol}
+          onClose={() => setSelectedSymbol(null)}
+          onZonesUpdate={() => {
+            // Optionally refresh liquidation data when zones are updated
+            fetchLiquidations();
+          }}
+        />
+      )}
     </div>
   );
 }

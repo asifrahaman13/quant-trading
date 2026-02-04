@@ -76,6 +76,7 @@ mkdir -p bin
 go build -o bin/service_a ./cmd/service_a
 go build -o bin/service_b ./cmd/service_b
 go build -o bin/service_c ./cmd/service_c
+go build -o bin/chart_server ./cmd/chart_server
 ```
 
 ## Running the Go services (A/B/C)
@@ -107,6 +108,31 @@ Service C also supports:
 ```bash
 go run ./cmd/service_c --config ./configs/service_c.yaml --interval 60
 ```
+
+### Chart Server (Frontend API)
+
+The chart server provides candle data API for the frontend chart interface:
+
+```bash
+go run ./cmd/chart_server
+```
+
+Or using the binary:
+
+```bash
+go build -o bin/chart_server ./cmd/chart_server
+./bin/chart_server
+```
+
+The chart server runs on port `:8081` and provides:
+- `GET /api/candles/{symbol}?limit=70&timeframe=4h` - Fetch candle data with optional liquidation zones
+- `PUT /api/zones/{symbol}` - Save/update liquidation zones for interactive chart editing
+- Supports timeframes: `1h`, `4h`, `1d`
+- Configurable candle count (10-500)
+- CORS enabled for frontend access
+- Redis integration for zone persistence (24-hour TTL)
+
+**Note:** The chart server is required for the frontend chart functionality in both the directions and liquidation pages.
 
 ## Logs
 

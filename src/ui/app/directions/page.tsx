@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import ChartModal from '../components/ChartModal';
 
 interface DirectionData {
   symbol: string;
@@ -12,6 +13,7 @@ interface DirectionData {
   filtered_lows: Array<{ index: number; price: number }>;
   manual_override?: boolean;
   override_timestamp?: string;
+  locked?: boolean;
 }
 
 export default function DirectionsPage() {
@@ -19,6 +21,7 @@ export default function DirectionsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [chartSymbol, setChartSymbol] = useState<string | null>(null);
 
   const fetchDirections = async () => {
     try {
@@ -44,13 +47,16 @@ export default function DirectionsPage() {
     return () => clearInterval(interval);
   }, []);
 
-  const updateDirection = async (symbol: string, newDirection: string) => {
+  const updateDirection = async (symbol: string, newDirection: string, locked?: boolean) => {
     try {
       setSaving(symbol);
       const response = await fetch(`/api/directions/${symbol}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ direction: newDirection }),
+        body: JSON.stringify({ 
+          direction: newDirection,
+          locked: locked || false 
+        }),
       });
       
       if (!response.ok) {
@@ -64,6 +70,14 @@ export default function DirectionsPage() {
     } finally {
       setSaving(null);
     }
+  };
+
+  const openChart = (symbol: string) => {
+    setChartSymbol(symbol);
+  };
+
+  const closeChart = () => {
+    setChartSymbol(null);
   };
 
   const getDirectionColor = (direction: string) => {
@@ -188,19 +202,20 @@ export default function DirectionsPage() {
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-28">Swings (H/L)</th>
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-44">Last Updated</th>
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-32">Source</th>
+                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-24">Chart</th>
                   <th className="text-right px-4 py-3 text-slate-400 font-medium text-sm">Direction</th>
                 </tr>
               </thead>
               <tbody>
                 {loading && directions.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                       Loading directions...
                     </td>
                   </tr>
                 ) : directions.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                       No directions found. Make sure Service A is running and has analyzed symbols.
                     </td>
                   </tr>
@@ -222,10 +237,25 @@ export default function DirectionsPage() {
                       </td>
                       <td className="px-4 py-3">
                         {item.manual_override ? (
-                          <span className="text-amber-400 text-xs">Manual Override</span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-amber-400 text-xs">Manual Override</span>
+                            {item.locked && (
+                              <span className="text-red-400 text-xs flex items-center gap-1">
+                                🔒 Locked
+                              </span>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-slate-500 text-xs">Service A</span>
                         )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <button
+                          onClick={() => openChart(item.symbol)}
+                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-medium transition-colors cursor-pointer"
+                        >
+                          📊 Chart
+                        </button>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex gap-2 justify-end">
@@ -257,6 +287,18 @@ export default function DirectionsPage() {
         <div className="mt-6 text-slate-500 text-sm">
           <p><strong>Note:</strong> Manual overrides will be replaced by Service A on its next analysis cycle unless you disable the symbol in Service A.</p>
         </div>
+
+        {/* Chart Modal */}
+        {chartSymbol && (
+          <ChartModal 
+            symbol={chartSymbol} 
+            onClose={closeChart}
+            onDirectionUpdate={(newDirection, locked) => {
+              updateDirection(chartSymbol, newDirection, locked);
+              closeChart();
+            }}
+          />
+        )}
       </div>
     </div>
   );

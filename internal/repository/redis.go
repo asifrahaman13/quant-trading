@@ -70,6 +70,11 @@ func (r *RedisRepository) Ping(ctx context.Context) error {
 	return r.client.Ping(ctx).Err()
 }
 
+// GetRedisClient returns the underlying Redis client for direct operations.
+func (r *RedisRepository) GetRedisClient() *redis.Client {
+	return r.client
+}
+
 // Key generation helpers
 
 func (r *RedisRepository) directionKey(symbol string) string {

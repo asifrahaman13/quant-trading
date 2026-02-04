@@ -28,6 +28,7 @@ interface DirectionData {
   manual_override?: boolean;
   override_by?: string;
   override_timestamp?: string;
+  locked?: boolean;
 }
 
 function getRedisClient(): Redis {
@@ -93,7 +94,7 @@ export async function PUT(
   
   try {
     const body = await request.json();
-    const { direction } = body;
+    const { direction, locked } = body;
     
     // Validate direction
     const validDirections = ['bullish', 'bearish', 'ranged'];
@@ -119,6 +120,7 @@ export async function PUT(
         direction: direction.toLowerCase(),
         manual_override: true,
         override_timestamp: new Date().toISOString(),
+        locked: locked || false,
       };
     } else {
       // Create new entry
@@ -132,6 +134,7 @@ export async function PUT(
         filtered_lows: [],
         manual_override: true,
         override_timestamp: new Date().toISOString(),
+        locked: locked || false,
       };
     }
     
