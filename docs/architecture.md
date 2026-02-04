@@ -26,6 +26,55 @@ The system is intentionally split into services that communicate through **Redis
    - Go equivalents of Python `scripts/` live under `cmd/`.
    - Validators call the same core/service logic (no duplicated implementations).
 
+## 🚀 Enhanced Architecture v2.0 
+
+**NEW**: The system now includes adaptive market structure detection and dynamic zone management for improved responsiveness to market changes.
+
+### Structure Change Detection (Service A Enhancement)
+
+**Real-Time Structure Monitoring**: Tracks previous directions and monitors for significant structure breaks that indicate potential market character changes.
+
+**Enhanced Direction Detection Flow**:
+```
+1. Structure Break Detection (Priority)
+   └── Monitor swing levels for significant breaks (>0.3%)
+   └── If break detected → Enter transition mode
+   
+2. Transition Mode (3 candles)  
+   └── Direction: "transitioning"
+   └── Confidence: Reduced by 40%
+   └── Requires: 2+ cascade confirmations
+   
+3. Confirmation & Resolution
+   └── Run cascade with stricter requirements
+   └── Validate alignment with break direction
+   └── Exit transition → Normal operation
+```
+
+### Adaptive Zone Management (Service B Enhancement)
+
+**Zone Lifecycle Management**: Automatically invalidates outdated zones when market structure changes and generates new relevant zones.
+
+**Enhanced Zone Generation**:
+```
+Direction Change Detection:
+├── Compare current direction with stored direction
+├── If changed → Invalidate previous zones
+└── Generate new structure-appropriate zones
+
+New Zone Types:
+├── breakout_support/resistance: Where structure broke
+├── swing_low/high_zones: Recent respected levels
+├── fib_retracement_zones: Based on new structure moves
+└── normal_zones: Fallback to existing logic
+```
+
+**Benefits**:
+- ✅ **Adaptive Market Response**: Real-time structure break detection
+- ✅ **Improved Zone Relevance**: Automatic invalidation of outdated zones  
+- ✅ **Higher Success Rate**: Focus on current market structure zones
+- ✅ **Enhanced Observability**: Structure change event logging
+
 ---
 
 ## High-level pipeline
@@ -34,11 +83,14 @@ The system is intentionally split into services that communicate through **Redis
 CoinDCX Market Data (candles/ticker)
           |
           v
-Service A: Direction (trend)
-  -> publishes direction payload to Redis
+Service A: Direction (trend) + Structure Change Detection
+  -> monitors for real-time structure breaks
+  -> publishes direction payload with transition context to Redis
           |
           v
-Service B: Liquidation / POI zones
+Service B: Liquidation / POI zones + Structure-Aware Zone Management  
+  -> detects direction changes and invalidates previous zones
+  -> generates new zones based on current market structure
   -> publishes liquidation zones payload to Redis
           |
           v

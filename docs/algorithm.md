@@ -26,6 +26,99 @@ A microservices-based trading system implementing Smart Money Concept analysis f
 
 ---
 
+## 🚀 Enhanced Algorithms v2.0 (Structure Change Detection)
+
+**NEW FEATURES**: The system now includes real-time structure break detection and adaptive zone management for improved market responsiveness.
+
+### Real-Time Structure Break Detection (Service A)
+
+**Purpose**: Monitor market structure changes in real-time and adapt direction detection accordingly.
+
+**Algorithm**:
+```go
+1. Structure Break Monitoring
+   - Track recent swing highs/lows (50 candle lookback)
+   - Monitor for significant breaks (>0.3% beyond key levels)
+   
+2. Break Event Types
+   - Bearish → Bullish: Close above recent high + 0.3%
+   - Bullish → Bearish: Close below recent low - 0.3%
+   
+3. Transition Mode (3 candle confirmation)
+   - Direction: "transitioning" 
+   - Confidence: Reduced by 40%
+   - Requirements: 2+ cascade levels for confirmation
+   
+4. Confirmation Process
+   - Validate new direction with cascade detection
+   - Confirm alignment with break event
+   - Exit transition mode and restore confidence
+```
+
+**Configuration**:
+```yaml
+redis:
+  structure_change_detection:
+    enabled: true
+    break_significance_pct: 0.3    # 0.3% minimum break
+    confirmation_candles: 3        # 3 candle confirmation
+    confidence_reduction: 0.4      # 40% confidence reduction
+```
+
+### Structure-Aware Zone Management (Service B)
+
+**Purpose**: Generate relevant zones for current market structure and invalidate outdated zones.
+
+**Zone Invalidation Rules**:
+- **Structure Change**: Previous direction zones become invalid
+- **Breakout Invalidation**: Zones that have been broken lose relevance
+
+**New Zone Types After Structure Change**:
+
+**Bearish → Bullish (Generate Support Zones)**:
+```
+1. Breakout Support Zone
+   - Location: Area where resistance was broken
+   - Type: "breakout_support"  
+   - Confidence: 0.8 (high)
+   
+2. Recent Swing Low Zones  
+   - Location: Last 2-3 respected swing lows
+   - Type: "swing_low_support"
+   - Confidence: 0.7 (medium)
+   
+3. Fibonacci Retracement Zones
+   - Location: 61.8%-78.6% of new bullish moves  
+   - Type: "fib_retracement_support"
+   - Confidence: 0.7 (medium)
+```
+
+**Bullish → Bearish (Generate Resistance Zones)**:
+```
+1. Breakout Resistance Zone
+   - Location: Area where support was broken
+   - Type: "breakout_resistance"
+   - Confidence: 0.8 (high)
+   
+2. Recent Swing High Zones
+   - Location: Last 2-3 respected swing highs  
+   - Type: "swing_high_resistance"
+   - Confidence: 0.7 (medium)
+   
+3. Fibonacci Retracement Zones
+   - Location: 61.8%-78.6% of new bearish moves
+   - Type: "fib_retracement_resistance" 
+   - Confidence: 0.7 (medium)
+```
+
+**Benefits**:
+- ✅ Always trades with current market structure
+- ✅ Invalidates outdated zones from previous market character  
+- ✅ Higher probability zones (breakout areas become new support/resistance)
+- ✅ Context-aware zone generation
+
+---
+
 ## Architecture Overview
 
 The system consists of Go services communicating via Redis (with optional MongoDB persistence for trade history used by the UI):

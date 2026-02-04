@@ -4,6 +4,7 @@ package direction
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -29,6 +30,37 @@ type DirectionConfig struct {
 	ManipulationWickThreshold   float64
 	ManipulationATRMultiplier   float64
 	MaxWorkers                  int
+	StructureChangeDetection    config.StructureChangeConfig
+}
+
+// StructureBreakEvent represents a detected structure break
+type StructureBreakEvent struct {
+	BreakType               string    `json:"break_type"`               // "higher_high_break", "lower_low_break"
+	PreviousDirection       string    `json:"previous_direction"`
+	PotentialNewDirection   string    `json:"potential_new_direction"`
+	KeyLevel               float64    `json:"key_level"`
+	BreakPrice             float64    `json:"break_price"`
+	Significance           float64    `json:"significance"`              // Percentage break beyond key level
+	BreakCandle            core.Candle `json:"break_candle"`
+	RequiresConfirmation   bool      `json:"requires_confirmation"`
+	DetectedAt             time.Time `json:"detected_at"`
+}
+
+// StructureTransition represents an ongoing structure transition
+type StructureTransition struct {
+	Symbol                string               `json:"symbol"`
+	BreakEvent           StructureBreakEvent   `json:"break_event"`
+	TransitionStartTime  time.Time            `json:"transition_start_time"`
+	CandlesSinceBreak    int                  `json:"candles_since_break"`
+	ConfirmationPending  bool                 `json:"confirmation_pending"`
+	Confirmed            bool                 `json:"confirmed"`
+}
+
+// StructureMonitor tracks structure changes for symbols
+type StructureMonitor struct {
+	mutex              sync.RWMutex
+	symbolDirections   map[string]string              // symbol -> last direction
+	symbolTransitions  map[string]*StructureTransition // symbol -> active transition
 }
 
 // DirectionResult holds the result of direction analysis.
@@ -43,21 +75,28 @@ type DirectionResult struct {
 
 // CascadeResult holds the result of cascade direction detection.
 type CascadeResult struct {
-	Direction     string
-	FilteredHighs []core.SwingPoint
-	FilteredLows  []core.SwingPoint
-	CascadeLevel  int
-	ConfigUsed    []int
-	Candles       core.CandleSlice
+	Direction                string
+	FilteredHighs            []core.SwingPoint
+	FilteredLows             []core.SwingPoint
+	CascadeLevel             int
+	ConfigUsed               []int
+	Candles                  core.CandleSlice
+	Confidence               float64
+	// Structure change context
+	PreviousDirection        string
+	PendingDirection         string
+	TransitionMode           bool
+	StructureChangeConfirmed bool
 }
 
 // Service is the Direction Determination Service (Service A).
 type Service struct {
-	config  DirectionConfig
-	symbols []string
-	redis   *repository.RedisRepository
-	api     *exchange.CoinDCXAPI
-	logger  *logger.Logger
+	config          DirectionConfig
+	symbols         []string
+	redis           *repository.RedisRepository
+	api             *exchange.CoinDCXAPI
+	logger          *logger.Logger
+	structureMonitor *StructureMonitor
 }
 
 // NewService creates a new Direction Service.
@@ -100,6 +139,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		ManipulationWickThreshold:   cfg.Redis.ManipulationWickThreshold,
 		ManipulationATRMultiplier:   cfg.Redis.ManipulationATRMultiplier,
 		MaxWorkers:                  cfg.Redis.MaxWorkers,
+		StructureChangeDetection:    cfg.Redis.StructureChangeDetection,
 	}
 
 	log.Info().
@@ -107,6 +147,10 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		Int("symbols", len(cfg.Market.Symbols)).
 		Int("direction_ttl", dirCfg.DirectionTTL).
 		Int("interval", dirCfg.AnalysisIntervalSeconds).
+		Bool("structure_detection_enabled", dirCfg.StructureChangeDetection.Enabled).
+		Int("structure_lookback", dirCfg.StructureChangeDetection.SignificantSwingLookback).
+		Float64("break_significance_pct", dirCfg.StructureChangeDetection.BreakSignificancePct).
+		Bool("transition_mode_enabled", dirCfg.StructureChangeDetection.TransitionMode.Enabled).
 		Msg("🚀 Direction Service (Service A) initialized")
 
 	return &Service{
@@ -115,6 +159,10 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		redis:   redis,
 		api:     api,
 		logger:  log,
+		structureMonitor: &StructureMonitor{
+			symbolDirections:  make(map[string]string),
+			symbolTransitions: make(map[string]*StructureTransition),
+		},
 	}, nil
 }
 
@@ -147,7 +195,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 	}
 
 	// Run cascade detection
-	cascadeResult := s.runCascadeDetection(candles, symbol)
+	cascadeResult := s.runCascadeDetectionWithStructureAwareness(candles, symbol)
 
 	// Publish to Redis
 	if err := s.publishDirection(ctx, symbol, cascadeResult); err != nil {
@@ -512,6 +560,471 @@ func joinStrings(strs []string, sep string) string {
 		result += sep + strs[i]
 	}
 	return result
+}
+
+// detectStructureBreakRealTime detects real-time structure breaks
+func (s *Service) detectStructureBreakRealTime(candles core.CandleSlice, symbol string) *StructureBreakEvent {
+	if !s.config.StructureChangeDetection.Enabled || len(candles) < s.config.StructureChangeDetection.SignificantSwingLookback {
+		return nil
+	}
+
+	s.logger.Debug().Str("symbol", symbol).Msg("Analyzing historical data for structure breaks...")
+	
+	// Analyze the historical candle data directly - no Redis dependency
+	currentCandle := candles[len(candles)-1]
+	currentPrice := currentCandle.Close
+
+	// Get the last N candles for swing analysis
+	analysisCandles := candles.Tail(s.config.StructureChangeDetection.SignificantSwingLookback)
+	
+	// Find significant swing points in historical data
+	swingCfg := core.SwingConfig{
+		Lookback:                  5,
+		FilterManipulation:        s.config.ManipulationFilterEnabled,
+		ManipulationWickThreshold: s.config.ManipulationWickThreshold,
+		ManipulationATRMultiplier: s.config.ManipulationATRMultiplier,
+	}
+	
+	swingHighs, swingLows := core.FindSwingPoints(analysisCandles, swingCfg)
+	if len(swingHighs) < 2 || len(swingLows) < 2 {
+		return nil // Need at least 2 of each to determine structure
+	}
+
+	// Determine previous structure from swing analysis
+	previousStructure := s.analyzeHistoricalStructure(swingHighs, swingLows)
+	if previousStructure == "ranged" {
+		return nil // No clear previous structure to break from
+	}
+
+	// Check for bearish to bullish structure break
+	if previousStructure == "bearish" {
+		return s.checkBearishStructureBreak(currentPrice, currentCandle, swingHighs)
+	}
+
+	// Check for bullish to bearish structure break
+	if previousStructure == "bullish" {
+		return s.checkBullishStructureBreak(currentPrice, currentCandle, swingLows)
+	}
+
+	return nil
+}
+
+// analyzeHistoricalStructure determines the market structure from swing point analysis
+func (s *Service) analyzeHistoricalStructure(swingHighs, swingLows []core.SwingPoint) string {
+	if len(swingHighs) < 2 || len(swingLows) < 2 {
+		return "ranged"
+	}
+
+	// Sort by time (index)
+	sort.Slice(swingHighs, func(i, j int) bool { return swingHighs[i].Index < swingHighs[j].Index })
+	sort.Slice(swingLows, func(i, j int) bool { return swingLows[i].Index < swingLows[j].Index })
+
+	// Analyze recent structure trend - use last 3 swings if available
+	recentHighs := swingHighs
+	if len(swingHighs) > 3 {
+		recentHighs = swingHighs[len(swingHighs)-3:] // Last 3 highs
+	}
+	
+	recentLows := swingLows
+	if len(swingLows) > 3 {
+		recentLows = swingLows[len(swingLows)-3:] // Last 3 lows
+	}
+
+	// Check for higher highs and higher lows (bullish structure)
+	bullishStructure := true
+	if len(recentHighs) > 1 {
+		for i := 1; i < len(recentHighs); i++ {
+			if recentHighs[i].Price <= recentHighs[i-1].Price {
+				bullishStructure = false
+				break
+			}
+		}
+	}
+	if len(recentLows) > 1 && bullishStructure {
+		for i := 1; i < len(recentLows); i++ {
+			if recentLows[i].Price <= recentLows[i-1].Price {
+				bullishStructure = false
+				break
+			}
+		}
+	}
+
+	if bullishStructure && len(recentHighs) > 1 && len(recentLows) > 1 {
+		return "bullish"
+	}
+
+	// Check for lower highs and lower lows (bearish structure)
+	bearishStructure := true
+	if len(recentHighs) > 1 {
+		for i := 1; i < len(recentHighs); i++ {
+			if recentHighs[i].Price >= recentHighs[i-1].Price {
+				bearishStructure = false
+				break
+			}
+		}
+	}
+	if len(recentLows) > 1 && bearishStructure {
+		for i := 1; i < len(recentLows); i++ {
+			if recentLows[i].Price >= recentLows[i-1].Price {
+				bearishStructure = false
+				break
+			}
+		}
+	}
+
+	if bearishStructure && len(recentHighs) > 1 && len(recentLows) > 1 {
+		return "bearish"
+	}
+
+	return "ranged"
+}
+
+// checkBearishStructureBreak checks for higher high breaks in bearish markets
+func (s *Service) checkBearishStructureBreak(currentPrice float64, currentCandle core.Candle, swingHighs []core.SwingPoint) *StructureBreakEvent {
+	if len(swingHighs) == 0 {
+		return nil
+	}
+
+	// Find the most recent significant high (non-manipulated)
+	var mostRecentHigh *core.SwingPoint
+	for i := len(swingHighs) - 1; i >= 0; i-- {
+		high := &swingHighs[i]
+		// Additional validation: ensure this swing high represents genuine price action
+		if s.isValidStructureLevel(high, currentCandle, len(swingHighs)) {
+			mostRecentHigh = high
+			break
+		}
+	}
+
+	if mostRecentHigh == nil {
+		return nil
+	}
+
+	breakThreshold := mostRecentHigh.Price * (1 + s.config.StructureChangeDetection.BreakSignificancePct/100)
+
+	if currentPrice > breakThreshold {
+		significance := (currentPrice - mostRecentHigh.Price) / mostRecentHigh.Price * 100
+
+		// Additional validation: ensure the current candle also represents genuine break
+		if !s.isValidBreakCandle(currentCandle) {
+			s.logger.Debug().
+				Float64("break_level", mostRecentHigh.Price).
+				Float64("current_price", currentPrice).
+				Msg("Structure break detected but current candle appears manipulated - ignoring")
+			return nil
+		}
+
+		s.logger.Warn().
+			Float64("break_level", mostRecentHigh.Price).
+			Float64("current_price", currentPrice).
+			Float64("threshold", breakThreshold).
+			Float64("significance_pct", significance).
+			Msg("🚨 BEARISH STRUCTURE BREAK DETECTED - Higher High Break")
+
+		return &StructureBreakEvent{
+			BreakType:             "higher_high_break",
+			PreviousDirection:     "bearish",
+			PotentialNewDirection: "bullish",
+			KeyLevel:              mostRecentHigh.Price,
+			BreakPrice:            currentPrice,
+			Significance:          significance,
+			BreakCandle:           currentCandle,
+			RequiresConfirmation:  true,
+			DetectedAt:            time.Now(),
+		}
+	}
+
+	return nil
+}
+
+// checkBullishStructureBreak checks for lower low breaks in bullish markets
+func (s *Service) checkBullishStructureBreak(currentPrice float64, currentCandle core.Candle, swingLows []core.SwingPoint) *StructureBreakEvent {
+	if len(swingLows) == 0 {
+		return nil
+	}
+
+	// Find the most recent significant low (non-manipulated)
+	var mostRecentLow *core.SwingPoint
+	for i := len(swingLows) - 1; i >= 0; i-- {
+		low := &swingLows[i]
+		// Additional validation: ensure this swing low represents genuine price action
+		if s.isValidStructureLevel(low, currentCandle, len(swingLows)) {
+			mostRecentLow = low
+			break
+		}
+	}
+
+	if mostRecentLow == nil {
+		return nil
+	}
+
+	breakThreshold := mostRecentLow.Price * (1 - s.config.StructureChangeDetection.BreakSignificancePct/100)
+
+	if currentPrice < breakThreshold {
+		significance := (mostRecentLow.Price - currentPrice) / mostRecentLow.Price * 100
+
+		// Additional validation: ensure the current candle also represents genuine break
+		if !s.isValidBreakCandle(currentCandle) {
+			s.logger.Debug().
+				Float64("break_level", mostRecentLow.Price).
+				Float64("current_price", currentPrice).
+				Msg("Structure break detected but current candle appears manipulated - ignoring")
+			return nil
+		}
+
+		s.logger.Warn().
+			Float64("break_level", mostRecentLow.Price).
+			Float64("current_price", currentPrice).
+			Float64("threshold", breakThreshold).
+			Float64("significance_pct", significance).
+			Msg("🚨 BULLISH STRUCTURE BREAK DETECTED - Lower Low Break")
+
+		return &StructureBreakEvent{
+			BreakType:             "lower_low_break",
+			PreviousDirection:     "bullish",
+			PotentialNewDirection: "bearish",
+			KeyLevel:              mostRecentLow.Price,
+			BreakPrice:            currentPrice,
+			Significance:          significance,
+			BreakCandle:           currentCandle,
+			RequiresConfirmation:  true,
+			DetectedAt:            time.Now(),
+		}
+	}
+
+	return nil
+}
+
+// isValidStructureLevel validates that a swing point represents genuine price action for structure analysis
+func (s *Service) isValidStructureLevel(swingPoint *core.SwingPoint, currentCandle core.Candle, totalSwings int) bool {
+	// 1. Index-based validation: Don't use very recent swings (could be developing)
+	// Ensure swing is not from the very latest candles
+	if swingPoint.Index >= (totalSwings - 2) {
+		return false
+	}
+
+	// 2. Significance validation: Swing should be meaningful in price terms
+	minSignificanceDistance := 0.005 // At least 0.5% from current price for significance
+	priceDistance := math.Abs(swingPoint.Price - currentCandle.Close) / currentCandle.Close
+	if priceDistance < minSignificanceDistance {
+		return false
+	}
+
+	// 3. Price level validation: Avoid swing points that are too close to current price
+	// This helps filter out noise and ensures we're looking at meaningful structure levels
+	return true
+}
+
+// isValidBreakCandle validates that the current breaking candle represents genuine price movement
+func (s *Service) isValidBreakCandle(candle core.Candle) bool {
+	// 1. Body size validation: Break should have substantial body, not just wick
+	bodySize := math.Abs(candle.Close - candle.Open)
+	totalRange := candle.High - candle.Low
+	
+	if totalRange <= 0 {
+		return false
+	}
+	
+	bodyRatio := bodySize / totalRange
+	minBodyRatio := 0.3 // At least 30% body (not just wick manipulation)
+	
+	if bodyRatio < minBodyRatio {
+		s.logger.Debug().
+			Float64("body_ratio", bodyRatio).
+			Float64("min_required", minBodyRatio).
+			Msg("Break candle has insufficient body ratio - likely manipulation")
+		return false
+	}
+
+	// 2. Wick validation: Excessive wicks suggest manipulation
+	wickRatio := candle.WickRatio()
+	maxWickRatio := s.config.ManipulationWickThreshold // Use configured threshold
+	
+	if wickRatio > maxWickRatio {
+		s.logger.Debug().
+			Float64("wick_ratio", wickRatio).
+			Float64("max_allowed", maxWickRatio).
+			Msg("Break candle has excessive wick ratio - likely manipulation")
+		return false
+	}
+
+	// 3. Close validation: Close should be in direction of break (not reversal wick)
+	breakDirection := "unknown"
+	if candle.Close > candle.Open {
+		breakDirection = "bullish"
+	} else if candle.Close < candle.Open {
+		breakDirection = "bearish"
+	}
+	
+	// For structure breaks, we want the close to confirm the break direction
+	if breakDirection == "unknown" {
+		return false // Doji candles are ambiguous for structure breaks
+	}
+
+	return true
+}
+
+// enterStructureTransition starts a structure transition period
+func (s *Service) enterStructureTransition(symbol string, breakEvent *StructureBreakEvent) {
+	s.structureMonitor.mutex.Lock()
+	defer s.structureMonitor.mutex.Unlock()
+
+	transition := &StructureTransition{
+		Symbol:               symbol,
+		BreakEvent:          *breakEvent,
+		TransitionStartTime: time.Now(),
+		CandlesSinceBreak:   0,
+		ConfirmationPending: true,
+		Confirmed:           false,
+	}
+
+	s.structureMonitor.symbolTransitions[symbol] = transition
+
+	s.logger.Info().
+		Str("symbol", symbol).
+		Str("previous_direction", breakEvent.PreviousDirection).
+		Str("potential_direction", breakEvent.PotentialNewDirection).
+		Msg("🔄 ENTERED STRUCTURE TRANSITION")
+}
+
+// isInTransition checks if symbol is in structure transition
+func (s *Service) isInTransition(symbol string) bool {
+	s.structureMonitor.mutex.RLock()
+	defer s.structureMonitor.mutex.RUnlock()
+	
+	transition, exists := s.structureMonitor.symbolTransitions[symbol]
+	return exists && !transition.Confirmed
+}
+
+// getTransitionContext returns the current transition context
+func (s *Service) getTransitionContext(symbol string) *StructureTransition {
+	s.structureMonitor.mutex.RLock()
+	defer s.structureMonitor.mutex.RUnlock()
+	
+	return s.structureMonitor.symbolTransitions[symbol]
+}
+
+// updateTransitionProgress updates transition progress
+func (s *Service) updateTransitionProgress(symbol string) {
+	s.structureMonitor.mutex.Lock()
+	defer s.structureMonitor.mutex.Unlock()
+	
+	if transition, exists := s.structureMonitor.symbolTransitions[symbol]; exists {
+		transition.CandlesSinceBreak++
+	}
+}
+
+// exitTransitionMode confirms structure change and exits transition
+func (s *Service) exitTransitionMode(symbol string, confirmedDirection string) {
+	s.structureMonitor.mutex.Lock()
+	defer s.structureMonitor.mutex.Unlock()
+	
+	if transition, exists := s.structureMonitor.symbolTransitions[symbol]; exists {
+		transition.Confirmed = true
+		transition.ConfirmationPending = false
+		
+		// Update the stored direction
+		s.structureMonitor.symbolDirections[symbol] = confirmedDirection
+		
+		s.logger.Info().
+			Str("symbol", symbol).
+			Str("confirmed_direction", confirmedDirection).
+			Int("confirmation_candles", transition.CandlesSinceBreak).
+			Msg("✅ STRUCTURE CHANGE CONFIRMED")
+		
+		// Clean up after some time (keep for reference)
+		go func() {
+			time.Sleep(time.Hour) // Keep transition record for 1 hour
+			s.structureMonitor.mutex.Lock()
+			delete(s.structureMonitor.symbolTransitions, symbol)
+			s.structureMonitor.mutex.Unlock()
+		}()
+	}
+}
+
+// runCascadeDetectionWithStructureAwareness enhanced cascade with structure detection
+func (s *Service) runCascadeDetectionWithStructureAwareness(candles core.CandleSlice, symbol string) CascadeResult {
+	// Step 1: Check for real-time structure breaks using historical data
+	structureBreak := s.detectStructureBreakRealTime(candles, symbol)
+	
+	if structureBreak != nil {
+		s.logger.Warn().
+			Str("symbol", symbol).
+			Str("break_type", structureBreak.BreakType).
+			Str("previous_direction", structureBreak.PreviousDirection).
+			Str("potential_direction", structureBreak.PotentialNewDirection).
+			Float64("key_level", structureBreak.KeyLevel).
+			Float64("break_price", structureBreak.BreakPrice).
+			Float64("significance_pct", structureBreak.Significance).
+			Msg("⚡ ENTERING STRUCTURE TRANSITION MODE")
+		
+		s.enterStructureTransition(symbol, structureBreak)
+		
+		return CascadeResult{
+			Direction:                "transitioning",
+			PreviousDirection:        structureBreak.PreviousDirection,
+			PendingDirection:         structureBreak.PotentialNewDirection,
+			TransitionMode:           true,
+			StructureChangeConfirmed: false,
+			Confidence:               0.3, // Low confidence during transition
+			CascadeLevel:             0,
+			Candles:                  candles,
+		}
+	}
+	
+	// Step 2: Check if we're in transition mode
+	if s.isInTransition(symbol) {
+		s.updateTransitionProgress(symbol)
+		return s.handleTransitionMode(candles, symbol)
+	}
+	
+	// Step 3: Run normal cascade detection
+	result := s.runCascadeDetection(candles, symbol)
+	
+	// Store successful direction (but no Redis dependency)
+	if result.Direction != "ranged" {
+		s.structureMonitor.mutex.Lock()
+		s.structureMonitor.symbolDirections[symbol] = result.Direction
+		s.structureMonitor.mutex.Unlock()
+	}
+	
+	return result
+}
+
+// handleTransitionMode handles cascade during transition periods
+func (s *Service) handleTransitionMode(candles core.CandleSlice, symbol string) CascadeResult {
+	transition := s.getTransitionContext(symbol)
+	if transition == nil {
+		return CascadeResult{Direction: "ranged", Candles: candles}
+	}
+	
+	// Require confirmation after specified candles
+	if transition.CandlesSinceBreak >= s.config.StructureChangeDetection.ConfirmationCandles {
+		// Run cascade with stricter requirements for confirmation
+		result := s.runCascadeDetection(candles, symbol)
+		
+		if s.config.StructureChangeDetection.TransitionMode.RequireDoubleConfirmation && result.CascadeLevel < 2 {
+			// Require at least 2 cascade levels during transition
+			result.Direction = "transitioning"
+			result.TransitionMode = true
+		}
+		
+		if result.Direction == transition.BreakEvent.PotentialNewDirection {
+			// Confirmation achieved!
+			s.exitTransitionMode(symbol, result.Direction)
+			result.StructureChangeConfirmed = true
+			return result
+		}
+	}
+	
+	// Still in transition
+	return CascadeResult{
+		Direction:       "transitioning",
+		TransitionMode:  true,
+		Confidence:      0.4,
+		CascadeLevel:    0,
+		Candles:         candles,
+	}
 }
 
 // Run runs the direction service continuously.
