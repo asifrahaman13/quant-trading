@@ -18,6 +18,7 @@ func main() {
 	// Parse flags
 	configPath := flag.String("config", "", "Path to service config YAML (merged with configs/shared.yaml if present)")
 	envPath := flag.String("env", "", "Path to .env file")
+	once := flag.Bool("once", false, "Run one analysis cycle and exit (for API calls)")
 	flag.Parse()
 
 	// Find config file
@@ -90,11 +91,21 @@ func main() {
 	}()
 
 	// Run service
-	if err := svc.Run(ctx, 0); err != nil {
-		if err == context.Canceled {
-			log.Info().Msg("Service shut down gracefully")
-		} else {
-			log.Fatal().Err(err).Msg("Service failed")
+	if *once {
+		// Run single analysis cycle for API calls
+		log.Info().Msg("🎯 Running single liquidation analysis cycle")
+		if err := svc.RunAnalysisCycle(ctx); err != nil {
+			log.Fatal().Err(err).Msg("Analysis cycle failed")
+		}
+		log.Info().Msg("✅ Single analysis cycle completed")
+	} else {
+		// Run continuously (default behavior)
+		if err := svc.Run(ctx, 0); err != nil {
+			if err == context.Canceled {
+				log.Info().Msg("Service shut down gracefully")
+			} else {
+				log.Fatal().Err(err).Msg("Service failed")
+			}
 		}
 	}
 }

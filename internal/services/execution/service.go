@@ -85,7 +85,7 @@ type ExecutionConfig struct {
 
 	// API Rate Limiting
 	APIRateLimiting config.APIRateLimitingConfig
-	
+
 	// Worker pool configuration
 	MaxWorkers int
 }

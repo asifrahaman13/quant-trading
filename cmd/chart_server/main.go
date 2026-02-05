@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -22,12 +26,15 @@ type ChartServer struct {
 	api    *exchange.CoinDCXAPI
 	redis  *repository.RedisRepository
 	logger *logger.Logger
+	executionCmd *exec.Cmd  // For managing Service C
 }
 
 type CandleResponse struct {
 	Symbol  string        `json:"symbol"`
 	Candles []CandleData  `json:"candles"`
 	Zones   []ZoneData    `json:"zones,omitempty"`
+	Locked  bool          `json:"locked,omitempty"`
+	ManualOverride bool   `json:"manual_override,omitempty"`
 }
 
 type CandleData struct {
@@ -138,14 +145,18 @@ func (cs *ChartServer) getCandlesHandler(w http.ResponseWriter, r *http.Request)
 
 	// Fetch liquidation zones from Redis if available
 	var zones []ZoneData
+	var locked bool
+	var manualOverride bool
 	if cs.redis != nil {
-		zones = cs.fetchLiquidationZones(symbol)
+		zones, locked, manualOverride = cs.fetchLiquidationZonesWithState(symbol)
 	}
 
 	response := CandleResponse{
 		Symbol:  symbol,
 		Candles: candleData,
 		Zones:   zones,
+		Locked:  locked,
+		ManualOverride: manualOverride,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -153,40 +164,36 @@ func (cs *ChartServer) getCandlesHandler(w http.ResponseWriter, r *http.Request)
 }
 
 func (cs *ChartServer) fetchLiquidationZones(symbol string) []ZoneData {
+	zones, _, _ := cs.fetchLiquidationZonesWithState(symbol)
+	return zones
+}
+
+func (cs *ChartServer) fetchLiquidationZonesWithState(symbol string) ([]ZoneData, bool, bool) {
 	if cs.redis == nil {
-		return nil
+		return nil, false, false
 	}
 
 	ctx := context.Background()
 	
-	// First try to get chart-specific zones (user edits)
-	chartKey := fmt.Sprintf("chart_zones:%s", symbol)
-	data, err := cs.redis.GetRedisClient().Get(ctx, chartKey).Result()
-	if err == nil {
-		var zones []ZoneData
-		if err := json.Unmarshal([]byte(data), &zones); err == nil {
-			cs.logger.Debug().Str("symbol", symbol).Int("zones", len(zones)).Msg("Loaded chart zones")
-			return zones
-		}
-	}
-
-	// If no chart zones, try to get liquidation zones from Service B
-	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol) // Service B key pattern
-	data, err = cs.redis.GetRedisClient().Get(ctx, liquidationKey).Result()
+	// ONLY use Service B liquidation data (single source of truth)
+	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol)
+	data, err := cs.redis.GetRedisClient().Get(ctx, liquidationKey).Result()
 	if err != nil {
 		cs.logger.Debug().Err(err).Str("symbol", symbol).Msg("No liquidation zones found")
-		return nil
+		return nil, false, false
 	}
 
 	// Parse Service B liquidation data
 	var liquidationData struct {
 		Symbol         string      `json:"symbol"`
 		LiquidationZones interface{} `json:"liquidation_zones"`
+		Locked         bool        `json:"locked"`
+		ManualOverride bool        `json:"manual_override"`
 	}
 	
 	if err := json.Unmarshal([]byte(data), &liquidationData); err != nil {
 		cs.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to parse liquidation data")
-		return nil
+		return nil, false, false
 	}
 
 	// Convert Service B zones to chart zones
@@ -195,7 +202,7 @@ func (cs *ChartServer) fetchLiquidationZones(symbol string) []ZoneData {
 		zonesSlice, ok := liquidationData.LiquidationZones.([]interface{})
 		if !ok {
 			cs.logger.Debug().Str("symbol", symbol).Msg("Invalid liquidation zones format")
-			return nil
+			return nil, liquidationData.Locked, liquidationData.ManualOverride
 		}
 
 		for i, zoneInterface := range zonesSlice {
@@ -206,7 +213,7 @@ func (cs *ChartServer) fetchLiquidationZones(symbol string) []ZoneData {
 
 			// Extract zone data
 			zone := ZoneData{
-				ID:         fmt.Sprintf("service_b_%d", i),
+				ID:         fmt.Sprintf("zone_%d", i),
 				SizePercent: 0.1, // Default size
 			}
 
@@ -235,8 +242,8 @@ func (cs *ChartServer) fetchLiquidationZones(symbol string) []ZoneData {
 		}
 	}
 
-	cs.logger.Debug().Str("symbol", symbol).Int("zones", len(zones)).Msg("Converted Service B zones to chart zones")
-	return zones
+	cs.logger.Debug().Str("symbol", symbol).Int("zones", len(zones)).Bool("locked", liquidationData.Locked).Msg("Loaded Service B zones for chart")
+	return zones, liquidationData.Locked, liquidationData.ManualOverride
 }
 
 func (cs *ChartServer) updateLiquidationZones(w http.ResponseWriter, r *http.Request) {
@@ -248,42 +255,352 @@ func (cs *ChartServer) updateLiquidationZones(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	var zones []ZoneData
-	if err := json.NewDecoder(r.Body).Decode(&zones); err != nil {
-		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+	// Read the raw request body first
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "Failed to read request body", http.StatusBadRequest)
 		return
 	}
+	defer r.Body.Close()
+
+	var requestData struct {
+		Zones         []ZoneData `json:"zones"`
+		Locked        bool       `json:"locked"`
+		ManualOverride bool      `json:"manual_override"`
+		Timestamp     string     `json:"timestamp"`
+	}
+
+	// Try to parse new format first
+	if err := json.Unmarshal(bodyBytes, &requestData); err != nil {
+		// If new format fails, try old format (array of zones directly)
+		var zones []ZoneData
+		if err := json.Unmarshal(bodyBytes, &zones); err != nil {
+			cs.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to parse JSON request")
+			http.Error(w, "Invalid JSON format", http.StatusBadRequest)
+			return
+		}
+		// Set default values for old format
+		requestData.Zones = zones
+		requestData.ManualOverride = true
+		requestData.Locked = false
+		cs.logger.Debug().Str("symbol", symbol).Msg("Using legacy zone format")
+	} else {
+		cs.logger.Debug().Str("symbol", symbol).Bool("locked", requestData.Locked).Msg("Using new zone format with lock state")
+	}
+
+	zones := requestData.Zones
 
 	if cs.redis == nil {
 		http.Error(w, "Redis not available", http.StatusServiceUnavailable)
 		return
 	}
 
-	// Store zones in Redis
-	key := fmt.Sprintf("chart_zones:%s", symbol)
-	zonesJSON, err := json.Marshal(zones)
+	ctx := context.Background()
+
+	// DIRECTLY UPDATE Service B liquidation data (single source of truth)
+	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol)
+	
+	// Get existing Service B data to preserve metadata
+	var serviceBData map[string]interface{}
+	existingData, err := cs.redis.GetRedisClient().Get(ctx, liquidationKey).Result()
+	if err == nil {
+		// Parse existing data to preserve metadata
+		if err := json.Unmarshal([]byte(existingData), &serviceBData); err != nil {
+			cs.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to parse existing Service B data")
+			serviceBData = make(map[string]interface{})
+		}
+	} else {
+		cs.logger.Debug().Err(err).Str("symbol", symbol).Msg("No existing Service B data, creating new")
+		serviceBData = make(map[string]interface{})
+	}
+
+	// Convert manual zones to Service B format
+	serviceBZones := make([]map[string]interface{}, len(zones))
+	for i, zone := range zones {
+		serviceBZones[i] = map[string]interface{}{
+			"high":         zone.High,
+			"low":          zone.Low,
+			"raw_high":     zone.High,
+			"raw_low":      zone.Low,
+			"type":         zone.Type,
+			"size_percent": zone.SizePercent,
+			"strength":     zone.Strength,
+			"confidence":   1.0, // Manual zones have high confidence
+			"candles_analyzed": 70,
+			"direction":    func() string { if zone.Type == "support" { return "bullish" } else { return "bearish" } }(),
+		}
+		
+		// Preserve origin_candle if it exists
+		if originalZones, ok := serviceBData["liquidation_zones"].([]interface{}); ok && i < len(originalZones) {
+			if originalZone, ok := originalZones[i].(map[string]interface{}); ok {
+				if originCandle, exists := originalZone["origin_candle"]; exists {
+					serviceBZones[i]["origin_candle"] = originCandle
+				}
+				if lastPrice, exists := originalZone["last_price"]; exists {
+					serviceBZones[i]["last_price"] = lastPrice
+				}
+			}
+		}
+	}
+
+	// Update Service B data with manual zones
+	serviceBData["symbol"] = symbol
+	serviceBData["liquidation_zones"] = serviceBZones
+	serviceBData["timestamp"] = time.Now().Format(time.RFC3339)
+	serviceBData["manual_override"] = requestData.ManualOverride
+	serviceBData["locked"] = requestData.Locked  // Save lock state
+	serviceBData["service_version"] = "Manual_Edit"
+	
+	// Preserve existing metadata if available
+	if _, exists := serviceBData["direction"]; !exists {
+		serviceBData["direction"] = "bearish" // Default
+	}
+	if _, exists := serviceBData["timeframe"]; !exists {
+		serviceBData["timeframe"] = "4h"
+	}
+
+	// Save updated Service B data (ONLY source of truth)
+	serviceBJSON, err := json.Marshal(serviceBData)
 	if err != nil {
-		http.Error(w, "Failed to marshal zones", http.StatusInternalServerError)
+		cs.logger.Error().Err(err).Msg("Failed to marshal Service B data")
+		http.Error(w, "Failed to marshal Service B data", http.StatusInternalServerError)
 		return
 	}
 
-	ctx := context.Background()
-	// Store with 24 hour TTL using Redis client directly
-	if err := cs.redis.GetRedisClient().Set(ctx, key, string(zonesJSON), 24*time.Hour).Err(); err != nil {
-		http.Error(w, "Failed to store zones", http.StatusInternalServerError)
+	// Store Service B data with 24 hour TTL
+	if err := cs.redis.GetRedisClient().Set(ctx, liquidationKey, string(serviceBJSON), 24*time.Hour).Err(); err != nil {
+		cs.logger.Error().Err(err).Msg("Failed to store Service B data")
+		http.Error(w, "Failed to store Service B data", http.StatusInternalServerError)
 		return
 	}
 
 	cs.logger.Info().
 		Str("symbol", symbol).
 		Int("zone_count", len(zones)).
-		Msg("Updated liquidation zones")
+		Msg("Updated Service B liquidation data with manual overrides")
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
-		"message": fmt.Sprintf("Updated %d zones for %s", len(zones), symbol),
+		"message": fmt.Sprintf("Updated %d zones for %s in Service B data (single source of truth)", len(zones), symbol),
 	})
+}
+
+// Service Control Methods
+type ServiceResponse struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Output  string `json:"output,omitempty"`
+}
+
+type ExecutionStatusResponse struct {
+	Status  string `json:"status"`
+	Running bool   `json:"running"`
+	PID     int    `json:"pid,omitempty"`
+}
+
+type ExecutionControlRequest struct {
+	Action string `json:"action"` // "start" or "stop"
+}
+
+func (cs *ChartServer) runDirectionAnalysis(w http.ResponseWriter, r *http.Request) {
+	cs.logger.Info().Msg("🎯 Starting direction analysis...")
+	
+	// Get project root from environment
+	projectRoot := os.Getenv("PROJECT_ROOT")
+	if projectRoot == "" {
+		if cwd, err := os.Getwd(); err == nil {
+			projectRoot = cwd
+		} else {
+			projectRoot = "/home/asifr/code/scalping/go-scalping"
+		}
+	}
+	
+	cmd := exec.Command("go", "run", "./cmd/service_a", "-once")
+	cmd.Dir = projectRoot
+	
+	// Stream output to console while also capturing it
+	var output strings.Builder
+	var errorOutput strings.Builder
+	
+	// Create pipes for real-time output
+	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
+	cmd.Stderr = io.MultiWriter(os.Stderr, &errorOutput)
+	
+	err := cmd.Run()
+	
+	response := ServiceResponse{}
+	
+	if err != nil {
+		cs.logger.Error().Err(err).Msg("❌ Direction analysis failed")
+		response.Success = false
+		response.Message = fmt.Sprintf("Direction analysis failed: %v", err)
+		response.Output = errorOutput.String()
+	} else {
+		cs.logger.Info().Msg("✅ Direction analysis completed successfully")
+		response.Success = true
+		response.Message = "Direction analysis completed successfully"
+		response.Output = output.String()
+	}
+	
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+func (cs *ChartServer) runLiquidationAnalysis(w http.ResponseWriter, r *http.Request) {
+	cs.logger.Info().Msg("💧 Starting liquidation analysis...")
+	
+	// Get project root from environment
+	projectRoot := os.Getenv("PROJECT_ROOT")
+	if projectRoot == "" {
+		if cwd, err := os.Getwd(); err == nil {
+			projectRoot = cwd
+		} else {
+			projectRoot = "/home/asifr/code/scalping/go-scalping"
+		}
+	}
+	
+	cmd := exec.Command("go", "run", "./cmd/service_b", "-once")
+	cmd.Dir = projectRoot
+	
+	// Stream output to console while also capturing it
+	var output strings.Builder
+	var errorOutput strings.Builder
+	
+	// Create pipes for real-time output
+	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
+	cmd.Stderr = io.MultiWriter(os.Stderr, &errorOutput)
+	
+	err := cmd.Run()
+	
+	response := ServiceResponse{}
+	
+	if err != nil {
+		cs.logger.Error().Err(err).Msg("❌ Liquidation analysis failed")
+		response.Success = false
+		response.Message = fmt.Sprintf("Liquidation analysis failed: %v", err)
+		response.Output = errorOutput.String()
+	} else {
+		cs.logger.Info().Msg("✅ Liquidation analysis completed successfully")
+		response.Success = true
+		response.Message = "Liquidation analysis completed successfully"
+		response.Output = output.String()
+	}
+	
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+func (cs *ChartServer) handleExecutionControl(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	
+	if r.Method == "GET" {
+		// Get status
+		status := ExecutionStatusResponse{}
+		
+		if cs.executionCmd != nil && cs.executionCmd.Process != nil {
+			// Check if process is still running
+			if err := cs.executionCmd.Process.Signal(syscall.Signal(0)); err == nil {
+				status.Status = "running"
+				status.Running = true
+				status.PID = cs.executionCmd.Process.Pid
+			} else {
+				status.Status = "stopped"
+				status.Running = false
+				cs.executionCmd = nil
+			}
+		} else {
+			status.Status = "stopped"
+			status.Running = false
+		}
+		
+		json.NewEncoder(w).Encode(status)
+		return
+	}
+	
+	if r.Method == "POST" {
+		var req ExecutionControlRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid request body", http.StatusBadRequest)
+			return
+		}
+		
+		response := ServiceResponse{}
+		
+		// Get project root from environment
+		projectRoot := os.Getenv("PROJECT_ROOT")
+		if projectRoot == "" {
+			if cwd, err := os.Getwd(); err == nil {
+				projectRoot = cwd
+			} else {
+				projectRoot = "/home/asifr/code/scalping/go-scalping"
+			}
+		}
+		
+		switch req.Action {
+		case "start":
+			if cs.executionCmd != nil && cs.executionCmd.Process != nil {
+				response.Success = false
+				response.Message = "Execution service is already running"
+			} else {
+				cs.logger.Info().Msg("🚀 Starting execution service...")
+				
+				cs.executionCmd = exec.Command("go", "run", "./cmd/service_c")
+				cs.executionCmd.Dir = projectRoot
+				
+				// Stream output to console for real-time visibility
+				cs.executionCmd.Stdout = os.Stdout
+				cs.executionCmd.Stderr = os.Stderr
+				
+				if err := cs.executionCmd.Start(); err != nil {
+					cs.logger.Error().Err(err).Msg("❌ Failed to start execution service")
+					response.Success = false
+					response.Message = fmt.Sprintf("Failed to start execution service: %v", err)
+					cs.executionCmd = nil
+				} else {
+					cs.logger.Info().Int("pid", cs.executionCmd.Process.Pid).Msg("✅ Execution service started")
+					response.Success = true
+					response.Message = "Execution service started successfully"
+				}
+			}
+			
+		case "stop":
+			if cs.executionCmd == nil || cs.executionCmd.Process == nil {
+				response.Success = false
+				response.Message = "Execution service is not running"
+			} else {
+				cs.logger.Info().Msg("⏹️ Stopping execution service...")
+				
+				// Graceful shutdown
+				if err := cs.executionCmd.Process.Signal(syscall.SIGTERM); err != nil {
+					cs.logger.Error().Err(err).Msg("❌ Failed to send SIGTERM")
+					response.Success = false
+					response.Message = fmt.Sprintf("Failed to stop execution service: %v", err)
+				} else {
+					// Wait for graceful shutdown
+					time.Sleep(2 * time.Second)
+					
+					// Force kill if still running
+					if err := cs.executionCmd.Process.Signal(syscall.Signal(0)); err == nil {
+						cs.logger.Info().Msg("⚡ Force killing execution service...")
+						cs.executionCmd.Process.Kill()
+					}
+					
+					cs.logger.Info().Msg("✅ Execution service stopped")
+					response.Success = true
+					response.Message = "Execution service stopped successfully"
+					cs.executionCmd = nil
+				}
+			}
+			
+		default:
+			response.Success = false
+			response.Message = "Invalid action. Use 'start' or 'stop'"
+		}
+		
+		json.NewEncoder(w).Encode(response)
+		return
+	}
 }
 
 func main() {
@@ -330,13 +647,18 @@ func main() {
 	api := r.PathPrefix("/api").Subrouter()
 	api.HandleFunc("/candles/{symbol}", server.getCandlesHandler).Methods("GET")
 	api.HandleFunc("/zones/{symbol}", server.updateLiquidationZones).Methods("PUT")
+	
+	// Service control endpoints (consolidated)
+	api.HandleFunc("/services/direction/run", server.runDirectionAnalysis).Methods("POST")
+	api.HandleFunc("/services/liquidation/run", server.runLiquidationAnalysis).Methods("POST")
+	api.HandleFunc("/services/execution/control", server.handleExecutionControl).Methods("GET", "POST")
 
 	// Apply CORS
 	handler := c.Handler(r)
 
-	port := os.Getenv("PORT")
+	port := os.Getenv("CHART_SERVER_PORT")
 	if port == "" {
-		port = "8081"
+		port = "8081" // Default port
 	}
 	port = ":" + port
 	

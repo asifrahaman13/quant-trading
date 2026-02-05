@@ -82,6 +82,39 @@ export async function GET(_request: NextRequest) {
         if (!Array.isArray((parsed as any).liquidation_zones)) {
           (parsed as any).liquidation_zones = [];
         }
+
+        // Check for manual zone overrides from chart server
+        const symbol = parsed.symbol;
+        const manualZonesKey = `chart_zones:${symbol}`;
+        const manualZonesData = await redis.get(manualZonesKey);
+        
+        if (manualZonesData) {
+          try {
+            const manualZones = JSON.parse(manualZonesData);
+            if (Array.isArray(manualZones) && manualZones.length > 0) {
+              // Convert manual zones to liquidation zone format
+              (parsed as any).liquidation_zones = manualZones.map((zone: any) => ({
+                low: zone.low,
+                high: zone.high,
+                raw_low: zone.low,
+                raw_high: zone.high,
+                type: zone.type,
+                size_percent: zone.size_percent || ((zone.high - zone.low) / ((zone.high + zone.low) / 2) * 100),
+                direction: zone.type === 'support' ? 'bullish' : 'bearish',
+                confidence: 1.0, // Manual zones have high confidence
+                candles_analyzed: 70,
+                last_price: parsed.liquidation_zones[0]?.last_price || zone.high,
+                origin_candle: parsed.liquidation_zones[0]?.origin_candle
+              }));
+              
+              // Add a flag to indicate manual override
+              (parsed as any).manual_override = true;
+            }
+          } catch (e) {
+            console.error(`Failed to parse manual zones for ${symbol}:`, e);
+          }
+        }
+
         liquidations.push(parsed);
       } catch (e) {
         console.error(`Failed to parse liquidation data for key ${key}:`, e);

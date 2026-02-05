@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import ChartModal from '../components/ChartModal';
+import { ToastContainer, useToast } from '../components/Toast';
 
 interface DirectionData {
   symbol: string;
@@ -21,7 +21,12 @@ export default function DirectionsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
-  const [chartSymbol, setChartSymbol] = useState<string | null>(null);
+  
+  // Service control states  
+  const [runningDirection, setRunningDirection] = useState(false);
+
+  // Toast system
+  const { toasts, showSuccess, showError, hideToast } = useToast();
 
   const fetchDirections = async () => {
     try {
@@ -42,6 +47,7 @@ export default function DirectionsPage() {
 
   useEffect(() => {
     fetchDirections();
+    
     // Auto-refresh every 30 seconds
     const interval = setInterval(fetchDirections, 30000);
     return () => clearInterval(interval);
@@ -72,14 +78,6 @@ export default function DirectionsPage() {
     }
   };
 
-  const openChart = (symbol: string) => {
-    setChartSymbol(symbol);
-  };
-
-  const closeChart = () => {
-    setChartSymbol(null);
-  };
-
   const getDirectionColor = (direction: string) => {
     switch (direction.toLowerCase()) {
       case 'bullish':
@@ -103,6 +101,32 @@ export default function DirectionsPage() {
         return '↔';
       default:
         return '?';
+    }
+  };
+
+  // Service control functions
+  const runDirectionAnalysis = async () => {
+    try {
+      setRunningDirection(true);
+      const response = await fetch('/api/services/direction/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        // Refresh directions after analysis
+        await fetchDirections();
+        showSuccess('Direction analysis completed successfully! 🎯');
+      } else {
+        showError(`Direction analysis failed: ${result.message}`);
+      }
+    } catch (error) {
+      console.error('Direction analysis error:', error);
+      showError('Failed to run direction analysis');
+    } finally {
+      setRunningDirection(false);
     }
   };
 
@@ -172,15 +196,35 @@ export default function DirectionsPage() {
           </div>
         </div>
 
-        {/* Refresh Button */}
-        <div className="mb-4 flex justify-between items-center">
-          <button
-            onClick={fetchDirections}
-            disabled={loading}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed"
-          >
-            {loading ? 'Loading...' : 'Refresh'}
-          </button>
+        {/* Service Control Buttons */}
+        <div className="mb-4 flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={fetchDirections}
+              disabled={loading}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed"
+            >
+              {loading ? 'Loading...' : 'Refresh'}
+            </button>
+            
+            <button
+              onClick={runDirectionAnalysis}
+              disabled={runningDirection}
+              className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-slate-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center gap-2"
+            >
+              {runningDirection ? (
+                <>
+                  <div className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full"></div>
+                  Running Analysis...
+                </>
+              ) : (
+                <>
+                  🔄 Run Direction Analysis
+                </>
+              )}
+            </button>
+          </div>
+          
           <span className="text-slate-500 text-sm">Auto-refreshes every 30s</span>
         </div>
 
@@ -202,8 +246,7 @@ export default function DirectionsPage() {
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-28">Swings (H/L)</th>
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-44">Last Updated</th>
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-32">Source</th>
-                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-24">Chart</th>
-                  <th className="text-right px-4 py-3 text-slate-400 font-medium text-sm">Direction</th>
+                      <th className="text-right px-4 py-3 text-slate-400 font-medium text-sm">Direction</th>
                 </tr>
               </thead>
               <tbody>
@@ -250,14 +293,6 @@ export default function DirectionsPage() {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <button
-                          onClick={() => openChart(item.symbol)}
-                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-medium transition-colors cursor-pointer"
-                        >
-                          📊 Chart
-                        </button>
-                      </td>
-                      <td className="px-4 py-3">
                         <div className="flex gap-2 justify-end">
                           {['bullish', 'bearish', 'ranged'].map((dir) => (
                             <button
@@ -287,19 +322,10 @@ export default function DirectionsPage() {
         <div className="mt-6 text-slate-500 text-sm">
           <p><strong>Note:</strong> Manual overrides will be replaced by Service A on its next analysis cycle unless you disable the symbol in Service A.</p>
         </div>
-
-        {/* Chart Modal */}
-        {chartSymbol && (
-          <ChartModal 
-            symbol={chartSymbol} 
-            onClose={closeChart}
-            onDirectionUpdate={(newDirection, locked) => {
-              updateDirection(chartSymbol, newDirection, locked);
-              closeChart();
-            }}
-          />
-        )}
       </div>
+
+      {/* Toast Container */}
+      <ToastContainer toasts={toasts} onClose={hideToast} />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import ChartModalLiquidation from '../components/ChartModalLiquidation';
+import { ToastContainer, useToast } from '../components/Toast';
 
 interface LiquidationZone {
   low: number;
@@ -34,6 +35,12 @@ export default function LiquidationPage() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  
+  // Service control states
+  const [runningLiquidation, setRunningLiquidation] = useState(false);
+
+  // Toast system
+  const { toasts, showSuccess, showError, hideToast } = useToast();
 
   const fetchLiquidations = async () => {
     try {
@@ -107,6 +114,32 @@ export default function LiquidationPage() {
     return 'text-slate-400 bg-slate-500/10 border-slate-500/30';
   };
 
+  // Service control function
+  const runLiquidationAnalysis = async () => {
+    try {
+      setRunningLiquidation(true);
+      const response = await fetch('/api/services/liquidation/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        // Refresh liquidations after analysis
+        await fetchLiquidations();
+        showSuccess('Liquidation analysis completed successfully! 💧');
+      } else {
+        showError(`Liquidation analysis failed: ${result.message}`);
+      }
+    } catch (error) {
+      console.error('Liquidation analysis error:', error);
+      showError('Failed to run liquidation analysis');
+    } finally {
+      setRunningLiquidation(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-950">
       <div className="fixed inset-0 bg-gradient-to-br from-blue-600/5 via-transparent to-purple-600/5 pointer-events-none" />
@@ -141,13 +174,30 @@ export default function LiquidationPage() {
         </div>
 
         <div className="mb-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex gap-3 items-center">
+          <div className="flex flex-wrap gap-3 items-center">
             <button
               onClick={fetchLiquidations}
               disabled={loading}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               {loading ? 'Loading...' : 'Refresh'}
+            </button>
+
+            <button
+              onClick={runLiquidationAnalysis}
+              disabled={runningLiquidation}
+              className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-slate-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center gap-2"
+            >
+              {runningLiquidation ? (
+                <>
+                  <div className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full"></div>
+                  Running Analysis...
+                </>
+              ) : (
+                <>
+                  🔄 Run Liquidation Analysis
+                </>
+              )}
             </button>
 
             <div className="text-slate-500 text-sm">Auto-refreshes every 30s</div>
@@ -222,7 +272,21 @@ export default function LiquidationPage() {
                           </td>
                           <td className="px-4 py-3 text-slate-300">{x.direction || 'unknown'}</td>
                           <td className="px-4 py-3 text-slate-400">{x.timeframe}</td>
-                          <td className="px-4 py-3 text-slate-400">{zones.length}</td>
+                          <td className="px-4 py-3 text-slate-400">
+                            <div className="flex items-center gap-2">
+                              <span>{zones.length}</span>
+                              {(x as any).manual_override && (
+                                <span className="px-1 py-0.5 bg-blue-600/20 border border-blue-500/30 text-blue-400 rounded text-xs font-medium">
+                                  Manual
+                                </span>
+                              )}
+                              {(x as any).service_version === "Manual_Edit" && (
+                                <span className="px-1 py-0.5 bg-green-600/20 border border-green-500/30 text-green-400 rounded text-xs font-medium">
+                                  Edited
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="px-4 py-3">
                             <div className="text-slate-400 text-sm">{timeSince(x.timestamp)}</div>
                             <div className="text-slate-600 text-xs">{formatTimestamp(x.timestamp)}</div>
@@ -323,6 +387,9 @@ export default function LiquidationPage() {
           }}
         />
       )}
+
+      {/* Toast Container */}
+      <ToastContainer toasts={toasts} onClose={hideToast} />
     </div>
   );
 }

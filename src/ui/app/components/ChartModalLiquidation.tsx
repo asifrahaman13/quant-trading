@@ -43,6 +43,8 @@ interface ChartModalLiquidationProps {
   onZonesUpdate?: (zones: ZoneData[]) => void;
 }
 
+const CHART_SERVER_URL = process.env.NEXT_PUBLIC_CHART_SERVER_URL || 'http://localhost:8081';
+
 const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   symbol,
   timeframe = '4h',
@@ -60,6 +62,13 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   const [candleCount, setCandleCount] = useState(70);
   const [isLocked, setIsLocked] = useState(false);
 
+  // Local editing state for input fields
+  const [editingHigh, setEditingHigh] = useState<string>('');
+  const [editingLow, setEditingLow] = useState<string>('');
+  const [isEditingHigh, setIsEditingHigh] = useState(false);
+  const [isEditingLow, setIsEditingLow] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
   // Chart refs
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -75,7 +84,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     
     try {
       const response = await fetch(
-        `http://localhost:8081/api/candles/${symbol}?timeframe=${timeframe}&limit=${candleCount}`
+        `${CHART_SERVER_URL}/api/candles/${symbol}?timeframe=${timeframe}&limit=${candleCount}`
       );
       
       if (!response.ok) {
@@ -86,6 +95,8 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
         symbol: string;
         candles: CandleData[];
         zones?: ZoneData[];
+        locked?: boolean;
+        manual_override?: boolean;
       } = await response.json();
       
       if (!Array.isArray(data.candles)) {
@@ -93,6 +104,11 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       }
       
       setCandles(data.candles);
+      
+      // Set lock state from server response
+      if (typeof data.locked === 'boolean') {
+        setIsLocked(data.locked);
+      }
       setZones(data.zones || []);
     } catch (err) {
       console.error('Error fetching data:', err);
@@ -107,12 +123,20 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     if (!symbol) return;
     
     try {
-      const response = await fetch(`http://localhost:8081/api/zones/${symbol}`, {
+      // Include lock state in the request body
+      const requestBody = {
+        zones: zonesToSave,
+        locked: isLocked,
+        manual_override: true,
+        timestamp: new Date().toISOString()
+      };
+
+      const response = await fetch(`${CHART_SERVER_URL}/api/zones/${symbol}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(zonesToSave),
+        body: JSON.stringify(requestBody),
       });
       
       if (!response.ok) {
@@ -122,7 +146,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       console.error('Error saving zones:', err);
       setError(err instanceof Error ? err.message : 'Failed to save zones');
     }
-  }, [symbol]);
+  }, [symbol, isLocked]);
 
   // Convert candle data for Lightweight Charts
   const chartData = useMemo((): CandlestickData[] => {
@@ -201,9 +225,17 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       });
 
       if (clickedZone) {
-        // Select existing zone
-        setSelectedZone(clickedZone);
-        console.log('Selected zone:', clickedZone);
+        // Toggle zone selection
+        console.log('Clicked on zone:', clickedZone.id, 'Currently selected:', selectedZone?.id);
+        if (selectedZone?.id === clickedZone.id) {
+          // Zone is already selected, deselect it
+          setSelectedZone(null);
+          console.log('Deselected zone:', clickedZone.id);
+        } else {
+          // Select the clicked zone
+          setSelectedZone(clickedZone);
+          console.log('Selected zone:', clickedZone.id);
+        }
       } else {
         // Create new zone at clicked price
         if (candles.length > 0) {
@@ -254,30 +286,47 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   useEffect(() => {
     if (!chartRef.current || !candlestickSeriesRef.current || chartData.length === 0) return;
 
-    // Clear existing zone drawings
-    zoneShapesRef.current.forEach((seriesOrLine) => {
+    console.log('Re-rendering zones, selectedZone:', selectedZone?.id, 'zones count:', zones.length);
+
+    // Clear existing zone drawings - FORCE CLEAR ALL
+    console.log('Clearing', zoneShapesRef.current.size, 'existing zone shapes');
+    
+    // Clear all stored references and force remove everything
+    const currentChart = chartRef.current;
+    const currentCandlestickSeries = candlestickSeriesRef.current;
+    
+    zoneShapesRef.current.forEach((item, key) => {
       try {
-        if (seriesOrLine.remove) {
-          // It's a series
-          chartRef.current?.removeSeries(seriesOrLine);
-        } else {
-          // It's a price line
-          candlestickSeriesRef.current?.removePriceLine(seriesOrLine);
+        if (key.includes('-baseline')) {
+          // It's a baseline series
+          currentChart.removeSeries(item);
+          console.log('Removed baseline series for key:', key);
+        } else if (key.includes('-line')) {
+          // It's a price line (top-line or bottom-line)
+          currentCandlestickSeries.removePriceLine(item);
+          console.log('Removed price line for key:', key);
         }
       } catch (e) {
-        console.warn('Error removing zone shape:', e);
+        console.warn('Error removing zone item:', key, e);
       }
     });
+    
+    // Clear the map completely
     zoneShapesRef.current.clear();
+    console.log('Cleared all zone shapes, map size now:', zoneShapesRef.current.size);
 
-    // Create filled zones using baseline series for proper rectangle fill
-    zones.forEach((zone, index) => {
-      if (!chartRef.current || !candlestickSeriesRef.current) return;
+    // Small delay to ensure cleanup is complete before redrawing
+    setTimeout(() => {
+      // Create filled zones using baseline series for proper rectangle fill
+      zones.forEach((zone, index) => {
+        if (!chartRef.current || !candlestickSeriesRef.current) return;
 
       const isSelected = selectedZone?.id === zone.id;
       const borderColor = zone.type === 'support' ? '#22c55e' : '#ef4444';
       const fillColor = zone.type === 'support' ? 'rgba(34, 197, 94, ' : 'rgba(239, 68, 68, ';
       const opacity = isSelected ? '0.3' : '0.2';
+      
+      console.log(`Rendering zone ${zone.id}, selected: ${isSelected}, opacity: ${opacity}`);
       
       try {
         // Create a baseline series to show filled zone rectangles
@@ -354,6 +403,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
         zoneShapesRef.current.set(`${zone.id}-bottom-line`, bottomLine);
       }
     });
+    }, 10); // Small delay to ensure cleanup is complete
   }, [zones, selectedZone, chartData]);
 
   // Fetch data when modal opens
@@ -403,6 +453,8 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   const deleteZone = useCallback((zoneId: string) => {
     const updatedZones = zones.filter(z => z.id !== zoneId);
     setZones(updatedZones);
+    
+    // Immediately notify parent
     onZonesUpdate?.(updatedZones);
     
     if (selectedZone?.id === zoneId) {
@@ -415,6 +467,8 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       z.id === zoneId ? { ...z, ...updates } : z
     );
     setZones(updatedZones);
+    
+    // Immediately notify parent
     onZonesUpdate?.(updatedZones);
     
     if (selectedZone?.id === zoneId) {
@@ -422,9 +476,33 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     }
   }, [zones, selectedZone, onZonesUpdate]);
 
-  const handleSave = useCallback(() => {
-    saveZones(zones);
-  }, [zones, saveZones]);
+  // Reset editing state when selectedZone changes
+  useEffect(() => {
+    setIsEditingHigh(false);
+    setIsEditingLow(false);
+    setEditingHigh('');
+    setEditingLow('');
+  }, [selectedZone?.id]);
+
+  const handleSave = useCallback(async () => {
+    try {
+      setIsSaving(true);
+      await saveZones(zones);
+      
+      // Refresh data from backend after successful save
+      await fetchData();
+      
+      // Also notify parent component
+      onZonesUpdate?.(zones);
+      
+      console.log('[ChartModalLiquidation] Zones saved and data refreshed');
+    } catch (error) {
+      console.error('[ChartModalLiquidation] Save failed:', error);
+      setError('Failed to save zones');
+    } finally {
+      setIsSaving(false);
+    }
+  }, [zones, saveZones, fetchData, onZonesUpdate]);
 
   const handleReset = useCallback(() => {
     fetchData();
@@ -506,6 +584,53 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                 {isLocked ? 'Locked' : 'Unlocked'}
               </button>
             </div>
+
+            {/* Manual Zone Creation */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  const currentPrice = candles[candles.length - 1]?.close || 1;
+                  const newZone: ZoneData = {
+                    id: `manual_${Date.now()}`,
+                    type: 'support',
+                    high: currentPrice * 1.005,
+                    low: currentPrice * 0.995,
+                    strength: 3,
+                    size_percent: 1.0
+                  };
+                  const updatedZones = [...zones, newZone];
+                  setZones(updatedZones);
+                  setSelectedZone(newZone);
+                  onZonesUpdate?.(updatedZones);
+                }}
+                className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-medium transition-colors flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" />
+                Support
+              </button>
+              
+              <button
+                onClick={() => {
+                  const currentPrice = candles[candles.length - 1]?.close || 1;
+                  const newZone: ZoneData = {
+                    id: `manual_${Date.now()}`,
+                    type: 'resistance',
+                    high: currentPrice * 1.005,
+                    low: currentPrice * 0.995,
+                    strength: 3,
+                    size_percent: 1.0
+                  };
+                  const updatedZones = [...zones, newZone];
+                  setZones(updatedZones);
+                  setSelectedZone(newZone);
+                  onZonesUpdate?.(updatedZones);
+                }}
+                className="px-2 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-medium transition-colors flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" />
+                Resistance
+              </button>
+            </div>
           </div>
 
           {/* Action Buttons */}
@@ -536,10 +661,15 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
             
             <button
               onClick={handleSave}
-              className="flex items-center gap-2 px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-sm transition-colors"
+              disabled={isSaving}
+              className={`flex items-center gap-2 px-3 py-1 rounded text-sm transition-colors ${
+                isSaving 
+                  ? 'bg-gray-600 cursor-not-allowed' 
+                  : 'bg-green-600 hover:bg-green-700 cursor-pointer'
+              } text-white`}
             >
               <Save className="w-4 h-4" />
-              Save
+              {isSaving ? 'Saving...' : 'Save'}
             </button>
           </div>
         </div>
@@ -605,11 +735,33 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               <div>
                 <label className="text-xs text-slate-400 block mb-1">High Price</label>
                 <input
-                  type="number"
-                  step="0.0001"
-                  value={selectedZone.high.toFixed(4)}
-                  onChange={(e) => updateZone(selectedZone.id, { high: parseFloat(e.target.value) || selectedZone.high })}
-                  className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm font-mono"
+                  type="text"
+                  value={isEditingHigh ? editingHigh : selectedZone.high.toString()}
+                  onFocus={() => {
+                    setIsEditingHigh(true);
+                    setEditingHigh(selectedZone.high.toString());
+                  }}
+                  onChange={(e) => {
+                    setEditingHigh(e.target.value);
+                  }}
+                  onBlur={() => {
+                    setIsEditingHigh(false);
+                    const numValue = parseFloat(editingHigh);
+                    if (!isNaN(numValue) && numValue > 0) {
+                      updateZone(selectedZone.id, { high: numValue });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur(); // This will trigger onBlur
+                    }
+                    if (e.key === 'Escape') {
+                      setIsEditingHigh(false);
+                      setEditingHigh(selectedZone.high.toString());
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded text-white text-sm font-mono focus:border-blue-500 focus:outline-none"
+                  placeholder="Enter price..."
                 />
               </div>
 
@@ -617,11 +769,33 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               <div>
                 <label className="text-xs text-slate-400 block mb-1">Low Price</label>
                 <input
-                  type="number"
-                  step="0.0001"
-                  value={selectedZone.low.toFixed(4)}
-                  onChange={(e) => updateZone(selectedZone.id, { low: parseFloat(e.target.value) || selectedZone.low })}
-                  className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm font-mono"
+                  type="text"
+                  value={isEditingLow ? editingLow : selectedZone.low.toString()}
+                  onFocus={() => {
+                    setIsEditingLow(true);
+                    setEditingLow(selectedZone.low.toString());
+                  }}
+                  onChange={(e) => {
+                    setEditingLow(e.target.value);
+                  }}
+                  onBlur={() => {
+                    setIsEditingLow(false);
+                    const numValue = parseFloat(editingLow);
+                    if (!isNaN(numValue) && numValue > 0) {
+                      updateZone(selectedZone.id, { low: numValue });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur(); // This will trigger onBlur
+                    }
+                    if (e.key === 'Escape') {
+                      setIsEditingLow(false);
+                      setEditingLow(selectedZone.low.toString());
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded text-white text-sm font-mono focus:border-blue-500 focus:outline-none"
+                  placeholder="Enter price..."
                 />
               </div>
 
@@ -636,6 +810,64 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                   onChange={(e) => updateZone(selectedZone.id, { strength: parseInt(e.target.value) || selectedZone.strength })}
                   className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm"
                 />
+              </div>
+            </div>
+
+            {/* Quick Actions */}
+            <div className="mt-4 p-3 bg-slate-900 rounded-lg border border-slate-600">
+              <div className="text-xs text-slate-400 mb-2">Quick Actions</div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => {
+                    const currentPrice = candles[candles.length - 1]?.close || selectedZone.high;
+                    updateZone(selectedZone.id, { 
+                      high: currentPrice * 1.01, 
+                      low: currentPrice * 0.99 
+                    });
+                  }}
+                  className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs transition-colors"
+                >
+                  Set Around Current Price
+                </button>
+                <button
+                  onClick={() => {
+                    const range = selectedZone.high - selectedZone.low;
+                    const center = (selectedZone.high + selectedZone.low) / 2;
+                    updateZone(selectedZone.id, { 
+                      high: center + range * 0.75, 
+                      low: center - range * 0.75 
+                    });
+                  }}
+                  className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs transition-colors"
+                >
+                  Shrink Zone (50%)
+                </button>
+                <button
+                  onClick={() => {
+                    const range = selectedZone.high - selectedZone.low;
+                    const center = (selectedZone.high + selectedZone.low) / 2;
+                    updateZone(selectedZone.id, { 
+                      high: center + range * 0.67, 
+                      low: center - range * 0.67 
+                    });
+                  }}
+                  className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs transition-colors"
+                >
+                  Expand Zone (33%)
+                </button>
+                <button
+                  onClick={() => {
+                    if (selectedZone.high < selectedZone.low) {
+                      updateZone(selectedZone.id, { 
+                        high: selectedZone.low, 
+                        low: selectedZone.high 
+                      });
+                    }
+                  }}
+                  className="px-2 py-1 bg-yellow-600 hover:bg-yellow-700 text-white rounded text-xs transition-colors"
+                >
+                  Fix High/Low Order
+                </button>
               </div>
             </div>
 
