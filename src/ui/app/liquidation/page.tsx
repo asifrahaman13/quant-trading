@@ -115,6 +115,36 @@ export default function LiquidationPage() {
     return 'text-slate-400 bg-slate-500/10 border-slate-500/30';
   };
 
+  const getDirectionColor = (direction: string) => {
+    switch (direction.toLowerCase()) {
+      case 'bullish':
+        return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
+      case 'bearish':
+        return 'text-red-400 bg-red-500/10 border-red-500/30';
+      case 'ranged':
+        return 'text-amber-400 bg-amber-500/10 border-amber-500/30';
+      case 'unknown':
+        return 'text-purple-400 bg-purple-500/10 border-purple-500/30';
+      default:
+        return 'text-slate-400 bg-slate-500/10 border-slate-500/30';
+    }
+  };
+
+  const getDirectionIcon = (direction: string) => {
+    switch (direction.toLowerCase()) {
+      case 'bullish':
+        return '↑';
+      case 'bearish':
+        return '↓';
+      case 'ranged':
+        return '↔';
+      case 'unknown':
+        return '?';
+      default:
+        return '?';
+    }
+  };
+
   // Service control function
   const runLiquidationAnalysis = async () => {
     try {
@@ -235,6 +265,9 @@ export default function LiquidationPage() {
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-24">
                     Zones
                   </th>
+                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-28">
+                    Status
+                  </th>
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-48">
                     Last Updated
                   </th>
@@ -249,13 +282,13 @@ export default function LiquidationPage() {
               <tbody>
                 {loading && filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                       Loading zones...
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                       No liquidation zones found. Make sure Service B is running and publishing zones.
                     </td>
                   </tr>
@@ -271,7 +304,13 @@ export default function LiquidationPage() {
                           <td className="px-4 py-3">
                             <span className="font-mono text-white font-medium">{x.symbol}</span>
                           </td>
-                          <td className="px-4 py-3 text-slate-300">{x.direction || 'unknown'}</td>
+                          <td className="px-4 py-3">
+                            <span 
+                              className={`px-3 py-1 rounded-lg text-xs font-medium border whitespace-nowrap ${getDirectionColor(x.direction || 'unknown')}`}
+                            >
+                              {getDirectionIcon(x.direction || 'unknown')} {(x.direction || 'unknown').toLowerCase()}
+                            </span>
+                          </td>
                           <td className="px-4 py-3 text-slate-400">{x.timeframe}</td>
                           <td className="px-4 py-3 text-slate-400">
                             <div className="flex items-center gap-2">
@@ -284,6 +323,19 @@ export default function LiquidationPage() {
                               {(x as any).service_version === "Manual_Edit" && (
                                 <span className="px-1 py-0.5 bg-green-600/20 border border-green-500/30 text-green-400 rounded text-xs font-medium">
                                   Edited
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              {(x as any).locked ? (
+                                <span className="px-2 py-1 bg-green-600/20 border border-green-500/30 text-green-400 rounded text-xs font-medium flex items-center gap-1">
+                                  🔒 Verified
+                                </span>
+                              ) : (
+                                <span className="px-2 py-1 bg-yellow-600/20 border border-yellow-500/30 text-yellow-400 rounded text-xs font-medium flex items-center gap-1">
+                                  🔓 Unverified
                                 </span>
                               )}
                             </div>
@@ -314,7 +366,7 @@ export default function LiquidationPage() {
 
                         {isOpen && (
                           <tr className="border-b border-slate-800/50">
-                            <td colSpan={7} className="px-4 py-4 bg-slate-950/20">
+                            <td colSpan={8} className="px-4 py-4 bg-slate-950/20">
                               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                                 {zones.length === 0 ? (
                                   <div className="text-slate-500 text-sm">No zones for this symbol.</div>
@@ -363,6 +415,24 @@ export default function LiquidationPage() {
                                           </div>
                                         </div>
                                       </div>
+
+                                      {/* Zone Status - Show if symbol has locked status info */}
+                                      {typeof (x as any).locked === 'boolean' && (
+                                        <div className="mt-3 pt-3 border-t border-slate-700">
+                                          <div className="flex items-center gap-2">
+                                            <div className="text-slate-500 text-xs">Status:</div>
+                                            {(x as any).locked ? (
+                                              <span className="px-2 py-1 bg-green-600/20 border border-green-500/30 text-green-400 rounded text-xs font-medium flex items-center gap-1">
+                                                🔒 Verified (Locked)
+                                              </span>
+                                            ) : (
+                                              <span className="px-2 py-1 bg-yellow-600/20 border border-yellow-500/30 text-yellow-400 rounded text-xs font-medium flex items-center gap-1">
+                                                🔓 Unverified (Unlocked)
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
                                     </div>
                                   ))
                                 )}

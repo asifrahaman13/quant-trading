@@ -36,6 +36,8 @@ interface LiquidationData {
   timeframe: string;
   liquidation_zones: LiquidationZone[];
   service_version?: string;
+  locked?: boolean;
+  manual_override?: boolean;
 }
 
 function getRedisClient(): Redis {
@@ -81,6 +83,13 @@ export async function GET(_request: NextRequest) {
         // Ensure zones is an array
         if (!Array.isArray((parsed as any).liquidation_zones)) {
           (parsed as any).liquidation_zones = [];
+        }
+        // Preserve locked field from Service B data
+        if (typeof (parsed as any).locked === 'boolean') {
+          // Keep the locked field as-is
+        } else {
+          // Default to unlocked if not specified
+          (parsed as any).locked = false;
         }
 
         // Check for manual zone overrides from chart server

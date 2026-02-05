@@ -341,6 +341,8 @@ type LiquidationDataFull struct {
 	Timestamp        string                `json:"timestamp"`
 	Timeframe        string                `json:"timeframe"`
 	ServiceVersion   string                `json:"service_version,omitempty"`
+	Locked           bool                  `json:"locked,omitempty"`
+	ManualOverride   bool                  `json:"manual_override,omitempty"`
 }
 
 // GetDirection returns the direction as a string.

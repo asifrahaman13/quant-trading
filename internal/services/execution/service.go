@@ -69,9 +69,10 @@ type ExecutionConfig struct {
 	TPMultiplierByPattern     map[string]PatternTPConfig
 
 	// Market direction filters
-	TradeBullishMarkets bool
-	TradeBearishMarkets bool
-	TradeRangedMarkets  bool
+	TradeBullishMarkets  bool
+	TradeBearishMarkets  bool
+	TradeRangedMarkets   bool
+	RequireVerifiedZones bool
 
 	// Order type
 	OrderType                 OrderType
@@ -268,6 +269,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		TradeBullishMarkets:       smc.TradeBullishMarkets,
 		TradeBearishMarkets:       smc.TradeBearishMarkets,
 		TradeRangedMarkets:        smc.TradeRangedMarkets,
+		RequireVerifiedZones:      smc.RequireVerifiedZones,
 		OrderType:                 orderType,
 		LimitEntryDisplacementPct: smc.LimitEntryDisplacementPct,
 		LimitEntrySwingPointPct:   smc.LimitEntrySwingPointPct,
@@ -304,6 +306,11 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		displStatus = "enabled"
 	}
 
+	verificationStatus := "🔓 optional"
+	if execCfg.RequireVerifiedZones {
+		verificationStatus = "🔒 required"
+	}
+
 	log.Info().
 		Str("timeframe", execCfg.Timeframe).
 		Int("symbols", len(cfg.Market.Symbols)).
@@ -312,6 +319,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		Str("breakout_candle", breakoutStatus).
 		Str("displacement", displStatus).
 		Str("order_type", string(execCfg.OrderType)).
+		Str("verification", verificationStatus).
 		Str("markets", fmt.Sprintf("Bullish=%s Bearish=%s Ranged=%s", bullish, bearish, ranged)).
 		Msg("🚀 Execution Service (Service C) initialized")
 
@@ -713,6 +721,17 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 	if skipMarket {
 		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
 		return nil
+	}
+
+	// Check verification requirement
+	if s.config.RequireVerifiedZones {
+		if !zoneData.Locked {
+			log.Debug().
+				Bool("locked", zoneData.Locked).
+				Msg("Skipping symbol: zones not verified (require_verified_zones=true)")
+			return nil
+		}
+		log.Debug().Msg("✅ Symbol verified (locked=true)")
 	}
 
 	zones := zoneData.LiquidationZones

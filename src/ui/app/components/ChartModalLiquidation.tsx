@@ -549,7 +549,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-slate-700 rounded-lg transition-colors"
+            className="p-2 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5 text-slate-300" />
           </button>
@@ -576,7 +576,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               <label className="text-sm text-slate-300">Lock:</label>
               <button
                 onClick={() => setIsLocked(!isLocked)}
-                className={`px-3 py-1 rounded text-sm font-medium transition-colors ${
+                className={`px-3 py-1 rounded text-sm font-medium transition-colors cursor-pointer ${
                   isLocked 
                     ? 'bg-red-600 hover:bg-red-700 text-white' 
                     : 'bg-green-600 hover:bg-green-700 text-white'
@@ -604,7 +604,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                   setSelectedZone(newZone);
                   onZonesUpdate?.(updatedZones);
                 }}
-                className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-medium transition-colors flex items-center gap-1"
+                className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3 h-3" />
                 Support
@@ -626,7 +626,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                   setSelectedZone(newZone);
                   onZonesUpdate?.(updatedZones);
                 }}
-                className="px-2 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-medium transition-colors flex items-center gap-1"
+                className="px-2 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3 h-3" />
                 Resistance
@@ -638,7 +638,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={addZone}
-              className="flex items-center gap-2 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors"
+              className="flex items-center gap-2 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Add Zone
@@ -646,7 +646,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
             
             <button
               onClick={handleZoomOut}
-              className="p-1 hover:bg-slate-700 rounded transition-colors"
+              className="p-1 hover:bg-slate-700 rounded transition-colors cursor-pointer"
               title="Fit Content"
             >
               <Maximize2 className="w-4 h-4 text-slate-300" />
@@ -654,7 +654,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
             
             <button
               onClick={handleReset}
-              className="flex items-center gap-2 px-3 py-1 bg-slate-600 hover:bg-slate-700 text-white rounded text-sm transition-colors"
+              className="flex items-center gap-2 px-3 py-1 bg-slate-600 hover:bg-slate-700 text-white rounded text-sm transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               Reset
@@ -712,7 +712,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               <h3 className="text-sm font-medium text-slate-300">Selected Zone</h3>
               <button
                 onClick={() => setSelectedZone(null)}
-                className="p-1 hover:bg-slate-700 rounded transition-colors"
+                className="p-1 hover:bg-slate-700 rounded transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4 text-slate-400" />
               </button>
@@ -826,7 +826,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                       low: currentPrice * 0.99 
                     });
                   }}
-                  className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs transition-colors"
+                  className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs transition-colors cursor-pointer"
                 >
                   Set Around Current Price
                 </button>
@@ -839,7 +839,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                       low: center - range * 0.75 
                     });
                   }}
-                  className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs transition-colors"
+                  className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs transition-colors cursor-pointer"
                 >
                   Shrink Zone (50%)
                 </button>
@@ -852,7 +852,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                       low: center - range * 0.67 
                     });
                   }}
-                  className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs transition-colors"
+                  className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs transition-colors cursor-pointer"
                 >
                   Expand Zone (33%)
                 </button>
@@ -865,7 +865,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                       });
                     }
                   }}
-                  className="px-2 py-1 bg-yellow-600 hover:bg-yellow-700 text-white rounded text-xs transition-colors"
+                  className="px-2 py-1 bg-yellow-600 hover:bg-yellow-700 text-white rounded text-xs transition-colors cursor-pointer"
                 >
                   Fix High/Low Order
                 </button>
@@ -875,7 +875,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
             <div className="flex items-center gap-2 mt-3">
               <button
                 onClick={() => deleteZone(selectedZone.id)}
-                className="flex items-center gap-2 px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-sm transition-colors"
+                className="flex items-center gap-2 px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-sm transition-colors cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
                 Delete Zone
@@ -920,7 +920,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                         e.stopPropagation();
                         deleteZone(zone.id);
                       }}
-                      className="p-1 hover:bg-red-600 rounded transition-colors"
+                      className="p-1 hover:bg-red-600 rounded transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3 text-red-400" />
                     </button>

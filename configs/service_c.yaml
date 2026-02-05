@@ -13,6 +13,10 @@ strategy:
     # ============================================
     enabled: true
 
+    # **Verification Requirements**
+    # Only execute trades for symbols with verified (locked) liquidation zones
+    require_verified_zones: false  # set true to only trade verified zones
+
     # **Market direction filters**
     trade_bullish_markets: true
     trade_bearish_markets: true

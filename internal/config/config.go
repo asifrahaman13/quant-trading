@@ -156,6 +156,7 @@ type SmartMoneyLiquidationConfig struct {
 // SmartMoneyExecutionConfig holds execution settings.
 type SmartMoneyExecutionConfig struct {
 	Enabled                                 bool    `yaml:"enabled"`
+	RequireVerifiedZones                    bool    `yaml:"require_verified_zones"`
 	TradeBullishMarkets                     bool    `yaml:"trade_bullish_markets"`
 	TradeBearishMarkets                     bool    `yaml:"trade_bearish_markets"`
 	TradeRangedMarkets                      bool    `yaml:"trade_ranged_markets"`
