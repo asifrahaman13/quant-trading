@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import ChartModalLiquidation from '../components/ChartModalLiquidation';
 import { ToastContainer, useToast } from '../components/Toast';
+import { formatPriceWithPrecision, formatPercentage } from '../utils/precision';
 
 interface LiquidationZone {
   low: number;
@@ -339,16 +340,20 @@ export default function LiquidationPage() {
                                       <div className="grid grid-cols-2 gap-3">
                                         <div>
                                           <div className="text-slate-500 text-xs mb-1">Low</div>
-                                          <div className="font-mono text-white">{z.low}</div>
+                                          <div className="font-mono text-white">
+                                            {formatPriceWithPrecision(z.low, x.symbol)}
+                                          </div>
                                         </div>
                                         <div>
                                           <div className="text-slate-500 text-xs mb-1">High</div>
-                                          <div className="font-mono text-white">{z.high}</div>
+                                          <div className="font-mono text-white">
+                                            {formatPriceWithPrecision(z.high, x.symbol)}
+                                          </div>
                                         </div>
                                         <div>
                                           <div className="text-slate-500 text-xs mb-1">Size %</div>
                                           <div className="text-slate-300">
-                                            {typeof z.size_percent === 'number' ? z.size_percent.toFixed(4) : '—'}
+                                            {typeof z.size_percent === 'number' ? formatPercentage(z.size_percent) : '—'}
                                           </div>
                                         </div>
                                         <div>

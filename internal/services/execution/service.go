@@ -1336,7 +1336,7 @@ func (s *Service) executeTrade(
 		// Signal generated but order failed
 		signal.OrderStatus = "failed"
 		signal.OrderError = err.Error()
-		
+
 		// Save the failed signal
 		if signalErr := s.mongo.SaveSignal(ctx, signal); signalErr != nil {
 			log.Error().Err(signalErr).Msg("Failed to save signal (order failed)")

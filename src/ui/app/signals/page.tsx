@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { ToastContainer, useToast } from '../components/Toast';
+import { formatPriceWithPrecision, formatPercentage } from '../utils/precision';
 
 interface Signal {
   id: string;
@@ -122,7 +123,10 @@ export default function SignalsPage() {
     }
   };
 
-  const formatPrice = (price: number) => {
+  const formatPrice = (price: number, symbol?: string) => {
+    if (symbol) {
+      return formatPriceWithPrecision(price, symbol);
+    }
     return price.toFixed(6);
   };
 
@@ -309,14 +313,14 @@ export default function SignalsPage() {
                         <td className="px-4 py-3 text-sm text-gray-300">
                           {signal.pattern.replace('_', ' ').toUpperCase()}
                         </td>
-                        <td className="px-4 py-3 font-mono text-sm">{formatPrice(signal.entry_price)}</td>
-                        <td className="px-4 py-3 font-mono text-sm text-red-400">{formatPrice(signal.stop_loss)}</td>
-                        <td className="px-4 py-3 font-mono text-sm text-green-400">{formatPrice(signal.take_profit)}</td>
+                        <td className="px-4 py-3 font-mono text-sm">{formatPrice(signal.entry_price, signal.symbol)}</td>
+                        <td className="px-4 py-3 font-mono text-sm text-red-400">{formatPrice(signal.stop_loss, signal.symbol)}</td>
+                        <td className="px-4 py-3 font-mono text-sm text-green-400">{formatPrice(signal.take_profit, signal.symbol)}</td>
                         <td className="px-4 py-3 text-sm">
                           <div className="text-gray-300">
                             {signal.zone_type.toUpperCase()}<br/>
                             <span className="text-xs text-gray-500">
-                              {formatPrice(signal.zone_low)} - {formatPrice(signal.zone_high)}
+                              {formatPrice(signal.zone_low, signal.symbol)} - {formatPrice(signal.zone_high, signal.symbol)}
                             </span>
                           </div>
                         </td>

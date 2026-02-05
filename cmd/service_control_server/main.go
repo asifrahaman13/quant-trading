@@ -40,7 +40,7 @@ func main() {
 	if port == "" {
 		port = "8080" // Default port
 	}
-	
+
 	// Get the project root directory
 	projectRoot := os.Getenv("PROJECT_ROOT")
 	if projectRoot == "" {
@@ -89,7 +89,7 @@ func main() {
 		<-sigChan
 
 		log.Println("🛑 Shutting down service control server...")
-		
+
 		// Stop execution service if running
 		if executionCmd != nil && executionCmd.Process != nil {
 			log.Println("🛑 Stopping execution service...")
@@ -112,7 +112,7 @@ func main() {
 	log.Printf("   POST /api/services/liquidation/run")
 	log.Printf("   GET/POST /api/services/execution/control")
 	log.Printf("   GET /health")
-	
+
 	if err := server.ListenAndServe(); err != http.ErrServerClosed {
 		log.Fatalf("❌ Server failed: %v", err)
 	}
@@ -128,14 +128,14 @@ func healthCheck(w http.ResponseWriter, r *http.Request) {
 
 func runDirectionAnalysis(w http.ResponseWriter, r *http.Request, projectRoot string) {
 	log.Printf("🎯 Starting direction analysis...")
-	
+
 	cmd := exec.Command("go", "run", "./cmd/service_a", "-once")
 	cmd.Dir = projectRoot
-	
+
 	output, err := cmd.CombinedOutput()
-	
+
 	response := ServiceResponse{}
-	
+
 	if err != nil {
 		log.Printf("❌ Direction analysis failed: %v", err)
 		response.Success = false
@@ -147,21 +147,21 @@ func runDirectionAnalysis(w http.ResponseWriter, r *http.Request, projectRoot st
 		response.Message = "Direction analysis completed successfully"
 		response.Output = string(output)
 	}
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
 }
 
 func runLiquidationAnalysis(w http.ResponseWriter, r *http.Request, projectRoot string) {
 	log.Printf("💧 Starting liquidation analysis...")
-	
+
 	cmd := exec.Command("go", "run", "./cmd/service_b", "-once")
 	cmd.Dir = projectRoot
-	
+
 	output, err := cmd.CombinedOutput()
-	
+
 	response := ServiceResponse{}
-	
+
 	if err != nil {
 		log.Printf("❌ Liquidation analysis failed: %v", err)
 		response.Success = false
@@ -173,18 +173,18 @@ func runLiquidationAnalysis(w http.ResponseWriter, r *http.Request, projectRoot 
 		response.Message = "Liquidation analysis completed successfully"
 		response.Output = string(output)
 	}
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
 }
 
 func handleExecutionControl(w http.ResponseWriter, r *http.Request, projectRoot string) {
 	w.Header().Set("Content-Type", "application/json")
-	
+
 	if r.Method == "GET" {
 		// Get status
 		status := ExecutionStatusResponse{}
-		
+
 		if executionCmd != nil && executionCmd.Process != nil {
 			// Check if process is still running
 			if err := executionCmd.Process.Signal(syscall.Signal(0)); err == nil {
@@ -200,20 +200,20 @@ func handleExecutionControl(w http.ResponseWriter, r *http.Request, projectRoot 
 			status.Status = "stopped"
 			status.Running = false
 		}
-		
+
 		json.NewEncoder(w).Encode(status)
 		return
 	}
-	
+
 	if r.Method == "POST" {
 		var req ExecutionControlRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid request body", http.StatusBadRequest)
 			return
 		}
-		
+
 		response := ServiceResponse{}
-		
+
 		switch req.Action {
 		case "start":
 			if executionCmd != nil && executionCmd.Process != nil {
@@ -221,10 +221,10 @@ func handleExecutionControl(w http.ResponseWriter, r *http.Request, projectRoot 
 				response.Message = "Execution service is already running"
 			} else {
 				log.Printf("▶️ Starting execution service...")
-				
+
 				executionCmd = exec.Command("go", "run", "./cmd/service_c")
 				executionCmd.Dir = projectRoot
-				
+
 				if err := executionCmd.Start(); err != nil {
 					log.Printf("❌ Failed to start execution service: %v", err)
 					response.Success = false
@@ -236,14 +236,14 @@ func handleExecutionControl(w http.ResponseWriter, r *http.Request, projectRoot 
 					response.Message = "Execution service started successfully"
 				}
 			}
-			
+
 		case "stop":
 			if executionCmd == nil || executionCmd.Process == nil {
 				response.Success = false
 				response.Message = "Execution service is not running"
 			} else {
 				log.Printf("⏹️ Stopping execution service...")
-				
+
 				// Graceful shutdown
 				if err := executionCmd.Process.Signal(syscall.SIGTERM); err != nil {
 					log.Printf("❌ Failed to send SIGTERM: %v", err)
@@ -252,25 +252,25 @@ func handleExecutionControl(w http.ResponseWriter, r *http.Request, projectRoot 
 				} else {
 					// Wait for graceful shutdown
 					time.Sleep(2 * time.Second)
-					
+
 					// Force kill if still running
 					if err := executionCmd.Process.Signal(syscall.Signal(0)); err == nil {
 						log.Printf("⚡ Force killing execution service...")
 						executionCmd.Process.Kill()
 					}
-					
+
 					log.Printf("✅ Execution service stopped")
 					response.Success = true
 					response.Message = "Execution service stopped successfully"
 					executionCmd = nil
 				}
 			}
-			
+
 		default:
 			response.Success = false
 			response.Message = "Invalid action. Use 'start' or 'stop'"
 		}
-		
+
 		json.NewEncoder(w).Encode(response)
 		return
 	}

@@ -169,7 +169,7 @@ func (m *MongoDBStorage) GetSignals(ctx context.Context, limit, offset int, filt
 	}
 
 	collection := m.db.Collection("signals")
-	
+
 	// Build filter query
 	filter := bson.M{}
 	if len(filters) > 0 {
@@ -211,7 +211,7 @@ func (m *MongoDBStorage) DeleteSignal(ctx context.Context, signalID string) erro
 	}
 
 	collection := m.db.Collection("signals")
-	
+
 	// Convert string ID to ObjectID if it's a valid ObjectID format
 	var filter bson.M
 	if len(signalID) == 24 {

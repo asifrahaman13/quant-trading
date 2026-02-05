@@ -35,32 +35,32 @@ type DirectionConfig struct {
 
 // StructureBreakEvent represents a detected structure break
 type StructureBreakEvent struct {
-	BreakType               string    `json:"break_type"`               // "higher_high_break", "lower_low_break"
-	PreviousDirection       string    `json:"previous_direction"`
-	PotentialNewDirection   string    `json:"potential_new_direction"`
-	KeyLevel               float64    `json:"key_level"`
-	BreakPrice             float64    `json:"break_price"`
-	Significance           float64    `json:"significance"`              // Percentage break beyond key level
-	BreakCandle            core.Candle `json:"break_candle"`
-	RequiresConfirmation   bool      `json:"requires_confirmation"`
-	DetectedAt             time.Time `json:"detected_at"`
+	BreakType             string      `json:"break_type"` // "higher_high_break", "lower_low_break"
+	PreviousDirection     string      `json:"previous_direction"`
+	PotentialNewDirection string      `json:"potential_new_direction"`
+	KeyLevel              float64     `json:"key_level"`
+	BreakPrice            float64     `json:"break_price"`
+	Significance          float64     `json:"significance"` // Percentage break beyond key level
+	BreakCandle           core.Candle `json:"break_candle"`
+	RequiresConfirmation  bool        `json:"requires_confirmation"`
+	DetectedAt            time.Time   `json:"detected_at"`
 }
 
 // StructureTransition represents an ongoing structure transition
 type StructureTransition struct {
-	Symbol                string               `json:"symbol"`
-	BreakEvent           StructureBreakEvent   `json:"break_event"`
-	TransitionStartTime  time.Time            `json:"transition_start_time"`
-	CandlesSinceBreak    int                  `json:"candles_since_break"`
-	ConfirmationPending  bool                 `json:"confirmation_pending"`
-	Confirmed            bool                 `json:"confirmed"`
+	Symbol              string              `json:"symbol"`
+	BreakEvent          StructureBreakEvent `json:"break_event"`
+	TransitionStartTime time.Time           `json:"transition_start_time"`
+	CandlesSinceBreak   int                 `json:"candles_since_break"`
+	ConfirmationPending bool                `json:"confirmation_pending"`
+	Confirmed           bool                `json:"confirmed"`
 }
 
 // StructureMonitor tracks structure changes for symbols
 type StructureMonitor struct {
-	mutex              sync.RWMutex
-	symbolDirections   map[string]string              // symbol -> last direction
-	symbolTransitions  map[string]*StructureTransition // symbol -> active transition
+	mutex             sync.RWMutex
+	symbolDirections  map[string]string               // symbol -> last direction
+	symbolTransitions map[string]*StructureTransition // symbol -> active transition
 }
 
 // DirectionResult holds the result of direction analysis.
@@ -75,13 +75,13 @@ type DirectionResult struct {
 
 // CascadeResult holds the result of cascade direction detection.
 type CascadeResult struct {
-	Direction                string
-	FilteredHighs            []core.SwingPoint
-	FilteredLows             []core.SwingPoint
-	CascadeLevel             int
-	ConfigUsed               []int
-	Candles                  core.CandleSlice
-	Confidence               float64
+	Direction     string
+	FilteredHighs []core.SwingPoint
+	FilteredLows  []core.SwingPoint
+	CascadeLevel  int
+	ConfigUsed    []int
+	Candles       core.CandleSlice
+	Confidence    float64
 	// Structure change context
 	PreviousDirection        string
 	PendingDirection         string
@@ -91,11 +91,11 @@ type CascadeResult struct {
 
 // Service is the Direction Determination Service (Service A).
 type Service struct {
-	config          DirectionConfig
-	symbols         []string
-	redis           *repository.RedisRepository
-	api             *exchange.CoinDCXAPI
-	logger          *logger.Logger
+	config           DirectionConfig
+	symbols          []string
+	redis            *repository.RedisRepository
+	api              *exchange.CoinDCXAPI
+	logger           *logger.Logger
 	structureMonitor *StructureMonitor
 }
 
@@ -569,14 +569,14 @@ func (s *Service) detectStructureBreakRealTime(candles core.CandleSlice, symbol 
 	}
 
 	s.logger.Debug().Str("symbol", symbol).Msg("Analyzing historical data for structure breaks...")
-	
+
 	// Analyze the historical candle data directly - no Redis dependency
 	currentCandle := candles[len(candles)-1]
 	currentPrice := currentCandle.Close
 
 	// Get the last N candles for swing analysis
 	analysisCandles := candles.Tail(s.config.StructureChangeDetection.SignificantSwingLookback)
-	
+
 	// Find significant swing points in historical data
 	swingCfg := core.SwingConfig{
 		Lookback:                  5,
@@ -584,7 +584,7 @@ func (s *Service) detectStructureBreakRealTime(candles core.CandleSlice, symbol 
 		ManipulationWickThreshold: s.config.ManipulationWickThreshold,
 		ManipulationATRMultiplier: s.config.ManipulationATRMultiplier,
 	}
-	
+
 	swingHighs, swingLows := core.FindSwingPoints(analysisCandles, swingCfg)
 	if len(swingHighs) < 2 || len(swingLows) < 2 {
 		return nil // Need at least 2 of each to determine structure
@@ -624,7 +624,7 @@ func (s *Service) analyzeHistoricalStructure(swingHighs, swingLows []core.SwingP
 	if len(swingHighs) > 3 {
 		recentHighs = swingHighs[len(swingHighs)-3:] // Last 3 highs
 	}
-	
+
 	recentLows := swingLows
 	if len(swingLows) > 3 {
 		recentLows = swingLows[len(swingLows)-3:] // Last 3 lows
@@ -805,7 +805,7 @@ func (s *Service) isValidStructureLevel(swingPoint *core.SwingPoint, currentCand
 
 	// 2. Significance validation: Swing should be meaningful in price terms
 	minSignificanceDistance := 0.005 // At least 0.5% from current price for significance
-	priceDistance := math.Abs(swingPoint.Price - currentCandle.Close) / currentCandle.Close
+	priceDistance := math.Abs(swingPoint.Price-currentCandle.Close) / currentCandle.Close
 	if priceDistance < minSignificanceDistance {
 		return false
 	}
@@ -820,14 +820,14 @@ func (s *Service) isValidBreakCandle(candle core.Candle) bool {
 	// 1. Body size validation: Break should have substantial body, not just wick
 	bodySize := math.Abs(candle.Close - candle.Open)
 	totalRange := candle.High - candle.Low
-	
+
 	if totalRange <= 0 {
 		return false
 	}
-	
+
 	bodyRatio := bodySize / totalRange
 	minBodyRatio := 0.3 // At least 30% body (not just wick manipulation)
-	
+
 	if bodyRatio < minBodyRatio {
 		s.logger.Debug().
 			Float64("body_ratio", bodyRatio).
@@ -839,7 +839,7 @@ func (s *Service) isValidBreakCandle(candle core.Candle) bool {
 	// 2. Wick validation: Excessive wicks suggest manipulation
 	wickRatio := candle.WickRatio()
 	maxWickRatio := s.config.ManipulationWickThreshold // Use configured threshold
-	
+
 	if wickRatio > maxWickRatio {
 		s.logger.Debug().
 			Float64("wick_ratio", wickRatio).
@@ -855,7 +855,7 @@ func (s *Service) isValidBreakCandle(candle core.Candle) bool {
 	} else if candle.Close < candle.Open {
 		breakDirection = "bearish"
 	}
-	
+
 	// For structure breaks, we want the close to confirm the break direction
 	if breakDirection == "unknown" {
 		return false // Doji candles are ambiguous for structure breaks
@@ -870,7 +870,7 @@ func (s *Service) enterStructureTransition(symbol string, breakEvent *StructureB
 	defer s.structureMonitor.mutex.Unlock()
 
 	transition := &StructureTransition{
-		Symbol:               symbol,
+		Symbol:              symbol,
 		BreakEvent:          *breakEvent,
 		TransitionStartTime: time.Now(),
 		CandlesSinceBreak:   0,
@@ -891,7 +891,7 @@ func (s *Service) enterStructureTransition(symbol string, breakEvent *StructureB
 func (s *Service) isInTransition(symbol string) bool {
 	s.structureMonitor.mutex.RLock()
 	defer s.structureMonitor.mutex.RUnlock()
-	
+
 	transition, exists := s.structureMonitor.symbolTransitions[symbol]
 	return exists && !transition.Confirmed
 }
@@ -900,7 +900,7 @@ func (s *Service) isInTransition(symbol string) bool {
 func (s *Service) getTransitionContext(symbol string) *StructureTransition {
 	s.structureMonitor.mutex.RLock()
 	defer s.structureMonitor.mutex.RUnlock()
-	
+
 	return s.structureMonitor.symbolTransitions[symbol]
 }
 
@@ -908,7 +908,7 @@ func (s *Service) getTransitionContext(symbol string) *StructureTransition {
 func (s *Service) updateTransitionProgress(symbol string) {
 	s.structureMonitor.mutex.Lock()
 	defer s.structureMonitor.mutex.Unlock()
-	
+
 	if transition, exists := s.structureMonitor.symbolTransitions[symbol]; exists {
 		transition.CandlesSinceBreak++
 	}
@@ -918,20 +918,20 @@ func (s *Service) updateTransitionProgress(symbol string) {
 func (s *Service) exitTransitionMode(symbol string, confirmedDirection string) {
 	s.structureMonitor.mutex.Lock()
 	defer s.structureMonitor.mutex.Unlock()
-	
+
 	if transition, exists := s.structureMonitor.symbolTransitions[symbol]; exists {
 		transition.Confirmed = true
 		transition.ConfirmationPending = false
-		
+
 		// Update the stored direction
 		s.structureMonitor.symbolDirections[symbol] = confirmedDirection
-		
+
 		s.logger.Info().
 			Str("symbol", symbol).
 			Str("confirmed_direction", confirmedDirection).
 			Int("confirmation_candles", transition.CandlesSinceBreak).
 			Msg("✅ STRUCTURE CHANGE CONFIRMED")
-		
+
 		// Clean up after some time (keep for reference)
 		go func() {
 			time.Sleep(time.Hour) // Keep transition record for 1 hour
@@ -946,7 +946,7 @@ func (s *Service) exitTransitionMode(symbol string, confirmedDirection string) {
 func (s *Service) runCascadeDetectionWithStructureAwareness(candles core.CandleSlice, symbol string) CascadeResult {
 	// Step 1: Check for real-time structure breaks using historical data
 	structureBreak := s.detectStructureBreakRealTime(candles, symbol)
-	
+
 	if structureBreak != nil {
 		s.logger.Warn().
 			Str("symbol", symbol).
@@ -957,9 +957,9 @@ func (s *Service) runCascadeDetectionWithStructureAwareness(candles core.CandleS
 			Float64("break_price", structureBreak.BreakPrice).
 			Float64("significance_pct", structureBreak.Significance).
 			Msg("⚡ ENTERING STRUCTURE TRANSITION MODE")
-		
+
 		s.enterStructureTransition(symbol, structureBreak)
-		
+
 		return CascadeResult{
 			Direction:                "transitioning",
 			PreviousDirection:        structureBreak.PreviousDirection,
@@ -971,23 +971,23 @@ func (s *Service) runCascadeDetectionWithStructureAwareness(candles core.CandleS
 			Candles:                  candles,
 		}
 	}
-	
+
 	// Step 2: Check if we're in transition mode
 	if s.isInTransition(symbol) {
 		s.updateTransitionProgress(symbol)
 		return s.handleTransitionMode(candles, symbol)
 	}
-	
+
 	// Step 3: Run normal cascade detection
 	result := s.runCascadeDetection(candles, symbol)
-	
+
 	// Store successful direction (but no Redis dependency)
 	if result.Direction != "ranged" {
 		s.structureMonitor.mutex.Lock()
 		s.structureMonitor.symbolDirections[symbol] = result.Direction
 		s.structureMonitor.mutex.Unlock()
 	}
-	
+
 	return result
 }
 
@@ -997,18 +997,18 @@ func (s *Service) handleTransitionMode(candles core.CandleSlice, symbol string) 
 	if transition == nil {
 		return CascadeResult{Direction: "ranged", Candles: candles}
 	}
-	
+
 	// Require confirmation after specified candles
 	if transition.CandlesSinceBreak >= s.config.StructureChangeDetection.ConfirmationCandles {
 		// Run cascade with stricter requirements for confirmation
 		result := s.runCascadeDetection(candles, symbol)
-		
+
 		if s.config.StructureChangeDetection.TransitionMode.RequireDoubleConfirmation && result.CascadeLevel < 2 {
 			// Require at least 2 cascade levels during transition
 			result.Direction = "transitioning"
 			result.TransitionMode = true
 		}
-		
+
 		if result.Direction == transition.BreakEvent.PotentialNewDirection {
 			// Confirmation achieved!
 			s.exitTransitionMode(symbol, result.Direction)
@@ -1016,14 +1016,14 @@ func (s *Service) handleTransitionMode(candles core.CandleSlice, symbol string) 
 			return result
 		}
 	}
-	
+
 	// Still in transition
 	return CascadeResult{
-		Direction:       "transitioning",
-		TransitionMode:  true,
-		Confidence:      0.4,
-		CascadeLevel:    0,
-		Candles:         candles,
+		Direction:      "transitioning",
+		TransitionMode: true,
+		Confidence:     0.4,
+		CascadeLevel:   0,
+		Candles:        candles,
 	}
 }
 

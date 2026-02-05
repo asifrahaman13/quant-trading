@@ -14,28 +14,28 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gorilla/mux"
-	"github.com/rs/cors"
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/exchange"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/gorilla/mux"
+	"github.com/rs/cors"
 )
 
 type ChartServer struct {
-	api    *exchange.CoinDCXAPI
-	redis  *repository.RedisRepository
-	mongo  *repository.MongoDBStorage
-	logger *logger.Logger
-	executionCmd *exec.Cmd  // For managing Service C
+	api          *exchange.CoinDCXAPI
+	redis        *repository.RedisRepository
+	mongo        *repository.MongoDBStorage
+	logger       *logger.Logger
+	executionCmd *exec.Cmd // For managing Service C
 }
 
 type CandleResponse struct {
-	Symbol  string        `json:"symbol"`
-	Candles []CandleData  `json:"candles"`
-	Zones   []ZoneData    `json:"zones,omitempty"`
-	Locked  bool          `json:"locked,omitempty"`
-	ManualOverride bool   `json:"manual_override,omitempty"`
+	Symbol         string       `json:"symbol"`
+	Candles        []CandleData `json:"candles"`
+	Zones          []ZoneData   `json:"zones,omitempty"`
+	Locked         bool         `json:"locked,omitempty"`
+	ManualOverride bool         `json:"manual_override,omitempty"`
 }
 
 type CandleData struct {
@@ -48,11 +48,11 @@ type CandleData struct {
 }
 
 type ZoneData struct {
-	ID         string  `json:"id"`
-	Type       string  `json:"type"`        // "support" or "resistance"
-	High       float64 `json:"high"`
-	Low        float64 `json:"low"`
-	Strength   int     `json:"strength"`
+	ID          string  `json:"id"`
+	Type        string  `json:"type"` // "support" or "resistance"
+	High        float64 `json:"high"`
+	Low         float64 `json:"low"`
+	Strength    int     `json:"strength"`
 	SizePercent float64 `json:"size_percent"`
 }
 
@@ -99,7 +99,7 @@ func NewChartServer(cfg *config.Config, creds *config.APICredentials, log *logge
 	mongo := repository.NewMongoDBStorage(mongoCfg, log)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	
+
 	if err := mongo.Connect(ctx); err != nil {
 		log.Error().Err(err).Msg("Failed to connect to MongoDB")
 		mongo = nil
@@ -177,10 +177,10 @@ func (cs *ChartServer) getCandlesHandler(w http.ResponseWriter, r *http.Request)
 	}
 
 	response := CandleResponse{
-		Symbol:  symbol,
-		Candles: candleData,
-		Zones:   zones,
-		Locked:  locked,
+		Symbol:         symbol,
+		Candles:        candleData,
+		Zones:          zones,
+		Locked:         locked,
 		ManualOverride: manualOverride,
 	}
 
@@ -199,7 +199,7 @@ func (cs *ChartServer) fetchLiquidationZonesWithState(symbol string) ([]ZoneData
 	}
 
 	ctx := context.Background()
-	
+
 	// ONLY use Service B liquidation data (single source of truth)
 	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol)
 	data, err := cs.redis.GetRedisClient().Get(ctx, liquidationKey).Result()
@@ -210,12 +210,12 @@ func (cs *ChartServer) fetchLiquidationZonesWithState(symbol string) ([]ZoneData
 
 	// Parse Service B liquidation data
 	var liquidationData struct {
-		Symbol         string      `json:"symbol"`
+		Symbol           string      `json:"symbol"`
 		LiquidationZones interface{} `json:"liquidation_zones"`
-		Locked         bool        `json:"locked"`
-		ManualOverride bool        `json:"manual_override"`
+		Locked           bool        `json:"locked"`
+		ManualOverride   bool        `json:"manual_override"`
 	}
-	
+
 	if err := json.Unmarshal([]byte(data), &liquidationData); err != nil {
 		cs.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to parse liquidation data")
 		return nil, false, false
@@ -238,7 +238,7 @@ func (cs *ChartServer) fetchLiquidationZonesWithState(symbol string) ([]ZoneData
 
 			// Extract zone data
 			zone := ZoneData{
-				ID:         fmt.Sprintf("zone_%d", i),
+				ID:          fmt.Sprintf("zone_%d", i),
 				SizePercent: 0.1, // Default size
 			}
 
@@ -289,10 +289,10 @@ func (cs *ChartServer) updateLiquidationZones(w http.ResponseWriter, r *http.Req
 	defer r.Body.Close()
 
 	var requestData struct {
-		Zones         []ZoneData `json:"zones"`
-		Locked        bool       `json:"locked"`
-		ManualOverride bool      `json:"manual_override"`
-		Timestamp     string     `json:"timestamp"`
+		Zones          []ZoneData `json:"zones"`
+		Locked         bool       `json:"locked"`
+		ManualOverride bool       `json:"manual_override"`
+		Timestamp      string     `json:"timestamp"`
 	}
 
 	// Try to parse new format first
@@ -324,7 +324,7 @@ func (cs *ChartServer) updateLiquidationZones(w http.ResponseWriter, r *http.Req
 
 	// DIRECTLY UPDATE Service B liquidation data (single source of truth)
 	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol)
-	
+
 	// Get existing Service B data to preserve metadata
 	var serviceBData map[string]interface{}
 	existingData, err := cs.redis.GetRedisClient().Get(ctx, liquidationKey).Result()
@@ -343,18 +343,24 @@ func (cs *ChartServer) updateLiquidationZones(w http.ResponseWriter, r *http.Req
 	serviceBZones := make([]map[string]interface{}, len(zones))
 	for i, zone := range zones {
 		serviceBZones[i] = map[string]interface{}{
-			"high":         zone.High,
-			"low":          zone.Low,
-			"raw_high":     zone.High,
-			"raw_low":      zone.Low,
-			"type":         zone.Type,
-			"size_percent": zone.SizePercent,
-			"strength":     zone.Strength,
-			"confidence":   1.0, // Manual zones have high confidence
+			"high":             zone.High,
+			"low":              zone.Low,
+			"raw_high":         zone.High,
+			"raw_low":          zone.Low,
+			"type":             zone.Type,
+			"size_percent":     zone.SizePercent,
+			"strength":         zone.Strength,
+			"confidence":       1.0, // Manual zones have high confidence
 			"candles_analyzed": 70,
-			"direction":    func() string { if zone.Type == "support" { return "bullish" } else { return "bearish" } }(),
+			"direction": func() string {
+				if zone.Type == "support" {
+					return "bullish"
+				} else {
+					return "bearish"
+				}
+			}(),
 		}
-		
+
 		// Preserve origin_candle if it exists
 		if originalZones, ok := serviceBData["liquidation_zones"].([]interface{}); ok && i < len(originalZones) {
 			if originalZone, ok := originalZones[i].(map[string]interface{}); ok {
@@ -373,9 +379,9 @@ func (cs *ChartServer) updateLiquidationZones(w http.ResponseWriter, r *http.Req
 	serviceBData["liquidation_zones"] = serviceBZones
 	serviceBData["timestamp"] = time.Now().Format(time.RFC3339)
 	serviceBData["manual_override"] = requestData.ManualOverride
-	serviceBData["locked"] = requestData.Locked  // Save lock state
+	serviceBData["locked"] = requestData.Locked // Save lock state
 	serviceBData["service_version"] = "Manual_Edit"
-	
+
 	// Preserve existing metadata if available
 	if _, exists := serviceBData["direction"]; !exists {
 		serviceBData["direction"] = "bearish" // Default
@@ -430,7 +436,7 @@ type ExecutionControlRequest struct {
 
 func (cs *ChartServer) runDirectionAnalysis(w http.ResponseWriter, r *http.Request) {
 	cs.logger.Info().Msg("🎯 Starting direction analysis...")
-	
+
 	// Get project root from environment
 	projectRoot := os.Getenv("PROJECT_ROOT")
 	if projectRoot == "" {
@@ -440,22 +446,22 @@ func (cs *ChartServer) runDirectionAnalysis(w http.ResponseWriter, r *http.Reque
 			projectRoot = "/home/asifr/code/scalping/go-scalping"
 		}
 	}
-	
+
 	cmd := exec.Command("go", "run", "./cmd/service_a", "-once")
 	cmd.Dir = projectRoot
-	
+
 	// Stream output to console while also capturing it
 	var output strings.Builder
 	var errorOutput strings.Builder
-	
+
 	// Create pipes for real-time output
 	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
 	cmd.Stderr = io.MultiWriter(os.Stderr, &errorOutput)
-	
+
 	err := cmd.Run()
-	
+
 	response := ServiceResponse{}
-	
+
 	if err != nil {
 		cs.logger.Error().Err(err).Msg("❌ Direction analysis failed")
 		response.Success = false
@@ -467,14 +473,14 @@ func (cs *ChartServer) runDirectionAnalysis(w http.ResponseWriter, r *http.Reque
 		response.Message = "Direction analysis completed successfully"
 		response.Output = output.String()
 	}
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
 }
 
 func (cs *ChartServer) runLiquidationAnalysis(w http.ResponseWriter, r *http.Request) {
 	cs.logger.Info().Msg("💧 Starting liquidation analysis...")
-	
+
 	// Get project root from environment
 	projectRoot := os.Getenv("PROJECT_ROOT")
 	if projectRoot == "" {
@@ -484,22 +490,22 @@ func (cs *ChartServer) runLiquidationAnalysis(w http.ResponseWriter, r *http.Req
 			projectRoot = "/home/asifr/code/scalping/go-scalping"
 		}
 	}
-	
+
 	cmd := exec.Command("go", "run", "./cmd/service_b", "-once")
 	cmd.Dir = projectRoot
-	
+
 	// Stream output to console while also capturing it
 	var output strings.Builder
 	var errorOutput strings.Builder
-	
+
 	// Create pipes for real-time output
 	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
 	cmd.Stderr = io.MultiWriter(os.Stderr, &errorOutput)
-	
+
 	err := cmd.Run()
-	
+
 	response := ServiceResponse{}
-	
+
 	if err != nil {
 		cs.logger.Error().Err(err).Msg("❌ Liquidation analysis failed")
 		response.Success = false
@@ -511,18 +517,18 @@ func (cs *ChartServer) runLiquidationAnalysis(w http.ResponseWriter, r *http.Req
 		response.Message = "Liquidation analysis completed successfully"
 		response.Output = output.String()
 	}
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
 }
 
 func (cs *ChartServer) handleExecutionControl(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	
+
 	if r.Method == "GET" {
 		// Get status
 		status := ExecutionStatusResponse{}
-		
+
 		if cs.executionCmd != nil && cs.executionCmd.Process != nil {
 			// Check if process is still running
 			if err := cs.executionCmd.Process.Signal(syscall.Signal(0)); err == nil {
@@ -538,20 +544,20 @@ func (cs *ChartServer) handleExecutionControl(w http.ResponseWriter, r *http.Req
 			status.Status = "stopped"
 			status.Running = false
 		}
-		
+
 		json.NewEncoder(w).Encode(status)
 		return
 	}
-	
+
 	if r.Method == "POST" {
 		var req ExecutionControlRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid request body", http.StatusBadRequest)
 			return
 		}
-		
+
 		response := ServiceResponse{}
-		
+
 		// Get project root from environment
 		projectRoot := os.Getenv("PROJECT_ROOT")
 		if projectRoot == "" {
@@ -561,7 +567,7 @@ func (cs *ChartServer) handleExecutionControl(w http.ResponseWriter, r *http.Req
 				projectRoot = "/home/asifr/code/scalping/go-scalping"
 			}
 		}
-		
+
 		switch req.Action {
 		case "start":
 			if cs.executionCmd != nil && cs.executionCmd.Process != nil {
@@ -569,14 +575,14 @@ func (cs *ChartServer) handleExecutionControl(w http.ResponseWriter, r *http.Req
 				response.Message = "Execution service is already running"
 			} else {
 				cs.logger.Info().Msg("🚀 Starting execution service...")
-				
+
 				cs.executionCmd = exec.Command("go", "run", "./cmd/service_c")
 				cs.executionCmd.Dir = projectRoot
-				
+
 				// Stream output to console for real-time visibility
 				cs.executionCmd.Stdout = os.Stdout
 				cs.executionCmd.Stderr = os.Stderr
-				
+
 				if err := cs.executionCmd.Start(); err != nil {
 					cs.logger.Error().Err(err).Msg("❌ Failed to start execution service")
 					response.Success = false
@@ -588,14 +594,14 @@ func (cs *ChartServer) handleExecutionControl(w http.ResponseWriter, r *http.Req
 					response.Message = "Execution service started successfully"
 				}
 			}
-			
+
 		case "stop":
 			if cs.executionCmd == nil || cs.executionCmd.Process == nil {
 				response.Success = false
 				response.Message = "Execution service is not running"
 			} else {
 				cs.logger.Info().Msg("⏹️ Stopping execution service...")
-				
+
 				// Graceful shutdown
 				if err := cs.executionCmd.Process.Signal(syscall.SIGTERM); err != nil {
 					cs.logger.Error().Err(err).Msg("❌ Failed to send SIGTERM")
@@ -604,25 +610,25 @@ func (cs *ChartServer) handleExecutionControl(w http.ResponseWriter, r *http.Req
 				} else {
 					// Wait for graceful shutdown
 					time.Sleep(2 * time.Second)
-					
+
 					// Force kill if still running
 					if err := cs.executionCmd.Process.Signal(syscall.Signal(0)); err == nil {
 						cs.logger.Info().Msg("⚡ Force killing execution service...")
 						cs.executionCmd.Process.Kill()
 					}
-					
+
 					cs.logger.Info().Msg("✅ Execution service stopped")
 					response.Success = true
 					response.Message = "Execution service stopped successfully"
 					cs.executionCmd = nil
 				}
 			}
-			
+
 		default:
 			response.Success = false
 			response.Message = "Invalid action. Use 'start' or 'stop'"
 		}
-		
+
 		json.NewEncoder(w).Encode(response)
 		return
 	}
@@ -760,7 +766,7 @@ func main() {
 
 	// Setup routes
 	r := mux.NewRouter()
-	
+
 	// CORS middleware
 	c := cors.New(cors.Options{
 		AllowedOrigins:   []string{"http://localhost:3000", "http://localhost:3001"},
@@ -773,12 +779,12 @@ func main() {
 	api := r.PathPrefix("/api").Subrouter()
 	api.HandleFunc("/candles/{symbol}", server.getCandlesHandler).Methods("GET")
 	api.HandleFunc("/zones/{symbol}", server.updateLiquidationZones).Methods("PUT")
-	
+
 	// Service control endpoints (consolidated)
 	api.HandleFunc("/services/direction/run", server.runDirectionAnalysis).Methods("POST")
 	api.HandleFunc("/services/liquidation/run", server.runLiquidationAnalysis).Methods("POST")
 	api.HandleFunc("/services/execution/control", server.handleExecutionControl).Methods("GET", "POST")
-	
+
 	// Signals endpoint
 	api.HandleFunc("/signals", server.getSignalsHandler).Methods("GET")
 	api.HandleFunc("/signals/{id}", server.deleteSignalHandler).Methods("DELETE")
@@ -791,7 +797,7 @@ func main() {
 		port = "8081" // Default port
 	}
 	port = ":" + port
-	
+
 	chartLogger.Info().Str("port", port).Msg("Starting Chart Server")
 	log.Fatal(http.ListenAndServe(port, handler))
 }

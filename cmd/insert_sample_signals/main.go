@@ -67,7 +67,7 @@ func main() {
 			Timestamp:       time.Now().Add(-2 * time.Hour),
 		},
 		{
-			Symbol:          "ETHUSDT", 
+			Symbol:          "ETHUSDT",
 			Direction:       "short",
 			Pattern:         "swing_point",
 			EntryPrice:      3420.25,

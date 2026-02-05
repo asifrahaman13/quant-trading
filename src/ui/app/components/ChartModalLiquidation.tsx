@@ -16,6 +16,7 @@ import {
   Time,
   BaselineSeries
 } from 'lightweight-charts';
+import { formatPriceWithPrecision } from '../utils/precision';
 
 interface CandleData {
   timestamp: number;
@@ -362,7 +363,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
           lineWidth: isSelected ? 2 : 1,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
-          title: `${zone.type.toUpperCase()}: ${zone.low.toFixed(4)}-${zone.high.toFixed(4)}${isSelected ? ' (SELECTED)' : ''}`,
+          title: `${zone.type.toUpperCase()}: ${formatPriceWithPrecision(zone.low, symbol)}-${formatPriceWithPrecision(zone.high, symbol)}${isSelected ? ' (SELECTED)' : ''}`,
         });
 
         const bottomLine = candlestickSeriesRef.current.createPriceLine({
@@ -387,7 +388,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
           lineWidth: isSelected ? 3 : 2,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
-          title: `${zone.type.toUpperCase()}: ${zone.low.toFixed(4)}-${zone.high.toFixed(4)}${isSelected ? ' (SELECTED)' : ''}`,
+          title: `${zone.type.toUpperCase()}: ${formatPriceWithPrecision(zone.low, symbol)}-${formatPriceWithPrecision(zone.high, symbol)}${isSelected ? ' (SELECTED)' : ''}`,
         });
 
         const bottomLine = candlestickSeriesRef.current.createPriceLine({
@@ -881,7 +882,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               </button>
               
               <div className="text-xs text-slate-400">
-                Range: {(selectedZone.high - selectedZone.low).toFixed(4)} • 
+                Range: {formatPriceWithPrecision(selectedZone.high - selectedZone.low, symbol)} • 
                 Size: {((selectedZone.high - selectedZone.low) / ((selectedZone.high + selectedZone.low) / 2) * 100).toFixed(2)}%
               </div>
             </div>
@@ -911,7 +912,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                         {zone.type.toUpperCase()}
                       </span>
                       <div className="text-xs text-slate-300">
-                        {zone.low.toFixed(4)} - {zone.high.toFixed(4)}
+                        {formatPriceWithPrecision(zone.low, symbol)} - {formatPriceWithPrecision(zone.high, symbol)}
                       </div>
                     </div>
                     <button

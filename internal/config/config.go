@@ -25,49 +25,49 @@ type Config struct {
 
 // RedisConfig holds Redis connection and SMC analysis parameters.
 type RedisConfig struct {
-	Host                        string  `yaml:"host"`
-	Port                        int     `yaml:"port"`
-	DB                          int     `yaml:"db"`
-	Password                    *string `yaml:"password"`
-	KeyPrefix                   string  `yaml:"key_prefix"`
-	DirectionTTL                int     `yaml:"direction_ttl"`
-	LiquidationTTL              int     `yaml:"liquidation_ttl"`
-	AnalysisIntervalSeconds     int     `yaml:"analysis_interval_seconds"`
-	ExecutionIntervalSeconds    int     `yaml:"execution_interval_seconds"`
-	AnalysisTimeframe           string  `yaml:"analysis_timeframe"`
-	MaxWorkers                  int     `yaml:"max_workers"`
-	
+	Host                     string  `yaml:"host"`
+	Port                     int     `yaml:"port"`
+	DB                       int     `yaml:"db"`
+	Password                 *string `yaml:"password"`
+	KeyPrefix                string  `yaml:"key_prefix"`
+	DirectionTTL             int     `yaml:"direction_ttl"`
+	LiquidationTTL           int     `yaml:"liquidation_ttl"`
+	AnalysisIntervalSeconds  int     `yaml:"analysis_interval_seconds"`
+	ExecutionIntervalSeconds int     `yaml:"execution_interval_seconds"`
+	AnalysisTimeframe        string  `yaml:"analysis_timeframe"`
+	MaxWorkers               int     `yaml:"max_workers"`
+
 	// Structure change detection configuration
 	StructureChangeDetection    StructureChangeConfig `yaml:"structure_change_detection"`
-	ZoneManagement             ZoneManagementConfig  `yaml:"zone_management"`
-	DirectionDetectionCascade   [][]int `yaml:"direction_detection_cascade"`
-	MinSwingsRequired           int     `yaml:"min_swings_required"`
-	SubsequenceThresholdPct     float64 `yaml:"subsequence_threshold_pct"`
-	TiebreakerDeltaThresholdPct float64 `yaml:"tiebreaker_delta_threshold_pct"`
-	ManipulationFilterEnabled   bool    `yaml:"manipulation_filter_enabled"`
-	ManipulationWickThreshold   float64 `yaml:"manipulation_wick_threshold"`
-	ManipulationATRMultiplier   float64 `yaml:"manipulation_atr_multiplier"`
-	LiquidityMode               string  `yaml:"liquidity_mode"`
-	RangedMaxResistanceZones    int     `yaml:"ranged_max_resistance_zones"`
-	RangedMaxSupportZones       int     `yaml:"ranged_max_support_zones"`
+	ZoneManagement              ZoneManagementConfig  `yaml:"zone_management"`
+	DirectionDetectionCascade   [][]int               `yaml:"direction_detection_cascade"`
+	MinSwingsRequired           int                   `yaml:"min_swings_required"`
+	SubsequenceThresholdPct     float64               `yaml:"subsequence_threshold_pct"`
+	TiebreakerDeltaThresholdPct float64               `yaml:"tiebreaker_delta_threshold_pct"`
+	ManipulationFilterEnabled   bool                  `yaml:"manipulation_filter_enabled"`
+	ManipulationWickThreshold   float64               `yaml:"manipulation_wick_threshold"`
+	ManipulationATRMultiplier   float64               `yaml:"manipulation_atr_multiplier"`
+	LiquidityMode               string                `yaml:"liquidity_mode"`
+	RangedMaxResistanceZones    int                   `yaml:"ranged_max_resistance_zones"`
+	RangedMaxSupportZones       int                   `yaml:"ranged_max_support_zones"`
 }
 
 // StructureChangeConfig holds structure change detection settings
 type StructureChangeConfig struct {
-	Enabled                   bool                `yaml:"enabled"`
-	SignificantSwingLookback  int                 `yaml:"significant_swing_lookback"`
-	BreakSignificancePct      float64             `yaml:"break_significance_pct"`
-	ConfirmationCandles       int                 `yaml:"confirmation_candles"`
+	Enabled                  bool                 `yaml:"enabled"`
+	SignificantSwingLookback int                  `yaml:"significant_swing_lookback"`
+	BreakSignificancePct     float64              `yaml:"break_significance_pct"`
+	ConfirmationCandles      int                  `yaml:"confirmation_candles"`
 	TransitionMode           TransitionModeConfig `yaml:"transition_mode"`
-	StructureMemoryCandles   int                 `yaml:"structure_memory_candles"`
+	StructureMemoryCandles   int                  `yaml:"structure_memory_candles"`
 }
 
 // TransitionModeConfig holds transition mode settings
 type TransitionModeConfig struct {
-	Enabled                  bool `yaml:"enabled"`
-	MaxTransitionCandles     int  `yaml:"max_transition_candles"`
-	ConfidenceReduction      float64 `yaml:"confidence_reduction"`
-	RequireDoubleConfirmation bool `yaml:"require_double_confirmation"`
+	Enabled                   bool    `yaml:"enabled"`
+	MaxTransitionCandles      int     `yaml:"max_transition_candles"`
+	ConfidenceReduction       float64 `yaml:"confidence_reduction"`
+	RequireDoubleConfirmation bool    `yaml:"require_double_confirmation"`
 }
 
 // ZoneManagementConfig holds zone invalidation and regeneration settings
@@ -404,7 +404,7 @@ func (c *Config) setDefaults() {
 	if c.Redis.MaxWorkers == 0 {
 		c.Redis.MaxWorkers = 300
 	}
-	
+
 	// Structure change detection defaults
 	if c.Redis.StructureChangeDetection.SignificantSwingLookback == 0 {
 		c.Redis.StructureChangeDetection = StructureChangeConfig{
@@ -421,7 +421,7 @@ func (c *Config) setDefaults() {
 			},
 		}
 	}
-	
+
 	// Zone management defaults
 	if !c.Redis.ZoneManagement.StructureChangeHandling.Enabled {
 		c.Redis.ZoneManagement = ZoneManagementConfig{
