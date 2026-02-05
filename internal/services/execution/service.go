@@ -1317,7 +1317,31 @@ func (s *Service) executeTrade(
 		s.config.Leverage,
 	)
 
+	// Create signal record regardless of order success/failure
+	signal := repository.Signal{
+		Symbol:          symbol,
+		Direction:       direction,
+		Pattern:         string(pattern.PatternType),
+		EntryPrice:      entryPrice,
+		StopLoss:        slPrice,
+		TakeProfit:      tpPrice,
+		ZoneType:        zone.Type,
+		ZoneLow:         zone.Low,
+		ZoneHigh:        zone.High,
+		MarketStructure: marketStructure,
+		Timestamp:       pattern.PatternCandle.Timestamp,
+	}
+
 	if err != nil {
+		// Signal generated but order failed
+		signal.OrderStatus = "failed"
+		signal.OrderError = err.Error()
+		
+		// Save the failed signal
+		if signalErr := s.mongo.SaveSignal(ctx, signal); signalErr != nil {
+			log.Error().Err(signalErr).Msg("Failed to save signal (order failed)")
+		}
+
 		log.Error().
 			Err(err).
 			Int("zone", zoneIdx).
@@ -1334,6 +1358,15 @@ func (s *Service) executeTrade(
 			Int("leverage", s.config.Leverage).
 			Msg("❌ Order placement failed")
 		return false
+	}
+
+	// Signal generated and order placed successfully
+	signal.OrderStatus = "placed"
+	signal.OrderID = orderResult.OrderID
+
+	// Save the successful signal
+	if signalErr := s.mongo.SaveSignal(ctx, signal); signalErr != nil {
+		log.Error().Err(signalErr).Msg("Failed to save signal (order placed)")
 	}
 
 	log.Info().

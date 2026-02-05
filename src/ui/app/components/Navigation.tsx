@@ -30,6 +30,12 @@ export default function Navigation() {
       href: '/trades',
       icon: '📋',
       description: 'Trade History'
+    },
+    {
+      name: 'Signals',
+      href: '/signals',
+      icon: '📡',
+      description: 'Generated Signals'
     }
   ];
 

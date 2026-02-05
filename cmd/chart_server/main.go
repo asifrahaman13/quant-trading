@@ -25,6 +25,7 @@ import (
 type ChartServer struct {
 	api    *exchange.CoinDCXAPI
 	redis  *repository.RedisRepository
+	mongo  *repository.MongoDBStorage
 	logger *logger.Logger
 	executionCmd *exec.Cmd  // For managing Service C
 }
@@ -81,9 +82,33 @@ func NewChartServer(cfg *config.Config, creds *config.APICredentials, log *logge
 		redis = nil
 	}
 
+	// Setup MongoDB
+	mongoCfg := repository.MongoDBConfig{
+		Enabled:  cfg.MongoDB.Enabled,
+		Host:     cfg.MongoDB.Host,
+		Port:     cfg.MongoDB.Port,
+		Database: cfg.MongoDB.Database,
+	}
+	if cfg.MongoDB.Username != nil {
+		mongoCfg.Username = cfg.MongoDB.Username
+	}
+	if cfg.MongoDB.Password != nil {
+		mongoCfg.Password = cfg.MongoDB.Password
+	}
+
+	mongo := repository.NewMongoDBStorage(mongoCfg, log)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	
+	if err := mongo.Connect(ctx); err != nil {
+		log.Error().Err(err).Msg("Failed to connect to MongoDB")
+		mongo = nil
+	}
+
 	return &ChartServer{
 		api:    api,
 		redis:  redis,
+		mongo:  mongo,
 		logger: log,
 	}
 }
@@ -603,6 +628,107 @@ func (cs *ChartServer) handleExecutionControl(w http.ResponseWriter, r *http.Req
 	}
 }
 
+func (cs *ChartServer) getSignalsHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	// Parse query parameters
+	limitStr := r.URL.Query().Get("limit")
+	limit := 50
+	if limitStr != "" {
+		if parsedLimit, err := strconv.Atoi(limitStr); err == nil && parsedLimit > 0 {
+			limit = parsedLimit
+		}
+	}
+
+	offsetStr := r.URL.Query().Get("offset")
+	offset := 0
+	if offsetStr != "" {
+		if parsedOffset, err := strconv.Atoi(offsetStr); err == nil && parsedOffset >= 0 {
+			offset = parsedOffset
+		}
+	}
+
+	// Build filters
+	filters := make(map[string]interface{})
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		filters["symbol"] = symbol
+	}
+	if pattern := r.URL.Query().Get("pattern"); pattern != "" {
+		filters["pattern"] = pattern
+	}
+	if direction := r.URL.Query().Get("direction"); direction != "" {
+		filters["direction"] = direction
+	}
+	if status := r.URL.Query().Get("status"); status != "" {
+		filters["order_status"] = status
+	}
+
+	// Fetch signals from MongoDB
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	signals, total, err := cs.mongo.GetSignals(ctx, limit, offset, filters)
+	if err != nil {
+		cs.logger.Error().Err(err).Msg("Failed to fetch signals")
+		http.Error(w, "Failed to fetch signals", http.StatusInternalServerError)
+		return
+	}
+
+	response := map[string]interface{}{
+		"success": true,
+		"signals": signals,
+		"total":   total,
+		"limit":   limit,
+		"offset":  offset,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+func (cs *ChartServer) deleteSignalHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	vars := mux.Vars(r)
+	signalID := vars["id"]
+
+	if signalID == "" {
+		http.Error(w, "Signal ID is required", http.StatusBadRequest)
+		return
+	}
+
+	// Delete signal from MongoDB
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	err := cs.mongo.DeleteSignal(ctx, signalID)
+	if err != nil {
+		cs.logger.Error().Err(err).Str("signal_id", signalID).Msg("Failed to delete signal")
+		if err.Error() == "signal not found" {
+			http.Error(w, "Signal not found", http.StatusNotFound)
+		} else {
+			http.Error(w, "Failed to delete signal", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	cs.logger.Info().Str("signal_id", signalID).Msg("✅ Signal deleted")
+
+	response := map[string]interface{}{
+		"success": true,
+		"message": "Signal deleted successfully",
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
 func main() {
 	// Load configuration
 	configPath := "./configs/shared.yaml"
@@ -652,6 +778,10 @@ func main() {
 	api.HandleFunc("/services/direction/run", server.runDirectionAnalysis).Methods("POST")
 	api.HandleFunc("/services/liquidation/run", server.runLiquidationAnalysis).Methods("POST")
 	api.HandleFunc("/services/execution/control", server.handleExecutionControl).Methods("GET", "POST")
+	
+	// Signals endpoint
+	api.HandleFunc("/signals", server.getSignalsHandler).Methods("GET")
+	api.HandleFunc("/signals/{id}", server.deleteSignalHandler).Methods("DELETE")
 
 	// Apply CORS
 	handler := c.Handler(r)
