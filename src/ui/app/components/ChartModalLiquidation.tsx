@@ -1,11 +1,21 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { X, Plus, Trash2, RotateCcw, ArrowUpDown, TrendingUp } from 'lucide-react';
-import dynamic from 'next/dynamic';
-
-// Dynamic import to avoid SSR issues
-const Chart = dynamic(() => import('react-apexcharts'), { ssr: false });
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { X, Plus, Trash2, Move3D, RotateCcw, Save, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
+import { 
+  createChart, 
+  ColorType, 
+  LineStyle, 
+  CrosshairMode, 
+  IChartApi, 
+  ISeriesApi, 
+  CandlestickData, 
+  UTCTimestamp,
+  MouseEventParams,
+  CandlestickSeries,
+  Time,
+  BaselineSeries
+} from 'lightweight-charts';
 
 interface CandleData {
   timestamp: number;
@@ -27,241 +37,345 @@ interface ZoneData {
 
 interface ChartModalLiquidationProps {
   symbol: string;
+  timeframe?: string;
+  isOpen?: boolean;
   onClose: () => void;
   onZonesUpdate?: (zones: ZoneData[]) => void;
 }
 
-export default function ChartModalLiquidation({ symbol, onClose, onZonesUpdate }: ChartModalLiquidationProps) {
+const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
+  symbol,
+  timeframe = '4h',
+  isOpen = true,
+  onClose,
+  onZonesUpdate
+}) => {
+  // State management
   const [candles, setCandles] = useState<CandleData[]>([]);
   const [zones, setZones] = useState<ZoneData[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedZone, setSelectedZone] = useState<ZoneData | null>(null);
+  const [dragMode, setDragMode] = useState<'move' | 'resize-top' | 'resize-bottom' | null>(null);
   const [candleCount, setCandleCount] = useState(70);
-  const [timeframe, setTimeframe] = useState('4h');
-  const [selectedZone, setSelectedZone] = useState<string | null>(null);
+  const [isLocked, setIsLocked] = useState(false);
 
-  // Fetch data from chart server
+  // Chart refs
+  const chartContainerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const candlestickSeriesRef = useRef<any>(null);
+  const zoneShapesRef = useRef<Map<string, any>>(new Map());
+
+  // Fetch candle data and zones together
+  const fetchData = useCallback(async () => {
+    if (!symbol || !isOpen) return;
+    
+    setIsLoading(true);
+    setError(null);
+    
+    try {
+      const response = await fetch(
+        `http://localhost:8081/api/candles/${symbol}?timeframe=${timeframe}&limit=${candleCount}`
+      );
+      
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      
+      const data: {
+        symbol: string;
+        candles: CandleData[];
+        zones?: ZoneData[];
+      } = await response.json();
+      
+      if (!Array.isArray(data.candles)) {
+        throw new Error('Invalid response format');
+      }
+      
+      setCandles(data.candles);
+      setZones(data.zones || []);
+    } catch (err) {
+      console.error('Error fetching data:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch data');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [symbol, timeframe, candleCount, isOpen]);
+
+  // Save zones to backend
+  const saveZones = useCallback(async (zonesToSave: ZoneData[]) => {
+    if (!symbol) return;
+    
+    try {
+      const response = await fetch(`http://localhost:8081/api/zones/${symbol}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(zonesToSave),
+      });
+      
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+    } catch (err) {
+      console.error('Error saving zones:', err);
+      setError(err instanceof Error ? err.message : 'Failed to save zones');
+    }
+  }, [symbol]);
+
+  // Convert candle data for Lightweight Charts
+  const chartData = useMemo((): CandlestickData[] => {
+    return candles.map(candle => ({
+      time: (candle.timestamp / 1000) as UTCTimestamp,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close
+    }));
+  }, [candles]);
+
+  // Initialize chart
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        
-        console.log('Fetching data for symbol:', symbol, 'candleCount:', candleCount, 'timeframe:', timeframe);
-        
-        const response = await fetch(`http://localhost:8081/api/candles/${symbol}?limit=${candleCount}&timeframe=${timeframe}`);
-        console.log('API Response status:', response.status);
-        
-        if (!response.ok) {
-          throw new Error('Failed to fetch candles');
+    if (!chartContainerRef.current || !isOpen) return;
+
+    const chart = createChart(chartContainerRef.current, {
+      layout: {
+        background: { type: ColorType.Solid, color: '#0f172a' },
+        textColor: '#d1d5db',
+      },
+      grid: {
+        vertLines: { color: '#374151' },
+        horzLines: { color: '#374151' },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: {
+          color: '#9ca3af',
+          width: 1,
+          style: LineStyle.Solid,
+        },
+        horzLine: {
+          color: '#9ca3af',
+          width: 1,
+          style: LineStyle.Solid,
+        },
+      },
+      rightPriceScale: {
+        borderColor: '#374151',
+        textColor: '#9ca3af',
+      },
+      timeScale: {
+        borderColor: '#374151',
+      },
+      width: chartContainerRef.current.clientWidth,
+      height: 500,
+    });
+
+    const candlestickSeries = chart.addSeries(CandlestickSeries, {
+      upColor: '#22c55e',
+      downColor: '#ef4444',
+      borderDownColor: '#ef4444',
+      borderUpColor: '#22c55e',
+      wickDownColor: '#ef4444',
+      wickUpColor: '#22c55e',
+    });
+
+    chartRef.current = chart;
+    candlestickSeriesRef.current = candlestickSeries;
+
+    // Handle chart click for zone selection and creation
+    chart.subscribeClick((param: MouseEventParams) => {
+      if (!param.time || !param.point) return;
+
+      const price = candlestickSeries.coordinateToPrice(param.point.y);
+      if (!price) return;
+
+      console.log('Chart clicked at price:', price);
+      
+      // Check if click is near an existing zone
+      const clickedZone = zones.find(zone => {
+        const zoneHeight = zone.high - zone.low;
+        const tolerance = zoneHeight * 0.1; // 10% tolerance
+        return price >= (zone.low - tolerance) && price <= (zone.high + tolerance);
+      });
+
+      if (clickedZone) {
+        // Select existing zone
+        setSelectedZone(clickedZone);
+        console.log('Selected zone:', clickedZone);
+      } else {
+        // Create new zone at clicked price
+        if (candles.length > 0) {
+          const priceRange = Math.max(...candles.map(c => c.high)) - Math.min(...candles.map(c => c.low));
+          const zoneSize = priceRange * 0.02; // 2% of price range
+          
+          const newZone: ZoneData = {
+            id: Date.now().toString(),
+            type: 'support',
+            high: price + zoneSize / 2,
+            low: price - zoneSize / 2,
+            strength: 1,
+            size_percent: 0.02,
+          };
+          
+          const updatedZones = [...zones, newZone];
+          setZones(updatedZones);
+          setSelectedZone(newZone);
+          onZonesUpdate?.(updatedZones);
+          
+          console.log('Created new zone at price:', price);
         }
+      }
+    });
+
+    // Cleanup function
+    return () => {
+      chart.remove();
+      chartRef.current = null;
+      candlestickSeriesRef.current = null;
+      zoneShapesRef.current.clear();
+    };
+  }, [isOpen]);
+
+  // Update chart data
+  useEffect(() => {
+    if (!candlestickSeriesRef.current || chartData.length === 0) return;
+
+    candlestickSeriesRef.current.setData(chartData);
+    
+    // Fit content after data is loaded
+    if (chartRef.current) {
+      chartRef.current.timeScale().fitContent();
+    }
+  }, [chartData]);
+
+  // Draw zones as filled rectangles using multiple price lines for better visibility
+  useEffect(() => {
+    if (!chartRef.current || !candlestickSeriesRef.current || chartData.length === 0) return;
+
+    // Clear existing zone drawings
+    zoneShapesRef.current.forEach((seriesOrLine) => {
+      try {
+        if (seriesOrLine.remove) {
+          // It's a series
+          chartRef.current?.removeSeries(seriesOrLine);
+        } else {
+          // It's a price line
+          candlestickSeriesRef.current?.removePriceLine(seriesOrLine);
+        }
+      } catch (e) {
+        console.warn('Error removing zone shape:', e);
+      }
+    });
+    zoneShapesRef.current.clear();
+
+    // Create filled zones using baseline series for proper rectangle fill
+    zones.forEach((zone, index) => {
+      if (!chartRef.current || !candlestickSeriesRef.current) return;
+
+      const isSelected = selectedZone?.id === zone.id;
+      const borderColor = zone.type === 'support' ? '#22c55e' : '#ef4444';
+      const fillColor = zone.type === 'support' ? 'rgba(34, 197, 94, ' : 'rgba(239, 68, 68, ';
+      const opacity = isSelected ? '0.3' : '0.2';
+      
+      try {
+        // Create a baseline series to show filled zone rectangles
+        const baselineSeries = chartRef.current.addSeries(BaselineSeries, {
+          baseValue: {
+            type: 'price',
+            price: zone.low,
+          },
+          topLineColor: 'transparent', // Hide the line itself
+          topFillColor1: fillColor + opacity + ')',
+          topFillColor2: fillColor + (parseFloat(opacity) * 0.5) + ')',
+          bottomLineColor: 'transparent',
+          bottomFillColor1: fillColor + opacity + ')',
+          bottomFillColor2: fillColor + (parseFloat(opacity) * 0.5) + ')',
+          crosshairMarkerVisible: false,
+          lastValueVisible: false,
+          priceLineVisible: false,
+        });
+
+        // Create baseline data - all points at zone.high
+        // This creates fill between baseline (zone.low) and data points (zone.high)
+        const zoneData = chartData.map(candle => ({
+          time: candle.time,
+          value: zone.high,
+        }));
         
-        const data = await response.json();
-        console.log('Fetched chart data:', data.candles?.length, 'candles', data.zones?.length, 'zones');
+        baselineSeries.setData(zoneData);
+
+        // Add clear boundary lines
+        const topLine = candlestickSeriesRef.current.createPriceLine({
+          price: zone.high,
+          color: borderColor,
+          lineWidth: isSelected ? 2 : 1,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `${zone.type.toUpperCase()}: ${zone.low.toFixed(4)}-${zone.high.toFixed(4)}${isSelected ? ' (SELECTED)' : ''}`,
+        });
+
+        const bottomLine = candlestickSeriesRef.current.createPriceLine({
+          price: zone.low,
+          color: borderColor,
+          lineWidth: isSelected ? 2 : 1,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: '',
+        });
+
+        zoneShapesRef.current.set(`${zone.id}-baseline`, baselineSeries);
+        zoneShapesRef.current.set(`${zone.id}-top-line`, topLine);
+        zoneShapesRef.current.set(`${zone.id}-bottom-line`, bottomLine);
+      } catch (error) {
+        console.error('Error creating zone visualization:', error);
         
-        setCandles(data.candles || []);
-        setZones(data.zones || []);
-      } catch (err) {
-        console.error('Error fetching data:', err);
-        setError(err instanceof Error ? err.message : 'Failed to fetch chart data');
-      } finally {
-        setLoading(false);
+        // Fallback to just price lines if baseline series fails
+        const topLine = candlestickSeriesRef.current.createPriceLine({
+          price: zone.high,
+          color: borderColor,
+          lineWidth: isSelected ? 3 : 2,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `${zone.type.toUpperCase()}: ${zone.low.toFixed(4)}-${zone.high.toFixed(4)}${isSelected ? ' (SELECTED)' : ''}`,
+        });
+
+        const bottomLine = candlestickSeriesRef.current.createPriceLine({
+          price: zone.low,
+          color: borderColor,
+          lineWidth: isSelected ? 3 : 2,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: '',
+        });
+
+        zoneShapesRef.current.set(`${zone.id}-top-line`, topLine);
+        zoneShapesRef.current.set(`${zone.id}-bottom-line`, bottomLine);
+      }
+    });
+  }, [zones, selectedZone, chartData]);
+
+  // Fetch data when modal opens
+  useEffect(() => {
+    if (isOpen && symbol) {
+      fetchData();
+    }
+  }, [isOpen, symbol, fetchData]);
+
+  // Handle window resize
+  useEffect(() => {
+    const handleResize = () => {
+      if (chartRef.current && chartContainerRef.current) {
+        chartRef.current.applyOptions({
+          width: chartContainerRef.current.clientWidth,
+        });
       }
     };
 
-    fetchData();
-  }, [symbol, candleCount, timeframe]);
-
-  // Convert candle data to ApexCharts format
-  const chartSeries = useMemo(() => {
-    if (candles.length === 0) return [];
-
-    const candlestickData = candles.map(candle => ({
-      x: new Date(candle.timestamp),
-      y: [candle.open, candle.high, candle.low, candle.close]
-    }));
-
-    return [{
-      name: symbol,
-      type: 'candlestick' as const,
-      data: candlestickData
-    }];
-  }, [candles, symbol]);
-
-  // ApexCharts configuration with filled zone rectangles
-  const chartOptions = useMemo(() => ({
-    chart: {
-      type: 'candlestick' as const,
-      height: 500,
-      background: '#0f172a',
-      foreColor: '#d1d5db',
-      toolbar: {
-        show: true,
-        tools: {
-          download: true,
-          selection: true,
-          zoom: true,
-          zoomin: true,
-          zoomout: true,
-          pan: true,
-          reset: true
-        }
-      },
-      zoom: {
-        enabled: true,
-        type: 'x' as const,
-        autoScaleYaxis: true
-      },
-      animations: {
-        enabled: true,
-        easing: 'easeinout' as const,
-        speed: 300
-      },
-      events: {
-        dataPointSelection: function(event: any, chartContext: any, config: any) {
-          // Handle zone selection for editing
-          console.log('Data point selected:', config);
-        }
-      }
-    },
-    theme: {
-      mode: 'dark' as const
-    },
-    title: {
-      text: `${symbol} - ${timeframe.toUpperCase()} Liquidation Chart`,
-      align: 'left' as const,
-      style: {
-        fontSize: '18px',
-        fontWeight: 'bold',
-        color: '#ffffff'
-      }
-    },
-    subtitle: {
-      text: `${zones.filter(z => z.type === 'support').length} Support Zones • ${zones.filter(z => z.type === 'resistance').length} Resistance Zones`,
-      align: 'left' as const,
-      style: {
-        fontSize: '12px',
-        color: '#9ca3af'
-      }
-    },
-    xaxis: {
-      type: 'datetime' as const,
-      labels: {
-        style: {
-          colors: '#9ca3af'
-        }
-      },
-      axisBorder: {
-        color: '#374151'
-      },
-      axisTicks: {
-        color: '#374151'
-      }
-    },
-    yaxis: {
-      tooltip: {
-        enabled: true
-      },
-      labels: {
-        style: {
-          colors: '#9ca3af'
-        },
-        formatter: (value: number) => value.toFixed(4)
-      },
-      axisBorder: {
-        color: '#374151'
-      }
-    },
-    grid: {
-      borderColor: '#374151',
-      strokeDashArray: 3
-    },
-    plotOptions: {
-      candlestick: {
-        colors: {
-          upward: '#10b981',    // green-500
-          downward: '#ef4444'   // red-500
-        },
-        wick: {
-          useFillColor: true
-        }
-      }
-    },
-    // Use annotations for filled rectangle zones
-    annotations: {
-      yaxis: zones.map(zone => ({
-        y: zone.low,
-        y2: zone.high,
-        fillColor: zone.type === 'support' ? '#22c55e' : '#ef4444', // Green for support, Red for resistance
-        opacity: 0.25,
-        borderColor: zone.type === 'support' ? '#16a34a' : '#dc2626', // Darker border
-        borderWidth: 1,
-        label: {
-          text: `${zone.type.charAt(0).toUpperCase() + zone.type.slice(1)}: ${zone.low.toFixed(4)}-${zone.high.toFixed(4)}`,
-          position: 'left',
-          offsetX: 5,
-          style: {
-            color: '#ffffff',
-            background: zone.type === 'support' ? '#16a34a' : '#dc2626',
-            fontSize: '10px',
-            fontWeight: 'bold',
-            padding: {
-              left: 4,
-              right: 4,
-              top: 2,
-              bottom: 2
-            }
-          }
-        }
-      }))
-    },
-    legend: {
-      show: true,
-      position: 'top' as const,
-      horizontalAlign: 'right' as const,
-      labels: {
-        colors: '#d1d5db'
-      }
-    },
-    tooltip: {
-      theme: 'dark',
-      custom: function({ series, seriesIndex, dataPointIndex, w }: { 
-        series: any; 
-        seriesIndex: number; 
-        dataPointIndex: number; 
-        w: any; 
-      }) {
-        const candle = candles[dataPointIndex];
-        if (!candle) return '';
-        
-        const date = new Date(candle.timestamp);
-        const change = candle.close - candle.open;
-        const changePercent = (change / candle.open * 100);
-        
-        return `
-          <div class="bg-slate-800 border border-slate-600 rounded-lg p-3 text-white">
-            <div class="font-medium mb-1">${date.toLocaleString()}</div>
-            <div class="space-y-1 text-sm">
-              <div>Open: <span class="font-mono">${candle.open.toFixed(4)}</span></div>
-              <div>High: <span class="font-mono text-green-400">${candle.high.toFixed(4)}</span></div>
-              <div>Low: <span class="font-mono text-red-400">${candle.low.toFixed(4)}</span></div>
-              <div>Close: <span class="font-mono">${candle.close.toFixed(4)}</span></div>
-              <div>Change: <span class="font-mono ${change >= 0 ? 'text-green-400' : 'text-red-400'}">${change >= 0 ? '+' : ''}${change.toFixed(4)} (${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(2)}%)</span></div>
-              <div>Volume: <span class="font-mono text-blue-400">${candle.volume.toFixed(2)}</span></div>
-            </div>
-          </div>
-        `;
-      }
-    },
-    responsive: [{
-      breakpoint: 768,
-      options: {
-        chart: {
-          height: 400
-        }
-      }
-    }]
-  }), [candles, zones, symbol, timeframe]);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Zone management functions
   const addZone = useCallback(() => {
@@ -287,435 +401,305 @@ export default function ChartModalLiquidation({ symbol, onClose, onZonesUpdate }
   }, [candles, zones, onZonesUpdate]);
 
   const deleteZone = useCallback((zoneId: string) => {
-    const updatedZones = zones.filter(zone => zone.id !== zoneId);
+    const updatedZones = zones.filter(z => z.id !== zoneId);
     setZones(updatedZones);
     onZonesUpdate?.(updatedZones);
-  }, [zones, onZonesUpdate]);
-
-  const toggleZoneType = useCallback((zoneId: string) => {
-    const updatedZones = zones.map(zone =>
-      zone.id === zoneId
-        ? { ...zone, type: zone.type === 'support' ? 'resistance' as const : 'support' as const }
-        : zone
-    );
-    setZones(updatedZones);
-    onZonesUpdate?.(updatedZones);
-  }, [zones, onZonesUpdate]);
-
-  const updateZone = useCallback((zoneId: string, field: 'high' | 'low', value: string) => {
-    const numValue = parseFloat(value);
-    if (isNaN(numValue)) return;
-
-    const updatedZones = zones.map(zone => {
-      if (zone.id === zoneId) {
-        const updated = { ...zone, [field]: numValue };
-        // Ensure high is always greater than low
-        if (field === 'high' && numValue <= zone.low) {
-          updated.low = numValue - 0.001;
-        } else if (field === 'low' && numValue >= zone.high) {
-          updated.high = numValue + 0.001;
-        }
-        return updated;
-      }
-      return zone;
-    });
-    setZones(updatedZones);
-    onZonesUpdate?.(updatedZones);
-  }, [zones, onZonesUpdate]);
-
-  const saveZones = useCallback(async () => {
-    try {
-      const response = await fetch(`http://localhost:8081/api/zones/${symbol}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(zones),
-      });
-      
-      if (!response.ok) {
-        throw new Error('Failed to save zones');
-      }
-    } catch (err) {
-      console.error('Error saving zones:', err);
+    
+    if (selectedZone?.id === zoneId) {
+      setSelectedZone(null);
     }
-  }, [zones, symbol]);
+  }, [zones, selectedZone, onZonesUpdate]);
 
-  if (loading) {
-    return (
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div className="bg-slate-900 border border-slate-700 p-8 rounded-xl shadow-2xl">
-          <div className="flex items-center gap-4">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-            <div className="text-slate-300">Loading professional chart...</div>
-          </div>
-        </div>
-      </div>
+  const updateZone = useCallback((zoneId: string, updates: Partial<ZoneData>) => {
+    const updatedZones = zones.map(z => 
+      z.id === zoneId ? { ...z, ...updates } : z
     );
-  }
+    setZones(updatedZones);
+    onZonesUpdate?.(updatedZones);
+    
+    if (selectedZone?.id === zoneId) {
+      setSelectedZone(prev => prev ? { ...prev, ...updates } : null);
+    }
+  }, [zones, selectedZone, onZonesUpdate]);
 
-  if (error) {
-    return (
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div className="bg-slate-900 rounded-xl border border-slate-700 p-8 max-w-md mx-auto shadow-2xl">
-          <div className="text-center">
-            <div className="text-red-400 text-5xl mb-4">⚠️</div>
-            <h3 className="text-xl font-semibold text-white mb-2">Error Loading Chart</h3>
-            <div className="text-slate-400">{error}</div>
-            <button
-              onClick={() => window.location.reload()}
-              className="mt-4 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm transition-colors cursor-pointer"
-            >
-              Retry
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const handleSave = useCallback(() => {
+    saveZones(zones);
+  }, [zones, saveZones]);
+
+  const handleReset = useCallback(() => {
+    fetchData();
+    setSelectedZone(null);
+  }, [fetchData]);
+
+  const handleZoomIn = useCallback(() => {
+    if (chartRef.current) {
+      chartRef.current.timeScale().scrollToRealTime();
+    }
+  }, []);
+
+  const handleZoomOut = useCallback(() => {
+    if (chartRef.current) {
+      chartRef.current.timeScale().fitContent();
+    }
+  }, []);
+
+  if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-slate-900 rounded-xl border border-slate-700 w-full max-w-7xl max-h-[95vh] overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div className="bg-slate-900 rounded-lg w-full max-w-7xl h-[90vh] flex flex-col">
         {/* Header */}
-        <div className="p-6 border-b border-slate-700">
-          <div className="flex justify-between items-start">
-            <div>
-              <h2 className="text-2xl font-bold bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent flex items-center gap-2">
-                <TrendingUp className="w-6 h-6 text-blue-500" />
-                {symbol} - {timeframe.toUpperCase()} ApexCharts Pro
-              </h2>
-              <p className="text-slate-400 text-sm">Professional trading chart • Interactive liquidation zones • Optimized performance</p>
+        <div className="flex items-center justify-between p-4 border-b border-slate-700">
+          <div className="flex items-center gap-4">
+            <h2 className="text-xl font-bold text-white">
+              {symbol} - {timeframe.toUpperCase()} Liquidation Chart
+            </h2>
+            <div className="flex items-center gap-2 text-sm text-slate-300">
+              <span>{zones.filter(z => z.type === 'support').length} Support Zones</span>
+              <span>•</span>
+              <span>{zones.filter(z => z.type === 'resistance').length} Resistance Zones</span>
+              {selectedZone && (
+                <>
+                  <span>•</span>
+                  <span className={`font-medium ${selectedZone.type === 'support' ? 'text-green-400' : 'text-red-400'}`}>
+                    {selectedZone.type.toUpperCase()} Zone Selected
+                  </span>
+                </>
+              )}
             </div>
-            <button 
-              onClick={onClose}
-              className="text-slate-400 hover:text-white text-3xl transition-colors hover:bg-slate-800 rounded-lg w-10 h-10 flex items-center justify-center cursor-pointer"
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 hover:bg-slate-700 rounded-lg transition-colors"
+          >
+            <X className="w-5 h-5 text-slate-300" />
+          </button>
+        </div>
+
+        {/* Controls */}
+        <div className="flex items-center justify-between p-4 border-b border-slate-700">
+          <div className="flex items-center gap-4">
+            {/* Candle Count Input */}
+            <div className="flex items-center gap-2">
+              <label className="text-sm text-slate-300">Candles:</label>
+              <input
+                type="number"
+                min="10"
+                max="500"
+                value={candleCount}
+                onChange={(e) => setCandleCount(parseInt(e.target.value) || 70)}
+                className="w-20 px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm"
+              />
+            </div>
+
+            {/* Lock Toggle */}
+            <div className="flex items-center gap-2">
+              <label className="text-sm text-slate-300">Lock:</label>
+              <button
+                onClick={() => setIsLocked(!isLocked)}
+                className={`px-3 py-1 rounded text-sm font-medium transition-colors ${
+                  isLocked 
+                    ? 'bg-red-600 hover:bg-red-700 text-white' 
+                    : 'bg-green-600 hover:bg-green-700 text-white'
+                }`}
+              >
+                {isLocked ? 'Locked' : 'Unlocked'}
+              </button>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={addZone}
+              className="flex items-center gap-2 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors"
             >
-              <X className="w-6 h-6" />
+              <Plus className="w-4 h-4" />
+              Add Zone
+            </button>
+            
+            <button
+              onClick={handleZoomOut}
+              className="p-1 hover:bg-slate-700 rounded transition-colors"
+              title="Fit Content"
+            >
+              <Maximize2 className="w-4 h-4 text-slate-300" />
+            </button>
+            
+            <button
+              onClick={handleReset}
+              className="flex items-center gap-2 px-3 py-1 bg-slate-600 hover:bg-slate-700 text-white rounded text-sm transition-colors"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Reset
+            </button>
+            
+            <button
+              onClick={handleSave}
+              className="flex items-center gap-2 px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-sm transition-colors"
+            >
+              <Save className="w-4 h-4" />
+              Save
             </button>
           </div>
+        </div>
 
-          {/* Controls Row */}
-          <div className="flex items-center justify-between mt-4 gap-6">
-            {/* Timeframe Control */}
-            <div className="flex items-center gap-3">
-              <label className="text-sm text-slate-400 font-medium">Timeframe:</label>
-              <div className="flex gap-1">
-                {['1m', '5m', '15m', '1h', '4h', '1d'].map((tf) => (
-                  <button
-                    key={tf}
-                    onClick={() => setTimeframe(tf)}
-                    className={`px-3 py-1 text-sm rounded transition-colors cursor-pointer ${
-                      timeframe === tf
-                        ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30'
-                        : 'bg-slate-700 hover:bg-slate-600 text-slate-300'
-                    }`}
-                  >
-                    {tf.toUpperCase()}
-                  </button>
-                ))}
-              </div>
+        {/* Instructions */}
+        <div className="p-4 border-b border-slate-700 bg-slate-800/50">
+          <div className="text-xs text-slate-400">
+            <span className="font-medium text-slate-300">Instructions:</span>
+            <span className="ml-2">Click on chart to create new zones at price level</span>
+            <span className="ml-4">•</span>
+            <span className="ml-2">Click near existing zones to select them</span>
+            <span className="ml-4">•</span>
+            <span className="ml-2">Use zone list below to manage existing zones</span>
+          </div>
+        </div>
+
+        {/* Chart Container */}
+        <div className="flex-1 p-4">
+          {error && (
+            <div className="mb-4 p-3 bg-red-900/50 border border-red-700 rounded-lg text-red-200 text-sm">
+              Error: {error}
             </div>
+          )}
+          
+          {isLoading ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+              <span className="ml-2 text-slate-300">Loading chart data...</span>
+            </div>
+          ) : (
+            <div ref={chartContainerRef} className="w-full h-full bg-slate-800 rounded-lg" />
+          )}
+        </div>
 
-            {/* Candle Count Control */}
-            <div className="flex items-center gap-3">
-              <label className="text-sm text-slate-400 font-medium">Candles:</label>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setCandleCount(Math.max(10, candleCount - 10))}
-                  className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-sm transition-colors cursor-pointer disabled:opacity-50"
-                  disabled={candleCount <= 10}
+        {/* Selected Zone Info Panel */}
+        {selectedZone && (
+          <div className="border-t border-slate-700 p-4 bg-slate-800">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-medium text-slate-300">Selected Zone</h3>
+              <button
+                onClick={() => setSelectedZone(null)}
+                className="p-1 hover:bg-slate-700 rounded transition-colors"
+              >
+                <X className="w-4 h-4 text-slate-400" />
+              </button>
+            </div>
+            
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {/* Zone Type */}
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Type</label>
+                <select
+                  value={selectedZone.type}
+                  onChange={(e) => updateZone(selectedZone.id, { type: e.target.value as 'support' | 'resistance' })}
+                  className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm"
                 >
-                  -10
-                </button>
+                  <option value="support">Support</option>
+                  <option value="resistance">Resistance</option>
+                </select>
+              </div>
+
+              {/* High Price */}
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">High Price</label>
                 <input
                   type="number"
-                  value={candleCount}
-                  onChange={(e) => setCandleCount(Math.max(10, Math.min(500, parseInt(e.target.value) || 10)))}
-                  className="w-16 px-2 py-1 bg-slate-800 border border-slate-600 rounded text-sm text-white text-center focus:outline-none focus:border-blue-500"
-                  min="10"
-                  max="500"
+                  step="0.0001"
+                  value={selectedZone.high.toFixed(4)}
+                  onChange={(e) => updateZone(selectedZone.id, { high: parseFloat(e.target.value) || selectedZone.high })}
+                  className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm font-mono"
                 />
-                <button
-                  onClick={() => setCandleCount(Math.min(500, candleCount + 10))}
-                  className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-sm transition-colors cursor-pointer disabled:opacity-50"
-                  disabled={candleCount >= 500}
-                >
-                  +10
-                </button>
+              </div>
+
+              {/* Low Price */}
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Low Price</label>
+                <input
+                  type="number"
+                  step="0.0001"
+                  value={selectedZone.low.toFixed(4)}
+                  onChange={(e) => updateZone(selectedZone.id, { low: parseFloat(e.target.value) || selectedZone.low })}
+                  className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm font-mono"
+                />
+              </div>
+
+              {/* Strength */}
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Strength</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="5"
+                  value={selectedZone.strength}
+                  onChange={(e) => updateZone(selectedZone.id, { strength: parseInt(e.target.value) || selectedZone.strength })}
+                  className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm"
+                />
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex gap-3">
+            <div className="flex items-center gap-2 mt-3">
               <button
-                onClick={addZone}
-                className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer flex items-center gap-2 shadow-lg shadow-green-600/30"
+                onClick={() => deleteZone(selectedZone.id)}
+                className="flex items-center gap-2 px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-sm transition-colors"
               >
-                <Plus className="w-4 h-4" />
-                Add Zone
+                <Trash2 className="w-4 h-4" />
+                Delete Zone
               </button>
-              <button
-                onClick={saveZones}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer shadow-lg shadow-blue-600/30"
-              >
-                💾 Save Zones
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Chart Content */}
-        <div className="p-6">
-          <div className="grid grid-cols-3 gap-6 h-[calc(95vh-240px)]">
-            {/* ApexCharts Chart */}
-            <div className="col-span-2">
-              <div className="bg-slate-950 rounded-xl border border-slate-800 shadow-inner overflow-hidden">
-                {typeof window !== 'undefined' && chartSeries.length > 0 && (
-                  <Chart
-                    options={chartOptions}
-                    series={chartSeries}
-                    type="line" // Use line for mixed series support
-                    height={500}
-                    width="100%"
-                  />
-                )}
-                {candles.length === 0 && (
-                  <div className="flex items-center justify-center h-[500px]">
-                    <div className="text-slate-400 text-center">
-                      <div className="text-4xl mb-2">📈</div>
-                      <div>Loading filled zone chart...</div>
-                      <div className="text-sm text-slate-500 mt-2">
-                        Candles: {candles.length} | Zones: {zones.length}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Zone List */}
-            <div className="bg-slate-800/50 border border-slate-700 rounded-xl p-4 overflow-y-auto">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-semibold text-white">Liquidation Zones</h3>
-                {zones.length > 0 && (
-                  <div className="text-slate-400 text-sm">
-                    {zones.filter(z => z.type === 'support').length}S • {zones.filter(z => z.type === 'resistance').length}R
-                  </div>
-                )}
-              </div>
               
-              {zones.length === 0 ? (
-                <div className="text-center py-8">
-                  <div className="text-slate-400 text-4xl mb-3">🎯</div>
-                  <div className="text-slate-400 mb-2">No zones defined</div>
-                  <div className="text-slate-500 text-sm">Click "Add Zone" to create liquidation zones</div>
-                </div>
-              ) : (
-                  <div className="space-y-3">
-                    {zones.map(zone => (
-                      <div 
-                        key={zone.id} 
-                        className={`bg-slate-700/50 border rounded-lg p-3 transition-colors cursor-pointer ${
-                          selectedZone === zone.id 
-                            ? 'border-blue-500 bg-blue-500/10' 
-                            : 'border-slate-600 hover:bg-slate-700/70'
-                        }`}
-                        onClick={() => setSelectedZone(selectedZone === zone.id ? null : zone.id)}
-                      >
-                        <div className="flex items-center justify-between mb-3">
-                          <span className={`px-2 py-1 rounded text-xs font-medium ${
-                            zone.type === 'resistance' 
-                              ? 'bg-red-500/20 text-red-400 border border-red-500/30' 
-                              : 'bg-green-500/20 text-green-400 border border-green-500/30'
-                          }`}>
-                            {zone.type === 'resistance' ? '🔴 RESISTANCE' : '🟢 SUPPORT'}
-                          </span>
-                          <div className="flex gap-1">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleZoneType(zone.id);
-                              }}
-                              className="px-2 py-1 text-xs bg-slate-600 hover:bg-slate-500 text-slate-300 rounded transition-colors cursor-pointer"
-                              title="Toggle Support/Resistance"
-                            >
-                              <ArrowUpDown className="w-3 h-3" />
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                deleteZone(zone.id);
-                              }}
-                              className="px-2 py-1 text-xs bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded transition-colors cursor-pointer"
-                              title="Delete Zone"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                        
-                        <div className="space-y-2">
-                          {/* Zone Range Display */}
-                          <div className="text-sm font-mono text-slate-300">
-                            {zone.high.toFixed(4)} - {zone.low.toFixed(4)}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            Range: {((zone.high - zone.low) / zone.low * 100).toFixed(2)}% • Strength: {zone.strength}
-                          </div>
-                          
-                          {/* Expandable Controls */}
-                          {selectedZone === zone.id && (
-                            <div className="mt-3 pt-3 border-t border-slate-600 space-y-3">
-                              {/* Precise Edit Controls */}
-                              <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label className="text-xs text-slate-400">High:</label>
-                                  <input
-                                    type="number"
-                                    step="0.0001"
-                                    value={zone.high}
-                                    onChange={(e) => updateZone(zone.id, 'high', e.target.value)}
-                                    className="w-full px-2 py-1 bg-slate-800 border border-slate-600 rounded text-xs text-white focus:outline-none focus:border-blue-500"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="text-xs text-slate-400">Low:</label>
-                                  <input
-                                    type="number"
-                                    step="0.0001"
-                                    value={zone.low}
-                                    onChange={(e) => updateZone(zone.id, 'low', e.target.value)}
-                                    className="w-full px-2 py-1 bg-slate-800 border border-slate-600 rounded text-xs text-white focus:outline-none focus:border-blue-500"
-                                  />
-                                </div>
-                              </div>
-                              
-                              {/* Quick Expand/Contract Controls */}
-                              <div className="space-y-2">
-                                <div className="text-xs text-slate-400 font-medium">Quick Adjust:</div>
-                                <div className="grid grid-cols-2 gap-2">
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const range = zone.high - zone.low;
-                                      const expansion = range * 0.1; // 10% expansion
-                                      updateZone(zone.id, 'high', (zone.high + expansion).toString());
-                                      updateZone(zone.id, 'low', (zone.low - expansion).toString());
-                                    }}
-                                    className="px-2 py-1 text-xs bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 rounded transition-colors cursor-pointer border border-blue-500/30"
-                                  >
-                                    ↕️ Expand 10%
-                                  </button>
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const range = zone.high - zone.low;
-                                      const contraction = range * 0.1; // 10% contraction
-                                      updateZone(zone.id, 'high', (zone.high - contraction).toString());
-                                      updateZone(zone.id, 'low', (zone.low + contraction).toString());
-                                    }}
-                                    className="px-2 py-1 text-xs bg-purple-600/20 hover:bg-purple-600/30 text-purple-400 rounded transition-colors cursor-pointer border border-purple-500/30"
-                                  >
-                                    ↕️ Contract 10%
-                                  </button>
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const range = zone.high - zone.low;
-                                      const shift = range * 0.05; // 5% shift up
-                                      updateZone(zone.id, 'high', (zone.high + shift).toString());
-                                      updateZone(zone.id, 'low', (zone.low + shift).toString());
-                                    }}
-                                    className="px-2 py-1 text-xs bg-green-600/20 hover:bg-green-600/30 text-green-400 rounded transition-colors cursor-pointer border border-green-500/30"
-                                  >
-                                    ⬆️ Shift Up 5%
-                                  </button>
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const range = zone.high - zone.low;
-                                      const shift = range * 0.05; // 5% shift down
-                                      updateZone(zone.id, 'high', (zone.high - shift).toString());
-                                      updateZone(zone.id, 'low', (zone.low - shift).toString());
-                                    }}
-                                    className="px-2 py-1 text-xs bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded transition-colors cursor-pointer border border-red-500/30"
-                                  >
-                                    ⬇️ Shift Down 5%
-                                  </button>
-                                </div>
-                              </div>
-                              
-                              {/* Zone Properties */}
-                              <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label className="text-xs text-slate-400">Strength:</label>
-                                  <select
-                                    value={zone.strength}
-                                    onChange={(e) => {
-                                      const updatedZones = zones.map(z =>
-                                        z.id === zone.id ? { ...z, strength: parseInt(e.target.value) } : z
-                                      );
-                                      setZones(updatedZones);
-                                      onZonesUpdate?.(updatedZones);
-                                    }}
-                                    className="w-full px-2 py-1 bg-slate-800 border border-slate-600 rounded text-xs text-white focus:outline-none focus:border-blue-500"
-                                  >
-                                    <option value={1}>Weak (1)</option>
-                                    <option value={2}>Medium (2)</option>
-                                    <option value={3}>Strong (3)</option>
-                                    <option value={4}>Very Strong (4)</option>
-                                    <option value={5}>Critical (5)</option>
-                                  </select>
-                                </div>
-                                <div>
-                                  <label className="text-xs text-slate-400">Size %:</label>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    value={zone.size_percent}
-                                    onChange={(e) => {
-                                      const updatedZones = zones.map(z =>
-                                        z.id === zone.id ? { ...z, size_percent: parseFloat(e.target.value) || 0 } : z
-                                      );
-                                      setZones(updatedZones);
-                                      onZonesUpdate?.(updatedZones);
-                                    }}
-                                    className="w-full px-2 py-1 bg-slate-800 border border-slate-600 rounded text-xs text-white focus:outline-none focus:border-blue-500"
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-              )}
-
-              {/* Enhanced Features List */}
-              <div className="mt-6 bg-blue-500/10 border border-blue-500/30 rounded-lg p-3">
-                <div className="flex items-start gap-2">
-                  <div className="text-blue-400 text-sm">⚡</div>
-                  <div>
-                    <h4 className="font-medium text-blue-400 mb-2 text-sm">Interactive Zone Features:</h4>
-                    <div className="text-xs text-blue-300 space-y-1">
-                      <div>• Filled resistance/support zones</div>
-                      <div>• Click zones to expand/contract</div>
-                      <div>• Quick 10% expand/contract buttons</div>
-                      <div>• Shift zones up/down by 5%</div>
-                      <div>• Precise price level editing</div>
-                      <div>• Zone strength & size adjustment</div>
-                      <div>• Professional tooltips</div>
-                      <div>• Real-time visual updates</div>
-                    </div>
-                  </div>
-                </div>
+              <div className="text-xs text-slate-400">
+                Range: {(selectedZone.high - selectedZone.low).toFixed(4)} • 
+                Size: {((selectedZone.high - selectedZone.low) / ((selectedZone.high + selectedZone.low) / 2) * 100).toFixed(2)}%
               </div>
             </div>
           </div>
-        </div>
+        )}
+
+        {/* Zone List */}
+        {zones.length > 0 && (
+          <div className="border-t border-slate-700 p-4">
+            <h3 className="text-sm font-medium text-slate-300 mb-2">Liquidation Zones</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 max-h-32 overflow-y-auto">
+              {zones.map((zone) => (
+                <div
+                  key={zone.id}
+                  className={`p-2 rounded border cursor-pointer transition-colors ${
+                    selectedZone?.id === zone.id
+                      ? 'border-blue-500 bg-blue-900/20'
+                      : 'border-slate-600 bg-slate-700 hover:bg-slate-600'
+                  }`}
+                  onClick={() => setSelectedZone(zone)}
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className={`text-xs font-medium ${
+                        zone.type === 'support' ? 'text-green-400' : 'text-red-400'
+                      }`}>
+                        {zone.type.toUpperCase()}
+                      </span>
+                      <div className="text-xs text-slate-300">
+                        {zone.low.toFixed(4)} - {zone.high.toFixed(4)}
+                      </div>
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteZone(zone.id);
+                      }}
+                      className="p-1 hover:bg-red-600 rounded transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3 text-red-400" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
-}
+};
+
+export default ChartModalLiquidation;
