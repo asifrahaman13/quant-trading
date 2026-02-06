@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -209,13 +210,18 @@ func (r *RedisRepository) GetAllDirections(ctx context.Context) ([]DirectionData
 
 // LiquidationData represents liquidation zone data stored in Redis.
 type LiquidationData struct {
-	Symbol         string      `json:"symbol"`
-	Direction      interface{} `json:"direction"` // Full direction data object or string
-	Timestamp      string      `json:"timestamp"`
-	Timeframe      string      `json:"timeframe"`
-	POIZones       interface{} `json:"liquidation_zones"` // Match Python field name
-	ServiceVersion string      `json:"service_version,omitempty"`
-	FVGZones       interface{} `json:"fvg_zones,omitempty"`
+	Symbol            string         `json:"symbol"`
+	Direction         interface{}    `json:"direction"` // Full direction data object or string
+	Timestamp         string         `json:"timestamp"`
+	Timeframe         string         `json:"timeframe"`
+	POIZones          interface{}    `json:"liquidation_zones"` // Match Python field name
+	ServiceVersion    string         `json:"service_version,omitempty"`
+	FVGZones          interface{}    `json:"fvg_zones,omitempty"`
+	CurrentPrice      float64        `json:"current_price,omitempty"`
+	NearestSupport    *ZoneDistance  `json:"nearest_support,omitempty"`
+	NearestResistance *ZoneDistance  `json:"nearest_resistance,omitempty"`
+	Locked            bool           `json:"locked,omitempty"`
+	ManualOverride    bool           `json:"manual_override,omitempty"`
 }
 
 // GetLiquidation retrieves liquidation data for a symbol.
@@ -333,16 +339,28 @@ type LiquidationZoneData struct {
 	OriginCandle    *CandleData `json:"origin_candle,omitempty"`
 }
 
+// ZoneDistance represents distance calculation from current price to a zone
+type ZoneDistance struct {
+	Type            string  `json:"type"`           // support | resistance
+	Distance        float64 `json:"distance"`       // absolute price distance
+	DistancePercent float64 `json:"distance_pct"`   // percentage distance
+	ZoneLow         float64 `json:"zone_low"`
+	ZoneHigh        float64 `json:"zone_high"`
+}
+
 // LiquidationDataFull represents full liquidation data with zones parsed.
 type LiquidationDataFull struct {
-	Symbol           string                `json:"symbol"`
-	Direction        interface{}           `json:"direction"` // Can be string or map
-	LiquidationZones []LiquidationZoneData `json:"liquidation_zones"`
-	Timestamp        string                `json:"timestamp"`
-	Timeframe        string                `json:"timeframe"`
-	ServiceVersion   string                `json:"service_version,omitempty"`
-	Locked           bool                  `json:"locked,omitempty"`
-	ManualOverride   bool                  `json:"manual_override,omitempty"`
+	Symbol              string                `json:"symbol"`
+	Direction           interface{}           `json:"direction"` // Can be string or map
+	LiquidationZones    []LiquidationZoneData `json:"liquidation_zones"`
+	Timestamp           string                `json:"timestamp"`
+	Timeframe           string                `json:"timeframe"`
+	ServiceVersion      string                `json:"service_version,omitempty"`
+	Locked              bool                  `json:"locked,omitempty"`
+	ManualOverride      bool                  `json:"manual_override,omitempty"`
+	CurrentPrice        float64               `json:"current_price,omitempty"`
+	NearestSupport      *ZoneDistance         `json:"nearest_support,omitempty"`
+	NearestResistance   *ZoneDistance         `json:"nearest_resistance,omitempty"`
 }
 
 // GetDirection returns the direction as a string.
@@ -446,4 +464,67 @@ func (r *RedisRepository) SetExecution(ctx context.Context, symbol string, data 
 	}
 
 	return nil
+}
+
+// CalculateZoneDistances calculates distance from current price to nearest support and resistance zones
+func CalculateZoneDistances(currentPrice float64, zones []LiquidationZoneData) (*ZoneDistance, *ZoneDistance) {
+	if currentPrice <= 0 || len(zones) == 0 {
+		return nil, nil
+	}
+
+	var nearestSupport *ZoneDistance
+	var nearestResistance *ZoneDistance
+	var minSupportDistance = math.Inf(1)
+	var minResistanceDistance = math.Inf(1)
+
+	for _, zone := range zones {
+		var distance float64
+		var distancePct float64
+
+		if zone.Type == "support" {
+			// For support zones, calculate distance to the high of the zone (closest boundary to price)
+			if currentPrice >= zone.High {
+				// Price is above support zone
+				distance = currentPrice - zone.High
+			} else {
+				// Price is below support zone (unusual but possible)
+				distance = zone.Low - currentPrice
+			}
+			distancePct = (distance / currentPrice) * 100
+
+			if distance < minSupportDistance {
+				minSupportDistance = distance
+				nearestSupport = &ZoneDistance{
+					Type:            "support",
+					Distance:        distance,
+					DistancePercent: distancePct,
+					ZoneLow:         zone.Low,
+					ZoneHigh:        zone.High,
+				}
+			}
+		} else if zone.Type == "resistance" {
+			// For resistance zones, calculate distance to the low of the zone (closest boundary to price)
+			if currentPrice <= zone.Low {
+				// Price is below resistance zone
+				distance = zone.Low - currentPrice
+			} else {
+				// Price is above resistance zone (price broke through)
+				distance = currentPrice - zone.High
+			}
+			distancePct = (distance / currentPrice) * 100
+
+			if distance < minResistanceDistance {
+				minResistanceDistance = distance
+				nearestResistance = &ZoneDistance{
+					Type:            "resistance",
+					Distance:        distance,
+					DistancePercent: distancePct,
+					ZoneLow:         zone.Low,
+					ZoneHigh:        zone.High,
+				}
+			}
+		}
+	}
+
+	return nearestSupport, nearestResistance
 }

@@ -18,7 +18,7 @@ strategy:
     require_verified_zones: false  # set true to only trade verified zones
 
     # **Market direction filters**
-    trade_bullish_markets: true
+    trade_bullish_markets: false
     trade_bearish_markets: true
     trade_ranged_markets: false
 
@@ -64,7 +64,7 @@ strategy:
     #   - Bearish: signal has strong upper wick AND closes below execution-zone high
     #   - Bullish: signal has strong lower wick AND closes above execution-zone low
     # - Zone is NOT invalidated by later touches (no "unvisited zone" logic)
-    displacement_entry_enabled: false
+    displacement_entry_enabled: true
     displacement_lookback_candles: 70  # how far back to search for breakout/displacement candles
     displacement_min_candles_away: 3   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
     displacement_max_wick_pct: 0.50
@@ -89,7 +89,7 @@ strategy:
     # Short: limit at zone low (expecting reversal from support)
     smc_blind_limit_enabled: false
     # Maximum distance from current price to zone boundary (as percentage)
-    smc_blind_limit_max_distance_pct: 1.0
+    smc_blind_limit_max_distance_pct: 3.0
 
     # ============================================
     # Pattern: CHOCH (Change of Character) Entry

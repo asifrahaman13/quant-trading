@@ -27,6 +27,17 @@ interface LiquidationData {
   timeframe: string;
   liquidation_zones: LiquidationZone[];
   service_version?: string;
+  current_price?: number;
+  nearest_support?: ZoneDistance;
+  nearest_resistance?: ZoneDistance;
+}
+
+interface ZoneDistance {
+  type: string;           // support | resistance
+  distance: number;       // absolute price distance
+  distance_pct: number;   // percentage distance
+  zone_low: number;
+  zone_high: number;
 }
 
 export default function LiquidationPage() {
@@ -81,7 +92,32 @@ export default function LiquidationPage() {
       (acc, x) => acc + (x.liquidation_zones || []).filter((z) => z.type === 'resistance').length,
       0
     );
-    return { totalSymbols, totalZones, supportZones, resistanceZones };
+    
+    // Calculate average distance to nearest zones
+    const symbolsWithDistances = filtered.filter(x => 
+      x.current_price && (x.nearest_support || x.nearest_resistance)
+    );
+    
+    let avgDistance = 0;
+    if (symbolsWithDistances.length > 0) {
+      const totalDistance = symbolsWithDistances.reduce((acc, x) => {
+        // Get the minimum distance between support and resistance
+        const supportDist = x.nearest_support?.distance_pct || Infinity;
+        const resistanceDist = x.nearest_resistance?.distance_pct || Infinity;
+        const minDistance = Math.min(supportDist, resistanceDist);
+        return acc + (minDistance === Infinity ? 0 : minDistance);
+      }, 0);
+      avgDistance = totalDistance / symbolsWithDistances.length;
+    }
+    
+    return { 
+      totalSymbols, 
+      totalZones, 
+      supportZones, 
+      resistanceZones, 
+      avgDistance: avgDistance > 0 ? avgDistance : null,
+      symbolsWithPrice: symbolsWithDistances.length 
+    };
   }, [filtered]);
 
   const formatTimestamp = (timestamp: string) => {
@@ -185,7 +221,7 @@ export default function LiquidationPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
           <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-4">
             <div className="text-slate-400 text-sm mb-1">Symbols</div>
             <div className="text-2xl font-bold text-white">{totals.totalSymbols}</div>
@@ -201,6 +237,15 @@ export default function LiquidationPage() {
           <div className="bg-slate-900/50 border border-red-800/30 rounded-xl p-4">
             <div className="text-red-400 text-sm mb-1">Resistance</div>
             <div className="text-2xl font-bold text-red-400">{totals.resistanceZones}</div>
+          </div>
+          <div className="bg-slate-900/50 border border-blue-800/30 rounded-xl p-4">
+            <div className="text-blue-400 text-sm mb-1">Avg Distance</div>
+            <div className="text-lg font-bold text-blue-400">
+              {totals.avgDistance ? `${totals.avgDistance.toFixed(2)}%` : '—'}
+            </div>
+            <div className="text-xs text-slate-500 mt-1">
+              {totals.symbolsWithPrice || 0} symbols
+            </div>
           </div>
         </div>
 
@@ -268,6 +313,9 @@ export default function LiquidationPage() {
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-28">
                     Status
                   </th>
+                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-32">
+                    Distance
+                  </th>
                   <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-48">
                     Last Updated
                   </th>
@@ -282,13 +330,13 @@ export default function LiquidationPage() {
               <tbody>
                 {loading && filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                       Loading zones...
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                       No liquidation zones found. Make sure Service B is running and publishing zones.
                     </td>
                   </tr>
@@ -341,6 +389,44 @@ export default function LiquidationPage() {
                             </div>
                           </td>
                           <td className="px-4 py-3">
+                            <div className="space-y-1">
+                              {/* Current Price */}
+                              {x.current_price && (
+                                <div className="text-xs text-slate-400">
+                                  Current: {formatPriceWithPrecision(x.current_price, x.symbol)}
+                                </div>
+                              )}
+                              {/* Nearest Support Distance */}
+                              {x.nearest_support && (
+                                <div className="flex items-center gap-1">
+                                  <span className="text-xs text-emerald-400">S:</span>
+                                  <span className="text-xs text-slate-300">
+                                    {x.nearest_support.distance_pct.toFixed(2)}%
+                                  </span>
+                                  <span className="text-xs text-slate-500">
+                                    ({formatPriceWithPrecision(x.nearest_support.distance, x.symbol)})
+                                  </span>
+                                </div>
+                              )}
+                              {/* Nearest Resistance Distance */}
+                              {x.nearest_resistance && (
+                                <div className="flex items-center gap-1">
+                                  <span className="text-xs text-red-400">R:</span>
+                                  <span className="text-xs text-slate-300">
+                                    {x.nearest_resistance.distance_pct.toFixed(2)}%
+                                  </span>
+                                  <span className="text-xs text-slate-500">
+                                    ({formatPriceWithPrecision(x.nearest_resistance.distance, x.symbol)})
+                                  </span>
+                                </div>
+                              )}
+                              {/* No distances available */}
+                              {!x.nearest_support && !x.nearest_resistance && (
+                                <div className="text-xs text-slate-500">No zones</div>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
                             <div className="text-slate-400 text-sm">{timeSince(x.timestamp)}</div>
                             <div className="text-slate-600 text-xs">{formatTimestamp(x.timestamp)}</div>
                           </td>
@@ -366,7 +452,7 @@ export default function LiquidationPage() {
 
                         {isOpen && (
                           <tr className="border-b border-slate-800/50">
-                            <td colSpan={8} className="px-4 py-4 bg-slate-950/20">
+                            <td colSpan={9} className="px-4 py-4 bg-slate-950/20">
                               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                                 {zones.length === 0 ? (
                                   <div className="text-slate-500 text-sm">No zones for this symbol.</div>
@@ -437,6 +523,67 @@ export default function LiquidationPage() {
                                   ))
                                 )}
                               </div>
+                              
+                              {/* Distance Summary - Show current price and nearest zones */}
+                              {(x.current_price || x.nearest_support || x.nearest_resistance) && (
+                                <div className="mt-4 p-4 bg-slate-900/40 border border-slate-700 rounded-xl">
+                                  <h4 className="text-sm font-medium text-slate-300 mb-3">Distance Analysis</h4>
+                                  
+                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    {/* Current Price */}
+                                    {x.current_price && (
+                                      <div>
+                                        <div className="text-slate-500 text-xs mb-1">Current Price</div>
+                                        <div className="font-mono text-white text-lg">
+                                          {formatPriceWithPrecision(x.current_price, x.symbol)}
+                                        </div>
+                                      </div>
+                                    )}
+                                    
+                                    {/* Nearest Support */}
+                                    {x.nearest_support && (
+                                      <div>
+                                        <div className="text-emerald-400 text-xs mb-1">Nearest Support</div>
+                                        <div className="space-y-1">
+                                          <div className="flex items-center gap-2">
+                                            <span className="text-emerald-400 font-medium">
+                                              {x.nearest_support.distance_pct.toFixed(2)}%
+                                            </span>
+                                            <span className="text-slate-500 text-xs">away</span>
+                                          </div>
+                                          <div className="text-slate-400 text-xs">
+                                            Zone: {formatPriceWithPrecision(x.nearest_support.zone_low, x.symbol)} - {formatPriceWithPrecision(x.nearest_support.zone_high, x.symbol)}
+                                          </div>
+                                          <div className="text-slate-500 text-xs">
+                                            Distance: {formatPriceWithPrecision(x.nearest_support.distance, x.symbol)}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    )}
+                                    
+                                    {/* Nearest Resistance */}
+                                    {x.nearest_resistance && (
+                                      <div>
+                                        <div className="text-red-400 text-xs mb-1">Nearest Resistance</div>
+                                        <div className="space-y-1">
+                                          <div className="flex items-center gap-2">
+                                            <span className="text-red-400 font-medium">
+                                              {x.nearest_resistance.distance_pct.toFixed(2)}%
+                                            </span>
+                                            <span className="text-slate-500 text-xs">away</span>
+                                          </div>
+                                          <div className="text-slate-400 text-xs">
+                                            Zone: {formatPriceWithPrecision(x.nearest_resistance.zone_low, x.symbol)} - {formatPriceWithPrecision(x.nearest_resistance.zone_high, x.symbol)}
+                                          </div>
+                                          <div className="text-slate-500 text-xs">
+                                            Distance: {formatPriceWithPrecision(x.nearest_resistance.distance, x.symbol)}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                             </td>
                           </tr>
                         )}

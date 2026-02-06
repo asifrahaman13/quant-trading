@@ -38,6 +38,17 @@ interface LiquidationData {
   service_version?: string;
   locked?: boolean;
   manual_override?: boolean;
+  current_price?: number;
+  nearest_support?: ZoneDistance;
+  nearest_resistance?: ZoneDistance;
+}
+
+interface ZoneDistance {
+  type: string;           // support | resistance
+  distance: number;       // absolute price distance
+  distance_pct: number;   // percentage distance
+  zone_low: number;
+  zone_high: number;
 }
 
 function getRedisClient(): Redis {

@@ -448,6 +448,43 @@ func (s *Service) publishLiquidationData(
 	directionData *repository.DirectionData,
 	zones []LiquidationZone,
 ) error {
+	// Check if existing data is locked (manual override protection)
+	existingData, err := s.redis.GetLiquidationFull(ctx, symbol)
+	isLocked := false
+	var existingZones []LiquidationZone
+	var existingManualOverride bool
+	
+	if err == nil && existingData != nil {
+		isLocked = existingData.Locked
+		existingManualOverride = existingData.ManualOverride
+		
+		// If locked, preserve existing zone data but update price/distance info
+		if isLocked {
+			s.logger.WithSymbol(symbol).Info().
+				Bool("locked", true).
+				Msg("🔒 Data is locked: preserving zones, updating price/distance only")
+			
+			// Convert existing zones back to our format for distance calculation
+			for _, zone := range existingData.LiquidationZones {
+				existingZones = append(existingZones, LiquidationZone{
+					Low:             zone.Low,
+					High:            zone.High,
+					RawLow:          zone.RawLow,
+					RawHigh:         zone.RawHigh,
+					ZoneType:        zone.Type,
+					Direction:       zone.Direction,
+					Confidence:      zone.Confidence,
+					CandlesAnalyzed: zone.CandlesAnalyzed,
+					LastPrice:       zone.LastPrice,
+					SizePercent:     zone.SizePercent,
+					OriginCandle:    zone.OriginCandle,
+				})
+			}
+			// Use existing zones instead of new ones
+			zones = existingZones
+		}
+	}
+
 	// Convert zones to format expected by Redis
 	zonesData := make([]map[string]interface{}, len(zones))
 	for i, z := range zones {
@@ -483,14 +520,75 @@ func (s *Service) publishLiquidationData(
 		directionDataMap["last_candle"] = directionData.LastCandle
 	}
 
+	// Get current price from the last candle
+	currentPrice := 0.0
+	if directionData.LastCandle != nil {
+		currentPrice = directionData.LastCandle.Close
+	}
+
+	// Convert zones to the format needed for distance calculation
+	var liquidationZones []repository.LiquidationZoneData
+	for _, zone := range zones {
+		liquidationZones = append(liquidationZones, repository.LiquidationZoneData{
+			Low:             zone.Low,
+			High:            zone.High,
+			RawLow:          zone.RawLow,
+			RawHigh:         zone.RawHigh,
+			Type:            zone.ZoneType,
+			SizePercent:     zone.SizePercent,
+			Direction:       zone.Direction,
+			Confidence:      zone.Confidence,
+			CandlesAnalyzed: zone.CandlesAnalyzed,
+			LastPrice:       currentPrice,
+			OriginCandle:    zone.OriginCandle,
+		})
+	}
+
+	// Calculate distances to nearest zones
+	nearestSupport, nearestResistance := repository.CalculateZoneDistances(currentPrice, liquidationZones)
+
+	// Log distance information
+	if currentPrice > 0 {
+		s.logger.WithSymbol(symbol).Info().
+			Float64("current_price", currentPrice).
+			Msg("📍 Current price recorded")
+		
+		if nearestSupport != nil {
+			s.logger.WithSymbol(symbol).Info().
+				Float64("support_distance", nearestSupport.Distance).
+				Float64("support_distance_pct", nearestSupport.DistancePercent).
+				Float64("support_zone_low", nearestSupport.ZoneLow).
+				Float64("support_zone_high", nearestSupport.ZoneHigh).
+				Msg("🟢 Nearest support zone identified")
+		}
+		
+		if nearestResistance != nil {
+			s.logger.WithSymbol(symbol).Info().
+				Float64("resistance_distance", nearestResistance.Distance).
+				Float64("resistance_distance_pct", nearestResistance.DistancePercent).
+				Float64("resistance_zone_low", nearestResistance.ZoneLow).
+				Float64("resistance_zone_high", nearestResistance.ZoneHigh).
+				Msg("🔴 Nearest resistance zone identified")
+		}
+	}
+
+	// Preserve locked status from existing data (if any)
+	locked := isLocked
+	manualOverride := existingManualOverride
+
 	liquidationData := &repository.LiquidationData{
-		Symbol:    symbol,
-		Direction: directionDataMap,
+		Symbol:            symbol,
+		Direction:         directionDataMap,
 		// Match Python's datetime.now().isoformat() (no timezone, microsecond-ish)
-		Timestamp:      time.Now().Format("2006-01-02T15:04:05.999999"),
-		Timeframe:      s.config.Timeframe,
-		POIZones:       zonesData,
-		ServiceVersion: "B_v1.0",
+		Timestamp:         time.Now().Format("2006-01-02T15:04:05.999999"),
+		Timeframe:         s.config.Timeframe,
+		POIZones:          zonesData,
+		ServiceVersion:    "B_v1.0",
+		CurrentPrice:      currentPrice,
+		NearestSupport:    nearestSupport,
+		NearestResistance: nearestResistance,
+		Locked:            locked,
+		ManualOverride:    manualOverride,
 	}
 
 	if err := s.redis.SetLiquidation(ctx, symbol, liquidationData, s.config.LiquidationTTL); err != nil {
@@ -502,11 +600,14 @@ func (s *Service) publishLiquidationData(
 		Str("direction", directionData.Direction).
 		Int("zones", len(zones)).
 		Msg("📤 Published liquidation zones")
-	s.logger.WithSymbol(symbol).Info().Msgf("📤 [%s] Published zones: %d (direction=%s, TTL: %ds)",
+	s.logger.WithSymbol(symbol).Info().Msgf("📤 [%s] %s zones: %d (direction=%s, TTL: %ds, price: %.8f, locked: %v)",
 		symbol,
+		func() string { if locked { return "Updated locked" } else { return "Published" } }(),
 		len(zones),
 		strings.ToUpper(directionData.Direction),
 		s.config.LiquidationTTL,
+		currentPrice,
+		locked,
 	)
 	for i, z := range zones {
 		// This is intentionally human-readable (Python-like) for quick inspection.
