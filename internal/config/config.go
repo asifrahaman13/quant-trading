@@ -201,6 +201,18 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHAnalysisCandles                    int     `yaml:"choch_analysis_candles"`
 	CHOCHSwingLookback                      int     `yaml:"choch_swing_lookback"`
 	CHOCHRequireLiquidationZoneTouch        bool    `yaml:"choch_require_liquidation_zone_touch"`
+	
+	// SMC Order Block Entry Configuration
+	OrderBlockEnabled                       bool    `yaml:"order_block_enabled"`
+	OrderBlockMinCandles                    int     `yaml:"order_block_min_candles"`
+	OrderBlockMaxAgeCandles                 int     `yaml:"order_block_max_age_candles"`
+	OrderBlockValidationRequired            bool    `yaml:"order_block_validation_required"`
+	OrderBlockMinStrength                   float64 `yaml:"order_block_min_strength"`
+	OrderBlockEntryLevelPct                 float64 `yaml:"order_block_entry_level_pct"`
+	
+	// SMC Fair Value Gap Entry Configuration
+	FVGEnabled                              bool    `yaml:"fvg_enabled"`
+	
 	TouchAndGoEnabled                       bool    `yaml:"touch_and_go_enabled"`
 	TouchAndGoLookback                      int     `yaml:"touch_and_go_lookback"`
 	TouchAndGoMinWickPct                    float64 `yaml:"touch_and_go_min_wick_pct"`

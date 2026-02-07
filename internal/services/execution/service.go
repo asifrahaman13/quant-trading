@@ -165,6 +165,17 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
 
+	// SMC Order Block configuration
+	patternCfg.OrderBlockEnabled = smc.OrderBlockEnabled
+	patternCfg.OrderBlockMinCandles = smc.OrderBlockMinCandles
+	patternCfg.OrderBlockMaxAgeCandles = smc.OrderBlockMaxAgeCandles
+	patternCfg.OrderBlockValidation = smc.OrderBlockValidationRequired
+	patternCfg.OrderBlockMinStrength = smc.OrderBlockMinStrength
+	patternCfg.OrderBlockEntryLevelPct = smc.OrderBlockEntryLevelPct
+
+	// SMC FVG configuration
+	patternCfg.FVGEnabled = smc.FVGEnabled
+
 	// Liquidity zone invalidation
 	patternCfg.LiquidityInvalidation = core.LiquidityInvalidationConfig{
 		Enabled:                      smc.LiquidityInvalidationEnabled,
@@ -267,6 +278,11 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	if patternCfg.OrderBlockEnabled {
 		orderBlockStatus = "enabled"
 	}
+	
+	fvgStatus := "disabled"
+	if patternCfg.FVGEnabled {
+		fvgStatus = "enabled"
+	}
 
 	verificationStatus := "🔓 optional"
 	if execCfg.RequireVerifiedZones {
@@ -279,6 +295,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		Int("interval", execCfg.AnalysisIntervalSeconds).
 		Str("choch", chochStatus).
 		Str("order_block", orderBlockStatus).
+		Str("fvg", fvgStatus).
 		Str("order_type", string(execCfg.OrderType)).
 		Str("verification", verificationStatus).
 		Str("markets", fmt.Sprintf("Bullish=%s Bearish=%s Ranged=%s", bullish, bearish, ranged)).
@@ -501,7 +518,13 @@ func candleToCandleData(c *core.Candle) *repository.CandleData {
 }
 
 func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
-	// Pure SMC: Only CHOCH and Order Block patterns supported
+	// Pure SMC: Use the entry price calculated by pattern detection
+	// This ensures we use the actual structure range (Order Block or FVG) not the entire zone
+	if pattern.EntryPrice > 0 {
+		return pattern.EntryPrice, true
+	}
+	
+	// Fallback for legacy patterns (should not be used in pure SMC)
 	switch pattern.PatternType {
 	case core.PatternCHOCH:
 		// CHOCH: Use break candle body for limit entry (momentum continuation)
@@ -522,8 +545,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 		}
 		return bodyTop - (bodyRange * 0.5), true
 	case core.PatternOrderBlock:
-		// Order Block: Entry at configured mitigation level (50% by default)
-		// Calculate entry price within the order block range
+		// Legacy fallback: Entry at configured mitigation level (should not reach here)
 		if zoneLow >= zoneHigh {
 			return 0, false
 		}
@@ -817,12 +839,38 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Float64("zone_high", poiHigh).
 					Str("direction", string(pattern.Direction)).
 					Str("pattern", string(pattern.PatternType)).
+					Float64("entry_price", pattern.EntryPrice).
+					Float64("structure_high", pattern.StructureHigh).
+					Float64("structure_low", pattern.StructureLow).
 					Msg("📦 ORDER BLOCK detected")
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Msg("No order block pattern")
+			}
+		}
+
+		// FVG Entry - Alternative entry tool (50% mitigation of gap)
+		if pcfg.FVGEnabled && pattern == nil {
+			pattern = core.DetectFVGPattern(candles, patternBias, poiLow, poiHigh, pcfg)
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Float64("entry_price", pattern.EntryPrice).
+					Float64("gap_top", pattern.StructureHigh).
+					Float64("gap_bottom", pattern.StructureLow).
+					Msg("🔥 FAIR VALUE GAP detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No FVG pattern")
 			}
 		}
 
@@ -1148,6 +1196,10 @@ func (s *Service) executeTrade(
 		ZoneType:        zone.Type,
 		ZoneLow:         zone.Low,
 		ZoneHigh:        zone.High,
+		// SMC Structure Details (Order Block/FVG range used for entry)
+		StructureHigh:   pattern.StructureHigh,
+		StructureLow:    pattern.StructureLow,
+		StructureRange:  pattern.StructureHigh - pattern.StructureLow,
 		MarketStructure: marketStructure,
 		Timestamp:       pattern.PatternCandle.Timestamp,
 	}

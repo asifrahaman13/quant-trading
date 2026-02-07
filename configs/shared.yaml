@@ -157,18 +157,6 @@ risk_management:
         - max_sl_distance_pct: 0.50
           tp_multiplier: 1.7
 
-    # All legacy patterns DISABLED
-    swing_point:
-      enabled: false
-    breakout_candle:
-      enabled: false
-    displacement:
-      enabled: false
-    smc_blind_limit:
-      enabled: false
-    touch_and_go:
-      enabled: false
-
 exchange:
   # =========================
   # Exchange API (shared)

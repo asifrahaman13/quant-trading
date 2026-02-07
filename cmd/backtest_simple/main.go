@@ -128,7 +128,7 @@ func main() {
 		fmt.Println("Zones:", len(zones))
 
 		// Step 3: pattern detection on recent execution candles
-		execCandles, err := api.GetKlines(ctx, sym, *timeframeExec, max(50, smc.CandlesRequired))
+		execCandles, err := api.GetKlines(ctx, sym, *timeframeExec, 50)
 		if err != nil || len(execCandles) < 10 {
 			fmt.Println("❌ Could not fetch exec candles:", err)
 			continue
@@ -148,14 +148,14 @@ func main() {
 			}
 
 			var p *core.PatternResult
-			if pcfg.BreakoutCandleEnabled && p == nil {
-				p = core.DetectBreakoutCandlePattern(execCandles, patternBias, z.Low, z.High, pcfg)
+			if pcfg.CHOCHEnabled && p == nil {
+				p = core.DetectCHOCHPattern(execCandles, patternBias, z.Low, z.High, dir, execCandles, pcfg)
 			}
-			if pcfg.SwingPointEnabled && p == nil {
-				p = core.DetectSwingPointPattern(execCandles, patternBias, z.Low, z.High, pcfg)
+			if pcfg.OrderBlockEnabled && p == nil {
+				p = core.DetectOrderBlockPattern(execCandles, patternBias, z.Low, z.High, pcfg)
 			}
-			if pcfg.DisplacementEntryEnabled && p == nil {
-				p = core.DetectDisplacementEntry(execCandles, patternBias, z.Low, z.High, pcfg)
+			if pcfg.FVGEnabled && p == nil {
+				p = core.DetectFVGPattern(execCandles, patternBias, z.Low, z.High, pcfg)
 			}
 
 			if p != nil {
@@ -169,13 +169,6 @@ func main() {
 			fmt.Println("No pattern detected now.")
 		}
 	}
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 type multiFlag []string

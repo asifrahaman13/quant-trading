@@ -128,14 +128,14 @@ func main() {
 			}
 
 			var p *core.PatternResult
-			if pcfg.BreakoutCandleEnabled && p == nil {
-				p = core.DetectBreakoutCandlePattern(candles, patternBias, poiLow, poiHigh, pcfg)
+			if pcfg.CHOCHEnabled && p == nil {
+				p = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, candles, pcfg)
 			}
-			if pcfg.SwingPointEnabled && p == nil {
-				p = core.DetectSwingPointPattern(candles, patternBias, poiLow, poiHigh, pcfg)
+			if pcfg.OrderBlockEnabled && p == nil {
+				p = core.DetectOrderBlockPattern(candles, patternBias, poiLow, poiHigh, pcfg)
 			}
-			if pcfg.DisplacementEntryEnabled && p == nil {
-				p = core.DetectDisplacementEntry(candles, patternBias, poiLow, poiHigh, pcfg)
+			if pcfg.FVGEnabled && p == nil {
+				p = core.DetectFVGPattern(candles, patternBias, poiLow, poiHigh, pcfg)
 			}
 
 			if p != nil {

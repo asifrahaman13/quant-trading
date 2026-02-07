@@ -15,6 +15,10 @@ interface Signal {
   zone_type: string;
   zone_low: number;
   zone_high: number;
+  // SMC Structure Details (Order Block/FVG range used for entry calculation)
+  structure_high?: number;
+  structure_low?: number;
+  structure_range?: number;
   market_structure: string;
   order_status: string;
   order_error?: string;
@@ -217,9 +221,12 @@ export default function SignalsPage() {
                   className="w-full px-3 py-2 bg-gray-700 rounded text-white"
                 >
                   <option value="">All</option>
-                  <option value="swing_point">Swing Point</option>
-                  <option value="touch_and_go">Touch & Go</option>
-                  <option value="breakout">Breakout</option>
+                  <option value="choch">CHOCH</option>
+                  <option value="order_block">Order Block</option>
+                  <option value="fvg">Fair Value Gap</option>
+                  <option value="swing_point">Swing Point (Legacy)</option>
+                  <option value="touch_and_go">Touch & Go (Legacy)</option>
+                  <option value="breakout">Breakout (Legacy)</option>
                 </select>
               </div>
               <div>
@@ -293,6 +300,7 @@ export default function SignalsPage() {
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase">Direction</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase">Pattern</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase">Entry</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase">Structure</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase">SL</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase">TP</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase">Zone</th>
@@ -314,6 +322,25 @@ export default function SignalsPage() {
                           {signal.pattern.replace('_', ' ').toUpperCase()}
                         </td>
                         <td className="px-4 py-3 font-mono text-sm">{formatPrice(signal.entry_price, signal.symbol)}</td>
+                        <td className="px-4 py-3 text-sm">
+                          {signal.structure_high && signal.structure_low ? (
+                            <div className="text-gray-300">
+                              <div className="font-medium text-blue-400">
+                                {signal.pattern === 'order_block' ? '📦 OB' : 
+                                 signal.pattern === 'fvg' ? '🔥 FVG' : 
+                                 signal.pattern === 'choch' ? '🚀 CHOCH' : '📊'}
+                              </div>
+                              <div className="text-xs">
+                                {formatPrice(signal.structure_low, signal.symbol)} - {formatPrice(signal.structure_high, signal.symbol)}
+                              </div>
+                              <div className="text-xs text-gray-500">
+                                Range: {signal.structure_range ? formatPrice(signal.structure_range, signal.symbol) : 'N/A'}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-gray-500 text-xs">No structure data</div>
+                          )}
+                        </td>
                         <td className="px-4 py-3 font-mono text-sm text-red-400">{formatPrice(signal.stop_loss, signal.symbol)}</td>
                         <td className="px-4 py-3 font-mono text-sm text-green-400">{formatPrice(signal.take_profit, signal.symbol)}</td>
                         <td className="px-4 py-3 text-sm">

@@ -25,6 +25,10 @@ type Signal struct {
 	ZoneType        string    `bson:"zone_type" json:"zone_type"`
 	ZoneLow         float64   `bson:"zone_low" json:"zone_low"`
 	ZoneHigh        float64   `bson:"zone_high" json:"zone_high"`
+	// SMC Structure Details (Order Block/FVG range used for entry calculation)
+	StructureHigh   float64   `bson:"structure_high,omitempty" json:"structure_high,omitempty"`
+	StructureLow    float64   `bson:"structure_low,omitempty" json:"structure_low,omitempty"`
+	StructureRange  float64   `bson:"structure_range,omitempty" json:"structure_range,omitempty"` // High - Low in pips/points
 	MarketStructure string    `bson:"market_structure" json:"market_structure"`
 	OrderStatus     string    `bson:"order_status" json:"order_status"` // "placed", "failed", "error"
 	OrderError      string    `bson:"order_error,omitempty" json:"order_error,omitempty"`
