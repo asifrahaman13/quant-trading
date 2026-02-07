@@ -14,7 +14,7 @@ strategy:
     enabled: true
 
     # **Verification Requirements**
-    require_verified_zones: true
+    require_verified_zones: false 
 
     # **Market direction filters**
     trade_bullish_markets: true
@@ -56,8 +56,8 @@ strategy:
     order_block_min_strength: 0.3
     order_block_entry_level_pct: 0.50  # 50% mitigation
 
-    # Alternative: Fair Value Gap (DISABLED - choosing Order Block)
-    fvg_enabled: false
+    # Alternative: Fair Value Gap (ENABLED for additional entry opportunities)
+    fvg_enabled: true
 
     # ============================================
     # SMC Execution Settings
@@ -65,8 +65,8 @@ strategy:
     execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
     order_type: "limit"  # Always limit orders for SMC precision
     
-    # Stop Loss behind order block
-    sl_type: "order_block"
+    # Stop Loss beyond liquidity zone (SMC principle)
+    sl_type: "liquidity_zone"
     sl_buffer_percent: 0.002
 
     # Position sizing and cooldown
@@ -75,7 +75,7 @@ strategy:
     trade_cooldown_minutes: 15
 
     # Liquidity zone context (4H zones)
-    liquidity_invalidation_enabled: true
+    liquidity_invalidation_enabled: false
     liquidity_close_beyond_enabled: true
     liquidity_swing_retracement_enabled: true
     liquidity_swing_retracement_pct: 0.50

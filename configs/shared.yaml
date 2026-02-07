@@ -141,9 +141,9 @@ risk_management:
         - max_sl_distance_pct: 0.50
           tp_multiplier: 1.5
 
-    # ALTERNATIVE ENTRY TOOL: Fair Value Gap (if chosen instead of Order Block)
+    # ALTERNATIVE ENTRY TOOL: Fair Value Gap (enabled alongside Order Block)
     fvg:
-      enabled: false  # Currently using Order Block
+      enabled: true  # Now checking both Order Block AND FVG
       default_multiplier: 2.2
       brackets:
         - max_sl_distance_pct: 0.05

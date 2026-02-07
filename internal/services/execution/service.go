@@ -586,6 +586,18 @@ func validateEntryVsZone(direction string, entryPrice float64, zoneLow float64, 
 	return true
 }
 
+// convertPatternBiasToTradeDirection converts pattern bias to trade direction
+func convertPatternBiasToTradeDirection(patternBias string) string {
+	switch patternBias {
+	case "bullish":
+		return "long"
+	case "bearish":
+		return "short"
+	default:
+		return patternBias // Return as-is for invalid values (will be caught later)
+	}
+}
+
 func validateSLTPVsEntry(direction string, entryPrice, slPrice, tpPrice float64) error {
 	if entryPrice <= 0 {
 		return fmt.Errorf("invalid entry price %f", entryPrice)
@@ -830,7 +842,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// Order Block Entry - Entry tool (50% mitigation)
 		if pcfg.OrderBlockEnabled && pattern == nil {
-			pattern = core.DetectOrderBlockPattern(candles, patternBias, poiLow, poiHigh, pcfg)
+			pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
 			if pattern != nil {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -853,7 +865,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// FVG Entry - Alternative entry tool (50% mitigation of gap)
 		if pcfg.FVGEnabled && pattern == nil {
-			pattern = core.DetectFVGPattern(candles, patternBias, poiLow, poiHigh, pcfg)
+			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
 			if pattern != nil {
 				log.Info().
 					Int("zone", zoneIdx+1).

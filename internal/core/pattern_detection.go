@@ -696,8 +696,17 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 		return nil
 	}
 
+	// Convert trade direction to internal direction for order block detection
+	internalDirection := direction
+	switch direction {
+	case "long":
+		internalDirection = "bullish"
+	case "short":
+		internalDirection = "bearish"
+	}
+
 	// Detect Order Blocks in the specified direction
-	orderBlocks := detectOrderBlocks(candles, direction, cfg)
+	orderBlocks := detectOrderBlocks(candles, internalDirection, cfg)
 	if len(orderBlocks) == 0 {
 		debug(cfg, "Order Block: no valid order blocks found", map[string]any{
 			"direction": direction,
@@ -707,7 +716,7 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 
 	// Find the best order block that aligns with the liquidation zone
 	for _, ob := range orderBlocks {
-		if ob.Direction != direction || !ob.IsValid {
+		if ob.Direction != internalDirection || !ob.IsValid {
 			continue
 		}
 
@@ -778,9 +787,18 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 		return nil
 	}
 
+	// Convert trade direction to internal direction for FVG detection
+	internalDirection := direction
+	switch direction {
+	case "long":
+		internalDirection = "bullish"
+	case "short":
+		internalDirection = "bearish"
+	}
+
 	// Find FVGs in the specified direction
 	fvgConfig := DefaultFVGConfig()
-	fvgZones := FindFairValueGaps(candles, direction, fvgConfig)
+	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
 	
 	if len(fvgZones) == 0 {
 		debug(cfg, "FVG: no valid FVG zones found", map[string]any{
@@ -794,8 +812,8 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 		fvg := fvgZones[i]
 		
 		// Check if FVG aligns with direction
-		if (direction == "bullish" && fvg.FVGType != "bullish") ||
-		   (direction == "bearish" && fvg.FVGType != "bearish") {
+		if (internalDirection == "bullish" && fvg.FVGType != "bullish") ||
+		   (internalDirection == "bearish" && fvg.FVGType != "bearish") {
 			continue
 		}
 
