@@ -83,138 +83,91 @@ mongodb:
 
 risk_management:
   # =========================
-  # Risk / SL / TP (shared)
+  # SMC-Focused Risk Management
   # =========================
-  # These are global defaults used by execution when no pattern-specific override applies.
-  stop_loss_percent: 0.010
-  take_profit_percent: 0.008
-  risk_reward_ratio: 0.7
+  # Tighter stops and better R:R for 5m precision entries
+  stop_loss_percent: 0.005  # Tighter stops for SMC precision
+  take_profit_percent: 0.015  # 1:3 R:R minimum for SMC
+  risk_reward_ratio: 1.0  # Minimum 1:1, aim for 1:3+
   trading_fee_percent: 0.12
 
-  # Default TP multipliers by market regime.
-  tp_multiplier_bullish: 1.3
-  tp_multiplier_bearish: 1.3  
-  tp_multiplier_ranged: 1.3
+  # SMC TP multipliers - more aggressive for precision entries
+  tp_multiplier_bullish: 2.0  # Higher R:R for SMC entries
+  tp_multiplier_bearish: 2.0  
+  tp_multiplier_ranged: 1.5   # Conservative for ranged markets
 
   adaptive_tp_multiplier:
     # Adaptive TP: choose TP multiplier based on SL distance (and optionally ATR).
-    # This prevents unrealistic TP targets when SL is very tight or very wide.
     enabled: true
-    atr_period: 14  # ATR period used by adaptive logic (if enabled in code path)
-    max_sl_distance_pct_cap: 7.0  # cap SL distance (as % of entry) or skip if configured
-    skip_if_sl_exceeds_cap: true  # if true: skip trade when SL distance exceeds the cap
-    min_sl_distance_pct: 0.3  # floor for SL distance (as % of entry) when adapting
-    default_multiplier: 1.3  # used when no bracket matches
-    # Brackets (optional): the first bracket whose max matches is used.
-    # brackets:
-    #   - max_sl_distance_pct: 0.20
-    #     tp_multiplier: 1.3
+    atr_period: 14
+    max_sl_distance_pct_cap: 3.0  # Tighter cap for 5m entries
+    skip_if_sl_exceeds_cap: true
+    min_sl_distance_pct: 0.2  # Minimum SL distance for 5m
+    default_multiplier: 2.0  # Higher default for SMC
     brackets: []
 
   tp_multiplier_by_pattern:
-    # Pattern-specific TP multipliers (override the regime defaults above).
-    # Each pattern can define brackets keyed by max SL distance (% of entry).
-    swing_point:
-      enabled: true
-      default_multiplier: 1.5
-      brackets:
-        - max_sl_distance_pct: 0.10
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.20
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.30
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.50
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.70
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 1.00
-          tp_multiplier: 1.5
-    breakout_candle:
-      enabled: true
-      default_multiplier: 1.5
-      brackets:
-        - max_sl_distance_pct: 0.10
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.20
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.30
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.50
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.70
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 1.00
-          tp_multiplier: 1.5
-    displacement:
-      enabled: true
-      default_multiplier: 1.5
-      brackets:
-        - max_sl_distance_pct: 0.10
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.20
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.30
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.50
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.70
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 1.00
-          tp_multiplier: 1.5
-
-    smc_blind_limit:
-      enabled: true
-      default_multiplier: 1.5
-      brackets:
-        - max_sl_distance_pct: 0.10
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.20
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.30
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.50
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.70
-          tp_multiplier: 1.5 
-        - max_sl_distance_pct: 1.00
-          tp_multiplier: 1.5
-
-    # CHOCH (Change of Character) Entry TP Multiplier
+    # Pure SMC Pattern TP Multipliers
+    
+    # MANDATORY: CHOCH Confirmation (High probability setups)
     choch:
       enabled: true
-      default_multiplier: 1.5
+      default_multiplier: 2.5  # High R:R for structure confirmation
       brackets:
-        - max_sl_distance_pct: 0.08
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.15
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.25
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.40
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 0.60
-          tp_multiplier: 1.5
-        - max_sl_distance_pct: 1.00
+        - max_sl_distance_pct: 0.05
+          tp_multiplier: 3.0
+        - max_sl_distance_pct: 0.10
+          tp_multiplier: 2.5
+        - max_sl_distance_pct: 0.20
+          tp_multiplier: 2.0
+        - max_sl_distance_pct: 0.30
+          tp_multiplier: 1.8
+        - max_sl_distance_pct: 0.50
           tp_multiplier: 1.5
 
-    # Touch and Go Entry TP Multiplier
-    touch_and_go:
+    # ENTRY TOOL: Order Block (50% mitigation)
+    order_block:
       enabled: true
-      default_multiplier: 1.5
+      default_multiplier: 2.0
       brackets:
+        - max_sl_distance_pct: 0.05
+          tp_multiplier: 2.5
         - max_sl_distance_pct: 0.10
-          tp_multiplier: 1.5
+          tp_multiplier: 2.2
         - max_sl_distance_pct: 0.20
-          tp_multiplier: 1.5
+          tp_multiplier: 2.0
         - max_sl_distance_pct: 0.30
-          tp_multiplier: 1.5
+          tp_multiplier: 1.8
         - max_sl_distance_pct: 0.50
-          tp_multiplier: 1.5 
-        - max_sl_distance_pct: 0.70
-          tp_multiplier: 1.5 
-        - max_sl_distance_pct: 1.00
           tp_multiplier: 1.5
+
+    # ALTERNATIVE ENTRY TOOL: Fair Value Gap (if chosen instead of Order Block)
+    fvg:
+      enabled: false  # Currently using Order Block
+      default_multiplier: 2.2
+      brackets:
+        - max_sl_distance_pct: 0.05
+          tp_multiplier: 2.7
+        - max_sl_distance_pct: 0.10
+          tp_multiplier: 2.4
+        - max_sl_distance_pct: 0.20
+          tp_multiplier: 2.2
+        - max_sl_distance_pct: 0.30
+          tp_multiplier: 2.0
+        - max_sl_distance_pct: 0.50
+          tp_multiplier: 1.7
+
+    # All legacy patterns DISABLED
+    swing_point:
+      enabled: false
+    breakout_candle:
+      enabled: false
+    displacement:
+      enabled: false
+    smc_blind_limit:
+      enabled: false
+    touch_and_go:
+      enabled: false
 
 exchange:
   # =========================
@@ -237,10 +190,11 @@ market:
   # =========================
   # Market (shared)
   # =========================
-  # Default timeframe used by Service C for execution candles (can be overridden in service_c.yaml).
-  timeframe: "15m"
+  # Service B: 4H timeframe for liquidity zones
+  # Service C: 5m timeframe for CHOCH + entry patterns
+  timeframe: "4h"  # Service B uses 4H for liquidity zones
   # Default leverage used by execution/position sizing logic.
-  leverage: 1
+  leverage: 2
   # The universe of symbols the services will iterate over.
   # Keep this list aligned with what your exchange account supports.
   symbols:

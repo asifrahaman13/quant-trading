@@ -63,6 +63,12 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   const [candleCount, setCandleCount] = useState(70);
   const [isLocked, setIsLocked] = useState(false);
 
+  // Drag state
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStartPrice, setDragStartPrice] = useState<number>(0);
+  const [dragStartZone, setDragStartZone] = useState<ZoneData | null>(null);
+  const [currentCursorStyle, setCurrentCursorStyle] = useState<string>('default');
+
   // Local editing state for input fields
   const [editingHigh, setEditingHigh] = useState<string>('');
   const [editingLow, setEditingLow] = useState<string>('');
@@ -76,6 +82,18 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   const candlestickSeriesRef = useRef<any>(null);
   const zoneShapesRef = useRef<Map<string, any>>(new Map());
 
+  // Refs for stable references in event handlers
+  const zonesRef = useRef(zones);
+  const selectedZoneRef = useRef(selectedZone);
+  const isDraggingRef = useRef(isDragging);
+  const dragModeRef = useRef(dragMode);
+
+  // Keep refs in sync with state
+  useEffect(() => { zonesRef.current = zones; }, [zones]);
+  useEffect(() => { selectedZoneRef.current = selectedZone; }, [selectedZone]);
+  useEffect(() => { isDraggingRef.current = isDragging; }, [isDragging]);
+  useEffect(() => { dragModeRef.current = dragMode; }, [dragMode]);
+
   // Fetch candle data and zones together
   const fetchData = useCallback(async () => {
     if (!symbol || !isOpen) return;
@@ -84,6 +102,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     setError(null);
     
     try {
+      console.log('🔄 Fetching data for symbol:', symbol);
       const response = await fetch(
         `${CHART_SERVER_URL}/api/candles/${symbol}?timeframe=${timeframe}&limit=${candleCount}`
       );
@@ -100,6 +119,15 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
         manual_override?: boolean;
       } = await response.json();
       
+      console.log('✅ Data fetched successfully:', {
+        symbol: data.symbol,
+        candlesCount: data.candles?.length || 0,
+        zonesCount: data.zones?.length || 0,
+        zones: data.zones,
+        locked: data.locked,
+        manual_override: data.manual_override
+      });
+      
       if (!Array.isArray(data.candles)) {
         throw new Error('Invalid response format');
       }
@@ -110,9 +138,22 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       if (typeof data.locked === 'boolean') {
         setIsLocked(data.locked);
       }
-      setZones(data.zones || []);
+      
+      // Properly map zones with validation
+      const loadedZones = (data.zones || []).map((zone, index) => ({
+        id: zone.id || `backend_zone_${index}`,
+        type: (zone.type as 'support' | 'resistance') || 'support',
+        high: typeof zone.high === 'number' ? zone.high : 0,
+        low: typeof zone.low === 'number' ? zone.low : 0,
+        strength: typeof zone.strength === 'number' ? zone.strength : 1,
+        size_percent: typeof zone.size_percent === 'number' ? zone.size_percent : 1
+      }));
+      
+      console.log('📊 Mapped zones:', loadedZones);
+      setZones(loadedZones);
+      
     } catch (err) {
-      console.error('Error fetching data:', err);
+      console.error('❌ Error fetching data:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch data');
     } finally {
       setIsLoading(false);
@@ -209,59 +250,6 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     chartRef.current = chart;
     candlestickSeriesRef.current = candlestickSeries;
 
-    // Handle chart click for zone selection and creation
-    chart.subscribeClick((param: MouseEventParams) => {
-      if (!param.time || !param.point) return;
-
-      const price = candlestickSeries.coordinateToPrice(param.point.y);
-      if (!price) return;
-
-      console.log('Chart clicked at price:', price);
-      
-      // Check if click is near an existing zone
-      const clickedZone = zones.find(zone => {
-        const zoneHeight = zone.high - zone.low;
-        const tolerance = zoneHeight * 0.1; // 10% tolerance
-        return price >= (zone.low - tolerance) && price <= (zone.high + tolerance);
-      });
-
-      if (clickedZone) {
-        // Toggle zone selection
-        console.log('Clicked on zone:', clickedZone.id, 'Currently selected:', selectedZone?.id);
-        if (selectedZone?.id === clickedZone.id) {
-          // Zone is already selected, deselect it
-          setSelectedZone(null);
-          console.log('Deselected zone:', clickedZone.id);
-        } else {
-          // Select the clicked zone
-          setSelectedZone(clickedZone);
-          console.log('Selected zone:', clickedZone.id);
-        }
-      } else {
-        // Create new zone at clicked price
-        if (candles.length > 0) {
-          const priceRange = Math.max(...candles.map(c => c.high)) - Math.min(...candles.map(c => c.low));
-          const zoneSize = priceRange * 0.02; // 2% of price range
-          
-          const newZone: ZoneData = {
-            id: Date.now().toString(),
-            type: 'support',
-            high: price + zoneSize / 2,
-            low: price - zoneSize / 2,
-            strength: 1,
-            size_percent: 0.02,
-          };
-          
-          const updatedZones = [...zones, newZone];
-          setZones(updatedZones);
-          setSelectedZone(newZone);
-          onZonesUpdate?.(updatedZones);
-          
-          console.log('Created new zone at price:', price);
-        }
-      }
-    });
-
     // Cleanup function
     return () => {
       chart.remove();
@@ -270,6 +258,270 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       zoneShapesRef.current.clear();
     };
   }, [isOpen]);
+
+  // Event handlers - separate useEffect to avoid chart recreation
+  useEffect(() => {
+    if (!chartRef.current || !candlestickSeriesRef.current || !isOpen) return;
+
+    const chart = chartRef.current;
+    const candlestickSeries = candlestickSeriesRef.current;
+
+    console.log('Setting up chart event handlers...');
+
+    // Handle chart click for zone selection, creation, and drag start
+    const handleChartClick = (param: MouseEventParams) => {
+      console.log('=== CHART CLICK EVENT ===');
+      console.log('Click param:', param);
+      
+      if (!param.time || !param.point) {
+        console.log('❌ No time or point in click event');
+        return;
+      }
+
+      const price = candlestickSeries.coordinateToPrice(param.point.y);
+      if (!price) {
+        console.log('❌ Could not get price from coordinates');
+        return;
+      }
+
+      console.log('✅ Chart clicked at price:', price);
+      console.log('✅ Available zones:', zonesRef.current.length);
+      
+      // Check if click is near an existing zone
+      let clickedZone = null;
+      let clickDetails = [];
+      
+      for (const zone of zonesRef.current) {
+        const zoneHeight = zone.high - zone.low;
+        const tolerance = Math.max(zoneHeight * 0.2, 0.0001);
+        const inZone = price >= (zone.low - tolerance) && price <= (zone.high + tolerance);
+        
+        clickDetails.push({
+          id: zone.id,
+          range: `[${zone.low.toFixed(8)}-${zone.high.toFixed(8)}]`,
+          tolerance: tolerance.toFixed(8),
+          price: price.toFixed(8),
+          inZone
+        });
+        
+        if (inZone && !clickedZone) {
+          clickedZone = zone;
+        }
+      }
+      
+      console.log('Zone check details:', clickDetails);
+
+      if (clickedZone) {
+        console.log('🎯 Found clicked zone:', clickedZone.id);
+        
+        // Determine drag mode based on click position
+        const zoneHeight = clickedZone.high - clickedZone.low;
+        const topThreshold = clickedZone.high - zoneHeight * 0.3; // Top 30% for resize-top
+        const bottomThreshold = clickedZone.low + zoneHeight * 0.3; // Bottom 30% for resize-bottom
+        
+        let mode: 'move' | 'resize-top' | 'resize-bottom';
+        if (price >= topThreshold) {
+          mode = 'resize-top';
+        } else if (price <= bottomThreshold) {
+          mode = 'resize-bottom';
+        } else {
+          mode = 'move';
+        }
+
+        console.log('🎯 Drag mode determined:', mode);
+        console.log('🎯 Thresholds:', { 
+          price: price.toFixed(8), 
+          top: topThreshold.toFixed(8), 
+          bottom: bottomThreshold.toFixed(8) 
+        });
+
+        // Start drag operation
+        console.log('🚀 Starting drag operation...');
+        setIsDragging(true);
+        setDragMode(mode);
+        setDragStartPrice(price);
+        setDragStartZone({ ...clickedZone });
+        
+        // Select the zone
+        setSelectedZone(clickedZone);
+        
+        console.log('✅ Drag operation started:', { 
+          mode, 
+          startPrice: price, 
+          zoneId: clickedZone.id,
+          isDragging: true 
+        });
+      } else {
+        console.log('➕ No zone found, creating new zone');
+        
+        // Create new zone at clicked price
+        if (candles.length > 0) {
+          const priceRange = Math.max(...candles.map(c => c.high)) - Math.min(...candles.map(c => c.low));
+          const zoneSize = priceRange * 0.02; // 2% of price range
+          
+          const newZone: ZoneData = {
+            id: `zone_${Date.now()}`,
+            type: 'support',
+            high: price + zoneSize / 2,
+            low: price - zoneSize / 2,
+            strength: 1,
+            size_percent: 2.0,
+          };
+          
+          console.log('✅ Creating new zone:', newZone);
+          
+          const updatedZones = [...zonesRef.current, newZone];
+          setZones(updatedZones);
+          setSelectedZone(newZone);
+          onZonesUpdate?.(updatedZones);
+        }
+      }
+      console.log('=== END CHART CLICK ===\n');
+    };
+
+    // Handle mouse move for drag operations and cursor styling
+    const handleCrosshairMove = (param: MouseEventParams) => {
+      if (!param.point) return;
+
+      const price = candlestickSeries.coordinateToPrice(param.point.y);
+      if (!price) return;
+
+      // Handle active dragging
+      if (isDraggingRef.current && dragStartZone && dragModeRef.current) {
+        const priceDelta = price - dragStartPrice;
+        const currentZone = zonesRef.current.find(z => z.id === dragStartZone.id);
+        
+        console.log('🔄 DRAGGING:', {
+          mode: dragModeRef.current,
+          currentPrice: price.toFixed(8),
+          startPrice: dragStartPrice.toFixed(8),
+          delta: priceDelta.toFixed(8),
+          zoneFound: !!currentZone
+        });
+        
+        if (currentZone) {
+          let updatedZone: ZoneData;
+          
+          switch (dragModeRef.current) {
+            case 'move':
+              // Move entire zone
+              updatedZone = {
+                ...currentZone,
+                high: dragStartZone.high + priceDelta,
+                low: dragStartZone.low + priceDelta,
+              };
+              console.log('📦 Moving zone:', {
+                originalHigh: dragStartZone.high.toFixed(8),
+                originalLow: dragStartZone.low.toFixed(8),
+                newHigh: updatedZone.high.toFixed(8),
+                newLow: updatedZone.low.toFixed(8)
+              });
+              break;
+            
+            case 'resize-top':
+              // Resize from top (change high value)
+              const newHigh = dragStartZone.high + priceDelta;
+              updatedZone = {
+                ...currentZone,
+                high: Math.max(newHigh, currentZone.low + 0.0001), // Ensure high > low
+              };
+              console.log('⬆️ Resizing top:', {
+                originalHigh: dragStartZone.high.toFixed(8),
+                newHigh: updatedZone.high.toFixed(8),
+                lowConstraint: currentZone.low.toFixed(8)
+              });
+              break;
+              
+            case 'resize-bottom':
+              // Resize from bottom (change low value)
+              const newLow = dragStartZone.low + priceDelta;
+              updatedZone = {
+                ...currentZone,
+                low: Math.min(newLow, currentZone.high - 0.0001), // Ensure low < high
+              };
+              console.log('⬇️ Resizing bottom:', {
+                originalLow: dragStartZone.low.toFixed(8),
+                newLow: updatedZone.low.toFixed(8),
+                highConstraint: currentZone.high.toFixed(8)
+              });
+              break;
+              
+            default:
+              console.log('❌ Unknown drag mode:', dragModeRef.current);
+              return;
+          }
+          
+          // Update zone immediately for smooth dragging
+          const updatedZones = zonesRef.current.map(z => 
+            z.id === dragStartZone.id ? updatedZone : z
+          );
+          
+          console.log('✅ Updating zones array, total zones:', updatedZones.length);
+          setZones(updatedZones);
+          setSelectedZone(updatedZone);
+        } else {
+          console.log('❌ Current zone not found for dragging');
+        }
+      } else {
+        // Handle cursor styling when not dragging
+        const hoveredZone = zonesRef.current.find(zone => {
+          const zoneHeight = zone.high - zone.low;
+          const tolerance = Math.max(zoneHeight * 0.2, 0.0001);
+          return price >= (zone.low - tolerance) && price <= (zone.high + tolerance);
+        });
+
+        if (hoveredZone) {
+          const zoneHeight = hoveredZone.high - hoveredZone.low;
+          const topThreshold = hoveredZone.high - zoneHeight * 0.3;
+          const bottomThreshold = hoveredZone.low + zoneHeight * 0.3;
+          
+          let cursorStyle: string;
+          if (price >= topThreshold || price <= bottomThreshold) {
+            cursorStyle = 'cursor-ns-resize';
+          } else {
+            cursorStyle = 'cursor-grab';
+          }
+          
+          setCurrentCursorStyle(cursorStyle);
+        } else {
+          setCurrentCursorStyle('cursor-crosshair');
+        }
+      }
+    };
+
+    // Handle mouse up to end drag operations
+    const handleMouseUp = () => {
+      if (isDraggingRef.current) {
+        console.log('Ending drag operation');
+        
+        setIsDragging(false);
+        setDragMode(null);
+        setDragStartPrice(0);
+        setDragStartZone(null);
+        
+        // Trigger save to backend after drag completion
+        onZonesUpdate?.(zonesRef.current);
+        
+        console.log('Drag operation completed and saved');
+      }
+    };
+
+    // Subscribe to chart events
+    console.log('Subscribing to chart events...');
+    chart.subscribeClick(handleChartClick);
+    chart.subscribeCrosshairMove(handleCrosshairMove);
+    
+    // Add global mouse event listeners for drag completion
+    document.addEventListener('mouseup', handleMouseUp);
+
+    // Cleanup event listeners
+    return () => {
+      console.log('Cleaning up chart event handlers');
+      chart.unsubscribeClick(handleChartClick);
+      chart.unsubscribeCrosshairMove(handleCrosshairMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isOpen, onZonesUpdate, candles]);
 
   // Update chart data
   useEffect(() => {
@@ -545,6 +797,16 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                   </span>
                 </>
               )}
+              {isDragging && dragMode && (
+                <>
+                  <span>•</span>
+                  <span className="font-medium text-blue-400 animate-pulse">
+                    {dragMode === 'move' ? '🔄 Moving Zone' : 
+                     dragMode === 'resize-top' ? '⬆️ Resizing Top' : 
+                     dragMode === 'resize-bottom' ? '⬇️ Resizing Bottom' : ''}
+                  </span>
+                </>
+              )}
             </div>
           </div>
           <button
@@ -631,6 +893,91 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                 <Plus className="w-3 h-3" />
                 Resistance
               </button>
+
+              {/* Debug button */}
+              <button
+                onClick={() => {
+                  console.clear();
+                  console.log('=== 🔍 COMPREHENSIVE DEBUG INFO ===');
+                  console.log('📊 Zones state:', zones);
+                  console.log('📊 ZonesRef current:', zonesRef.current);
+                  console.log('🎯 Selected zone:', selectedZone);
+                  console.log('🖱️ Is dragging:', isDragging, 'isDraggingRef:', isDraggingRef.current);
+                  console.log('🎛️ Drag mode:', dragMode, 'dragModeRef:', dragModeRef.current);
+                  console.log('📍 Drag start price:', dragStartPrice);
+                  console.log('🗂️ Drag start zone:', dragStartZone);
+                  console.log('🖼️ Chart ref:', chartRef.current ? 'Available' : 'NULL');
+                  console.log('📈 Candlestick series ref:', candlestickSeriesRef.current ? 'Available' : 'NULL');
+                  console.log('🎨 Zone shapes count:', zoneShapesRef.current.size);
+                  console.log('🎨 Zone shape keys:', Array.from(zoneShapesRef.current.keys()));
+                  console.log('🖱️ Current cursor style:', currentCursorStyle);
+                  console.log('📊 Candles loaded:', candles.length);
+                  console.log('🔢 Chart data length:', chartData.length);
+                  
+                  // Test coordinate conversion
+                  if (chartRef.current && candlestickSeriesRef.current && candles.length > 0) {
+                    const testPrice = candles[candles.length - 1]?.close || 50000;
+                    console.log('🧪 Testing coordinate conversion at price:', testPrice);
+                    
+                    // Test if we can convert price to coordinate and back
+                    try {
+                      const coord = candlestickSeriesRef.current.priceToCoordinate(testPrice);
+                      const backToPrice = candlestickSeriesRef.current.coordinateToPrice(coord);
+                      console.log('✅ Price->Coord->Price test:', {
+                        original: testPrice,
+                        coordinate: coord,
+                        converted: backToPrice,
+                        success: Math.abs(testPrice - (backToPrice || 0)) < 0.01
+                      });
+                    } catch (e) {
+                      console.log('❌ Coordinate conversion test failed:', e);
+                    }
+                  }
+                  
+                  console.log('=== END DEBUG ===\n');
+                  
+                  // Force refetch data to see what's loaded
+                  console.log('🔄 Force refreshing data...');
+                  fetchData();
+                }}
+                className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs font-medium transition-colors cursor-pointer"
+              >
+                🔍 Debug
+              </button>
+
+              {/* Test Drag button */}
+              <button
+                onClick={() => {
+                  if (zones.length > 0) {
+                    console.log('🧪 TESTING DRAG ON FIRST ZONE');
+                    const firstZone = zones[0];
+                    console.log('Zone to test:', firstZone);
+                    
+                    // Simulate starting drag
+                    setIsDragging(true);
+                    setDragMode('move');
+                    setDragStartPrice((firstZone.high + firstZone.low) / 2);
+                    setDragStartZone({ ...firstZone });
+                    setSelectedZone(firstZone);
+                    
+                    console.log('✅ Drag simulation started, move mouse to test');
+                    
+                    // Auto-end drag after 3 seconds for testing
+                    setTimeout(() => {
+                      console.log('🛑 Auto-ending test drag');
+                      setIsDragging(false);
+                      setDragMode(null);
+                      setDragStartPrice(0);
+                      setDragStartZone(null);
+                    }, 3000);
+                  } else {
+                    console.log('❌ No zones available to test');
+                  }
+                }}
+                className="px-2 py-1 bg-orange-600 hover:bg-orange-700 text-white rounded text-xs font-medium transition-colors cursor-pointer"
+              >
+                🧪 Test Drag
+              </button>
             </div>
           </div>
 
@@ -679,11 +1026,13 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
         <div className="p-4 border-b border-slate-700 bg-slate-800/50">
           <div className="text-xs text-slate-400">
             <span className="font-medium text-slate-300">Instructions:</span>
-            <span className="ml-2">Click on chart to create new zones at price level</span>
+            <span className="ml-2">Click empty space to create new zones</span>
             <span className="ml-4">•</span>
-            <span className="ml-2">Click near existing zones to select them</span>
+            <span className="ml-2">Click zone center to drag and move entire zone</span>
             <span className="ml-4">•</span>
-            <span className="ml-2">Use zone list below to manage existing zones</span>
+            <span className="ml-2">Click zone edges to resize top/bottom boundaries</span>
+            <span className="ml-4">•</span>
+            <span className="ml-2">Use zone panel below for precise numerical editing</span>
           </div>
         </div>
 
@@ -701,7 +1050,12 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               <span className="ml-2 text-slate-300">Loading chart data...</span>
             </div>
           ) : (
-            <div ref={chartContainerRef} className="w-full h-full bg-slate-800 rounded-lg" />
+            <div 
+              ref={chartContainerRef} 
+              className={`w-full h-full bg-slate-800 rounded-lg transition-all ${currentCursorStyle} ${
+                isDragging ? 'ring-2 ring-blue-500/50' : ''
+              }`}
+            />
           )}
         </div>
 

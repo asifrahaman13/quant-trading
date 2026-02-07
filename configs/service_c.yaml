@@ -9,152 +9,76 @@ redis:
 strategy:
   smart_money_execution:
     # ============================================
-    # Smart Money Execution (Service C)
+    # Pure SMC: 4H Liquidity Zones + 5M CHOCH + Entry
     # ============================================
     enabled: true
 
     # **Verification Requirements**
-    # Only execute trades for symbols with verified (locked) liquidation zones
-    require_verified_zones: false  # set true to only trade verified zones
+    require_verified_zones: true
 
     # **Market direction filters**
-    trade_bullish_markets: false
+    trade_bullish_markets: true
     trade_bearish_markets: true
     trade_ranged_markets: false
 
     # **Data requirements**
-    candles_required: 70
-    analysis_candles: 70
+    candles_required: 100
+    analysis_candles: 100
 
     # ============================================
-    # Pattern: Swing Point
+    # ALL NON-SMC PATTERNS DISABLED
     # ============================================
-    swing_point_enabled: true  # set true to enable swing-point entries
-    pattern_detection_lookback: 3
-    strong_wick_ratio: 0.3
-    wick_respect_candles: 50
-    wick_respect_ratio: 0.3
-    # If 0.0, Go defaults to `wick_respect_ratio`.
-    wick_respect_ratio_after: 0.0
-    swing_point_confirmation_candles: 3
-
-    # **Confirmation parameters**
-    confirmation_margin_percent: 0.0015
-    wick_respect_tolerance: 0.0015
-    zone_breakout_confirmation_enabled: false
-
-    # ============================================
-    # Pattern: Breakout Candle
-    # ============================================
+    swing_point_enabled: false
     breakout_candle_enabled: false
-    breakout_candle_scan_candles: 2
-    breakout_candle_atr_period: 14
-    breakout_candle_atr_multiplier: 0.3
-    breakout_candle_min_body_ratio: 0.20
-    breakout_body_invalidation_pct: 0.50
-
-    # ============================================
-    # Pattern: Displacement Entry (Breakout + Orderblock execution)
-    # ============================================
-    # Current algorithm:
-    # - Find a strong displacement/breakout candle in the past (ATR body + small wicks)
-    # - Define the **execution zone** as the candle immediately BEFORE that breakout candle
-    # - Use the **forming candle (-1)** as the signal/entry candle
-    # - Entry filter:
-    #   - Bearish: signal has strong upper wick AND closes below execution-zone high
-    #   - Bullish: signal has strong lower wick AND closes above execution-zone low
-    # - Zone is NOT invalidated by later touches (no "unvisited zone" logic)
-    displacement_entry_enabled: true
-    displacement_lookback_candles: 70  # how far back to search for breakout/displacement candles
-    displacement_min_candles_away: 3   # require breakout candle to be at least N candles behind the forming signal candle (0 disables)
-    displacement_max_wick_pct: 0.50
-    displacement_atr_period: 14
-    displacement_atr_multiplier: 1.5
-    # If enabled, invalidate a displacement setup if subsequent candles have already
-    # retraced into the execution-zone candle body beyond the threshold below.
-    displacement_rejection_enabled: false
-    displacement_rejection_pct: 0.70 # Works only if the displacement_rejection_enabled is true
-
-    displacement_signal_min_wick_pct: 0.2  # min wick % of signal range (forming candle)
-    displacement_zone_penetration_pct: 0.1
-    # If enabled, BOTH the breakout/displacement candle and the signal (forming) candle
-    # must touch (overlap) the liquidation zone being evaluated.
-    displacement_require_liquidation_zone_touch: true
-
-    # ============================================
-    # Pattern: SMC Blind Limit Entry
-    # ============================================
-    # Places limit orders directly at liquidation zone boundaries
-    # Long: limit at zone high (expecting reversal from resistance)
-    # Short: limit at zone low (expecting reversal from support)
+    displacement_entry_enabled: false
     smc_blind_limit_enabled: false
-    # Maximum distance from current price to zone boundary (as percentage)
-    smc_blind_limit_max_distance_pct: 3.0
+    touch_and_go_enabled: false
 
     # ============================================
-    # Pattern: CHOCH (Change of Character) Entry
+    # MANDATORY: CHOCH (Change of Character) - CONFIRMATION
     # ============================================
-    # Change of Character detection using precise market structure analysis
-    # Detects when market structure shifts on lower timeframe and aligns with HTF
-    choch_enabled: false
-    # Timeframe for CHOCH analysis (typically 5m for precision)
-    choch_timeframe: "5m"
-    # Number of candles to fetch for structure analysis
-    choch_candles: 50
-    # Number of closed candles to use for structure detection
-    choch_analysis_candles: 25
-    # Swing point lookback for structure identification (2 is optimal for 5m)
+    # This is the ONLY confirmation we need inside 4H liquidity zones
+    choch_enabled: true
+    choch_timeframe: "5m"  # 5m for precision within 4H zones
+    choch_candles: 100
+    choch_analysis_candles: 50
     choch_swing_lookback: 2
-    # Require break candle to touch the liquidation zone (recommended: true)
     choch_require_liquidation_zone_touch: true
 
     # ============================================
-    # Pattern: Touch and Go Entry  
+    # ENTRY TOOL: Order Block (Choose ONE)
     # ============================================
-    # Touch and Go pattern detects when a candle "touches" the liquidation zone 
-    # with a wick but closes outside the zone in the favorable direction
-    touch_and_go_enabled: true
-    # Number of completed candles to look back for the pattern (EXCLUDING current forming candle)
-    # With lookback=2, it checks the previous 2 completed candles only
-    touch_and_go_lookback: 1
-    # Minimum wick size as percentage of candle range (0.35 = 35%)
-    touch_and_go_min_wick_pct: 0.35
+    # After CHOCH confirmation, use Order Block for entry
+    order_block_enabled: true
+    order_block_min_candles: 3
+    order_block_max_age_candles: 50
+    order_block_validation_required: true
+    order_block_min_strength: 0.3
+    order_block_entry_level_pct: 0.50  # 50% mitigation
+
+    # Alternative: Fair Value Gap (DISABLED - choosing Order Block)
+    fvg_enabled: false
 
     # ============================================
-    # Liquidity Zone Invalidation Settings
+    # SMC Execution Settings
     # ============================================
-    # Enable liquidity zone invalidation logic
-    liquidity_invalidation_enabled: false
-    # Rule 1: Invalidate if candle closes beyond the zone
-    liquidity_close_beyond_enabled: false
-    # Rule 2: Invalidate if swing retracement exceeds threshold
-    liquidity_swing_retracement_enabled: false
-    # Percentage of swing range that triggers invalidation (0.60 = 60%)
-    liquidity_swing_retracement_pct: 0.60
+    execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
+    order_type: "limit"  # Always limit orders for SMC precision
+    
+    # Stop Loss behind order block
+    sl_type: "order_block"
+    sl_buffer_percent: 0.002
 
-    # **Execution timeframe**
-    execution_timeframe: "15m"
-
-    # ============================================
-    # Execution safety: per-symbol cooldown
-    # ============================================
-    # If enabled, after a successful order Service C will set a Redis key for the symbol
-    # and skip placing another order for that same symbol until the TTL expires.
+    # Position sizing and cooldown
+    trade_amount_usdt: 10.0
     trade_cooldown_enabled: true
-    trade_cooldown_minutes: 5
-    # **Position sizing**
-    trade_amount_usdt: 100.0  # fixed USDT amount per trade
+    trade_cooldown_minutes: 15
 
-    # **Stop Loss Configuration**
-    sl_type: "liquidity_zone"  # behind_candle or liquidity_zone
-    sl_buffer_percent: 0.007
-
-    # **Order Type Configuration**
-    order_type: "market" # market or limit
-    # **Limit Order Entry Price Settings**
-    limit_entry_displacement_pct: 0.60
-    limit_entry_swing_point_pct: 0.50
-    limit_entry_breakout_pct: 0.50
+    # Liquidity zone context (4H zones)
+    liquidity_invalidation_enabled: true
+    liquidity_close_beyond_enabled: true
+    liquidity_swing_retracement_enabled: true
+    liquidity_swing_retracement_pct: 0.50
 
 # **API Rate Limiting Configuration**
 # Controls the rate of API requests to prevent exchange rate limiting (HTTP 429)

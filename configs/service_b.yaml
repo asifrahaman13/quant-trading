@@ -17,9 +17,9 @@ strategy:
     # fib_retracement_high: 0.786
     fib_retracement_high: 0.98
 
-  # Service B uses these FVG settings from smart_money_execution (kept for parity)
+  # Service B: 4H Liquidity Zones (Higher Timeframe Context)
   smart_money_execution:
-    fvg_zones_enabled: false
-    fvg_atr_multiplier: 0.15
-    fvg_atr_period: 20
+    # Service B generates 4H liquidity zones
+    # Service C uses 5m CHOCH + Order Block within these zones
+    liquidity_zones_enabled: true
 

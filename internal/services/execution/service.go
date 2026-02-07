@@ -53,11 +53,6 @@ type ExecutionConfig struct {
 	ConfirmationMarginPercent float64
 	TradeAmountUSDT           float64
 
-	// TP multipliers
-	TPMultiplierBullish float64
-	TPMultiplierBearish float64
-	TPMultiplierRanged  float64
-
 	// Adaptive TP
 	AdaptiveTPEnabled         bool
 	AdaptiveTPATRPeriod       int
@@ -75,10 +70,7 @@ type ExecutionConfig struct {
 	RequireVerifiedZones bool
 
 	// Order type
-	OrderType                 OrderType
-	LimitEntryDisplacementPct float64
-	LimitEntrySwingPointPct   float64
-	LimitEntryBreakoutPct     float64
+	OrderType OrderType
 
 	// Per-symbol cooldown after placing an order
 	TradeCooldownEnabled bool
@@ -153,55 +145,35 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	smc := cfg.Strategy.SmartMoneyExecution
 	risk := cfg.RiskManagement
 
-	// Parse pattern config
-	patternCfg := core.PatternConfig{
-		SwingPointEnabled:               smc.SwingPointEnabled,
-		StrongWickRatio:                 smc.StrongWickRatio,
-		WickRespectCandles:              smc.WickRespectCandles,
-		WickRespectRatio:                smc.WickRespectRatio,
-		WickRespectRatioAfter:           smc.WickRespectRatioAfter,
-		WickRespectTolerance:            smc.WickRespectTolerance,
-		ZoneBreakoutConfirmationEnabled: smc.ZoneBreakoutConfirmationEnabled,
-		PatternDetectionLookback:        smc.PatternDetectionLookback,
-		SwingPointConfirmationCandles:   smc.SwingPointConfirmationCandles,
-
-		BreakoutCandleEnabled:        smc.BreakoutCandleEnabled,
-		BreakoutCandleScanCandles:    smc.BreakoutCandleScanCandles,
-		BreakoutCandleATRPeriod:      smc.BreakoutCandleATRPeriod,
-		BreakoutCandleATRMultiplier:  smc.BreakoutCandleATRMultiplier,
-		BreakoutCandleMinBodyRatio:   smc.BreakoutCandleMinBodyRatio,
-		BreakoutCandleRespectCandles: smc.BreakoutCandleRespectCandles,
-		BreakoutBodyInvalidationPct:  smc.BreakoutBodyInvalidationPct,
-
-		DisplacementEntryEnabled:                smc.DisplacementEntryEnabled,
-		DisplacementLookbackCandles:             smc.DisplacementLookbackCandles,
-		DisplacementMinCandlesAway:              smc.DisplacementMinCandlesAway,
-		DisplacementMaxWickPct:                  smc.DisplacementMaxWickPct,
-		DisplacementATRPeriod:                   smc.DisplacementATRPeriod,
-		DisplacementATRMultiplier:               smc.DisplacementATRMultiplier,
-		DisplacementRejectionEnabled:            smc.DisplacementRejectionEnabled,
-		DisplacementRejectionPct:                smc.DisplacementRejectionPct,
-		DisplacementSignalMinWickPct:            smc.DisplacementSignalMinWickPct,
-		DisplacementZonePenetrationPct:          smc.DisplacementZonePenetrationPct,
-		DisplacementRequireLiquidationZoneTouch: smc.DisplacementRequireLiquidationZoneTouch,
-		SMCBlindLimitEnabled:                    smc.SMCBlindLimitEnabled,
-		SMCBlindLimitMaxDistancePct:             smc.SMCBlindLimitMaxDistancePct,
-		CHOCHEnabled:                            smc.CHOCHEnabled,
-		CHOCHTimeframe:                          smc.CHOCHTimeframe,
-		CHOCHCandles:                            smc.CHOCHCandles,
-		CHOCHAnalysisCandles:                    smc.CHOCHAnalysisCandles,
-		CHOCHSwingLookback:                      smc.CHOCHSwingLookback,
-		CHOCHRequireLiquidationZoneTouch:        smc.CHOCHRequireLiquidationZoneTouch,
-		TouchAndGoEnabled:                       smc.TouchAndGoEnabled,
-		TouchAndGoLookback:                      smc.TouchAndGoLookback,
-		TouchAndGoMinWickPct:                    smc.TouchAndGoMinWickPct,
-		LiquidityInvalidation: core.LiquidityInvalidationConfig{
-			Enabled:                 smc.LiquidityInvalidationEnabled,
-			CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
-			SwingRetracementEnabled: smc.LiquiditySwingRetracementEnabled,
-			SwingRetracementPct:     smc.LiquiditySwingRetracementPct,
-		},
+	// Parse pattern config - Pure SMC only
+	patternCfg := core.DefaultPatternConfig()
+	
+	// Debug log function for pattern detection
+	debugLogFunc := func(msg string, fields map[string]any) {
+		ev := log.Debug().Str("component", "pattern")
+		for k, v := range fields {
+			ev = ev.Interface(k, v)
+		}
+		ev.Msg(msg)
 	}
+	
+	// Override with config values where available
+	patternCfg.CHOCHEnabled = smc.CHOCHEnabled
+	patternCfg.CHOCHTimeframe = smc.CHOCHTimeframe
+	patternCfg.CHOCHCandles = smc.CHOCHCandles
+	patternCfg.CHOCHAnalysisCandles = smc.CHOCHAnalysisCandles
+	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
+	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
+
+	// Liquidity zone invalidation
+	patternCfg.LiquidityInvalidation = core.LiquidityInvalidationConfig{
+		Enabled:                      smc.LiquidityInvalidationEnabled,
+		CloseBeyondEnabled:          smc.LiquidityCloseBeyondEnabled,
+		SwingRetracementEnabled:     smc.LiquiditySwingRetracementEnabled,
+		SwingRetracementPct:         smc.LiquiditySwingRetracementPct,
+	}
+
+	patternCfg.DebugLog = debugLogFunc
 
 	// Parse SL type
 	slType := SLTypeBehindCandle
@@ -255,9 +227,6 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		SLBufferPercent:           smc.SLBufferPercent,
 		ConfirmationMarginPercent: smc.ConfirmationMarginPercent,
 		TradeAmountUSDT:           smc.TradeAmountUSDT,
-		TPMultiplierBullish:       risk.TPMultiplierBullish,
-		TPMultiplierBearish:       risk.TPMultiplierBearish,
-		TPMultiplierRanged:        risk.TPMultiplierRanged,
 		AdaptiveTPEnabled:         risk.AdaptiveTPMultiplier.Enabled,
 		AdaptiveTPATRPeriod:       risk.AdaptiveTPMultiplier.ATRPeriod,
 		AdaptiveTPMaxSLDistPctCap: risk.AdaptiveTPMultiplier.MaxSLDistancePctCap,
@@ -271,9 +240,6 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		TradeRangedMarkets:        smc.TradeRangedMarkets,
 		RequireVerifiedZones:      smc.RequireVerifiedZones,
 		OrderType:                 orderType,
-		LimitEntryDisplacementPct: smc.LimitEntryDisplacementPct,
-		LimitEntrySwingPointPct:   smc.LimitEntrySwingPointPct,
-		LimitEntryBreakoutPct:     smc.LimitEntryBreakoutPct,
 		TradeCooldownEnabled:      smc.TradeCooldownEnabled,
 		TradeCooldownMinutes:      smc.TradeCooldownMinutes,
 		APIRateLimiting:           smc.APIRateLimiting,
@@ -293,17 +259,13 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		ranged = "❌"
 	}
 
-	swingStatus := "disabled"
-	if patternCfg.SwingPointEnabled {
-		swingStatus = "enabled"
+	chochStatus := "disabled"
+	if patternCfg.CHOCHEnabled {
+		chochStatus = "enabled"
 	}
-	breakoutStatus := "disabled"
-	if patternCfg.BreakoutCandleEnabled {
-		breakoutStatus = "enabled"
-	}
-	displStatus := "disabled"
-	if patternCfg.DisplacementEntryEnabled {
-		displStatus = "enabled"
+	orderBlockStatus := "disabled"
+	if patternCfg.OrderBlockEnabled {
+		orderBlockStatus = "enabled"
 	}
 
 	verificationStatus := "🔓 optional"
@@ -315,13 +277,12 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		Str("timeframe", execCfg.Timeframe).
 		Int("symbols", len(cfg.Market.Symbols)).
 		Int("interval", execCfg.AnalysisIntervalSeconds).
-		Str("swing_point", swingStatus).
-		Str("breakout_candle", breakoutStatus).
-		Str("displacement", displStatus).
+		Str("choch", chochStatus).
+		Str("order_block", orderBlockStatus).
 		Str("order_type", string(execCfg.OrderType)).
 		Str("verification", verificationStatus).
 		Str("markets", fmt.Sprintf("Bullish=%s Bearish=%s Ranged=%s", bullish, bearish, ranged)).
-		Msg("🚀 Execution Service (Service C) initialized")
+		Msg("🚀 Execution Service (Service C) initialized - Pure SMC")
 
 	mongoCfg := repository.MongoDBConfig{
 		Enabled:  cfg.MongoDB.Enabled,
@@ -372,40 +333,7 @@ func (s *Service) Close() error {
 	return s.redis.Close()
 }
 
-// getTPMultiplier gets TP multiplier based on market direction.
-func (s *Service) getTPMultiplier(direction string) float64 {
-	switch direction {
-	case "bullish":
-		return s.config.TPMultiplierBullish
-	case "bearish":
-		return s.config.TPMultiplierBearish
-	default:
-		return s.config.TPMultiplierRanged
-	}
-}
-
-// getAdaptiveTPMultiplier gets adaptive TP multiplier from SL distance.
-func (s *Service) getAdaptiveTPMultiplier(slDistance, entryPrice float64) (float64, float64) {
-	if len(s.config.AdaptiveTPBrackets) == 0 || entryPrice <= 0 {
-		return s.config.AdaptiveTPDefault, 0.0
-	}
-
-	distancePct := (slDistance / entryPrice) * 100
-	cap := s.config.AdaptiveTPMaxSLDistPctCap
-	distancePctUsed := distancePct
-	if cap > 0 && distancePct > cap {
-		distancePctUsed = cap
-	}
-
-	for _, b := range s.config.AdaptiveTPBrackets {
-		if distancePctUsed < b.MaxSLDistancePct {
-			return b.TPMultiplier, distancePctUsed
-		}
-	}
-
-	return s.config.AdaptiveTPDefault, distancePctUsed
-}
-
+// getPatternTPMultiplier gets TP multiplier based on pattern type and SL distance.
 func (s *Service) getPatternTPMultiplier(patternType core.PatternType, slDistance, entryPrice float64) (float64, float64, string) {
 	// Add debug logging to see what's happening
 	s.logger.Debug().
@@ -477,8 +405,15 @@ func (s *Service) getPatternTPMultiplier(patternType core.PatternType, slDistanc
 
 	if s.config.AdaptiveTPEnabled {
 		s.logger.Debug().Msg("🔄 Falling back to global adaptive TP")
-		m, used := s.getAdaptiveTPMultiplier(slDistance, entryPrice)
-		return m, used, "adaptive"
+		// Use adaptive brackets if pattern-specific config not found
+		if len(s.config.AdaptiveTPBrackets) > 0 {
+			for _, b := range s.config.AdaptiveTPBrackets {
+				if distancePctUsed < b.MaxSLDistancePct {
+					return b.TPMultiplier, distancePctUsed, "adaptive"
+				}
+			}
+		}
+		return s.config.AdaptiveTPDefault, distancePctUsed, "adaptive"
 	}
 
 	s.logger.Warn().Msg("❌ No TP multiplier found - returning 0")
@@ -566,55 +501,8 @@ func candleToCandleData(c *core.Candle) *repository.CandleData {
 }
 
 func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
-	// Mirrors Python limit-entry calculations.
+	// Pure SMC: Only CHOCH and Order Block patterns supported
 	switch pattern.PatternType {
-	case core.PatternDisplacement:
-		// Uses swing_candle (execution-zone candle: candle before breakout) body
-		if pattern.SwingCandle == nil {
-			return 0, false
-		}
-		bodyTop := math.Max(pattern.SwingCandle.Open, pattern.SwingCandle.Close)
-		bodyBottom := math.Min(pattern.SwingCandle.Open, pattern.SwingCandle.Close)
-		bodyRange := bodyTop - bodyBottom
-		pct := s.config.LimitEntryDisplacementPct
-		if direction == "long" {
-			return bodyBottom + (bodyRange * pct), true
-		}
-		return bodyTop - (bodyRange * pct), true
-	case core.PatternSwingPoint:
-		// Uses pattern_candle (signal candle) body
-		if pattern.PatternCandle == nil {
-			return 0, false
-		}
-		bodyTop := math.Max(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
-		bodyBottom := math.Min(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
-		bodyRange := bodyTop - bodyBottom
-		pct := s.config.LimitEntrySwingPointPct
-		if direction == "long" {
-			return bodyBottom + (bodyRange * pct), true
-		}
-		return bodyTop - (bodyRange * pct), true
-	case core.PatternBreakoutCandle:
-		// Uses pattern_candle (breakout candle) body
-		if pattern.PatternCandle == nil {
-			return 0, false
-		}
-		bodyTop := math.Max(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
-		bodyBottom := math.Min(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
-		bodyRange := bodyTop - bodyBottom
-		pct := s.config.LimitEntryBreakoutPct
-		if direction == "long" {
-			return bodyBottom + (bodyRange * pct), true
-		}
-		return bodyTop - (bodyRange * pct), true
-	case core.PatternSMCBlindLimit:
-		// SMC Blind Limit: Entry directly at zone boundaries
-		// Long: limit order at zone high (expecting reversal from resistance)
-		// Short: limit order at zone low (expecting reversal from support)
-		if direction == "long" {
-			return zoneHigh, true // Enter at resistance expecting reversal
-		}
-		return zoneLow, true // Enter at support expecting reversal
 	case core.PatternCHOCH:
 		// CHOCH: Use break candle body for limit entry (momentum continuation)
 		// Entry at middle of the pattern candle body for better fill probability
@@ -633,6 +521,15 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 			return bodyBottom + (bodyRange * 0.5), true
 		}
 		return bodyTop - (bodyRange * 0.5), true
+	case core.PatternOrderBlock:
+		// Order Block: Entry at configured mitigation level (50% by default)
+		// Calculate entry price within the order block range
+		if zoneLow >= zoneHigh {
+			return 0, false
+		}
+		zoneRange := zoneHigh - zoneLow
+		entryPct := 0.5 // 50% mitigation level (SMC standard)
+		return zoneLow + (zoneRange * entryPct), true
 	default:
 		return 0, false
 	}
@@ -782,8 +679,6 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		log.Error().Err(err).Msg("Failed to get market price")
 		return nil
 	}
-	currentPrice := marketPrice.LastPrice
-
 	// Pre-fetch CHOCH candles once per symbol (if CHOCH is enabled)
 	// This prevents duplicate API calls for each zone of the same symbol
 	var chochCandles core.CandleSlice
@@ -858,11 +753,12 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		// Determine pattern bias
 		patternBias := marketStructure
 		if marketStructure == "ranged" {
-			if zoneType == "support" || zoneType == "demand" {
+			switch zoneType {
+			case "support", "demand":
 				patternBias = "bullish"
-			} else if zoneType == "resistance" || zoneType == "supply" {
+			case "resistance", "supply":
 				patternBias = "bearish"
-			} else {
+			default:
 				continue
 			}
 		}
@@ -885,101 +781,9 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			ev.Msg(msg)
 		}
 
-		// Breakout Candle
-		if pcfg.BreakoutCandleEnabled {
-			pattern = core.DetectBreakoutCandlePattern(candles, patternBias, poiLow, poiHigh, pcfg)
-			if pattern != nil {
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Str("pattern_candle_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🟢 🔔 BREAKOUT CANDLE detected")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No breakout candle pattern")
-			}
-		}
-
-		// Swing Point
-		if pcfg.SwingPointEnabled && pattern == nil {
-			pattern = core.DetectSwingPointPattern(candles, patternBias, poiLow, poiHigh, pcfg)
-			if pattern != nil {
-				swingTs := ""
-				if pattern.SwingCandle != nil {
-					swingTs = pattern.SwingCandle.Timestamp.Format(time.RFC3339)
-				}
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Str("swing_ts", swingTs).
-					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🔔 SWING POINT detected")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No swing point pattern")
-			}
-		}
-
-		// Displacement Entry
-		if pcfg.DisplacementEntryEnabled && pattern == nil {
-			pattern = core.DetectDisplacementEntry(candles, patternBias, poiLow, poiHigh, pcfg)
-			if pattern != nil {
-				zoneTs := ""
-				if pattern.SwingCandle != nil {
-					zoneTs = pattern.SwingCandle.Timestamp.Format(time.RFC3339)
-				}
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Str("exec_zone_ts", zoneTs).
-					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🔔 DISPLACEMENT ENTRY detected")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No displacement entry pattern")
-			}
-		}
-
-		// SMC Blind Limit Entry
-		if pcfg.SMCBlindLimitEnabled && pattern == nil {
-			pattern = core.DetectSMCBlindLimitPattern(candles, patternBias, poiLow, poiHigh, currentPrice, pcfg)
-			if pattern != nil {
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🔔 SMC BLIND LIMIT detected")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No SMC blind limit pattern")
-			}
-		}
-
-		// CHOCH (Change of Character) Entry
+		// Pure SMC Pattern Detection: Only CHOCH (mandatory) and Order Block (entry tool)
+		
+		// CHOCH (Change of Character) Entry - Mandatory confirmation
 		if pcfg.CHOCHEnabled && pattern == nil && chochCandles != nil {
 			// Use pre-fetched CHOCH candles (fetched once per symbol outside zone loop)
 			pattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
@@ -993,7 +797,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Str("direction", string(pattern.Direction)).
 					Str("pattern", string(pattern.PatternType)).
 					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🚀🚀🚀 CHOCH detected")
+					Msg("🚀 CHOCH detected")
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
@@ -1002,9 +806,9 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			}
 		}
 
-		// Touch and Go Entry
-		if pcfg.TouchAndGoEnabled && pattern == nil {
-			pattern = core.DetectTouchAndGoPattern(candles, patternBias, poiLow, poiHigh, pcfg)
+		// Order Block Entry - Entry tool (50% mitigation)
+		if pcfg.OrderBlockEnabled && pattern == nil {
+			pattern = core.DetectOrderBlockPattern(candles, patternBias, poiLow, poiHigh, pcfg)
 			if pattern != nil {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -1013,18 +817,17 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Float64("zone_high", poiHigh).
 					Str("direction", string(pattern.Direction)).
 					Str("pattern", string(pattern.PatternType)).
-					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🎯 TOUCH AND GO detected")
+					Msg("📦 ORDER BLOCK detected")
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
-					Msg("No touch and go pattern")
+					Msg("No order block pattern")
 			}
 		}
 
 		if pattern != nil {
-			success := s.executeTrade(ctx, symbol, pattern, zone, zoneIdx+1, candles, marketStructure, marketPrice)
+			success := s.executeTrade(ctx, symbol, pattern, zone, zoneIdx+1, marketStructure, marketPrice)
 			if success {
 				return &TradeResult{
 					Symbol:    symbol,
@@ -1049,7 +852,6 @@ func (s *Service) executeTrade(
 	pattern *core.PatternResult,
 	zone repository.LiquidationZoneData,
 	zoneIdx int,
-	candles core.CandleSlice,
 	marketStructure string,
 	marketPrice *exchange.TickerData,
 ) bool {
@@ -1310,19 +1112,18 @@ func (s *Service) executeTrade(
 		side = "sell"
 	}
 
-	// Highlight confirmed breakout trades (all checks passed; we are placing the order now).
-	if pattern.PatternType == core.PatternBreakoutCandle {
-		log.Info().
-			Int("zone", zoneIdx).
-			Str("zone_type", zone.Type).
-			Str("direction", direction).
-			Str("side", side).
-			Str("order_type", string(orderType)).
-			Float64("entry", entryPrice).
-			Float64("sl", slPrice).
-			Float64("tp", tpPrice).
-			Msg("🚀🚀🚀 BREAKOUT conditions satisfied")
-	}
+	// All SMC patterns are important - log order placement
+	log.Info().
+		Int("zone", zoneIdx).
+		Str("zone_type", zone.Type).
+		Str("pattern", string(pattern.PatternType)).
+		Str("direction", direction).
+		Str("side", side).
+		Str("order_type", string(orderType)).
+		Float64("entry", entryPrice).
+		Float64("sl", slPrice).
+		Float64("tp", tpPrice).
+		Msg("📈 SMC pattern conditions satisfied - placing order")
 
 	orderResult, err := s.api.PlaceOrder(
 		ctx,
