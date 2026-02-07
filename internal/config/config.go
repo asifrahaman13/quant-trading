@@ -201,6 +201,7 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHAnalysisCandles                    int     `yaml:"choch_analysis_candles"`
 	CHOCHSwingLookback                      int     `yaml:"choch_swing_lookback"`
 	CHOCHRequireLiquidationZoneTouch        bool    `yaml:"choch_require_liquidation_zone_touch"`
+	CHOCHAsDirectEntry                      bool    `yaml:"choch_as_direct_entry"`
 	
 	// SMC Order Block Entry Configuration
 	OrderBlockEnabled                       bool    `yaml:"order_block_enabled"`

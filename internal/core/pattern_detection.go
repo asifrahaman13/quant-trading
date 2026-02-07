@@ -54,6 +54,8 @@ type PatternConfig struct {
 	CHOCHSwingLookback   int
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
+	// If enabled, use CHOCH break candle as direct entry (no need for OB/FVG)
+	CHOCHAsDirectEntry               bool
 
 	// SMC Order Block Entry - ENABLED
 	OrderBlockEnabled        bool

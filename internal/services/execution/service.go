@@ -164,6 +164,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHAnalysisCandles = smc.CHOCHAnalysisCandles
 	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
+	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
 
 	// SMC Order Block configuration
 	patternCfg.OrderBlockEnabled = smc.OrderBlockEnabled
@@ -462,7 +463,7 @@ func (s *Service) calculateSLTP(
 		} else {
 			slPrice = zoneHigh * (1 + buffer)
 		}
-		slDistance = math.Abs(zoneHigh - zoneLow)
+		slDistance = math.Abs(entryPrice - slPrice)  // Fix: use actual distance from entry to SL
 	}
 
 	// Apply SL cap
@@ -817,26 +818,59 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// Pure SMC Pattern Detection: Only CHOCH (mandatory) and Order Block (entry tool)
 		
-		// CHOCH (Change of Character) Entry - Mandatory confirmation
-		if pcfg.CHOCHEnabled && pattern == nil && chochCandles != nil {
+		// CHOCH (Change of Character) - CONFIRMATION CHECK ONLY
+		var chochConfirmed bool
+		var chochPattern *core.PatternResult
+		if pcfg.CHOCHEnabled && chochCandles != nil {
 			// Use pre-fetched CHOCH candles (fetched once per symbol outside zone loop)
-			pattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
-
-			if pattern != nil {
+			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
+			if chochPattern != nil {
+				chochConfirmed = true
 				log.Info().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Float64("zone_low", poiLow).
 					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Str("signal_ts", pattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🚀 CHOCH detected")
+					Str("direction", string(chochPattern.Direction)).
+					Str("pattern", string(chochPattern.PatternType)).
+					Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+					Msg("🚀 CHOCH CONFIRMATION detected")
+				
+				// If CHOCH as direct entry is enabled, use it as the pattern
+				if pcfg.CHOCHAsDirectEntry {
+					pattern = chochPattern
+					log.Info().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Msg("Using CHOCH as direct entry signal")
+				}
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
-					Msg("No CHOCH pattern")
+					Msg("No CHOCH confirmation")
+			}
+		} else {
+			// If CHOCH disabled, consider it always confirmed
+			chochConfirmed = true
+		}
+
+		// Only proceed to entry patterns if CHOCH is confirmed (or disabled) AND no direct CHOCH entry
+		if !chochConfirmed || (pcfg.CHOCHAsDirectEntry && pattern != nil) {
+			if !chochConfirmed {
+				continue // Skip this zone, no CHOCH confirmation
+			}
+			// If using CHOCH as direct entry and we have one, skip other patterns
+			if pcfg.CHOCHAsDirectEntry && pattern != nil {
+				// Process the CHOCH trade
+				success := s.executeTrade(ctx, symbol, pattern, zone, zoneIdx+1, marketStructure, marketPrice)
+				if success {
+					return &TradeResult{
+						Symbol:    symbol,
+						Success:   true,
+						Direction: string(pattern.Direction),
+					}
+				}
 			}
 		}
 

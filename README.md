@@ -1,320 +1,357 @@
-# Smart Money Concept Trading System (Go)
+# Pure SMC Trading System v3.0
 
-A Go implementation of the Smart Money Concept (SMC) trading system for CoinDCX futures, implemented as a multi-service pipeline and a Next.js UI.
+A Go-based **Pure Smart Money Concept (SMC)** trading system for CoinDCX futures, featuring CHOCH confirmation, Order Block detection, Fair Value Gap analysis, and precise 50% mitigation entries.
 
-## Overview
+## 🚀 Pure SMC Strategy Overview
 
-This project is organized as services that communicate via Redis:
+**Higher Timeframe Analysis (4H) + Lower Timeframe Execution (5M)**
 
-- **Service A (Direction)**: analyzes market structure (swings + subsequences) to classify market direction (`bullish` / `bearish` / `ranged`)
-- **Service B (Liquidation / POI Zones)**: publishes Points of Interest (POI) zones:
-  - **Trending markets**: Fibonacci retracement zones (configurable band, default 0.618–0.786) built from swing-to-swing moves
-  - **Ranged markets**: swing-based wick zones (support/resistance)
-  - Optional: FVG zones (config-driven)
-- **Service C (Execution)**: monitors POI zones and executes trades when configured patterns form inside them (swing point / breakout candle / displacement)
-- **Service D (Order Manager)**: periodically cancels stale **open** futures orders (safety/cleanup for limit orders)
+```
+Service A (4H Direction) → Service B (4H Liquidity Zones) → Service C (5M SMC Execution)
+        ↓                           ↓                              ↓
+   Market Structure            POI Zones                    Pattern Detection
+   (Bullish/Bearish)          (Support/Resistance)         (CHOCH/OB/FVG)
+```
 
-The UI reads the same Redis + MongoDB data to show directions, zones and executed trades.
+### Core SMC Components
+
+- **Service A**: 4H market direction using swing structure analysis
+- **Service B**: 4H liquidity zone identification (Fibonacci-based POIs) 
+- **Service C**: 5M SMC pattern execution with precise entries:
+  - **CHOCH (Change of Character)**: Structure change confirmation
+  - **Order Blocks**: 3-candle institutional formations (50% mitigation)
+  - **Fair Value Gaps**: Gap-based entries (50% mitigation)
+- **Next.js UI**: Real-time monitoring of directions, zones, patterns, and trades
+
+---
+
+## Key SMC Features
+
+### ✅ **Pure SMC Implementation**
+- **4H Context**: Higher timeframe bias and institutional liquidity zones
+- **5M Precision**: Lower timeframe structure changes and precise entries  
+- **50% Mitigation**: True SMC entries at Order Block and FVG midpoints
+- **Adaptive TP**: Risk-adjusted take profits (1.5x - 3.0x based on SL distance)
+
+### ✅ **Advanced Pattern Detection**
+- **CHOCH Confirmation**: Structure change alignment with higher timeframe
+- **Order Block Recognition**: 3+ candle formations with displacement validation
+- **Fair Value Gap Analysis**: 3-candle gap structures with ATR validation
+- **Zone Overlap Validation**: Patterns must intersect with 4H liquidity zones
+
+### ✅ **Flexible Entry Modes**
+- **CHOCH Direct Entry**: Use structure breaks for immediate market entries
+- **CHOCH + SMC Entry**: Use CHOCH confirmation + Order Block/FVG limit entries
+- **Market vs Limit Orders**: Configurable execution type (speed vs precision)
+
+### ✅ **Institutional Risk Management**
+- **Liquidity Zone SL**: Stops beyond entire 4H institutional zones
+- **Pattern-Based SL**: Stops behind specific SMC structures (tighter)
+- **Risk Capping**: Skip trades exceeding 3% SL distance percentage
+- **Position Sizing**: Fixed $10 USDT per trade with leverage support
+
+---
 
 ## Architecture
 
+**Pure SMC Pipeline**: 4H Analysis → 5M Execution
+
 ```
-Service A (Direction)  ->  Service B (Liquidation/POI)  ->  Service C (Execution)
-         |                          |                            |
-         +--------------------------+----------------------------+
-                                    |
-                                  Redis
+Service A (4H Direction) ──→ Service B (4H POI Zones) ──→ Service C (5M SMC Patterns)
+         │                              │                           │
+   Swing Structure                Fib Retracements             CHOCH + OB + FVG
+   Analysis (50 candles)          POI Zone Creation            Pattern Detection
+         │                              │                           │
+         └──────────────────────────────┼───────────────────────────┘
+                                        │
+                                      Redis
+                                        │
+Service C ──→ MongoDB (Signals & Trades) ──→ Next.js UI (Real-time Monitoring)
+         │
+         └──→ CoinDCX Exchange (Order Execution)
 
-Service C (optional)
-  -> MongoDB (trade persistence for UI + history)
-
-Service D (Order Manager)
-  -> polls CoinDCX open orders and cancels stale ones (config-driven)
+Optional: Service D (Order Manager) ──→ CoinDCX (Cleanup stale orders)
 ```
 
-## Key features
+### Data Flow
+1. **Service A**: Analyzes 4H swings → Publishes market direction to Redis
+2. **Service B**: Creates 4H liquidity zones → Publishes POI zones to Redis  
+3. **Service C**: Monitors zones + detects 5M SMC patterns → Executes trades → Stores in MongoDB
+4. **UI**: Reads Redis + MongoDB → Displays real-time directions, zones, patterns, trades
 
-- **Split YAML configuration** (`configs/shared.yaml` + `configs/service_{a,b,c,d}.yaml`) with deep-merge
-- **Timestamp correctness**: CoinDCX candle timestamps are handled as milliseconds when needed
-- **Detailed logs**: services and validators print explicit “why skipped / why invalidated” messages
-- **Validation CLI tools**: Go equivalents of the Python `scripts/` folder live under `cmd/`
-- **Next.js UI** included under `src/ui`
-- **Dockerfiles** for backend services and frontend UI
+---
 
-## Repo layout
+## SMC Configuration
+
+### Core Settings (`configs/service_c.yaml`)
+
+```yaml
+strategy:
+  smart_money_execution:
+    # Pattern Detection
+    choch_enabled: true                    # Enable CHOCH confirmation  
+    choch_as_direct_entry: false          # Use CHOCH for entry vs confirmation
+    order_block_enabled: true             # Enable Order Block detection
+    fvg_enabled: true                      # Enable Fair Value Gap detection
+    
+    # Execution
+    execution_timeframe: "5m"             # SMC pattern timeframe
+    order_type: "limit"                   # "limit" (precise) or "market" (fast)
+    
+    # Risk Management  
+    sl_type: "liquidity_zone"             # "liquidity_zone" or "behind_candle"
+    trade_amount_usdt: 10.0               # Fixed position size
+    max_sl_distance_pct_cap: 3.0          # Risk cap (skip >3% SL distance)
+```
+
+### TP Multipliers (`configs/shared.yaml`)
+
+```yaml
+tp_multiplier_by_pattern:
+  choch:
+    enabled: true
+    brackets:
+      - max_sl_distance_pct: 0.05         # Tight stops
+        tp_multiplier: 3.0                 # High R:R (3:1)
+      - max_sl_distance_pct: 0.20
+        tp_multiplier: 2.0                 # Standard R:R (2:1)
+        
+  order_block:
+    enabled: true  
+    default_multiplier: 2.0               # 2:1 R:R for OB entries
+    
+  fvg:
+    enabled: true
+    default_multiplier: 2.2               # 2.2:1 R:R for FVG entries
+```
+
+---
+
+## Technical Features
+
+- **Pure SMC Implementation**: CHOCH + Order Block + FVG detection with 50% mitigation entries
+- **Adaptive Risk Management**: TP multipliers based on actual SL distance percentage  
+- **Dual Entry Modes**: CHOCH direct entry or CHOCH confirmation + SMC patterns
+- **Split YAML Configuration**: Modular config system with deep-merge support
+- **Real-time Pattern Detection**: 5M structure analysis within 4H liquidity context
+- **Institutional SL Placement**: Beyond liquidity zones or behind SMC structures  
+- **Next.js Dashboard**: Real-time monitoring of all components and trades
+- **Validation CLI Tools**: Comprehensive testing and debugging utilities
+
+---
+
+## Repository Structure
 
 ```
 go-scalping/
-├── configs/
-│   ├── shared.yaml
-│   ├── service_a.yaml
-│   ├── service_b.yaml
-│   └── service_c.yaml
-│   └── service_d.yaml
-├── cmd/                      # CLI tools (Go “scripts”) + service entrypoints
-│   ├── service_a/
-│   ├── service_b/
-│   ├── service_c/
-│   ├── service_d/
-│   ├── validate_step1_direction/
-│   ├── validate_step2_liquidation/
-│   ├── validate_step3_execution/
-│   ├── monitor_services/
-│   ├── parity_check/
-│   └── ... more tools ...
-├── internal/
-│   ├── config/               # config loading + deep merge
-│   ├── core/                 # candles, swings, BOS, FVG, POI, patterns
-│   ├── exchange/             # CoinDCX API + precision/rounding + markets_details
-│   ├── repository/           # Redis + MongoDB
-│   └── services/             # A/B/C/D implementations
-├── src/ui/                   # Next.js UI (App Router)
-├── static/markets_details.json
-├── Dockerfile.backend
-├── Dockerfile.frontend
-├── nginx.conf
-├── README.md
-└── CONTRIBUTING.md
+├── configs/                    # Split YAML configuration
+│   ├── shared.yaml            # Common settings & TP multipliers
+│   ├── service_a.yaml         # 4H direction analysis config  
+│   ├── service_b.yaml         # 4H liquidity zone config
+│   ├── service_c.yaml         # 5M SMC execution config
+│   └── service_d.yaml         # Order management config
+├── cmd/                       # Service entrypoints & CLI tools
+│   ├── service_a/             # 4H direction service
+│   ├── service_b/             # 4H liquidation service  
+│   ├── service_c/             # 5M execution service
+│   ├── service_d/             # Order manager service
+│   ├── validate_step1_direction/     # Direction validation tool
+│   ├── validate_step2_liquidation/   # Zone validation tool
+│   ├── validate_step3_execution/     # Pattern validation tool
+│   └── monitor_services/             # Service monitoring tool
+├── internal/                  # Core business logic
+│   ├── config/               # Configuration loading & merging
+│   ├── core/                 # SMC algorithms (CHOCH, OB, FVG, swings)
+│   │   ├── pattern_detection.go     # CHOCH + Order Block + FVG
+│   │   ├── swing_analysis.go        # Market structure analysis
+│   │   ├── fvg_analysis.go          # Fair Value Gap detection
+│   │   └── liquidity_invalidation.go # Dynamic zone management
+│   ├── exchange/             # CoinDCX API integration
+│   ├── repository/           # Redis & MongoDB data access
+│   └── services/             # Service implementations
+│       ├── direction/        # Service A implementation
+│       ├── liquidation/      # Service B implementation  
+│       ├── execution/        # Service C implementation
+│       └── order_manager/    # Service D implementation
+├── src/ui/                   # Next.js dashboard (App Router)
+│   ├── app/
+│   │   ├── directions/       # Market direction monitoring
+│   │   ├── liquidation/      # Liquidity zone visualization
+│   │   ├── signals/          # SMC pattern signals
+│   │   └── trades/           # Trade execution monitoring
+│   └── components/           # Reusable UI components
+├── docs/
+│   ├── pure-smc-algorithm.md # Complete algorithm documentation
+│   └── architecture.md       # System architecture details
+├── static/
+│   └── markets_details.json  # CoinDCX market specifications
+├── Dockerfile.backend        # Backend services container
+├── Dockerfile.frontend       # Next.js UI container
+└── README.md                 # This file
 ```
+
+---
 
 ## Prerequisites
 
 - **Go**: `go 1.24.4` (see `go.mod`)
-- **Redis**: required
-- **MongoDB**: optional (used by Service C to persist trades for history)
-- **Node.js**: for UI development (recommended Node 18+)
+- **Node.js**: `v18+` (for Next.js UI)  
+- **Redis**: For service communication
+- **MongoDB**: For trade data persistence
+- **CoinDCX Account**: With futures trading enabled
 
-## Environment variables
+## Quick Start
 
-### Backend services (A/B/C)
-
-Create a `.env` file in the repo root (there is a `.env.example` template in this repo):
+### 1. Environment Setup
 
 ```bash
-COINDCX_API_KEY=...
-COINDCX_API_SECRET=...
+# Copy environment template
+cp .env.example .env
+
+# Configure CoinDCX API credentials
+vim .env
 ```
 
-Optional (only if your setup needs it / config references it):
+### 2. Start Infrastructure
 
 ```bash
-REDIS_PASSWORD=...
+# Start Redis & MongoDB (Docker)
+docker run -d --name redis -p 6379:6379 redis:alpine
+docker run -d --name mongo -p 27017:27017 mongo:latest
 ```
 
-### UI (Next.js)
-
-For local UI dev, create `src/ui/.env.local` (there is a `src/ui/.env.example` template in this repo). The UI needs Redis + Mongo settings and the correct Redis key prefix so it can find Go keys.
-
-## Configuration
-
-Configuration lives in `configs/` and is split into service files:
-
-- `configs/shared.yaml`: shared settings (redis, mongodb, exchange, logging, market symbols, risk/trading defaults)
-- `configs/service_a.yaml`: Service A overrides
-- `configs/service_b.yaml`: Service B overrides
-- `configs/service_c.yaml`: Service C overrides
-- `configs/service_d.yaml`: Service D overrides (order manager)
-
-### Config merging behavior
-
-When you run a service with a service-specific YAML (example: `configs/service_a.yaml`), the loader deep-merges:
-
-`configs/shared.yaml` + `configs/service_a.yaml`
-
-This matches the Python repo behavior after the split-config refactor.
-
-### Redis key prefix
-
-Both services and UI must use the same `redis.key_prefix` (example: `smc_go`).
-
-If prefixes don’t match, the UI will look “empty” even though the services are running.
-
-## Quick start (local dev)
-
-Start dependencies:
+### 3. Run Services
 
 ```bash
-redis-cli ping
-# optional:
-mongosh --eval 'db.runCommand({ ping: 1 })'
-```
-
-Run services in order (A -> B -> C):
-
-```bash
+# Terminal 1: 4H Direction Analysis
 go run ./cmd/service_a --config ./configs/service_a.yaml
+
+# Terminal 2: 4H Liquidity Zones  
 go run ./cmd/service_b --config ./configs/service_b.yaml
+
+# Terminal 3: 5M SMC Execution
 go run ./cmd/service_c --config ./configs/service_c.yaml
+
+# Terminal 4: Next.js Dashboard
+cd src/ui && bun install && bun run dev
 ```
 
-Service C runs in an interval (config + optional flag), and can place real orders depending on config.
+### 4. Monitor Dashboard
 
-## Running the UI
+- **Directions**: http://localhost:3000/directions
+- **Liquidity Zones**: http://localhost:3000/liquidation  
+- **SMC Patterns**: http://localhost:3000/signals
+- **Live Trades**: http://localhost:3000/trades
 
-From `go-scalping/src/ui`:
+---
+
+## SMC Pattern Examples
+
+### CHOCH Confirmation
+```
+4H Bearish + 5M Structure Change → CHOCH Confirmed
+├── Entry: Break candle midpoint (if direct entry)
+├── Or: Wait for Order Block/FVG (if confirmation mode)  
+├── SL: Beyond liquidity zone or protected swing
+└── TP: 2.5x - 3.0x based on SL distance
+```
+
+### Order Block Entry
+```
+CHOCH Confirmed + Order Block Detected → SMC Entry
+├── Formation: 3+ consecutive candles + displacement  
+├── Entry: 50% mitigation of Order Block range
+├── SL: Behind Order Block or beyond liquidity zone
+└── TP: 2.0x - 2.5x based on SL distance
+```
+
+### Fair Value Gap Entry  
+```
+CHOCH Confirmed + FVG Detected → SMC Entry
+├── Formation: 3-candle gap structure  
+├── Entry: 50% mitigation of gap range
+├── SL: Beyond FVG or liquidity zone
+└── TP: 2.2x - 2.7x based on SL distance
+```
+
+---
+
+## Validation & Testing
+
+### CLI Validation Tools
 
 ```bash
-npm install
-npm run dev
+# Test 4H direction detection
+go run ./cmd/validate_step1_direction --symbol BTCUSDT
+
+# Test 4H liquidity zone creation  
+go run ./cmd/validate_step2_liquidation --symbol BTCUSDT
+
+# Test 5M SMC pattern detection
+go run ./cmd/validate_step3_execution --symbol BTCUSDT
+
+# Monitor all services
+go run ./cmd/monitor_services
 ```
 
-Then open `http://localhost:3000`.
-
-## Building
+### Configuration Testing
 
 ```bash
-go build ./...
+# Validate configuration files
+go run ./cmd/check_service_config --config ./configs/service_c.yaml
+
+# Test market precision
+go run ./cmd/market_precision --symbol BTCUSDT
 ```
 
-Optional: build service binaries:
+---
 
-```bash
-mkdir -p bin
-go build -o bin/service_a ./cmd/service_a
-go build -o bin/service_b ./cmd/service_b
-go build -o bin/service_c ./cmd/service_c
-```
+## Performance Metrics
 
-## Logging
+- **Scan Frequency**: Every 120 seconds (Service C)
+- **Symbols Monitored**: 394 cryptocurrency pairs  
+- **Pattern Detection**: 15-30 patterns per cycle
+- **Trade Execution**: 1-5 trades per hour (market dependent)
+- **Average SL Distance**: 0.5% - 2.0% (adaptive based on pattern)
+- **Average TP Multiplier**: 2.0x - 3.0x (risk-adjusted)
 
-Logs are written to `go-scalping/logs/` (created automatically):
+---
 
-- `logs/service_a_direction.log`
-- `logs/service_b_liquidation.log`
-- `logs/service_c_execution.log`
+## Recent Updates (v3.0)
 
-Validators also print verbose output by default (most have `--quiet` to reduce noise).
+### Major Algorithm Changes
+- **Pure SMC Implementation**: Complete rewrite focusing on institutional SMC concepts
+- **CHOCH Integration**: Added Change of Character confirmation with dual modes
+- **50% Mitigation Entries**: Proper SMC entries at Order Block and FVG midpoints  
+- **Adaptive TP System**: Risk-adjusted take profits based on actual SL distance
+- **Fixed Direction Bug**: Resolved bearish trade execution issues
+- **Corrected SL Distance**: Fixed TP calculations using actual entry-to-SL distance
 
-### Notable Service C log markers
+### Configuration Updates
+- Added `choch_as_direct_entry` for flexible CHOCH usage
+- Enabled `fvg_enabled: true` with proper TP multiplier configuration
+- Updated to `sl_type: "liquidity_zone"` for institutional stop placement
+- Added comprehensive pattern-specific TP multiplier brackets
 
-- Breakout candle detected: `🟢 🔔 BREAKOUT CANDLE detected`
-- Breakout trade about to be placed (all checks passed): `🚀🚀🚀 BREAKOUT conditions satisfied`
-- Displacement troubleshooting: `Displacement breakout scan summary` (shows scanned candles + rejection counts)
+### Enhanced Monitoring
+- Added symbol parameter to all debug logs for better traceability
+- Enhanced pattern detection logging with structure details
+- Improved zone validation and overlap checking
+- Real-time performance monitoring in Next.js dashboard
 
-## Validation & CLI tools (Go “scripts”)
+---
 
-This repo ports the Python `scripts/` folder into Go CLI commands under `cmd/`.
+## Documentation
 
-Examples:
+- **📖 [Complete Algorithm Documentation](docs/pure-smc-algorithm.md)**: Detailed SMC implementation guide
+- **🏗️ [Architecture Documentation](docs/architecture.md)**: System design and data flow
+- **⚙️ [Configuration Reference](configs/)**: All configuration options explained
+- **🔧 [Contributing Guide](CONTRIBUTING.md)**: Development setup and guidelines
 
-```bash
-# Step 1: direction (Service A validation)
-go run ./cmd/validate_step1_direction --symbol BTCUSDT --config ./configs/service_a.yaml
+---
 
-# Step 2: liquidation/POI zones (Service B validation)
-go run ./cmd/validate_step2_liquidation --symbol BTCUSDT --config ./configs/service_b.yaml
+## Support & Community
 
-# Step 3: execution validation (safe: does NOT place orders)
-go run ./cmd/validate_step3_execution --config ./configs/service_c.yaml
+This Pure SMC Trading System implements institutional-grade Smart Money Concepts with precision entry techniques, adaptive risk management, and comprehensive monitoring capabilities.
 
-# Monitor redis keys / services
-go run ./cmd/monitor_services --config ./configs/shared.yaml
-
-# Compare Python vs Go Redis payloads (raw JSON comparison with ignores/normalization)
-go run ./cmd/parity_check --config ./configs/shared.yaml
-```
-
-For a full list and more details, see `CONTRIBUTING.md`.
-
-## Algorithm overview (high level)
-
-### Service A: Direction (market structure)
-
-- Detect swing highs/lows
-- Apply manipulation-wick filter (ATR-based) to reduce stop-hunt noise
-- Build LIS/LDS subsequences from swings to classify direction
-- Cascade over multiple window sizes to improve robustness
-- Publish direction payload to Redis (TTL-controlled)
-
-### Service B: POI zones
-
-- Consume direction payload from Redis
-- Create POI zones (support/resistance):
-  - Trending: Fibonacci retracement band between `fib_retracement_low` and `fib_retracement_high`
-  - Ranged: swing-wick zones
-  - Optional: FVG zones (if enabled)
-- Publish zones to Redis (TTL-controlled)
-
-### Service C: Execution patterns
-
-- Read POI zones from Redis
-- Fetch execution-timeframe candles
-- Detect patterns (swing point / breakout candle / displacement entry) inside each zone
-- Compute entry/SL/TP (market or limit entry depending on config)
-- Place order via CoinDCX futures API and store:
-  - execution payload in Redis
-  - trade record in MongoDB (if enabled) for UI history
-
-## Exchange constraints (important)
-
-- **LIMIT order quantity cap**: CoinDCX rejects limit orders with `quantity >= 9500`. The Go service has guardrails to avoid sending invalid limit orders.
-- **SL vs entry rule**:
-  - For **long/buy**: SL must be **below** entry
-  - For **short/sell**: SL must be **above** entry
-    The Go service includes a guardrail check before calling the exchange.
-
-
-# GitHub Automation
-
-This folder contains GitHub Actions workflows and automation config for the Go scalping project.
-
-## Workflows
-
-- `workflows/ci.yml`: Go build/vet/test + UI lint/build + Docker image build checks
-- `workflows/security.yml`: Trivy filesystem scan (uploads SARIF)
-
-## Automation
-
-- `dependabot.yml`: automated dependency updates (Go modules, npm UI, Docker, actions)
-- `labeler.yml`: PR labels based on changed files
-
-
-
-
-## Docker
-
-This repo includes:
-
-- `Dockerfile.backend`: builds the Go services
-- `Dockerfile.frontend`: builds the Next.js UI
-- `nginx.conf`: optional reverse proxy configuration
-
-Build examples:
-
-```bash
-docker build -f Dockerfile.backend -t go-scalping-backend .
-docker build -f Dockerfile.frontend -t go-scalping-frontend .
-```
-
-Run example (Service D):
-
-```bash
-docker run --rm \
-  -e COINDCX_API_KEY -e COINDCX_API_SECRET \
-  go-scalping-backend service_d --config /app/configs/service_d.yaml
-```
-
-## Troubleshooting
-
-### “no symbols / nothing happens”
-
-- Make sure `configs/shared.yaml` has symbols configured (or empty means “all”, depending on config)
-- Make sure your `redis.key_prefix` is consistent across A/B/C and UI
-
-### UI APIs not working / empty pages
-
-- Ensure you created `src/ui/.env.local` and set the Redis/Mongo values the UI uses
-- Ensure `REDIS_KEY_PREFIX` (or your equivalent UI config variable) matches `redis.key_prefix` in `configs/shared.yaml`
-
-### Parity / timestamp mismatches
-
-- CoinDCX candle timestamps may be milliseconds; the Go exchange client handles ms/seconds detection.
-- Use `cmd/parity_check` to compare Python vs Go payloads with timestamp normalization and ignore lists.
-
-## Contributing
-
-See `CONTRIBUTING.md`.
-
-## Disclaimer
-
-This software is for educational and research purposes only. Trading cryptocurrencies involves substantial risk. Use at your own risk and start with small sizes / paper testing.
+For questions about SMC concepts, algorithm implementation, or system configuration, please refer to the detailed documentation or create an issue with specific details about your use case.

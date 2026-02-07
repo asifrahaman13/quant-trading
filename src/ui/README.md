@@ -10,8 +10,8 @@ The UI lives under `go-scalping/src/ui` and reads:
 From `go-scalping/src/ui`:
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 Then open `http://localhost:3000`.

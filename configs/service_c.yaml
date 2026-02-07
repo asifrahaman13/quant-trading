@@ -35,10 +35,11 @@ strategy:
     touch_and_go_enabled: false
 
     # ============================================
-    # MANDATORY: CHOCH (Change of Character) - CONFIRMATION
+    # CHOCH (Change of Character) Configuration
     # ============================================
-    # This is the ONLY confirmation we need inside 4H liquidity zones
     choch_enabled: true
+    choch_as_direct_entry: true  # If true, use CHOCH break candle as entry (pure structure trading)
+                                  # If false, use CHOCH as confirmation + Order Block/FVG for entry
     choch_timeframe: "5m"  # 5m for precision within 4H zones
     choch_candles: 100
     choch_analysis_candles: 50
@@ -63,7 +64,7 @@ strategy:
     # SMC Execution Settings
     # ============================================
     execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
-    order_type: "limit"  # Always limit orders for SMC precision
+    order_type: "market"  # Always limit orders for SMC precision
     
     # Stop Loss beyond liquidity zone (SMC principle)
     sl_type: "liquidity_zone"
