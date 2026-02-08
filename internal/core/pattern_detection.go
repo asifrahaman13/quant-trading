@@ -811,6 +811,15 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 	fvgConfig := DefaultFVGConfig()
 	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
 
+	debug(cfg, "FVG detection summary", map[string]any{
+		"direction":       direction,
+		"internal_dir":    internalDirection,
+		"total_fvgs":      len(fvgZones),
+		"atr_multiplier":  fvgConfig.ATRMultiplier,
+		"poi_low":         poiLow,
+		"poi_high":        poiHigh,
+	})
+
 	if len(fvgZones) == 0 {
 		debug(cfg, "FVG: no valid FVG zones found", map[string]any{
 			"direction": direction,
@@ -828,20 +837,31 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 			continue
 		}
 
-		// Check if FVG overlaps with liquidation zone
-		fvgMidpoint := (fvg.GapTop + fvg.GapBottom) / 2
-		if fvgMidpoint >= poiLow && fvgMidpoint <= poiHigh {
+		// Check if FVG overlaps with liquidation zone (any overlap, not just midpoint)
+		fvgOverlaps := (fvg.GapBottom <= poiHigh && fvg.GapTop >= poiLow)
+		
+		if fvgOverlaps {
 			// Calculate entry price at 50% of FVG
 			entryPrice := fvg.GapBottom + (fvg.GapTop-fvg.GapBottom)*0.5
+			
+			// Ensure entry price is within liquidation zone for better execution
+			if entryPrice < poiLow {
+				entryPrice = poiLow
+			} else if entryPrice > poiHigh {
+				entryPrice = poiHigh
+			}
 
 			debug(cfg, "FVG pattern detected", map[string]any{
-				"direction":   direction,
-				"fvg_type":    fvg.FVGType,
-				"fvg_top":     fvg.GapTop,
-				"fvg_bottom":  fvg.GapBottom,
-				"gap_size":    fvg.GapSize,
-				"entry_price": entryPrice,
-				"candle_idx":  fvg.FVGCandleIdx,
+				"direction":     direction,
+				"fvg_type":      fvg.FVGType,
+				"fvg_top":       fvg.GapTop,
+				"fvg_bottom":    fvg.GapBottom,
+				"gap_size":      fvg.GapSize,
+				"entry_price":   entryPrice,
+				"candle_idx":    fvg.FVGCandleIdx,
+				"poi_low":       poiLow,
+				"poi_high":      poiHigh,
+				"fvg_overlaps":  true,
 			})
 
 			return &PatternResult{
@@ -1274,84 +1294,7 @@ func calculateSMCOrderBlockStrength(candles CandleSlice, startIdx, endIdx int, c
 	return math.Min(strength, 1.0)
 }
 
-func createOrderBlock(candles CandleSlice, startIdx, endIdx int, direction string, age int) OrderBlock {
-	high := candles[startIdx].High
-	low := candles[startIdx].Low
 
-	for i := startIdx + 1; i <= endIdx; i++ {
-		if candles[i].High > high {
-			high = candles[i].High
-		}
-		if candles[i].Low < low {
-			low = candles[i].Low
-		}
-	}
-
-	strength := calculateOrderBlockStrength(candles, startIdx, endIdx)
-
-	return OrderBlock{
-		StartIdx:  startIdx,
-		EndIdx:    endIdx,
-		High:      high,
-		Low:       low,
-		Direction: direction,
-		Age:       age,
-		Strength:  strength,
-		IsValid:   true,
-	}
-}
-
-func calculateOrderBlockStrength(candles CandleSlice, startIdx, endIdx int) float64 {
-	// Use the enhanced SMC strength calculation
-	consolidationRange := 0.0
-	atr := calculateATR(candles, 14)
-	if atr == 0 {
-		atr = 0.001 // fallback
-	}
-	
-	// Calculate range
-	if endIdx >= startIdx {
-		high := candles[startIdx].High
-		low := candles[startIdx].Low
-		
-		for i := startIdx + 1; i <= endIdx; i++ {
-			if candles[i].High > high {
-				high = candles[i].High
-			}
-			if candles[i].Low < low {
-				low = candles[i].Low
-			}
-		}
-		
-		consolidationRange = high - low
-	}
-	
-	bodyOverlap := checkBodyOverlap(candles, startIdx, endIdx)
-	
-	return calculateSMCOrderBlockStrength(candles, startIdx, endIdx, consolidationRange, atr, bodyOverlap)
-}
-
-func validateOrderBlock(ob OrderBlock, candles CandleSlice, cfg PatternConfig) bool {
-	// Validation for order block quality
-
-	// 1. Minimum strength requirement
-	if ob.Strength < cfg.OrderBlockMinStrength {
-		return false
-	}
-
-	// 2. Check if order block has been invalidated by later price action
-	// Order block is invalid if price has significantly broken through it
-	for i := ob.EndIdx + 1; i < len(candles); i++ {
-		if ob.Direction == "bullish" && candles[i].Close < ob.Low*0.999 {
-			return false
-		}
-		if ob.Direction == "bearish" && candles[i].Close > ob.High*1.001 {
-			return false
-		}
-	}
-
-	return true
-}
 
 func isOrderBlockInZone(ob OrderBlock, poiLow, poiHigh float64) bool {
 	// Order Block must have at least SOME part inside the liquidation zone

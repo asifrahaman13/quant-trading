@@ -22,7 +22,7 @@ type FVGConfig struct {
 // DefaultFVGConfig returns the default FVG configuration.
 func DefaultFVGConfig() FVGConfig {
 	return FVGConfig{
-		ATRMultiplier: 0.15,
+		ATRMultiplier: 0.08, // Reduced from 0.15 to 0.08 for more FVG detection
 		ATRPeriod:     20,
 	}
 }

@@ -17,7 +17,7 @@ strategy:
     require_verified_zones: false 
 
     # **Market direction filters**
-    trade_bullish_markets: true
+    trade_bullish_markets: false
     trade_bearish_markets: true
     trade_ranged_markets: false
 
