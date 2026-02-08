@@ -100,7 +100,7 @@ risk_management:
     # Adaptive TP: choose TP multiplier based on SL distance (and optionally ATR).
     enabled: true
     atr_period: 14
-    max_sl_distance_pct_cap: 3.0  # Tighter cap for 5m entries
+    max_sl_distance_pct_cap: 7.0  # Increased cap to allow wider SL distances
     skip_if_sl_exceeds_cap: true
     min_sl_distance_pct: 0.2  # Minimum SL distance for 5m
     default_multiplier: 2.0  # Higher default for SMC
@@ -182,7 +182,7 @@ market:
   # Service C: 5m timeframe for CHOCH + entry patterns
   timeframe: "4h"  # Service B uses 4H for liquidity zones
   # Default leverage used by execution/position sizing logic.
-  leverage: 2
+  leverage: 5
   # The universe of symbols the services will iterate over.
   # Keep this list aligned with what your exchange account supports.
   symbols:

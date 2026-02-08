@@ -117,7 +117,7 @@ strategy:
     fvg_enabled: true                     # NEW: Fair Value Gap
     
     # Clean Execution Settings  
-    execution_timeframe: "5m"
+    execution_timeframe: "15m"
     order_type: "limit"                   # "limit" or "market"
     
     # Institutional Risk Management

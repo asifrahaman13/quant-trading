@@ -11,10 +11,10 @@ type PatternType string
 
 const (
 	// Pure SMC Patterns Only
-	PatternCHOCH          PatternType = "choch"           // MANDATORY: Change of Character (Confirmation)
-	PatternOrderBlock     PatternType = "order_block"     // OPTIONAL: Order Block Entry Tool
-	PatternFVG            PatternType = "fvg"             // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
-	
+	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
+	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
+	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
+
 	// Legacy patterns - ALL DISABLED for pure SMC
 	PatternSwingPoint     PatternType = "swing_point"     // DISABLED
 	PatternBreakoutCandle PatternType = "breakout_candle" // DISABLED
@@ -33,15 +33,15 @@ const (
 
 // PatternResult holds the result of pattern detection.
 type PatternResult struct {
-	Direction       TradeDirection
-	PatternType     PatternType
-	PatternSLPrice  float64
-	PatternCandle   *Candle
-	SwingCandle     *Candle
+	Direction      TradeDirection
+	PatternType    PatternType
+	PatternSLPrice float64
+	PatternCandle  *Candle
+	SwingCandle    *Candle
 	// SMC Entry Price - calculated from actual structure (Order Block or FVG range)
-	EntryPrice      float64
-	StructureHigh   float64  // High of the detected structure (Order Block or FVG)
-	StructureLow    float64  // Low of the detected structure (Order Block or FVG)
+	EntryPrice    float64
+	StructureHigh float64 // High of the detected structure (Order Block or FVG)
+	StructureLow  float64 // Low of the detected structure (Order Block or FVG)
 }
 
 // PatternConfig holds configuration for pattern detection.
@@ -55,18 +55,18 @@ type PatternConfig struct {
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
 	// If enabled, use CHOCH break candle as direct entry (no need for OB/FVG)
-	CHOCHAsDirectEntry               bool
+	CHOCHAsDirectEntry bool
 
 	// SMC Order Block Entry - ENABLED
-	OrderBlockEnabled        bool
-	OrderBlockMinCandles     int     // Minimum candles for valid order block (3+ candles)
-	OrderBlockMaxAgeCandles  int     // Maximum age of order block in candles
-	OrderBlockValidation     bool    // Enable order block quality validation
-	OrderBlockEntryLevelPct  float64 // Entry level within order block (0.5 = 50% mitigation)
-	OrderBlockMinStrength    float64 // Minimum strength score for valid order block
+	OrderBlockEnabled       bool
+	OrderBlockMinCandles    int     // Minimum candles for valid order block (3+ candles)
+	OrderBlockMaxAgeCandles int     // Maximum age of order block in candles
+	OrderBlockValidation    bool    // Enable order block quality validation
+	OrderBlockEntryLevelPct float64 // Entry level within order block (0.5 = 50% mitigation)
+	OrderBlockMinStrength   float64 // Minimum strength score for valid order block
 
 	// SMC Fair Value Gap Entry - ALTERNATIVE
-	FVGEnabled               bool    // Enable FVG pattern detection
+	FVGEnabled bool // Enable FVG pattern detection
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig
@@ -81,26 +81,26 @@ type PatternConfig struct {
 func DefaultPatternConfig() PatternConfig {
 	return PatternConfig{
 		// CHOCH (Change of Character) - Mandatory confirmation for SMC
-		CHOCHEnabled:                            true,
-		CHOCHTimeframe:                          "5m",
-		CHOCHCandles:                            50,
-		CHOCHAnalysisCandles:                    25,
-		CHOCHSwingLookback:                      2,
-		CHOCHRequireLiquidationZoneTouch:        true,
+		CHOCHEnabled:                     true,
+		CHOCHTimeframe:                   "5m",
+		CHOCHCandles:                     50,
+		CHOCHAnalysisCandles:             25,
+		CHOCHSwingLookback:               2,
+		CHOCHRequireLiquidationZoneTouch: true,
 
 		// SMC Order Block defaults (Pure SMC - Entry Tool)
-		OrderBlockEnabled:        true,
-		OrderBlockMinCandles:     3,      // Minimum 3 candles for order block
-		OrderBlockMaxAgeCandles:  50,     // Maximum 50 candles age
-		OrderBlockValidation:     true,   // Enable quality validation
-		OrderBlockEntryLevelPct:  0.50,   // 50% mitigation level (SMC standard)
-		OrderBlockMinStrength:    0.3,    // Minimum strength requirement
+		OrderBlockEnabled:       true,
+		OrderBlockMinCandles:    3,    // Minimum 3 candles for order block
+		OrderBlockMaxAgeCandles: 50,   // Maximum 50 candles age
+		OrderBlockValidation:    true, // Enable quality validation
+		OrderBlockEntryLevelPct: 0.50, // 50% mitigation level (SMC standard)
+		OrderBlockMinStrength:   0.3,  // Minimum strength requirement
 
 		// SMC FVG defaults (Pure SMC - Alternative Entry Tool)
-		FVGEnabled:               false,   // Disabled by default (choose OB or FVG)
+		FVGEnabled: false, // Disabled by default (choose OB or FVG)
 
-		LiquidityInvalidation:                   DefaultLiquidityInvalidationConfig(),
-		DebugLog:                                nil,
+		LiquidityInvalidation: DefaultLiquidityInvalidationConfig(),
+		DebugLog:              nil,
 	}
 }
 
@@ -132,6 +132,21 @@ func maxInt(a, b int) int {
 	return b
 }
 
+// validateAnyBreakCandleInZone checks if any of the CHOCH break candles overlap with the liquidation zone
+func validateAnyBreakCandleInZone(breakCandleIdxs []int, candles CandleSlice, zoneLow, zoneHigh float64) (bool, int, *Candle) {
+	for _, candleIdx := range breakCandleIdxs {
+		if candleIdx >= len(candles) {
+			continue // Skip invalid indices
+		}
+		candle := &candles[candleIdx]
+		// Check if candle overlaps with zone: candle.Low <= zone.High AND candle.High >= zone.Low
+		if candle.Low <= zoneHigh && candle.High >= zoneLow {
+			return true, candleIdx, candle // Return first valid candle found
+		}
+	}
+	return false, -1, nil // No break candles overlap with zone
+}
+
 // MarketStructure represents current market structure state for CHOCH analysis
 type MarketStructure struct {
 	Direction      string  // "bullish", "bearish", "ranged"
@@ -141,12 +156,13 @@ type MarketStructure struct {
 
 // CHOCHResult represents the result of CHOCH detection
 type CHOCHResult struct {
-	HasCHOCH       bool
-	PrevStructure  string
-	NewStructure   string
-	ProtectedSwing float64
-	BreakPrice     float64
-	BreakCandleIdx int
+	HasCHOCH        bool
+	PrevStructure   string
+	NewStructure    string
+	ProtectedSwing  float64
+	BreakPrice      float64
+	BreakCandleIdx  int
+	BreakCandleIdxs []int // All break candle indices for zone validation
 }
 
 // DetectCHOCHPattern detects Change of Character (CHOCH) pattern.
@@ -179,62 +195,7 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
-	// First detect current market structure
-	structure := DetermineCurrentStructureDetailed(closedCandles, cfg.CHOCHSwingLookback)
-
-	// Check for NORMAL ALIGNMENT first (structure already aligned with HTF)
-	if structure.Direction != "ranged" && structure.Direction == htfDirection {
-		// For normal alignment, use the most recent candle as the "pattern candle"
-		latestCandle := &closedCandles[len(closedCandles)-1]
-		
-		// ✅ ZONE VALIDATION: Latest candle must overlap with liquidation zone
-		if !(latestCandle.Low <= poiHigh && latestCandle.High >= poiLow) {
-			debug(cfg, "Normal Alignment rejected: latest candle not in liquidation zone", map[string]any{
-				"structure_direction": structure.Direction,
-				"htf_direction":       htfDirection,
-				"candle_low":          latestCandle.Low,
-				"candle_high":         latestCandle.High,
-				"zone_low":            poiLow,
-				"zone_high":           poiHigh,
-				"candle_time":         latestCandle.Timestamp.Format(time.RFC3339),
-			})
-			return nil
-		}
-
-		debug(cfg, "NORMAL ALIGNMENT detected", map[string]any{
-			"structure_direction": structure.Direction,
-			"htf_direction":       htfDirection,
-			"protected_swing":     structure.ProtectedSwing,
-			"candle_in_zone":      true,
-		})
-
-		// Convert string direction to TradeDirection
-		var tradeDir TradeDirection
-		if structure.Direction == "bullish" {
-			tradeDir = DirectionLong
-		} else {
-			tradeDir = DirectionShort
-		}
-
-		debug(cfg, "✅ NORMAL ALIGNMENT SIGNAL", map[string]any{
-			"signal_type": "ALIGNMENT_TRADING_SIGNAL",
-			"direction":   structure.Direction,
-		})
-
-		return &PatternResult{
-			PatternType:    PatternCHOCH,
-			Direction:      tradeDir,
-			PatternCandle:  latestCandle,
-			SwingCandle:    nil,                      // Normal alignment doesn't use swing candle reference
-			PatternSLPrice: structure.ProtectedSwing, // Use protected swing for behind_candle SL
-			// SMC Entry Price - from CHOCH candle body midpoint
-			EntryPrice:     (latestCandle.Open + latestCandle.Close) / 2,
-			StructureHigh:  math.Max(latestCandle.Open, latestCandle.Close),
-			StructureLow:   math.Min(latestCandle.Open, latestCandle.Close),
-		}
-	}
-
-	// If not already aligned, proceed with CHOCH (structure change) detection
+	// Proceed with CHOCH (structure change) detection - no shortcuts
 	chochResult := detectCHOCH(closedCandles, htfDirection, cfg, "") // Remove symbol param from debug
 
 	if !chochResult.HasCHOCH {
@@ -247,24 +208,58 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
-	// Validate that the break candle is within the liquidation zone (if enabled)
+	// Validate that at least one break candle is within the liquidation zone (if enabled)
+	var patternCandle *Candle
 	if cfg.CHOCHRequireLiquidationZoneTouch && poiHigh > poiLow {
-		breakCandle := &closedCandles[chochResult.BreakCandleIdx]
-		if !(breakCandle.Low <= poiHigh && breakCandle.High >= poiLow) {
-			debug(cfg, "CHOCH rejected: break candle not within liquidation zone", map[string]any{
-				"break_candle_low":  breakCandle.Low,
-				"break_candle_high": breakCandle.High,
-				"zone_low":          poiLow,
-				"zone_high":         poiHigh,
-				"break_candle_idx":  chochResult.BreakCandleIdx,
-				"break_ts":          breakCandle.Timestamp.Format(time.RFC3339),
+		// Check if ANY of the break candles overlap with the liquidation zone
+		isValid, validCandleIdx, validBreakCandle := validateAnyBreakCandleInZone(
+			chochResult.BreakCandleIdxs, closedCandles, poiLow, poiHigh)
+
+		// For already aligned structures, allow continuation trades even without zone overlap
+		// This is identified by checking if the previous structure was already aligned with HTF
+		isAlreadyAligned := chochResult.HasCHOCH && chochResult.PrevStructure == htfDirection
+
+		if !isValid && !isAlreadyAligned {
+			debug(cfg, "CHOCH rejected: no break candles within liquidation zone", map[string]any{
+				"break_candle_count": len(chochResult.BreakCandleIdxs),
+				"break_candle_idxs":  chochResult.BreakCandleIdxs,
+				"zone_low":           poiLow,
+				"zone_high":          poiHigh,
+				"is_continuation":    isAlreadyAligned,
+				"prev_structure":     chochResult.PrevStructure,
+				"htf_direction":      htfDirection,
 			})
 			return nil
 		}
-	}
 
-	// Use the break candle as pattern candle
-	patternCandle := &closedCandles[chochResult.BreakCandleIdx]
+		if isValid {
+			// Use the valid break candle that overlaps with zone
+			debug(cfg, "CHOCH validated: break candle within liquidation zone", map[string]any{
+				"valid_break_candle_idx":  validCandleIdx,
+				"valid_break_candle_low":  validBreakCandle.Low,
+				"valid_break_candle_high": validBreakCandle.High,
+				"zone_low":                poiLow,
+				"zone_high":               poiHigh,
+				"break_ts":                validBreakCandle.Timestamp.Format(time.RFC3339),
+			})
+			// Update the pattern candle to use the valid break candle
+			patternCandle = validBreakCandle
+		} else if isAlreadyAligned {
+			// For continuation trades, use first break candle even without zone overlap
+			debug(cfg, "CHOCH validated: continuation trade allowed without zone touch", map[string]any{
+				"continuation_trade":     true,
+				"break_candle_idx":      chochResult.BreakCandleIdx,
+				"prev_structure":        chochResult.PrevStructure,
+				"htf_direction":         htfDirection,
+				"zone_low":              poiLow,
+				"zone_high":             poiHigh,
+			})
+			patternCandle = &closedCandles[chochResult.BreakCandleIdx]
+		}
+	} else {
+		// Use the original break candle as pattern candle
+		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
+	}
 
 	// Convert string direction to TradeDirection
 	var tradeDir TradeDirection
@@ -290,9 +285,9 @@ func DetectCHOCHPattern(
 		SwingCandle:    nil,                        // CHOCH doesn't use swing candle reference
 		PatternSLPrice: chochResult.ProtectedSwing, // Use protected swing for behind_candle SL
 		// SMC Entry Price - from CHOCH break candle body midpoint
-		EntryPrice:     (patternCandle.Open + patternCandle.Close) / 2,
-		StructureHigh:  math.Max(patternCandle.Open, patternCandle.Close),
-		StructureLow:   math.Min(patternCandle.Open, patternCandle.Close),
+		EntryPrice:    (patternCandle.Open + patternCandle.Close) / 2,
+		StructureHigh: math.Max(patternCandle.Open, patternCandle.Close),
+		StructureLow:  math.Min(patternCandle.Open, patternCandle.Close),
 	}
 }
 
@@ -491,16 +486,30 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		result.NewStructure = newDirection
 		result.BreakPrice = candles[validCHOCHIdx].Close
 		result.BreakCandleIdx = validCHOCHIdx
+		result.BreakCandleIdxs = chochCandles // Store all break candles for zone validation
 		debug(cfg, "✅ HTF-ALIGNED CHOCH SIGNAL (Structure Change)", map[string]any{
 			"symbol":      symbol,
 			"signal_type": "CHOCH_TRADING_SIGNAL",
 			"direction":   fmt.Sprintf("%s -> %s", structure.Direction, newDirection),
+		})
+	} else if isCurrentlyAligned {
+		// Structure already aligned with HTF - allow Order Block/FVG entry without CHOCH
+		result.HasCHOCH = true // Enable pattern detection
+		result.NewStructure = structure.Direction // Keep current aligned direction
+		result.BreakPrice = candles[validCHOCHIdx].Close
+		result.BreakCandleIdx = validCHOCHIdx
+		result.BreakCandleIdxs = chochCandles // Store all break candles for zone validation
+		debug(cfg, "✅ ALREADY ALIGNED STRUCTURE (Continuation Trade)", map[string]any{
+			"symbol":      symbol,
+			"signal_type": "CONTINUATION_TRADING_SIGNAL",
+			"direction":   fmt.Sprintf("%s (already aligned with HTF %s)", structure.Direction, htfDirection),
 		})
 	} else if isHTFCounter {
 		// Counter-trend CHOCH detected but not signaled for trading
 		result.NewStructure = newDirection
 		result.BreakPrice = candles[validCHOCHIdx].Close
 		result.BreakCandleIdx = validCHOCHIdx
+		result.BreakCandleIdxs = chochCandles // Store all break candles for zone validation
 		debug(cfg, "📊 COUNTER-TREND CHOCH (No trading signal)", map[string]any{
 			"symbol":      symbol,
 			"signal_type": "ANALYSIS_ONLY",
@@ -672,14 +681,14 @@ func findSwingPointsForCHOCH(candles CandleSlice, isHigh bool, lookback int) []S
 
 // OrderBlock represents an Order Block structure for SMC
 type OrderBlock struct {
-	StartIdx   int     // Start index of the order block
-	EndIdx     int     // End index of the order block
-	High       float64 // High of the order block
-	Low        float64 // Low of the order block
-	Direction  string  // "bullish" or "bearish"
-	Age        int     // Age in candles
-	Strength   float64 // Strength score (0.0 to 1.0)
-	IsValid    bool    // Is the order block still valid
+	StartIdx  int     // Start index of the order block
+	EndIdx    int     // End index of the order block
+	High      float64 // High of the order block
+	Low       float64 // Low of the order block
+	Direction string  // "bullish" or "bearish"
+	Age       int     // Age in candles
+	Strength  float64 // Strength score (0.0 to 1.0)
+	IsValid   bool    // Is the order block still valid
 }
 
 // DetectOrderBlockPattern detects pure SMC Order Block entry patterns
@@ -734,9 +743,9 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 				"ob_strength":   ob.Strength,
 				"entry_price":   entryPrice,
 				"entry_pct":     cfg.OrderBlockEntryLevelPct,
-				"age":          ob.Age,
-				"zone_low":     poiLow,
-				"zone_high":    poiHigh,
+				"age":           ob.Age,
+				"zone_low":      poiLow,
+				"zone_high":     poiHigh,
 				"overlap_valid": true,
 			})
 
@@ -747,9 +756,9 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 				PatternCandle:  nil, // Will be set by caller if needed
 				SwingCandle:    nil, // Will be set by caller if needed
 				// SMC Entry Price - from actual Order Block range
-				EntryPrice:     entryPrice,
-				StructureHigh:  ob.High,
-				StructureLow:   ob.Low,
+				EntryPrice:    entryPrice,
+				StructureHigh: ob.High,
+				StructureLow:  ob.Low,
 			}
 		} else {
 			debug(cfg, "Order Block rejected: not overlapping with liquidation zone", map[string]any{
@@ -757,17 +766,17 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 				"ob_high":       ob.High,
 				"ob_low":        ob.Low,
 				"ob_strength":   ob.Strength,
-				"age":          ob.Age,
-				"zone_low":     poiLow,
-				"zone_high":    poiHigh,
+				"age":           ob.Age,
+				"zone_low":      poiLow,
+				"zone_high":     poiHigh,
 				"overlap_valid": false,
 			})
 		}
 	}
 
 	debug(cfg, "Order Block: no aligned patterns found", map[string]any{
-		"direction":     direction,
-		"order_blocks":  len(orderBlocks),
+		"direction":    direction,
+		"order_blocks": len(orderBlocks),
 	})
 
 	return nil
@@ -801,7 +810,7 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 	// Find FVGs in the specified direction
 	fvgConfig := DefaultFVGConfig()
 	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
-	
+
 	if len(fvgZones) == 0 {
 		debug(cfg, "FVG: no valid FVG zones found", map[string]any{
 			"direction": direction,
@@ -812,10 +821,10 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 	// Find the most recent FVG that overlaps with liquidation zone
 	for i := len(fvgZones) - 1; i >= 0; i-- {
 		fvg := fvgZones[i]
-		
+
 		// Check if FVG aligns with direction
 		if (internalDirection == "bullish" && fvg.FVGType != "bullish") ||
-		   (internalDirection == "bearish" && fvg.FVGType != "bearish") {
+			(internalDirection == "bearish" && fvg.FVGType != "bearish") {
 			continue
 		}
 
@@ -826,13 +835,13 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 			entryPrice := fvg.GapBottom + (fvg.GapTop-fvg.GapBottom)*0.5
 
 			debug(cfg, "FVG pattern detected", map[string]any{
-				"direction":      direction,
-				"fvg_type":       fvg.FVGType,
-				"fvg_top":        fvg.GapTop,
-				"fvg_bottom":     fvg.GapBottom,
-				"gap_size":       fvg.GapSize,
-				"entry_price":    entryPrice,
-				"candle_idx":     fvg.FVGCandleIdx,
+				"direction":   direction,
+				"fvg_type":    fvg.FVGType,
+				"fvg_top":     fvg.GapTop,
+				"fvg_bottom":  fvg.GapBottom,
+				"gap_size":    fvg.GapSize,
+				"entry_price": entryPrice,
+				"candle_idx":  fvg.FVGCandleIdx,
 			})
 
 			return &PatternResult{
@@ -842,18 +851,18 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 				PatternCandle:  fvg.POICandle,
 				SwingCandle:    nil,
 				// SMC Entry Price - from actual FVG range
-				EntryPrice:     entryPrice,
-				StructureHigh:  fvg.GapTop,
-				StructureLow:   fvg.GapBottom,
+				EntryPrice:    entryPrice,
+				StructureHigh: fvg.GapTop,
+				StructureLow:  fvg.GapBottom,
 			}
 		}
 	}
 
 	debug(cfg, "FVG: no FVG zones overlap with liquidation zone", map[string]any{
-		"direction":      direction,
-		"fvg_zones":      len(fvgZones),
-		"poi_low":        poiLow,
-		"poi_high":       poiHigh,
+		"direction": direction,
+		"fvg_zones": len(fvgZones),
+		"poi_low":   poiLow,
+		"poi_high":  poiHigh,
 	})
 
 	return nil
@@ -873,36 +882,53 @@ func calculateFVGStopLoss(fvg FVGZone, direction string) float64 {
 func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig) []OrderBlock {
 	var orderBlocks []OrderBlock
 
-	if len(candles) < cfg.OrderBlockMinCandles+2 {
+	if len(candles) < 20 {
+		return orderBlocks
+	}
+
+	// First, identify swing points for institutional context
+	swingHighs := findSwingHighs(candles, 5)  // 5-candle confirmation
+	swingLows := findSwingLows(candles, 5)
+	
+	// Calculate ATR for displacement validation
+	atr := calculateATR(candles, 14)
+	if atr == 0 {
 		return orderBlocks
 	}
 
 	currentIdx := len(candles) - 1
 
-	// Scan for order blocks (skip forming candle)
-	for i := cfg.OrderBlockMinCandles; i < len(candles)-1; i++ {
-		age := currentIdx - i
-
-		// Skip if order block is too old
-		if age > cfg.OrderBlockMaxAgeCandles {
-			continue
-		}
-
-		// Look for consecutive candles in same direction followed by displacement
-		switch direction {
-		case "bullish":
-			if isBullishOrderBlock(candles, i, cfg) {
-				ob := createOrderBlock(candles, i-cfg.OrderBlockMinCandles+1, i, "bullish", age)
-				if !cfg.OrderBlockValidation || validateOrderBlock(ob, candles, cfg) {
-					orderBlocks = append(orderBlocks, ob)
-				}
+	// Scan for order blocks near swing points (SMC principle)
+	switch direction {
+	case "bullish":
+		// Look for Order Blocks near swing lows (where institutions accumulate)
+		for _, swingLow := range swingLows {
+			age := currentIdx - swingLow.Index
+			if age > cfg.OrderBlockMaxAgeCandles || age < 5 {
+				continue
 			}
-		case "bearish":
-			if isBearishOrderBlock(candles, i, cfg) {
-				ob := createOrderBlock(candles, i-cfg.OrderBlockMinCandles+1, i, "bearish", age)
-				if !cfg.OrderBlockValidation || validateOrderBlock(ob, candles, cfg) {
-					orderBlocks = append(orderBlocks, ob)
-				}
+			
+			// Find consolidation zone near swing low
+			ob := findBullishOrderBlockNearSwing(candles, swingLow, atr, cfg)
+			if ob != nil {
+				ob.Age = age
+				orderBlocks = append(orderBlocks, *ob)
+			}
+		}
+		
+	case "bearish":
+		// Look for Order Blocks near swing highs (where institutions distribute)
+		for _, swingHigh := range swingHighs {
+			age := currentIdx - swingHigh.Index
+			if age > cfg.OrderBlockMaxAgeCandles || age < 5 {
+				continue
+			}
+			
+			// Find consolidation zone near swing high
+			ob := findBearishOrderBlockNearSwing(candles, swingHigh, atr, cfg)
+			if ob != nil {
+				ob.Age = age
+				orderBlocks = append(orderBlocks, *ob)
 			}
 		}
 	}
@@ -910,57 +936,342 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 	return orderBlocks
 }
 
-// Helper functions for Order Block detection
-func isBullishOrderBlock(candles CandleSlice, endIdx int, cfg PatternConfig) bool {
-	startIdx := endIdx - cfg.OrderBlockMinCandles + 1
-	if startIdx < 0 {
-		return false
-	}
+// SMC-Based Order Block Detection Functions
 
-	// Check for consecutive bullish candles
-	for i := startIdx; i <= endIdx; i++ {
-		if candles[i].Close <= candles[i].Open {
-			return false
+func findSwingHighs(candles CandleSlice, lookback int) []SwingPoint {
+	var swingHighs []SwingPoint
+	
+	for i := lookback; i < len(candles)-lookback; i++ {
+		isSwingHigh := true
+		currentHigh := candles[i].High
+		
+		// Check if this is highest point in the lookback window
+		for j := i - lookback; j <= i + lookback; j++ {
+			if j != i && candles[j].High >= currentHigh {
+				isSwingHigh = false
+				break
+			}
+		}
+		
+		if isSwingHigh {
+			swingHighs = append(swingHighs, SwingPoint{
+				Index: i,
+				Price: currentHigh,
+				Type:  "high",
+			})
 		}
 	}
-
-	// Check for displacement after order block
-	if endIdx+1 < len(candles) {
-		nextCandle := candles[endIdx+1]
-		lastCandle := candles[endIdx]
-		// Strong displacement: next candle breaks above order block high significantly
-		if nextCandle.Close > lastCandle.High && (nextCandle.Close-lastCandle.High)/lastCandle.High > 0.001 {
-			return true
-		}
-	}
-
-	return false
+	
+	return swingHighs
 }
 
-func isBearishOrderBlock(candles CandleSlice, endIdx int, cfg PatternConfig) bool {
-	startIdx := endIdx - cfg.OrderBlockMinCandles + 1
-	if startIdx < 0 {
-		return false
+func findSwingLows(candles CandleSlice, lookback int) []SwingPoint {
+	var swingLows []SwingPoint
+	
+	for i := lookback; i < len(candles)-lookback; i++ {
+		isSwingLow := true
+		currentLow := candles[i].Low
+		
+		// Check if this is lowest point in the lookback window
+		for j := i - lookback; j <= i + lookback; j++ {
+			if j != i && candles[j].Low <= currentLow {
+				isSwingLow = false
+				break
+			}
+		}
+		
+		if isSwingLow {
+			swingLows = append(swingLows, SwingPoint{
+				Index: i,
+				Price: currentLow,
+				Type:  "low",
+			})
+		}
 	}
+	
+	return swingLows
+}
 
-	// Check for consecutive bearish candles
+func calculateATR(candles CandleSlice, period int) float64 {
+	if len(candles) < period+1 {
+		return 0
+	}
+	
+	var trValues []float64
+	
+	for i := 1; i < len(candles); i++ {
+		high := candles[i].High
+		low := candles[i].Low
+		prevClose := candles[i-1].Close
+		
+		tr := math.Max(high-low, math.Max(math.Abs(high-prevClose), math.Abs(low-prevClose)))
+		trValues = append(trValues, tr)
+	}
+	
+	// Simple moving average of TR values
+	if len(trValues) < period {
+		return 0
+	}
+	
+	sum := 0.0
+	for i := len(trValues) - period; i < len(trValues); i++ {
+		sum += trValues[i]
+	}
+	
+	return sum / float64(period)
+}
+
+func findBullishOrderBlockNearSwing(candles CandleSlice, swingLow SwingPoint, atr float64, cfg PatternConfig) *OrderBlock {
+	swingIdx := swingLow.Index
+	
+	// Look for consolidation 1-3 candles around the swing low
+	for searchStart := swingIdx - 2; searchStart <= swingIdx + 1; searchStart++ {
+		if searchStart < 0 || searchStart >= len(candles)-5 {
+			continue
+		}
+		
+		// Try different consolidation sizes (3-6 candles for SMC)
+		for consolSize := 3; consolSize <= 6; consolSize++ {
+			if searchStart + consolSize >= len(candles) {
+				continue
+			}
+			
+			ob := analyzeConsolidationForBullishOB(candles, searchStart, consolSize, atr, cfg)
+			if ob != nil {
+				return ob
+			}
+		}
+	}
+	
+	return nil
+}
+
+func findBearishOrderBlockNearSwing(candles CandleSlice, swingHigh SwingPoint, atr float64, cfg PatternConfig) *OrderBlock {
+	swingIdx := swingHigh.Index
+	
+	// Look for consolidation 1-3 candles around the swing high
+	for searchStart := swingIdx - 2; searchStart <= swingIdx + 1; searchStart++ {
+		if searchStart < 0 || searchStart >= len(candles)-5 {
+			continue
+		}
+		
+		// Try different consolidation sizes (3-6 candles for SMC)
+		for consolSize := 3; consolSize <= 6; consolSize++ {
+			if searchStart + consolSize >= len(candles) {
+				continue
+			}
+			
+			ob := analyzeConsolidationForBearishOB(candles, searchStart, consolSize, atr, cfg)
+			if ob != nil {
+				return ob
+			}
+		}
+	}
+	
+	return nil
+}
+
+func analyzeConsolidationForBullishOB(candles CandleSlice, startIdx, size int, atr float64, cfg PatternConfig) *OrderBlock {
+	endIdx := startIdx + size - 1
+	
+	// Calculate consolidation range
+	high := candles[startIdx].High
+	low := candles[startIdx].Low
+	
+	for i := startIdx + 1; i <= endIdx; i++ {
+		if candles[i].High > high {
+			high = candles[i].High
+		}
+		if candles[i].Low < low {
+			low = candles[i].Low
+		}
+	}
+	
+	consolidationRange := high - low
+	
+	// SMC Rule 1: Tight consolidation (range < 1.5x ATR)
+	if consolidationRange > atr * 1.5 {
+		return nil
+	}
+	
+	// SMC Rule 2: Check for displacement after consolidation
+	if endIdx + 3 >= len(candles) {
+		return nil
+	}
+	
+	// Look for bullish displacement in next 1-3 candles
+	displacementFound := false
+	for i := endIdx + 1; i <= endIdx + 3 && i < len(candles); i++ {
+		displacement := candles[i].Close - high
+		if displacement > atr * 0.8 { // Significant upward move
+			displacementFound = true
+			break
+		}
+	}
+	
+	if !displacementFound {
+		return nil
+	}
+	
+	// SMC Rule 3: Check for overlapping bodies (accumulation pattern)
+	bodyOverlap := checkBodyOverlap(candles, startIdx, endIdx)
+	if bodyOverlap < 0.6 { // At least 60% body overlap
+		return nil
+	}
+	
+	// Create SMC Order Block
+	strength := calculateSMCOrderBlockStrength(candles, startIdx, endIdx, consolidationRange, atr, bodyOverlap)
+	
+	return &OrderBlock{
+		StartIdx:  startIdx,
+		EndIdx:    endIdx,
+		High:      high,
+		Low:       low,
+		Direction: "bullish",
+		Strength:  strength,
+		IsValid:   true,
+	}
+}
+
+func analyzeConsolidationForBearishOB(candles CandleSlice, startIdx, size int, atr float64, cfg PatternConfig) *OrderBlock {
+	endIdx := startIdx + size - 1
+	
+	// Calculate consolidation range
+	high := candles[startIdx].High
+	low := candles[startIdx].Low
+	
+	for i := startIdx + 1; i <= endIdx; i++ {
+		if candles[i].High > high {
+			high = candles[i].High
+		}
+		if candles[i].Low < low {
+			low = candles[i].Low
+		}
+	}
+	
+	consolidationRange := high - low
+	
+	// SMC Rule 1: Tight consolidation (range < 1.5x ATR)
+	if consolidationRange > atr * 1.5 {
+		return nil
+	}
+	
+	// SMC Rule 2: Check for displacement after consolidation
+	if endIdx + 3 >= len(candles) {
+		return nil
+	}
+	
+	// Look for bearish displacement in next 1-3 candles
+	displacementFound := false
+	for i := endIdx + 1; i <= endIdx + 3 && i < len(candles); i++ {
+		displacement := low - candles[i].Close
+		if displacement > atr * 0.8 { // Significant downward move
+			displacementFound = true
+			break
+		}
+	}
+	
+	if !displacementFound {
+		return nil
+	}
+	
+	// SMC Rule 3: Check for overlapping bodies (distribution pattern)
+	bodyOverlap := checkBodyOverlap(candles, startIdx, endIdx)
+	if bodyOverlap < 0.6 { // At least 60% body overlap
+		return nil
+	}
+	
+	// Create SMC Order Block
+	strength := calculateSMCOrderBlockStrength(candles, startIdx, endIdx, consolidationRange, atr, bodyOverlap)
+	
+	return &OrderBlock{
+		StartIdx:  startIdx,
+		EndIdx:    endIdx,
+		High:      high,
+		Low:       low,
+		Direction: "bearish",
+		Strength:  strength,
+		IsValid:   true,
+	}
+}
+
+func checkBodyOverlap(candles CandleSlice, startIdx, endIdx int) float64 {
+	if endIdx <= startIdx {
+		return 0
+	}
+	
+	// Find the overall body range
+	highestClose := math.Max(candles[startIdx].Open, candles[startIdx].Close)
+	lowestClose := math.Min(candles[startIdx].Open, candles[startIdx].Close)
+	
+	for i := startIdx + 1; i <= endIdx; i++ {
+		candleHigh := math.Max(candles[i].Open, candles[i].Close)
+		candleLow := math.Min(candles[i].Open, candles[i].Close)
+		
+		if candleHigh > highestClose {
+			highestClose = candleHigh
+		}
+		if candleLow < lowestClose {
+			lowestClose = candleLow
+		}
+	}
+	
+	overallBodyRange := highestClose - lowestClose
+	if overallBodyRange == 0 {
+		return 1.0
+	}
+	
+	// Calculate actual overlapping area
+	totalOverlap := 0.0
+	candleCount := endIdx - startIdx + 1
+	
 	for i := startIdx; i <= endIdx; i++ {
-		if candles[i].Close >= candles[i].Open {
-			return false
+		candleHigh := math.Max(candles[i].Open, candles[i].Close)
+		candleLow := math.Min(candles[i].Open, candles[i].Close)
+		
+		// Calculate overlap with overall range
+		overlapHigh := math.Min(candleHigh, highestClose)
+		overlapLow := math.Max(candleLow, lowestClose)
+		
+		if overlapHigh > overlapLow {
+			totalOverlap += (overlapHigh - overlapLow) / overallBodyRange
 		}
 	}
+	
+	return totalOverlap / float64(candleCount)
+}
 
-	// Check for displacement after order block
-	if endIdx+1 < len(candles) {
-		nextCandle := candles[endIdx+1]
-		lastCandle := candles[endIdx]
-		// Strong displacement: next candle breaks below order block low significantly
-		if nextCandle.Close < lastCandle.Low && (lastCandle.Low-nextCandle.Close)/lastCandle.Low > 0.001 {
-			return true
+func calculateSMCOrderBlockStrength(candles CandleSlice, startIdx, endIdx int, consolidationRange, atr, bodyOverlap float64) float64 {
+	// SMC-based strength calculation
+	candleCount := float64(endIdx - startIdx + 1)
+	
+	// Factor 1: Tightness of consolidation (tighter = stronger)
+	tightnessScore := 1.0 - math.Min(consolidationRange / (atr * 1.5), 1.0)
+	
+	// Factor 2: Body overlap (more overlap = more accumulation/distribution)
+	overlapScore := bodyOverlap
+	
+	// Factor 3: Optimal candle count (4-5 candles ideal for SMC)
+	countScore := 1.0 - math.Abs(candleCount - 4.0) / 4.0
+	if countScore < 0 {
+		countScore = 0
+	}
+	
+	// Factor 4: Volume analysis (if available, use body-to-wick ratio as proxy)
+	volumeScore := 0.0
+	for i := startIdx; i <= endIdx; i++ {
+		bodySize := math.Abs(candles[i].Close - candles[i].Open)
+		totalRange := candles[i].High - candles[i].Low
+		if totalRange > 0 {
+			volumeScore += bodySize / totalRange
 		}
 	}
-
-	return false
+	volumeScore = volumeScore / candleCount
+	
+	// Weighted combination (SMC emphasis on tightness and overlap)
+	strength := (tightnessScore * 0.35) + (overlapScore * 0.35) + (countScore * 0.20) + (volumeScore * 0.10)
+	
+	return math.Min(strength, 1.0)
 }
 
 func createOrderBlock(candles CandleSlice, startIdx, endIdx int, direction string, age int) OrderBlock {
@@ -991,42 +1302,38 @@ func createOrderBlock(candles CandleSlice, startIdx, endIdx int, direction strin
 }
 
 func calculateOrderBlockStrength(candles CandleSlice, startIdx, endIdx int) float64 {
-	// Calculate strength based on:
-	// 1. Number of candles in the order block
-	// 2. Total body size vs wicks (more body = stronger)
-	// 3. Consistency of direction
-
-	candleCount := endIdx - startIdx + 1
-	totalBodySize := 0.0
-	totalRange := 0.0
-
-	for i := startIdx; i <= endIdx; i++ {
-		bodySize := math.Abs(candles[i].Close - candles[i].Open)
-		candleRange := candles[i].High - candles[i].Low
-		
-		totalBodySize += bodySize
-		totalRange += candleRange
+	// Use the enhanced SMC strength calculation
+	consolidationRange := 0.0
+	atr := calculateATR(candles, 14)
+	if atr == 0 {
+		atr = 0.001 // fallback
 	}
-
-	// Body to range ratio (higher = stronger)
-	bodyRatio := 0.0
-	if totalRange > 0 {
-		bodyRatio = totalBodySize / totalRange
-	}
-
-	// Normalize strength (0.0 to 1.0)
-	strength := (float64(candleCount)*0.2 + bodyRatio*0.8)
 	
-	if strength > 1.0 {
-		strength = 1.0
+	// Calculate range
+	if endIdx >= startIdx {
+		high := candles[startIdx].High
+		low := candles[startIdx].Low
+		
+		for i := startIdx + 1; i <= endIdx; i++ {
+			if candles[i].High > high {
+				high = candles[i].High
+			}
+			if candles[i].Low < low {
+				low = candles[i].Low
+			}
+		}
+		
+		consolidationRange = high - low
 	}
-
-	return strength
+	
+	bodyOverlap := checkBodyOverlap(candles, startIdx, endIdx)
+	
+	return calculateSMCOrderBlockStrength(candles, startIdx, endIdx, consolidationRange, atr, bodyOverlap)
 }
 
 func validateOrderBlock(ob OrderBlock, candles CandleSlice, cfg PatternConfig) bool {
 	// Validation for order block quality
-	
+
 	// 1. Minimum strength requirement
 	if ob.Strength < cfg.OrderBlockMinStrength {
 		return false

@@ -95,7 +95,7 @@ strategy:
     fvg_enabled: true                      # Enable Fair Value Gap detection
     
     # Execution
-    execution_timeframe: "5m"             # SMC pattern timeframe
+    execution_timeframe: "15m"             # SMC pattern timeframe
     order_type: "limit"                   # "limit" (precise) or "market" (fast)
     
     # Risk Management  

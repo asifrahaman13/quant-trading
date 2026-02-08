@@ -336,7 +336,7 @@ strategy:
     fvg_enabled: true
     
     # Execution Settings
-    execution_timeframe: "5m"
+    execution_timeframe: "15m"
     order_type: "limit"              # "limit" or "market"
     
     # Risk Management

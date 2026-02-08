@@ -8,6 +8,7 @@ import (
 type SwingPoint struct {
 	Index int
 	Price float64
+	Type  string // "high" or "low" - added for SMC Order Block detection
 }
 
 // SwingConfig holds configuration for swing point detection.

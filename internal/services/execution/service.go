@@ -504,6 +504,14 @@ func (s *Service) calculateSLTP(
 	return slPrice, tpPrice, slDistance, tpMultiplier, tpSource, false
 }
 
+func getPatternTimestamp(pattern *core.PatternResult) time.Time {
+	if pattern.PatternCandle != nil {
+		return pattern.PatternCandle.Timestamp
+	}
+	// Fallback to current time for patterns without specific candles (like FVG without CHOCH)
+	return time.Now()
+}
+
 func candleToCandleData(c *core.Candle) *repository.CandleData {
 	if c == nil {
 		return nil
@@ -874,30 +882,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			}
 		}
 
-		// Order Block Entry - Entry tool (50% mitigation)
-		if pcfg.OrderBlockEnabled && pattern == nil {
-			pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
-			if pattern != nil {
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Float64("entry_price", pattern.EntryPrice).
-					Float64("structure_high", pattern.StructureHigh).
-					Float64("structure_low", pattern.StructureLow).
-					Msg("📦 ORDER BLOCK detected")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No order block pattern")
-			}
-		}
-
-		// FVG Entry - Alternative entry tool (50% mitigation of gap)
+		// FVG Entry - Primary entry tool (50% mitigation of gap)
 		if pcfg.FVGEnabled && pattern == nil {
 			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
 			if pattern != nil {
@@ -917,6 +902,29 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Msg("No FVG pattern")
+			}
+		}
+
+		// Order Block Entry - Fallback entry tool (50% mitigation)
+		if pcfg.OrderBlockEnabled && pattern == nil {
+			pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Float64("entry_price", pattern.EntryPrice).
+					Float64("structure_high", pattern.StructureHigh).
+					Float64("structure_low", pattern.StructureLow).
+					Msg("📦 ORDER BLOCK detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No order block pattern")
 			}
 		}
 
@@ -1247,7 +1255,7 @@ func (s *Service) executeTrade(
 		StructureLow:    pattern.StructureLow,
 		StructureRange:  pattern.StructureHigh - pattern.StructureLow,
 		MarketStructure: marketStructure,
-		Timestamp:       pattern.PatternCandle.Timestamp,
+		Timestamp:       getPatternTimestamp(pattern),
 	}
 
 	if err != nil {
