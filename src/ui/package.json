@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "apexcharts": "^5.3.6",
-    "axios": "^1.13.2",
+    "axios": "^1.13.5",
     "ioredis": "^5.9.2",
     "lightweight-charts": "^5.1.0",
     "lucide-react": "^0.563.0",
