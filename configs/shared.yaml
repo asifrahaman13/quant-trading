@@ -21,7 +21,7 @@ redis:
   key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
 
   # Analysis timeframe used by Service A (direction) + Service B (liquidation zones).
-  analysis_timeframe: "4h"
+  analysis_timeframe: "1h"
 
   # Worker pool configuration for concurrent processing
   max_workers: 300
@@ -156,6 +156,22 @@ risk_management:
           tp_multiplier: 2.0
         - max_sl_distance_pct: 0.50
           tp_multiplier: 1.7
+
+    # ENTRY TOOL: Touch and Go (Tap pattern)
+    touch_and_go:
+      enabled: true
+      default_multiplier: 2.3  # Higher R:R for tap rejections
+      brackets:
+        - max_sl_distance_pct: 0.05
+          tp_multiplier: 3.2
+        - max_sl_distance_pct: 0.10
+          tp_multiplier: 2.8
+        - max_sl_distance_pct: 0.20
+          tp_multiplier: 2.3
+        - max_sl_distance_pct: 0.30
+          tp_multiplier: 2.0
+        - max_sl_distance_pct: 0.50
+          tp_multiplier: 1.6
 
 exchange:
   # =========================

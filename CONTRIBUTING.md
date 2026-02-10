@@ -79,6 +79,175 @@ go build -o bin/service_c ./cmd/service_c
 go build -o bin/chart_server ./cmd/chart_server
 ```
 
+## Makefile Commands (Recommended)
+
+**🚀 For faster development, use the included Makefile instead of typing long commands!**
+
+### Quick Start Commands
+
+The most commonly used commands for development:
+
+```bash
+# Start your main SMC trading service (Service C)
+make service-c
+# or use the shortcut:
+make c
+
+# Start other services
+make service-a    # or: make a (Market Analysis)
+make service-b    # or: make b (Alternative Strategy) 
+make service-d    # or: make d (Experimental)
+
+# Stop all running services
+make stop
+
+# Force kill if services are stuck
+make kill
+
+# See all available commands with descriptions
+make help
+```
+
+### Development Commands
+
+```bash
+# Build all services
+make build
+
+# Run tests
+make test
+make test-verbose    # with detailed output
+
+# Clean build artifacts
+make clean
+
+# Format code (runs go fmt ./...)
+make fmt
+
+# Run code quality checks
+make vet
+make lint           # if golangci-lint is installed
+
+# Install/update dependencies
+make deps
+
+# Full setup (deps + build)
+make install
+```
+
+### Testing & Validation Tools
+
+```bash
+# Test your CHOCH detection algorithm
+make test-choch
+
+# Test Point of Interest system  
+make test-poi
+
+# Validate the 3-step SMC pipeline
+make validate-direction     # Step 1: Direction analysis
+make validate-liquidation   # Step 2: Liquidation zones
+make validate-execution     # Step 3: Execution logic
+
+# Run backtesting
+make backtest
+
+# Validate service configurations
+make check-config
+```
+
+### Analysis & Monitoring Tools
+
+```bash
+# Monitor running services
+make monitor
+
+# Start chart visualization server
+make chart-server
+
+# Check market precision settings
+make market-precision
+
+# Show stop-loss and take-profit levels
+make sl-tp-levels
+
+# Get symbol direction analysis
+make symbol-direction
+
+# Run parity validation checks
+make parity-check
+
+# Insert sample trading signals for testing
+make insert-signals
+```
+
+### Process Management
+
+```bash
+# Check what services are running
+make status
+
+# View recent logs
+make logs
+
+# Stop all Go processes (gentle)
+make stop
+
+# Force kill all Go processes
+make kill
+```
+
+### Quick Reference
+
+| Command | Description | Equivalent Long Command |
+|---------|-------------|------------------------|
+| `make c` | Start Service C (SMC Trading) | `go run ./cmd/service_c --config ./configs/service_c.yaml` |
+| `make a` | Start Service A (Market Analysis) | `go run ./cmd/service_a --config ./configs/service_a.yaml` |
+| `make b` | Start Service B | `go run ./cmd/service_b --config ./configs/service_b.yaml` |
+| `make d` | Start Service D | `go run ./cmd/service_d --config ./configs/service_d.yaml` |
+| `make build` | Build all services | Individual `go build` commands for each service |
+| `make test` | Run all tests | `go test ./...` |
+| `make help` | Show all commands | Lists all available Makefile targets |
+
+### Examples for Common Workflows
+
+**Starting development:**
+```bash
+# Start Service C for SMC trading development
+make c
+
+# In another terminal, monitor the service
+make monitor
+```
+
+**Running tests:**
+```bash
+# Run all tests
+make test
+
+# Test specific components
+make test-choch
+make validate-direction
+```
+
+**Code quality before commit:**
+```bash
+# Format, vet, and test everything
+make fmt && make vet && make test
+```
+
+**Troubleshooting:**
+```bash
+# Check what's running
+make status
+
+# Stop everything and restart
+make stop
+make c
+```
+
+The Makefile is designed to make development much faster and reduce typing. All commands include helpful emojis and descriptions to make them easy to remember!
+
 ## Running the Go services (A/B/C)
 
 Run them in order (A → B → C), because B depends on A’s Redis output, and C depends on B’s Redis output.

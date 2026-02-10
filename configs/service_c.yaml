@@ -17,7 +17,7 @@ strategy:
     require_verified_zones: false 
 
     # **Market direction filters**
-    trade_bullish_markets: false
+    trade_bullish_markets: true
     trade_bearish_markets: true
     trade_ranged_markets: false
 
@@ -32,19 +32,25 @@ strategy:
     breakout_candle_enabled: false
     displacement_entry_enabled: false
     smc_blind_limit_enabled: false
-    touch_and_go_enabled: false
+    touch_and_go_enabled: true
+    touch_and_go_lookback: 4         # Number of candles to look back for tap pattern
+    touch_and_go_min_wick_pct: 0.3  # Minimum wick percentage for valid tap (30%)
 
     # ============================================
     # CHOCH (Change of Character) Configuration
     # ============================================
     choch_enabled: true
-    choch_as_direct_entry: false  # If true, use CHOCH break candle as entry (pure structure trading)
+    choch_as_direct_entry: true  # If true, use CHOCH break candle as entry (pure structure trading)
                                   # If false, use CHOCH as confirmation + Order Block/FVG for entry
     choch_timeframe: "5m"  # 5m for precision within 4H zones
     choch_candles: 100
     choch_analysis_candles: 50
     choch_swing_lookback: 2
     choch_require_liquidation_zone_touch: true
+    
+    # **CHOCH Validation - Respect of Extremes**
+    choch_respect_validation_enabled: false  # Enable validation that price respected the structure before break
+    choch_respect_lookback_candles: 10       # N candles before break must respect the extreme
 
     # ============================================
     # ENTRY TOOL: Order Block (Choose ONE)

@@ -165,6 +165,16 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
 	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
+	
+	// CHOCH Respect Validation configuration
+	patternCfg.CHOCHRespectValidationEnabled = smc.CHOCHRespectValidationEnabled
+	patternCfg.CHOCHRespectLookbackCandles = smc.CHOCHRespectLookbackCandles
+	
+	// Debug log the CHOCH respect validation settings
+	log.Info().
+		Bool("choch_respect_enabled", patternCfg.CHOCHRespectValidationEnabled).
+		Int("choch_respect_lookback", patternCfg.CHOCHRespectLookbackCandles).
+		Msg("CHOCH Respect Validation Configuration Loaded")
 
 	// SMC Order Block configuration
 	patternCfg.OrderBlockEnabled = smc.OrderBlockEnabled
@@ -176,6 +186,11 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 
 	// SMC FVG configuration
 	patternCfg.FVGEnabled = smc.FVGEnabled
+
+	// SMC Touch and Go configuration
+	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled
+	patternCfg.TouchAndGoLookback = smc.TouchAndGoLookback
+	patternCfg.TouchAndGoMinWickPct = smc.TouchAndGoMinWickPct
 
 	// Liquidity zone invalidation
 	patternCfg.LiquidityInvalidation = core.LiquidityInvalidationConfig{
@@ -536,23 +551,19 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 	// Fallback for legacy patterns (should not be used in pure SMC)
 	switch pattern.PatternType {
 	case core.PatternCHOCH:
-		// CHOCH: Use break candle body for limit entry (momentum continuation)
-		// Entry at middle of the pattern candle body for better fill probability
+		// CHOCH: Entry at 50% between protected swing and break candle close
 		if pattern.PatternCandle == nil {
 			return 0, false
 		}
-		bodyTop := math.Max(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
-		bodyBottom := math.Min(pattern.PatternCandle.Open, pattern.PatternCandle.Close)
-		bodyRange := bodyTop - bodyBottom
-		if bodyRange == 0 {
-			// Doji candle, use close price
-			return pattern.PatternCandle.Close, true
-		}
-		// Use 50% of body for CHOCH entry
-		if direction == "long" {
-			return bodyBottom + (bodyRange * 0.5), true
-		}
-		return bodyTop - (bodyRange * 0.5), true
+		
+		// Get protected swing from pattern (should be available from CHOCH result)
+		protectedSwing := pattern.PatternSLPrice // This contains the protected swing
+		breakClose := pattern.PatternCandle.Close
+		
+		// Entry at midpoint between structure level and break
+		entryPrice := (protectedSwing + breakClose) / 2
+		
+		return entryPrice, true
 	case core.PatternOrderBlock:
 		// Legacy fallback: Entry at configured mitigation level (should not reach here)
 		if zoneLow >= zoneHigh {
@@ -561,6 +572,23 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 		zoneRange := zoneHigh - zoneLow
 		entryPct := 0.5 // 50% mitigation level (SMC standard)
 		return zoneLow + (zoneRange * entryPct), true
+	case core.PatternFVG:
+		// FVG: Use 50% of FVG range (should use pattern.EntryPrice instead)
+		if pattern.StructureLow >= pattern.StructureHigh {
+			return 0, false
+		}
+		fvgRange := pattern.StructureHigh - pattern.StructureLow
+		return pattern.StructureLow + (fvgRange * 0.5), true
+	case core.PatternTouchAndGo:
+		// Touch and Go: Use the entry price from pattern (tap candle close)
+		if pattern.EntryPrice > 0 {
+			return pattern.EntryPrice, true
+		}
+		// Fallback to pattern candle close
+		if pattern.PatternCandle != nil {
+			return pattern.PatternCandle.Close, true
+		}
+		return 0, false
 	default:
 		return 0, false
 	}
@@ -604,6 +632,18 @@ func convertPatternBiasToTradeDirection(patternBias string) string {
 		return "short"
 	default:
 		return patternBias // Return as-is for invalid values (will be caught later)
+	}
+}
+
+// convertPatternBiasToCoreTradeDirection converts pattern bias to core.TradeDirection
+func convertPatternBiasToCoreTradeDirection(patternBias string) core.TradeDirection {
+	switch patternBias {
+	case "bullish":
+		return core.DirectionLong
+	case "bearish":
+		return core.DirectionShort
+	default:
+		return core.DirectionLong // Default fallback
 	}
 }
 
@@ -902,6 +942,28 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Msg("No FVG pattern")
+			}
+		}
+
+		// Touch and Go Entry - Tap pattern entry tool
+		if pcfg.TouchAndGoEnabled && pattern == nil {
+			pattern = core.DetectTouchAndGoPattern(candles, convertPatternBiasToCoreTradeDirection(patternBias), poiLow, poiHigh, pcfg)
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Float64("entry_price", pattern.EntryPrice).
+					Time("pattern_candle_time", pattern.PatternCandle.Timestamp).
+					Msg("👆 TOUCH AND GO detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No Touch and Go pattern")
 			}
 		}
 
