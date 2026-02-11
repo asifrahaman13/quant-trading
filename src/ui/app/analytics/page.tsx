@@ -6,6 +6,7 @@ import BalanceDisplay from '../components/BalanceDisplay';
 import WinLossStreakChart from '../components/WinLossStreakChart';
 import TradeSequenceChart from '../components/TradeSequenceChart';
 import SessionWinRateChart from '../components/SessionWinRateChart';
+import EntryTypeWinRateChart from '../components/EntryTypeWinRateChart';
 
 interface TradeRecord {
   _id: string;
@@ -194,6 +195,11 @@ export default function AnalyticsPage() {
         {/* Trade Sequence Chart - Individual trades as bars (TOP) */}
         <div className="mb-6">
           <TradeSequenceChart trades={trades} />
+        </div>
+
+        {/* Entry Type Win Rates - Full Width */}
+        <div className="mb-6">
+          <EntryTypeWinRateChart trades={trades} />
         </div>
 
         {/* Analytics Content */}
