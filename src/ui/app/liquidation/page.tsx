@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import ChartModalLiquidation from '../components/ChartModalLiquidation';
 import { ToastContainer, useToast } from '../components/Toast';
 import { formatPriceWithPrecision, formatPercentage } from '../utils/precision';
+import { getLiquidationData, runLiquidationAnalysis as apiRunLiquidationAnalysis } from '../lib/api';
 
 interface LiquidationZone {
   low: number;
@@ -20,9 +21,18 @@ interface LiquidationZone {
   };
 }
 
+interface DirectionInfo {
+  candles_analyzed: number;
+  direction: string;
+  filtered_highs: Array<{ index: number; price: number }>;
+  filtered_lows: Array<{ index: number; price: number }>;
+  manual_override?: boolean;
+  override_timestamp?: string;
+}
+
 interface LiquidationData {
   symbol: string;
-  direction: string;
+  direction: DirectionInfo | string | null | undefined;
   timestamp: string;
   timeframe: string;
   liquidation_zones: LiquidationZone[];
@@ -57,9 +67,7 @@ export default function LiquidationPage() {
   const fetchLiquidations = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/liquidation');
-      if (!res.ok) throw new Error('Failed to fetch liquidation zones');
-      const data = await res.json();
+      const data = await getLiquidationData();
       setItems(data.liquidations || []);
       setError(null);
     } catch (e) {
@@ -151,8 +159,34 @@ export default function LiquidationPage() {
     return 'text-slate-400 bg-slate-500/10 border-slate-500/30';
   };
 
-  const getDirectionColor = (direction: string) => {
-    switch (direction.toLowerCase()) {
+  const getDirectionString = (direction: DirectionInfo | string | null | undefined): string => {
+    if (typeof direction === 'string') {
+      return direction;
+    } else if (direction && typeof direction === 'object' && direction.direction) {
+      return direction.direction;
+    }
+    return 'unknown';
+  };
+
+  const getDirectionIcon = (direction: DirectionInfo | string | null | undefined): string => {
+    const directionStr = getDirectionString(direction);
+    
+    switch (directionStr.toLowerCase()) {
+      case 'bullish':
+        return '↑';
+      case 'bearish':
+        return '↓';
+      case 'ranged':
+        return '↔';
+      default:
+        return '?';
+    }
+  };
+
+  const getDirectionColor = (direction: DirectionInfo | string | null | undefined) => {
+    const directionStr = getDirectionString(direction);
+    
+    switch (directionStr.toLowerCase()) {
       case 'bullish':
         return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
       case 'bearish':
@@ -166,31 +200,11 @@ export default function LiquidationPage() {
     }
   };
 
-  const getDirectionIcon = (direction: string) => {
-    switch (direction.toLowerCase()) {
-      case 'bullish':
-        return '↑';
-      case 'bearish':
-        return '↓';
-      case 'ranged':
-        return '↔';
-      case 'unknown':
-        return '?';
-      default:
-        return '?';
-    }
-  };
-
   // Service control function
   const runLiquidationAnalysis = async () => {
     try {
       setRunningLiquidation(true);
-      const response = await fetch('/api/services/liquidation/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      });
-      
-      const result = await response.json();
+      const result = await apiRunLiquidationAnalysis();
       
       if (result.success) {
         // Refresh liquidations after analysis
@@ -354,9 +368,9 @@ export default function LiquidationPage() {
                           </td>
                           <td className="px-4 py-3">
                             <span 
-                              className={`px-3 py-1 rounded-lg text-xs font-medium border whitespace-nowrap ${getDirectionColor(x.direction || 'unknown')}`}
+                              className={`px-3 py-1 rounded-lg text-xs font-medium border whitespace-nowrap ${getDirectionColor(x.direction)}`}
                             >
-                              {getDirectionIcon(x.direction || 'unknown')} {(x.direction || 'unknown').toLowerCase()}
+                              {getDirectionIcon(x.direction)} {getDirectionString(x.direction).toLowerCase()}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-slate-400">{x.timeframe}</td>

@@ -253,6 +253,158 @@ export async function getSummaryData(symbol?: string): Promise<any> {
   return response.json();
 }
 
+// Page-specific data APIs
+export async function getDirections(): Promise<any> {
+  const response = await fetch(`${BACKEND_API_URL}/directions`);
+  
+  if (!response.ok) {
+    throw new Error(`Failed to fetch directions: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+export async function getLiquidationData(): Promise<any> {
+  const response = await fetch(`${BACKEND_API_URL}/liquidation`);
+  
+  if (!response.ok) {
+    throw new Error(`Failed to fetch liquidation data: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+export async function getTradesData(params?: {
+  limit?: number;
+  offset?: number;
+  symbol?: string;
+  direction?: string;
+  pattern_type?: string;
+  position_status?: string;
+}): Promise<any> {
+  const searchParams = new URLSearchParams();
+  
+  if (params) {
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '') {
+        searchParams.append(key, value.toString());
+      }
+    });
+  }
+
+  const response = await fetch(`${BACKEND_API_URL}/trades?${searchParams}`);
+  
+  if (!response.ok) {
+    throw new Error(`Failed to fetch trades data: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+// Service control APIs
+export async function getExecutionStatus(): Promise<any> {
+  const response = await fetch(`${BACKEND_API_URL}/services/execution/control`);
+  
+  if (!response.ok) {
+    throw new Error(`Failed to get execution status: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+export async function controlExecution(action: 'start' | 'stop'): Promise<any> {
+  const response = await fetch(`${BACKEND_API_URL}/services/execution/control`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action })
+  });
+  
+  if (!response.ok) {
+    throw new Error(`Failed to ${action} execution: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+export async function runDirectionAnalysis(): Promise<any> {
+  const response = await fetch(`${BACKEND_API_URL}/services/direction/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' }
+  });
+  
+  if (!response.ok) {
+    throw new Error(`Failed to run direction analysis: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+export async function runLiquidationAnalysis(): Promise<any> {
+  const response = await fetch(`${BACKEND_API_URL}/services/liquidation/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' }
+  });
+  
+  if (!response.ok) {
+    throw new Error(`Failed to run liquidation analysis: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+// Signals APIs
+export async function getSignals(params?: {
+  limit?: number;
+  offset?: number;
+  symbol?: string;
+  direction?: string;
+  pattern?: string;
+  status?: string;
+}): Promise<any> {
+  const searchParams = new URLSearchParams();
+  
+  if (params) {
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '') {
+        searchParams.append(key, value.toString());
+      }
+    });
+  }
+
+  const response = await fetch(`${BACKEND_API_URL}/signals?${searchParams}`);
+  
+  if (!response.ok) {
+    throw new Error(`Failed to fetch signals: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+export async function deleteSignal(signalId: string): Promise<any> {
+  const response = await fetch(`${BACKEND_API_URL}/signals/${signalId}`, {
+    method: 'DELETE'
+  });
+  
+  if (!response.ok) {
+    throw new Error(`Failed to delete signal: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
+// Trade sync API
+export async function syncTrades(): Promise<any> {
+  const response = await fetch(`${BACKEND_API_URL}/trades/sync`, {
+    method: 'POST'
+  });
+  
+  if (!response.ok) {
+    throw new Error(`Failed to sync trades: ${response.statusText}`);
+  }
+  
+  return response.json();
+}
+
 // Error handling helper
 export class APIError extends Error {
   constructor(

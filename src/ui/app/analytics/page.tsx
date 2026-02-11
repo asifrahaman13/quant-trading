@@ -12,7 +12,8 @@ import {
   getEntryTypeStats,
   getTradeSequenceData,
   getStreakData,
-  getSessionData
+  getSessionData,
+  syncTrades as apiSyncTrades
 } from '../lib/api';
 
 // Cache for API responses to improve performance
@@ -86,29 +87,18 @@ export default function AnalyticsPage() {
       setSyncing(true);
       setSyncMessage('Syncing trades from CoinDCX...');
       
-      const response = await fetch('/api/trades/sync', {
-        method: 'POST',
-      });
-      
-      if (response.ok) {
-        const data: SyncResult = await response.json();
+      const data: SyncResult = await apiSyncTrades();
         if (data.success && data.result && data.result.synced > 0) {
           setSyncMessage(`Synced ${data.result.synced} trades (${data.result.wins} wins, ${data.result.losses} losses)`);
         } else {
           setSyncMessage(null);
         }
         return data;
-      } else {
-        const errorData = await response.json();
-        console.error('Sync error:', errorData);
+      } catch (error) {
+        console.error('Error syncing trades:', error);
         setSyncMessage(null);
         return null;
-      }
-    } catch (error) {
-      console.error('Error syncing trades:', error);
-      setSyncMessage(null);
-      return null;
-    } finally {
+      } finally {
       setSyncing(false);
     }
   };

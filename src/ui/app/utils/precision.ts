@@ -11,25 +11,39 @@ interface MarketDetails {
 
 // Cache for quick lookups
 const marketsPrecisionCache = new Map<string, number>();
+let isInitializing = false;
+let isInitialized = false;
 
-// Initialize cache from markets details (loaded dynamically)
-async function initializePrecisionCache() {
-  if (marketsPrecisionCache.size === 0) {
-    try {
-      // Fetch market details from public API or static file
-      const response = await fetch('/markets_details.json');
-      const marketsDetails: MarketDetails[] = await response.json();
-      
-      marketsDetails.forEach(market => {
-        const pair = market.instrument.pair;
-        const symbol = pair.replace('B-', '').replace('_', '');
-        marketsPrecisionCache.set(symbol, market.instrument.price_increment);
-      });
-    } catch (error) {
-      console.warn('Failed to load market details, using default precision');
-    }
+// Initialize cache from markets details (loaded once)
+async function initializePrecisionCache(): Promise<void> {
+  if (isInitialized || isInitializing) {
+    return;
+  }
+  
+  isInitializing = true;
+  
+  try {
+    // Fetch market details from static file
+    const response = await fetch('/markets_details.json');
+    const marketsDetails: MarketDetails[] = await response.json();
+    
+    marketsDetails.forEach(market => {
+      const pair = market.instrument.pair;
+      const symbol = pair.replace('B-', '').replace('_', '');
+      marketsPrecisionCache.set(symbol, market.instrument.price_increment);
+    });
+    
+    isInitialized = true;
+    console.log(`Initialized precision cache with ${marketsPrecisionCache.size} symbols`);
+  } catch (error) {
+    console.warn('Failed to load market details, using default precision');
+  } finally {
+    isInitializing = false;
   }
 }
+
+// Initialize immediately when module loads
+initializePrecisionCache();
 
 // Get decimal places from price increment
 function getDecimalPlaces(increment: number): number {
@@ -49,11 +63,6 @@ function getDecimalPlaces(increment: number): number {
 
 // Format price with correct precision for the symbol
 export function formatPriceWithPrecision(price: number, symbol: string): string {
-  // Initialize cache if needed (will be empty on first call)
-  if (marketsPrecisionCache.size === 0) {
-    initializePrecisionCache(); // Async, but we'll use fallback for now
-  }
-  
   // Get price increment for this symbol
   const priceIncrement = marketsPrecisionCache.get(symbol.toUpperCase());
   

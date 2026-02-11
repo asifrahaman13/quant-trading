@@ -2,10 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import { ToastContainer, useToast } from '../components/Toast';
+import { getDirections, runDirectionAnalysis as apiRunDirectionAnalysis } from '../lib/api';
 
 interface DirectionData {
   symbol: string;
-  direction: string;
+  direction: string | null | undefined;
   timestamp: string;
   timeframe: string;
   candles_analyzed: number;
@@ -31,11 +32,7 @@ export default function DirectionsPage() {
   const fetchDirections = async () => {
     try {
       setLoading(true);
-      const response = await fetch('/api/directions');
-      if (!response.ok) {
-        throw new Error('Failed to fetch directions');
-      }
-      const data = await response.json();
+      const data = await getDirections();
       setDirections(data.directions || []);
       setError(null);
     } catch (err) {
@@ -78,7 +75,11 @@ export default function DirectionsPage() {
     }
   };
 
-  const getDirectionColor = (direction: string) => {
+  const getDirectionColor = (direction: string | null | undefined) => {
+    if (!direction || typeof direction !== 'string') {
+      return 'text-slate-400 bg-slate-500/10 border-slate-500/30'; // Default for unknown/null
+    }
+    
     switch (direction.toLowerCase()) {
       case 'bullish':
         return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
@@ -91,7 +92,11 @@ export default function DirectionsPage() {
     }
   };
 
-  const getDirectionIcon = (direction: string) => {
+  const getDirectionIcon = (direction: string | null | undefined) => {
+    if (!direction || typeof direction !== 'string') {
+      return '?'; // Default for unknown/null
+    }
+    
     switch (direction.toLowerCase()) {
       case 'bullish':
         return '↑';
@@ -108,12 +113,7 @@ export default function DirectionsPage() {
   const runDirectionAnalysis = async () => {
     try {
       setRunningDirection(true);
-      const response = await fetch('/api/services/direction/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      });
-      
-      const result = await response.json();
+      const result = await apiRunDirectionAnalysis();
       
       if (result.success) {
         // Refresh directions after analysis

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { getTrades, TradeRecord as APITradeRecord, PaginationInfo as APIPaginationInfo, TradesResponse } from '../lib/api';
+import { getTrades, getTradesData, TradeRecord as APITradeRecord, PaginationInfo as APIPaginationInfo, TradesResponse } from '../lib/api';
 
 interface TradeRecord extends APITradeRecord {
   sl_price?: number;  // MongoDB field name for backward compatibility
@@ -86,39 +86,45 @@ export default function TradeDashboard() {
     setError(null);
 
     try {
-      const response: TradesResponse = await getTrades({
-        page,
+      const response = await getTradesData({
         limit,
+        offset: (page - 1) * limit,
         symbol: filters.symbol || undefined,
         direction: filters.direction || undefined,
         pattern_type: filters.patternType || undefined,
         position_status: filters.positionStatus || undefined,
-        sort_by: 'timestamp',
-        sort_order: 'desc',
       });
 
-      setAllTrades(response.trades);
-      setTrades(response.trades);
+      // Ensure response.trades is always an array
+      const tradesArray = Array.isArray(response.trades) ? response.trades : [];
+      setAllTrades(tradesArray);
+      setTrades(tradesArray);
+      
+      // Calculate pagination based on backend response
+      const totalPages = Math.ceil(response.total / limit);
       setPagination({
-        currentPage: response.pagination.current_page,
-        totalPages: response.pagination.total_pages,
-        totalCount: response.pagination.total_count,
-        limit: response.pagination.limit,
-        hasNextPage: response.pagination.has_next_page,
-        hasPrevPage: response.pagination.has_prev_page,
-        nextPage: response.pagination.has_next_page ? response.pagination.current_page + 1 : null,
-        prevPage: response.pagination.has_prev_page ? response.pagination.current_page - 1 : null,
+        currentPage: page,
+        totalPages,
+        totalCount: response.total,
+        limit: limit,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+        nextPage: page < totalPages ? page + 1 : null,
+        prevPage: page > 1 ? page - 1 : null,
       });
     } catch (err) {
       console.error('Failed to fetch trades:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch trades');
+      // Reset to empty arrays on error to prevent null reference errors
+      setAllTrades([]);
+      setTrades([]);
     } finally {
       setLoading(false);
     }
   };
 
   // Server-side filtering eliminates need for complex client-side filtering
-  const filteredTrades = useMemo(() => allTrades, [allTrades]);
+  const filteredTrades = useMemo(() => allTrades || [], [allTrades]);
 
   // Use server-side pagination info
   const paginatedTrades = useMemo(() => allTrades, [allTrades]);
@@ -131,14 +137,14 @@ export default function TradeDashboard() {
     return {
       currentPage: 1,
       totalPages: 1,
-      totalCount: allTrades.length,
+      totalCount: allTrades?.length || 0,
       limit: limit,
       hasNextPage: false,
       hasPrevPage: false,
       nextPage: null,
       prevPage: null,
     };
-  }, [pagination, allTrades.length, limit]);
+  }, [pagination, allTrades?.length, limit]);
 
   useEffect(() => {
     fetchTrades(1); // Load trades with server-side filtering

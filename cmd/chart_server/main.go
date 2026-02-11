@@ -806,6 +806,12 @@ func main() {
 
 	// Balance endpoint
 	api.HandleFunc("/balance", server.getBalanceHandler).Methods("GET")
+	
+	// Data endpoints for pages
+	api.HandleFunc("/directions", server.getDirectionsHandler).Methods("GET")
+	api.HandleFunc("/liquidation", server.getLiquidationHandler).Methods("GET") 
+	api.HandleFunc("/trades", server.getTradesPageHandler).Methods("GET")
+	api.HandleFunc("/trades/sync", server.getTradesSyncHandler).Methods("POST")
 
 	// Apply CORS
 	handler := c.Handler(r)
@@ -2014,4 +2020,255 @@ func (cs *ChartServer) getBalanceHandler(w http.ResponseWriter, r *http.Request)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(processedWallets)
+}
+
+// getDirectionsHandler returns directions data from Redis
+func (cs *ChartServer) getDirectionsHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := context.Background()
+	
+	// Get all direction keys from Redis
+	keys, err := cs.redis.GetRedisClient().Keys(ctx, "smc_go:direction:*").Result()
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to get direction keys: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	var directions []map[string]interface{}
+	
+	for _, key := range keys {
+		// Get direction data from Redis
+		data, err := cs.redis.GetRedisClient().Get(ctx, key).Result()
+		if err != nil {
+			cs.logger.Warn().Str("key", key).Err(err).Msg("Failed to get direction data")
+			continue
+		}
+
+		var direction map[string]interface{}
+		if err := json.Unmarshal([]byte(data), &direction); err != nil {
+			cs.logger.Warn().Str("key", key).Err(err).Msg("Failed to parse direction data")
+			continue
+		}
+
+		directions = append(directions, direction)
+	}
+
+	response := map[string]interface{}{
+		"success":    true,
+		"directions": directions,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+// getLiquidationHandler returns liquidation data from Redis  
+func (cs *ChartServer) getLiquidationHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := context.Background()
+	
+	// Get all liquidation keys from Redis
+	keys, err := cs.redis.GetRedisClient().Keys(ctx, "smc_go:liquidation:*").Result()
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to get liquidation keys: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	var liquidations []map[string]interface{}
+	
+	for _, key := range keys {
+		// Get liquidation data from Redis
+		data, err := cs.redis.GetRedisClient().Get(ctx, key).Result()
+		if err != nil {
+			cs.logger.Warn().Str("key", key).Err(err).Msg("Failed to get liquidation data")
+			continue
+		}
+
+		var liquidation map[string]interface{}
+		if err := json.Unmarshal([]byte(data), &liquidation); err != nil {
+			cs.logger.Warn().Str("key", key).Err(err).Msg("Failed to parse liquidation data")
+			continue
+		}
+
+		liquidations = append(liquidations, liquidation)
+	}
+
+	response := map[string]interface{}{
+		"success":      true,
+		"liquidations": liquidations,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+// getTradesPageHandler returns trades data with transformations for the trades page
+func (cs *ChartServer) getTradesPageHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Parse query parameters
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 200 {
+		limit = 50 // Default limit
+	}
+	
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+
+	// Filters
+	symbol := r.URL.Query().Get("symbol")
+	direction := r.URL.Query().Get("direction")  
+	patternType := r.URL.Query().Get("pattern_type")
+	positionStatus := r.URL.Query().Get("position_status")
+
+	// Build MongoDB aggregation pipeline
+	pipeline := []bson.M{}
+
+	// Match stage for filters
+	matchStage := bson.M{}
+	if symbol != "" {
+		matchStage["symbol"] = bson.M{"$regex": symbol, "$options": "i"}
+	}
+	if direction != "" {
+		matchStage["direction"] = direction
+	}
+	if patternType != "" {
+		matchStage["pattern_type"] = patternType
+	}
+	if positionStatus != "" {
+		matchStage["position_status"] = positionStatus
+	}
+	
+	if len(matchStage) > 0 {
+		pipeline = append(pipeline, bson.M{"$match": matchStage})
+	}
+
+	// Add computed fields for UI (similar to trades API route)
+	pipeline = append(pipeline, bson.M{
+		"$addFields": bson.M{
+			"order_type": bson.M{
+				"$cond": bson.M{
+					"if": bson.M{"$ne": []interface{}{"$order_type", nil}},
+					"then": "$order_type",
+					"else": bson.M{
+						"$cond": bson.M{
+							"if": bson.M{
+								"$regexMatch": bson.M{
+									"input": bson.M{"$toString": bson.M{"$arrayElemAt": []interface{}{"$order_result.order_type", 0}}},
+									"regex": "limit",
+									"options": "i",
+								},
+							},
+							"then": "limit",
+							"else": "market",
+						},
+					},
+				},
+			},
+			"risk_reward_ratio": bson.M{
+				"$cond": bson.M{
+					"if": bson.M{
+						"$and": []interface{}{
+							bson.M{"$ne": []interface{}{"$entry_price", nil}},
+							bson.M{"$ne": []interface{}{"$sl_price", nil}},
+							bson.M{"$ne": []interface{}{"$tp_price", nil}},
+							bson.M{"$ne": []interface{}{"$sl_price", "$entry_price"}},
+						},
+					},
+					"then": bson.M{
+						"$abs": bson.M{
+							"$divide": []interface{}{
+								bson.M{"$subtract": []interface{}{"$tp_price", "$entry_price"}},
+								bson.M{"$subtract": []interface{}{"$sl_price", "$entry_price"}},
+							},
+						},
+					},
+					"else": nil,
+				},
+			},
+		},
+	})
+
+	// Sort by timestamp descending
+	pipeline = append(pipeline, bson.M{"$sort": bson.M{"timestamp": -1}})
+	
+	// Skip and limit
+	if offset > 0 {
+		pipeline = append(pipeline, bson.M{"$skip": offset})
+	}
+	pipeline = append(pipeline, bson.M{"$limit": limit})
+
+	// Execute aggregation
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to query trades: %v", err), http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var trades []bson.M
+	if err := cursor.All(ctx, &trades); err != nil {
+		http.Error(w, fmt.Sprintf("Failed to decode trades: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	// Get total count for pagination
+	totalPipeline := []bson.M{}
+	if len(matchStage) > 0 {
+		totalPipeline = append(totalPipeline, bson.M{"$match": matchStage})
+	}
+	totalPipeline = append(totalPipeline, bson.M{"$count": "total"})
+
+	totalCursor, err := collection.Aggregate(ctx, totalPipeline)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to get total count: %v", err), http.StatusInternalServerError)
+		return
+	}
+	defer totalCursor.Close(ctx)
+
+	var totalResult []bson.M
+	if err := totalCursor.All(ctx, &totalResult); err != nil {
+		http.Error(w, fmt.Sprintf("Failed to decode total count: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	total := int64(0)
+	if len(totalResult) > 0 {
+		if t, ok := totalResult[0]["total"].(int32); ok {
+			total = int64(t)
+		}
+	}
+
+	response := map[string]interface{}{
+		"success": true,
+		"trades":  trades,
+		"total":   total,
+		"limit":   limit,
+		"offset":  offset,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+// getTradesSyncHandler handles trade sync requests (currently disabled)
+func (cs *ChartServer) getTradesSyncHandler(w http.ResponseWriter, r *http.Request) {
+	response := map[string]interface{}{
+		"success": true,
+		"message": "Auto-sync disabled. Use manual Python script (index.py) to update trade outcomes.",
+		"result": map[string]int{
+			"synced": 0,
+			"wins":   0,
+			"losses": 0,
+		},
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
 }

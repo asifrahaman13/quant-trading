@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import TradeDashboard from '../components/TradeDashboard';
 import { ToastContainer, useToast } from '../components/Toast';
+import { getExecutionStatus, controlExecution } from '../lib/api';
 
 export default function TradesPage() {
   // Execution status state
@@ -18,8 +19,7 @@ export default function TradesPage() {
 
   const checkExecutionStatus = async () => {
     try {
-      const response = await fetch('/api/services/execution/control');
-      const result = await response.json();
+      const result = await getExecutionStatus();
       
       // Ensure we have a valid status
       const validStatuses = ['stopped', 'starting', 'running', 'stopping'] as const;
@@ -42,13 +42,7 @@ export default function TradesPage() {
       const action = executionStatus === 'running' ? 'stop' : 'start';
       setExecutionStatus(action === 'start' ? 'starting' : 'stopping');
       
-      const response = await fetch('/api/services/execution/control', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action })
-      });
-      
-      const result = await response.json();
+      const result = await controlExecution(action);
       
       if (result.success) {
         setExecutionStatus(result.status);

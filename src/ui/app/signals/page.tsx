@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { ToastContainer, useToast } from '../components/Toast';
 import { formatPriceWithPrecision, formatPercentage } from '../utils/precision';
+import { getSignals, deleteSignal as apiDeleteSignal } from '../lib/api';
 
 interface Signal {
   id: string;
@@ -56,19 +57,14 @@ export default function SignalsPage() {
   const fetchSignals = async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        limit: pageSize.toString(),
-        offset: ((currentPage - 1) * pageSize).toString(),
+      const result = await getSignals({
+        limit: pageSize,
+        offset: (currentPage - 1) * pageSize,
+        symbol: filters.symbol || undefined,
+        direction: filters.direction || undefined,
+        pattern: filters.pattern || undefined,
+        status: filters.status || undefined,
       });
-
-      // Add filters
-      if (filters.symbol) params.append('symbol', filters.symbol);
-      if (filters.direction) params.append('direction', filters.direction);
-      if (filters.pattern) params.append('pattern', filters.pattern);
-      if (filters.status) params.append('status', filters.status);
-
-      const response = await fetch(`/api/signals?${params}`);
-      const result: SignalsResponse = await response.json();
 
       if (result.success) {
         setSignals(result.signals || []);
@@ -140,11 +136,7 @@ export default function SignalsPage() {
 
   const deleteSignal = async (signalId: string, symbol: string) => {
     try {
-      const response = await fetch(`/api/signals/${signalId}`, {
-        method: 'DELETE',
-      });
-
-      const result = await response.json();
+      const result = await apiDeleteSignal(signalId);
 
       if (result.success) {
         showSuccess(`Signal for ${symbol} deleted successfully`);
