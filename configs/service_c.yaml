@@ -35,7 +35,7 @@ strategy:
     touch_and_go_enabled: true
     touch_and_go_lookback: 4         # Number of candles to look back for tap pattern
     touch_and_go_min_wick_pct: 0.3  # Minimum wick percentage for valid tap (30%)
-    touch_and_go_respect_lookback: 10  # N candles before tap must respect zone
+    touch_and_go_respect_lookback: 0  # N candles before tap must respect zone
 
     # ============================================
     # CHOCH (Change of Character) Configuration
@@ -58,6 +58,7 @@ strategy:
     # ============================================
     # After CHOCH confirmation, use Order Block for entry
     order_block_enabled: true
+    order_block_require_liquidation_zone_touch: true  # Order Block MUST be in liquidation zone
     order_block_min_candles: 3
     order_block_max_age_candles: 100
     order_block_validation_required: false 
@@ -66,12 +67,13 @@ strategy:
 
     # Alternative: Fair Value Gap (ENABLED for additional entry opportunities)
     fvg_enabled: true
+    fvg_require_liquidation_zone_touch: true  # FVG candle MUST be in liquidation zone - non negotiable
 
     # ============================================
     # SMC Execution Settings
     # ============================================
     execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
-    order_type: "market"  # Always limit orders for SMC precision
+    order_type: "limit"  # Always limit orders for SMC precision
     
     # Stop Loss beyond liquidity zone (SMC principle)
     sl_type: "liquidity_zone"

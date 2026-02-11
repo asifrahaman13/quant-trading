@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import {
   BarChart,
   Bar,
@@ -44,7 +45,7 @@ interface DayData {
   total: number;
 }
 
-export default function WinLossStreakChart({ trades }: WinLossStreakChartProps) {
+function WinLossStreakChart({ trades }: WinLossStreakChartProps) {
   const closedTrades = trades.filter(
     (t) => t.position_status === 'win' || t.position_status === 'loss'
   );
@@ -231,3 +232,6 @@ export default function WinLossStreakChart({ trades }: WinLossStreakChartProps) 
     </div>
   );
 }
+
+// Memoize for performance optimization
+export default React.memo(WinLossStreakChart);

@@ -108,6 +108,34 @@ make kill
 make help
 ```
 
+### Individual Symbol Analysis Commands
+
+For analyzing specific trading pairs:
+
+```bash
+# Complete analysis (direction + liquidation zones)
+make analyze-symbol SYMBOL=BTCUSDT
+make analyze-symbol SYMBOL=ALLOUSDT
+
+# Direction analysis only
+make direction-symbol SYMBOL=BTCUSDT
+
+# Detailed validation with full logs
+make validate-symbol-direction SYMBOL=BTCUSDT
+make validate-symbol-liquidation SYMBOL=BTCUSDT
+make validate-symbol-execution SYMBOL=BTCUSDT
+
+# Show stop-loss and take-profit levels
+make show-sl-tp SYMBOL=BTCUSDT DIRECTION=long
+make show-sl-tp SYMBOL=ETHUSDT DIRECTION=short
+
+# Quick shortcuts for popular symbols
+make allousdt     # Complete analysis for ALLOUSDT
+make btcusdt      # Complete analysis for BTCUSDT  
+make ethusdt      # Complete analysis for ETHUSDT
+make solusdt      # Complete analysis for SOLUSDT
+```
+
 ### Development Commands
 
 ```bash

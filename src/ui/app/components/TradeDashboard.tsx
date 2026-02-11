@@ -495,12 +495,28 @@ export default function TradeDashboard() {
                                 ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30'
                                 : trade.pattern_type === 'displacement'
                                   ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30'
-                                  : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                                  : trade.pattern_type === 'breakout_candle'
+                                    ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                                    : trade.pattern_type === 'fvg'
+                                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                      : trade.pattern_type === 'touch_and_go'
+                                        ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30'
+                                        : trade.pattern_type === 'order_block'
+                                          ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
+                                          : trade.pattern_type === 'choch'
+                                            ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30'
+                                            : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
                             }`}>
                               {trade.pattern_type === 'swing_point' ? 'Swing Point'
                                 : trade.pattern_type === 'displacement' ? 'Displacement'
                                 : trade.pattern_type === 'breakout_candle' ? 'Breakout'
-                                : trade.pattern_type}
+                                : trade.pattern_type === 'fvg' ? 'FVG'
+                                : trade.pattern_type === 'touch_and_go' ? 'Touch & Go'
+                                : trade.pattern_type === 'order_block' ? 'Order Block'
+                                : trade.pattern_type === 'choch' ? 'CHOCH'
+                                : trade.pattern_type.split('_').map(word => 
+                                    word.charAt(0).toUpperCase() + word.slice(1)
+                                  ).join(' ')}
                             </span>
                           ) : (
                             <span className="text-xs text-slate-500">N/A</span>
@@ -803,6 +819,10 @@ export default function TradeDashboard() {
                   className="w-full px-4 py-2.5 bg-slate-800/50 border border-slate-700/50 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
                 >
                   <option value="">All</option>
+                  <option value="fvg">FVG</option>
+                  <option value="touch_and_go">Touch & Go</option>
+                  <option value="order_block">Order Block</option>
+                  <option value="choch">CHOCH</option>
                   <option value="swing_point">Swing Point</option>
                   <option value="breakout_candle">Breakout Candle</option>
                   <option value="displacement">Displacement</option>

@@ -144,6 +144,7 @@ risk_management:
     # ALTERNATIVE ENTRY TOOL: Fair Value Gap (enabled alongside Order Block)
     fvg:
       enabled: true  # Now checking both Order Block AND FVG
+      require_liquidation_zone_touch: true  # FVG patterns MUST be in liquidation zones
       default_multiplier: 1.5
       brackets:
         - max_sl_distance_pct: 0.05

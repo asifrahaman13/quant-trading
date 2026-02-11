@@ -178,6 +178,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 
 	// SMC Order Block configuration
 	patternCfg.OrderBlockEnabled = smc.OrderBlockEnabled
+	patternCfg.OrderBlockRequireLiquidationZoneTouch = smc.OrderBlockRequireLiquidationZoneTouch
 	patternCfg.OrderBlockMinCandles = smc.OrderBlockMinCandles
 	patternCfg.OrderBlockMaxAgeCandles = smc.OrderBlockMaxAgeCandles
 	patternCfg.OrderBlockValidation = smc.OrderBlockValidationRequired
@@ -186,6 +187,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 
 	// SMC FVG configuration
 	patternCfg.FVGEnabled = smc.FVGEnabled
+	patternCfg.FVGRequireLiquidationZoneTouch = smc.FVGRequireLiquidationZoneTouch
 
 	// SMC Touch and Go configuration
 	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled

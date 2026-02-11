@@ -8,6 +8,23 @@ import TradeSequenceChart from '../components/TradeSequenceChart';
 import SessionWinRateChart from '../components/SessionWinRateChart';
 import EntryTypeWinRateChart from '../components/EntryTypeWinRateChart';
 
+// Cache for API responses to improve performance
+const CACHE_DURATION = 2 * 60 * 1000; // 2 minutes
+const cache = new Map<string, { data: any; timestamp: number }>();
+
+const getCachedData = (key: string) => {
+  const cached = cache.get(key);
+  if (cached && Date.now() - cached.timestamp < CACHE_DURATION) {
+    return cached.data;
+  }
+  cache.delete(key);
+  return null;
+};
+
+const setCachedData = (key: string, data: any) => {
+  cache.set(key, { data, timestamp: Date.now() });
+};
+
 interface TradeRecord {
   _id: string;
   timestamp: string;
@@ -39,6 +56,13 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [componentsReady, setComponentsReady] = useState({
+    summary: false,
+    sequence: false,
+    entries: false,
+    streaks: false,
+    sessions: false
+  });
 
   useEffect(() => {
     syncAndFetchTrades();
@@ -78,10 +102,36 @@ export default function AnalyticsPage() {
 
   const fetchTrades = async () => {
     try {
-      const response = await fetch('/api/trades?limit=1000');
+      // Check cache first
+      const cached = getCachedData('trades');
+      if (cached) {
+        setTrades(cached);
+        // Mark all components as ready when data is cached
+        setComponentsReady({
+          summary: true,
+          sequence: true,
+          entries: true,
+          streaks: true,
+          sessions: true
+        });
+        return;
+      }
+
+      // Reduce from 1000 to 200 for better performance
+      // Most analytics work well with recent trade sample
+      const response = await fetch('/api/trades?limit=200&sortBy=timestamp&sortOrder=desc');
       if (response.ok) {
         const data = await response.json();
-        setTrades(data.trades || []);
+        const trades = data.trades || [];
+        setTrades(trades);
+        setCachedData('trades', trades);
+        
+        // Gradually mark components as ready with small delays for smooth loading
+        setTimeout(() => setComponentsReady(prev => ({...prev, summary: true})), 50);
+        setTimeout(() => setComponentsReady(prev => ({...prev, sequence: true})), 100);
+        setTimeout(() => setComponentsReady(prev => ({...prev, entries: true})), 150);
+        setTimeout(() => setComponentsReady(prev => ({...prev, streaks: true})), 200);
+        setTimeout(() => setComponentsReady(prev => ({...prev, sessions: true})), 250);
       }
     } catch (error) {
       console.error('Error fetching trades:', error);
@@ -91,6 +141,8 @@ export default function AnalyticsPage() {
   const syncAndFetchTrades = async () => {
     try {
       setLoading(true);
+      // Clear cache when syncing new data
+      cache.clear();
       // First sync trades from CoinDCX
       await syncTrades();
       // Then fetch updated trades
@@ -123,8 +175,30 @@ export default function AnalyticsPage() {
   }
 
   const handleManualSync = async () => {
+    // Reset component ready states during manual sync
+    setComponentsReady({
+      summary: false,
+      sequence: false,
+      entries: false,
+      streaks: false,
+      sessions: false
+    });
     await syncAndFetchTrades();
   };
+
+  // Component loading skeleton
+  const ChartSkeleton = ({ height = 'h-64' }: { height?: string }) => (
+    <div className={`bg-slate-800/50 border border-slate-700/50 rounded-xl p-6 ${height}`}>
+      <div className="animate-pulse">
+        <div className="h-6 bg-slate-700 rounded-lg mb-4 w-1/3"></div>
+        <div className="space-y-3">
+          <div className="h-4 bg-slate-700 rounded w-full"></div>
+          <div className="h-4 bg-slate-700 rounded w-5/6"></div>
+          <div className="h-4 bg-slate-700 rounded w-4/6"></div>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-slate-950">
@@ -194,33 +268,53 @@ export default function AnalyticsPage() {
 
         {/* Trade Sequence Chart - Individual trades as bars (TOP) */}
         <div className="mb-6">
-          <TradeSequenceChart trades={trades} />
+          {componentsReady.sequence ? (
+            <TradeSequenceChart trades={trades} />
+          ) : (
+            <ChartSkeleton height="h-80" />
+          )}
         </div>
 
         {/* Entry Type Win Rates - Full Width */}
         <div className="mb-6">
-          <EntryTypeWinRateChart trades={trades} />
+          {componentsReady.entries ? (
+            <EntryTypeWinRateChart trades={trades} />
+          ) : (
+            <ChartSkeleton height="h-96" />
+          )}
         </div>
 
         {/* Analytics Content */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <TradeSummaryChart
-            totalTrades={analytics.totalTrades}
-            wins={analytics.wins}
-            losses={analytics.losses}
-            openPositions={analytics.openPositions}
-          />
+          {componentsReady.summary ? (
+            <TradeSummaryChart
+              totalTrades={analytics.totalTrades}
+              wins={analytics.wins}
+              losses={analytics.losses}
+              openPositions={analytics.openPositions}
+            />
+          ) : (
+            <ChartSkeleton />
+          )}
           <BalanceDisplay />
         </div>
 
         {/* Win/Loss by Day Chart - Full Width */}
         <div className="mt-6">
-          <WinLossStreakChart trades={trades} />
+          {componentsReady.streaks ? (
+            <WinLossStreakChart trades={trades} />
+          ) : (
+            <ChartSkeleton height="h-80" />
+          )}
         </div>
 
         {/* Win Rate by Trading Session (Asia / London / NY UTC) - Full Width */}
         <div className="mt-6">
-          <SessionWinRateChart trades={trades} />
+          {componentsReady.sessions ? (
+            <SessionWinRateChart trades={trades} />
+          ) : (
+            <ChartSkeleton height="h-80" />
+          )}
         </div>
       </div>
     </div>

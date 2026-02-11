@@ -62,15 +62,17 @@ type PatternConfig struct {
 	CHOCHAsDirectEntry bool
 
 	// SMC Order Block Entry - ENABLED
-	OrderBlockEnabled       bool
-	OrderBlockMinCandles    int     // Minimum candles for valid order block (3+ candles)
-	OrderBlockMaxAgeCandles int     // Maximum age of order block in candles
-	OrderBlockValidation    bool    // Enable order block quality validation
-	OrderBlockEntryLevelPct float64 // Entry level within order block (0.5 = 50% mitigation)
-	OrderBlockMinStrength   float64 // Minimum strength score for valid order block
+	OrderBlockEnabled                      bool
+	OrderBlockRequireLiquidationZoneTouch  bool    // Order Block MUST be within liquidation zone  
+	OrderBlockMinCandles                   int     // Minimum candles for valid order block (3+ candles)
+	OrderBlockMaxAgeCandles                int     // Maximum age of order block in candles
+	OrderBlockValidation                   bool    // Enable order block quality validation
+	OrderBlockEntryLevelPct                float64 // Entry level within order block (0.5 = 50% mitigation)
+	OrderBlockMinStrength                  float64 // Minimum strength score for valid order block
 
 	// SMC Fair Value Gap Entry - ALTERNATIVE
-	FVGEnabled bool // Enable FVG pattern detection
+	FVGEnabled                         bool // Enable FVG pattern detection
+	FVGRequireLiquidationZoneTouch     bool // FVG MUST be within liquidation zone - non negotiable
 
 	// SMC Touch and Go Entry - TAP PATTERN
 	TouchAndGoEnabled         bool    // Enable Touch and Go pattern detection
@@ -103,15 +105,17 @@ func DefaultPatternConfig() PatternConfig {
 		CHOCHRespectLookbackCandles:   10,    // Default 10 candles lookback - will be overridden from config
 
 		// SMC Order Block defaults (Pure SMC - Entry Tool)
-		OrderBlockEnabled:       true,
-		OrderBlockMinCandles:    3,    // Minimum 3 candles for order block
-		OrderBlockMaxAgeCandles: 50,   // Maximum 50 candles age
-		OrderBlockValidation:    true, // Enable quality validation
-		OrderBlockEntryLevelPct: 0.50, // 50% mitigation level (SMC standard)
-		OrderBlockMinStrength:   0.3,  // Minimum strength requirement
+		OrderBlockEnabled:                     true,
+		OrderBlockRequireLiquidationZoneTouch: false, // Will be overridden from config
+		OrderBlockMinCandles:                  3,     // Minimum 3 candles for order block
+		OrderBlockMaxAgeCandles:               50,    // Maximum 50 candles age
+		OrderBlockValidation:                  true,  // Enable quality validation
+		OrderBlockEntryLevelPct:               0.50,  // 50% mitigation level (SMC standard)
+		OrderBlockMinStrength:                 0.3,   // Minimum strength requirement
 
 		// SMC FVG defaults (Pure SMC - Alternative Entry Tool)
-		FVGEnabled: false, // Disabled by default (choose OB or FVG)
+		FVGEnabled:                         false, // Disabled by default (choose OB or FVG)
+		FVGRequireLiquidationZoneTouch:     false, // Will be overridden from config
 
 		// SMC Touch and Go defaults (Pure SMC - Tap Pattern)
 		TouchAndGoEnabled:         false, // Disabled by default
@@ -966,7 +970,22 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 		}
 
 		// Check if order block overlaps with liquidation zone
-		if isOrderBlockInZone(ob, poiLow, poiHigh) {
+		orderBlockOverlaps := isOrderBlockInZone(ob, poiLow, poiHigh)
+		
+		// NEW: Enforce liquidation zone validation if required  
+		if cfg.OrderBlockRequireLiquidationZoneTouch && !orderBlockOverlaps {
+			debug(cfg, "Order Block REJECTED: does not touch liquidation zone (non-negotiable)", map[string]any{
+				"direction":     direction,
+				"ob_high":       ob.High,
+				"ob_low":        ob.Low,
+				"poi_low":       poiLow,
+				"poi_high":      poiHigh,
+				"ob_overlaps":   orderBlockOverlaps,
+			})
+			continue
+		}
+		
+		if orderBlockOverlaps {
 			// Calculate entry price at 50% of order block
 			entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
 
@@ -1073,6 +1092,19 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 
 		// Check if FVG overlaps with liquidation zone (any overlap, not just midpoint)
 		fvgOverlaps := (fvg.GapBottom <= poiHigh && fvg.GapTop >= poiLow)
+
+		// NEW: Enforce liquidation zone validation if required
+		if cfg.FVGRequireLiquidationZoneTouch && !fvgOverlaps {
+			debug(cfg, "FVG REJECTED: does not touch liquidation zone (non-negotiable)", map[string]any{
+				"direction":    direction,
+				"fvg_top":      fvg.GapTop,
+				"fvg_bottom":   fvg.GapBottom,
+				"poi_low":      poiLow,
+				"poi_high":     poiHigh,
+				"fvg_overlaps": fvgOverlaps,
+			})
+			continue
+		}
 
 		if fvgOverlaps {
 			// Calculate entry price at 50% of FVG

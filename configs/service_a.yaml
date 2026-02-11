@@ -3,9 +3,9 @@ redis:
   direction_ttl: 30000
   analysis_interval_seconds: 600
 
-  min_swings_required: 3
+  min_swings_required: 2
   subsequence_threshold_pct: 50.0
-  tiebreaker_delta_threshold_pct: 3.0
+  tiebreaker_delta_threshold_pct: 1.5
 
   manipulation_filter_enabled: true
   manipulation_wick_threshold: 0.65

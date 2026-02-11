@@ -326,9 +326,16 @@ export default function SignalsPage() {
                           {signal.structure_high && signal.structure_low ? (
                             <div className="text-gray-300">
                               <div className="font-medium text-blue-400">
-                                {signal.pattern === 'order_block' ? '📦 OB' : 
+                                {signal.pattern === 'order_block' ? '📦 Order Block' : 
                                  signal.pattern === 'fvg' ? '🔥 FVG' : 
-                                 signal.pattern === 'choch' ? '🚀 CHOCH' : '📊'}
+                                 signal.pattern === 'touch_and_go' ? '👆 Touch & Go' :
+                                 signal.pattern === 'choch' ? '🚀 CHOCH' : 
+                                 signal.pattern === 'swing_point' ? '🎯 Swing Point' :
+                                 signal.pattern === 'displacement' ? '⚡ Displacement' :
+                                 signal.pattern === 'breakout_candle' ? '💥 Breakout' :
+                                 `📊 ${signal.pattern?.split('_').map(word => 
+                                   word.charAt(0).toUpperCase() + word.slice(1)
+                                 ).join(' ') || 'Unknown'}`}
                               </div>
                               <div className="text-xs">
                                 {formatPrice(signal.structure_low, signal.symbol)} - {formatPrice(signal.structure_high, signal.symbol)}

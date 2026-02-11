@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -81,7 +81,7 @@ function calculatePnL(trade: Trade): { pnl: number; pnlPercent: number } {
   return { pnl, pnlPercent };
 }
 
-export default function TradeSequenceChart({ trades }: { trades: Trade[] }) {
+function TradeSequenceChart({ trades }: { trades: Trade[] }) {
   const [displayMode, setDisplayMode] = useState<DisplayMode>('usdt');
 
   const closedTrades = trades
@@ -358,3 +358,6 @@ export default function TradeSequenceChart({ trades }: { trades: Trade[] }) {
     </div>
   );
 }
+
+// Memoize to prevent unnecessary re-renders
+export default React.memo(TradeSequenceChart);

@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import {
   BarChart,
   Bar,
@@ -42,7 +43,7 @@ function inSession(hour: number, start: number, end: number): boolean {
   return hour >= start && hour < end;
 }
 
-export default function SessionWinRateChart({ trades }: SessionWinRateChartProps) {
+function SessionWinRateChart({ trades }: SessionWinRateChartProps) {
   const closedTrades = trades.filter(
     (t) => t.position_status === 'win' || t.position_status === 'loss'
   );
@@ -169,3 +170,6 @@ export default function SessionWinRateChart({ trades }: SessionWinRateChartProps
     </div>
   );
 }
+
+// Memoize component for better performance
+export default React.memo(SessionWinRateChart);

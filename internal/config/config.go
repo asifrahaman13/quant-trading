@@ -210,15 +210,17 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHAsDirectEntry            bool `yaml:"choch_as_direct_entry"`
 
 	// SMC Order Block Entry Configuration
-	OrderBlockEnabled            bool    `yaml:"order_block_enabled"`
-	OrderBlockMinCandles         int     `yaml:"order_block_min_candles"`
-	OrderBlockMaxAgeCandles      int     `yaml:"order_block_max_age_candles"`
-	OrderBlockValidationRequired bool    `yaml:"order_block_validation_required"`
-	OrderBlockMinStrength        float64 `yaml:"order_block_min_strength"`
-	OrderBlockEntryLevelPct      float64 `yaml:"order_block_entry_level_pct"`
+	OrderBlockEnabled                     bool    `yaml:"order_block_enabled"`
+	OrderBlockRequireLiquidationZoneTouch bool    `yaml:"order_block_require_liquidation_zone_touch"`
+	OrderBlockMinCandles                  int     `yaml:"order_block_min_candles"`
+	OrderBlockMaxAgeCandles               int     `yaml:"order_block_max_age_candles"`
+	OrderBlockValidationRequired          bool    `yaml:"order_block_validation_required"`
+	OrderBlockMinStrength                 float64 `yaml:"order_block_min_strength"`
+	OrderBlockEntryLevelPct               float64 `yaml:"order_block_entry_level_pct"`
 
 	// SMC Fair Value Gap Entry Configuration
-	FVGEnabled bool `yaml:"fvg_enabled"`
+	FVGEnabled                         bool `yaml:"fvg_enabled"`
+	FVGRequireLiquidationZoneTouch     bool `yaml:"fvg_require_liquidation_zone_touch"`
 
 	TouchAndGoEnabled         bool    `yaml:"touch_and_go_enabled"`
 	TouchAndGoLookback        int     `yaml:"touch_and_go_lookback"`

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import React, { useMemo } from 'react';
 
 interface TradeRecord {
   _id: string;
@@ -40,7 +40,7 @@ interface EntryTypeStats {
  * - No special cases or manual configuration needed
  */
 
-export default function EntryTypeWinRateChart({ trades }: EntryTypeWinRateChartProps) {
+function EntryTypeWinRateChart({ trades }: EntryTypeWinRateChartProps) {
   // Helper function to convert snake_case to Title Case
   const formatDisplayName = (entryType: string): string => {
     if (!entryType || entryType === 'unknown') return 'Unknown';
@@ -262,3 +262,6 @@ export default function EntryTypeWinRateChart({ trades }: EntryTypeWinRateChartP
     </div>
   );
 }
+
+// Memoize component to prevent unnecessary re-renders
+export default React.memo(EntryTypeWinRateChart);

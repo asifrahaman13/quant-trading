@@ -184,6 +184,67 @@ validate-execution: ## ✅ Validate Step 3: Execution logic
 	go run ./cmd/validate_step3_execution
 
 # ============================================================================
+# 🎯 INDIVIDUAL SYMBOL ANALYSIS (Pass SYMBOL=XXXUSDT)
+# ============================================================================
+
+analyze-symbol: ## 🔍 Complete analysis for single symbol (SYMBOL=BTCUSDT)
+	@if [ -z "$(SYMBOL)" ]; then \
+		echo "❌ Error: Please specify SYMBOL. Example: make analyze-symbol SYMBOL=BTCUSDT"; \
+		exit 1; \
+	fi
+	@echo "🎯 Complete analysis for $(SYMBOL)..."
+	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+	@echo "📊 Step 1: Direction Analysis"
+	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+	-@go run ./cmd/get_symbol_direction --symbol $(SYMBOL) --config ./configs/service_a.yaml
+	@echo ""
+	@echo "🎯 Step 2: Liquidation Zones"
+	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+	-@go run ./cmd/validate_step2_liquidation --symbol $(SYMBOL) --config ./configs/service_b.yaml
+	@echo ""
+	@echo "✅ Analysis complete for $(SYMBOL)"
+
+direction-symbol: ## 🧭 Get direction for single symbol (SYMBOL=BTCUSDT)
+	@if [ -z "$(SYMBOL)" ]; then \
+		echo "❌ Error: Please specify SYMBOL. Example: make direction-symbol SYMBOL=BTCUSDT"; \
+		exit 1; \
+	fi
+	@echo "🧭 Direction analysis for $(SYMBOL)..."
+	-@go run ./cmd/get_symbol_direction --symbol $(SYMBOL) --config ./configs/service_a.yaml
+
+validate-symbol-direction: ## ✅ Validate direction for single symbol (SYMBOL=BTCUSDT)
+	@if [ -z "$(SYMBOL)" ]; then \
+		echo "❌ Error: Please specify SYMBOL. Example: make validate-symbol-direction SYMBOL=BTCUSDT"; \
+		exit 1; \
+	fi
+	@echo "✅ Validating direction for $(SYMBOL)..."
+	-@go run ./cmd/validate_step1_direction --symbol $(SYMBOL) --config ./configs/service_a.yaml
+
+validate-symbol-liquidation: ## 🎯 Validate liquidation zones for single symbol (SYMBOL=BTCUSDT)
+	@if [ -z "$(SYMBOL)" ]; then \
+		echo "❌ Error: Please specify SYMBOL. Example: make validate-symbol-liquidation SYMBOL=BTCUSDT"; \
+		exit 1; \
+	fi
+	@echo "🎯 Validating liquidation zones for $(SYMBOL)..."
+	-@go run ./cmd/validate_step2_liquidation --symbol $(SYMBOL) --config ./configs/service_b.yaml
+
+validate-symbol-execution: ## 🚀 Validate execution for single symbol (SYMBOL=BTCUSDT)
+	@if [ -z "$(SYMBOL)" ]; then \
+		echo "❌ Error: Please specify SYMBOL. Example: make validate-symbol-execution SYMBOL=BTCUSDT"; \
+		exit 1; \
+	fi
+	@echo "🚀 Validating execution for $(SYMBOL)..."
+	-@go run ./cmd/validate_step3_execution --symbol $(SYMBOL) --config ./configs/service_c.yaml
+
+show-sl-tp: ## 📏 Show SL/TP levels for symbol and direction (SYMBOL=BTCUSDT DIRECTION=long)
+	@if [ -z "$(SYMBOL)" ] || [ -z "$(DIRECTION)" ]; then \
+		echo "❌ Error: Please specify both SYMBOL and DIRECTION. Example: make show-sl-tp SYMBOL=BTCUSDT DIRECTION=long"; \
+		exit 1; \
+	fi
+	@echo "📏 SL/TP levels for $(SYMBOL) $(DIRECTION)..."
+	-@go run ./cmd/show_sl_tp_levels --symbol $(SYMBOL) --direction $(DIRECTION) --config ./configs/service_c.yaml
+
+# ============================================================================
 # 📊 ANALYSIS TOOLS
 # ============================================================================
 
@@ -260,6 +321,19 @@ b: service-b ## 🔥 Quick shortcut for Service B
 d: service-d ## 🔥 Quick shortcut for Service D
 web: ui ## 🔥 Quick shortcut for UI (web frontend)
 frontend: ui ## 🔥 Another shortcut for UI
+
+# Individual symbol analysis shortcuts
+allousdt: ## 🎯 Quick analysis for ALLOUSDT
+	@$(MAKE) analyze-symbol SYMBOL=ALLOUSDT
+
+btcusdt: ## 🎯 Quick analysis for BTCUSDT
+	@$(MAKE) analyze-symbol SYMBOL=BTCUSDT
+
+ethusdt: ## 🎯 Quick analysis for ETHUSDT
+	@$(MAKE) analyze-symbol SYMBOL=ETHUSDT
+
+solusdt: ## 🎯 Quick analysis for SOLUSDT
+	@$(MAKE) analyze-symbol SYMBOL=SOLUSDT
 
 # ============================================================================
 # 📖 DOCUMENTATION
