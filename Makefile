@@ -120,6 +120,8 @@ build: ## 🔨 Build all services
 		echo "Building $$service..."; \
 		go build -o bin/$$service ./cmd/$$service; \
 	done
+	@echo "Building chart_server..."
+	@go build -o bin/chart_server ./services/chart
 	@echo "✅ All services built successfully!"
 
 test: ## 🧪 Run all tests
@@ -143,13 +145,14 @@ check-config: ## ⚙️ Validate service configurations
 	@echo "⚙️ Checking service configurations..."
 	go run ./cmd/check_service_config
 
-monitor: ## 📺 Monitor running services
-	@echo "📺 Starting service monitor..."
-	go run ./cmd/monitor_services
+monitor: ## 📺 Monitor running services (Use system tools)
+	@echo "💡 Use system monitoring tools instead:"
+	@echo "   ps aux | grep 'go run.*service_'"
+	@echo "   make status"
 
 chart-server: ## 📈 Start chart visualization server
 	@echo "📈 Starting chart server..."
-	go run ./cmd/chart_server
+	go run ./services/chart
 
 control-server: ## 🎛️ Start service control server
 	@echo "🎛️ Starting service control server..."
@@ -159,13 +162,13 @@ control-server: ## 🎛️ Start service control server
 # 🧪 TESTING & VALIDATION TOOLS
 # ============================================================================
 
-test-choch: ## 🔍 Test Change of Character detection
-	@echo "🔍 Testing CHOCH detection..."
-	go run ./cmd/test_change_of_structure
+test-choch: ## 🔍 Test Change of Character detection (REMOVED)
+	@echo "❌ This tool has been removed as part of code cleanup"
+	@echo "💡 Use validation tools instead: make validate-direction"
 
-test-poi: ## 🎯 Test Point of Interest system
-	@echo "🎯 Testing POI system..."
-	go run ./cmd/test_direction_poi_system
+test-poi: ## 🎯 Test Point of Interest system (REMOVED)
+	@echo "❌ POI batch test tool removed as part of cleanup"
+	@echo "💡 Use validation tools instead: make validate-direction"
 
 backtest: ## 📊 Run simple backtesting
 	@echo "📊 Running backtest..."
@@ -248,9 +251,9 @@ show-sl-tp: ## 📏 Show SL/TP levels for symbol and direction (SYMBOL=BTCUSDT D
 # 📊 ANALYSIS TOOLS
 # ============================================================================
 
-market-precision: ## 🎯 Check market precision settings
-	@echo "🎯 Checking market precision..."
-	go run ./cmd/market_precision
+market-precision: ## 🎯 Check market precision settings (REMOVED)
+	@echo "❌ This debug tool has been removed"
+	@echo "💡 Market precision is handled automatically in the UI utils"
 
 sl-tp-levels: ## 📏 Show stop-loss and take-profit levels
 	@echo "📏 Showing SL/TP levels..."
@@ -264,9 +267,9 @@ parity-check: ## ⚖️ Run parity validation checks
 	@echo "⚖️ Running parity checks..."
 	go run ./cmd/parity_check
 
-insert-signals: ## 📝 Insert sample trading signals
-	@echo "📝 Inserting sample signals..."
-	go run ./cmd/insert_sample_signals
+insert-signals: ## 📝 Insert sample trading signals (REMOVED)
+	@echo "❌ Sample signal insertion tool removed"  
+	@echo "💡 Use the UI or API to create signals instead"
 
 # ============================================================================
 # 🚦 PROCESS MANAGEMENT

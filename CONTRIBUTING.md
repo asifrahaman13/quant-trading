@@ -76,7 +76,7 @@ mkdir -p bin
 go build -o bin/service_a ./cmd/service_a
 go build -o bin/service_b ./cmd/service_b
 go build -o bin/service_c ./cmd/service_c
-go build -o bin/chart_server ./cmd/chart_server
+go build -o bin/chart_server ./services/chart
 ```
 
 ## Makefile Commands (Recommended)
@@ -311,13 +311,13 @@ go run ./cmd/service_c --config ./configs/service_c.yaml --interval 60
 The chart server provides candle data API for the frontend chart interface:
 
 ```bash
-go run ./cmd/chart_server
+go run ./services/chart
 ```
 
 Or using the binary:
 
 ```bash
-go build -o bin/chart_server ./cmd/chart_server
+go build -o bin/chart_server ./services/chart
 ./bin/chart_server
 ```
 
