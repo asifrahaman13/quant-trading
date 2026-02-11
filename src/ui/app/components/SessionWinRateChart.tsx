@@ -25,7 +25,7 @@ const SESSIONS = [
   { id: 'asia', name: 'Asia', label: 'Asia', utcRange: '00:00–09:00 UTC', istRange: '5:30 am – 2:30 pm IST', emoji: '🌏', hourStart: 0, hourEnd: 9, color: '#60a5fa' },
   { id: 'london', name: 'London', label: 'London', utcRange: '07:00–16:00 UTC', istRange: '12:30 pm – 9:30 pm IST', emoji: '🇬🇧', hourStart: 7, hourEnd: 16, color: '#fbbf24' },
   { id: 'ny', name: 'NY', label: 'NY', utcRange: '12:00–21:00 UTC', istRange: '5:30 pm – 2:30 am IST', emoji: '🇺🇸', hourStart: 12, hourEnd: 21, color: '#34d399' },
-  { id: 'others', name: 'Others (remaining times)', label: 'Others', utcRange: '21:00–24:00 UTC', istRange: '2:30 am – 6:30 am IST', emoji: '🕐', hourStart: 21, hourEnd: 24, color: '#94a3b8' },
+  { id: 'others', name: 'Others (remaining times)', label: 'Others', utcRange: '21:00–01:00 UTC', istRange: '2:30 am – 5:30 am IST', emoji: '🕐', hourStart: 21, hourEnd: 1, color: '#94a3b8' },
 ] as const;
 
 function getUTCHour(timestamp: string): number {
@@ -34,6 +34,11 @@ function getUTCHour(timestamp: string): number {
 }
 
 function inSession(hour: number, start: number, end: number): boolean {
+  // Handle wrap-around sessions (like Others: 21:00-01:00)
+  if (start > end) {
+    return hour >= start || hour < end;
+  }
+  // Normal sessions (like Asia: 00:00-09:00)
   return hour >= start && hour < end;
 }
 
@@ -107,7 +112,7 @@ export default function SessionWinRateChart({ trades }: SessionWinRateChartProps
       <div className="mb-4">
         <h3 className="text-lg font-semibold text-white">Win Rate by Trading Session</h3>
         <p className="text-xs text-slate-400 mt-1">
-          Asia 5:30 am – 2:30 pm IST · London 12:30 pm – 9:30 pm IST · NY 5:30 pm – 2:30 am IST · Others 2:30 am – 6:30 am IST
+          Asia 5:30 am – 2:30 pm IST · London 12:30 pm – 9:30 pm IST · NY 5:30 pm – 2:30 am IST · Others 2:30 am – 5:30 am IST
         </p>
         <p className="text-xs text-slate-500 mt-0.5">
           (Times in Indian Standard Time. Trades are classified by UTC session.)
@@ -158,7 +163,7 @@ export default function SessionWinRateChart({ trades }: SessionWinRateChartProps
       </div>
       {sessionData.find((s) => s.id === 'others')?.total === 0 && (
         <p className="mt-3 text-xs text-slate-500 text-center">
-          Others = 2:30–6:30 am IST. No trades in this window yet — that&apos;s normal (late night / early morning).
+          Others = 2:30–5:30 am IST. No trades in this window yet — that&apos;s normal (late night / early morning).
         </p>
       )}
     </div>
