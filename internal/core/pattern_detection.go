@@ -73,9 +73,10 @@ type PatternConfig struct {
 	FVGEnabled bool // Enable FVG pattern detection
 
 	// SMC Touch and Go Entry - TAP PATTERN
-	TouchAndGoEnabled    bool    // Enable Touch and Go pattern detection
-	TouchAndGoLookback   int     // Number of candles to look back for tap pattern
-	TouchAndGoMinWickPct float64 // Minimum wick percentage for valid tap
+	TouchAndGoEnabled         bool    // Enable Touch and Go pattern detection
+	TouchAndGoLookback        int     // Number of candles to look back for tap pattern
+	TouchAndGoMinWickPct      float64 // Minimum wick percentage for valid tap
+	TouchAndGoRespectLookback int     // N candles before tap must respect zone
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig
@@ -113,9 +114,10 @@ func DefaultPatternConfig() PatternConfig {
 		FVGEnabled: false, // Disabled by default (choose OB or FVG)
 
 		// SMC Touch and Go defaults (Pure SMC - Tap Pattern)
-		TouchAndGoEnabled:    false, // Disabled by default
-		TouchAndGoLookback:   4,     // Look back 4 candles for tap
-		TouchAndGoMinWickPct: 0.3,   // Minimum 30% wick for valid tap
+		TouchAndGoEnabled:         false, // Disabled by default
+		TouchAndGoLookback:        4,     // Look back 4 candles for tap
+		TouchAndGoMinWickPct:      0.3,   // Minimum 30% wick for valid tap
+		TouchAndGoRespectLookback: 10,    // 10 candles before tap must respect zone
 
 		LiquidityInvalidation: DefaultLiquidityInvalidationConfig(),
 		DebugLog:              nil,
@@ -744,17 +746,18 @@ func DetectTouchAndGoPattern(
 	}
 
 	debug(cfg, "Touch and Go pattern detection started", map[string]any{
-		"direction":   string(direction),
-		"zone_low":    poiLow,
-		"zone_high":   poiHigh,
-		"lookback":    cfg.TouchAndGoLookback,
-		"min_wick":    cfg.TouchAndGoMinWickPct,
+		"direction":        string(direction),
+		"zone_low":         poiLow,
+		"zone_high":        poiHigh,
+		"lookback":         cfg.TouchAndGoLookback,
+		"min_wick":         cfg.TouchAndGoMinWickPct,
+		"respect_lookback": cfg.TouchAndGoRespectLookback,
 	})
 
-	if len(candles) < cfg.TouchAndGoLookback+2 { // Need extra candle for confirmation
+	if len(candles) < cfg.TouchAndGoLookback+cfg.TouchAndGoRespectLookback+2 {
 		debug(cfg, "Touch and Go rejected: insufficient candles", map[string]any{
 			"available": len(candles),
-			"required":  cfg.TouchAndGoLookback + 2,
+			"required":  cfg.TouchAndGoLookback + cfg.TouchAndGoRespectLookback + 2,
 		})
 		return nil
 	}
@@ -763,7 +766,50 @@ func DetectTouchAndGoPattern(
 	for i := len(candles) - cfg.TouchAndGoLookback - 1; i < len(candles)-1; i++ {
 		tapCandle := &candles[i]
 		confirmCandle := &candles[i+1]
-		
+
+		// First validate that N candles before tap respected the zone
+		respectStartIdx := i - cfg.TouchAndGoRespectLookback
+		if respectStartIdx < 0 {
+			continue // Not enough candles for respect validation
+		}
+
+		zoneRespected := true
+		switch direction {
+		case DirectionLong:
+			// For bullish: N candles before tap must have lows above liquidation zone
+			for j := respectStartIdx; j < i; j++ {
+				if candles[j].Low <= poiHigh {
+					zoneRespected = false
+					debug(cfg, "Zone respect validation failed (bullish)", map[string]any{
+						"tap_candle_idx":   i,
+						"violating_candle": j,
+						"candle_low":       candles[j].Low,
+						"zone_high":        poiHigh,
+						"respect_lookback": cfg.TouchAndGoRespectLookback,
+					})
+					break
+				}
+			}
+		case DirectionShort:
+			// For bearish: N candles before tap must have highs below liquidation zone
+			for j := respectStartIdx; j < i; j++ {
+				if candles[j].High >= poiLow {
+					zoneRespected = false
+					debug(cfg, "Zone respect validation failed (bearish)", map[string]any{
+						"tap_candle_idx":   i,
+						"violating_candle": j,
+						"candle_high":      candles[j].High,
+						"zone_low":         poiLow,
+						"respect_lookback": cfg.TouchAndGoRespectLookback,
+					})
+					break
+				}
+			}
+		}
+
+		if !zoneRespected {
+			continue // Skip this tap candle, zone wasn't respected
+		}
 		// Calculate wick percentages for tap candle
 		totalRange := tapCandle.High - tapCandle.Low
 		if totalRange == 0 {
@@ -776,7 +822,7 @@ func DetectTouchAndGoPattern(
 			upperWickPct = (tapCandle.High - tapCandle.Close) / totalRange
 			lowerWickPct = (tapCandle.Open - tapCandle.Low) / totalRange
 		} else {
-			// Bearish candle  
+			// Bearish candle
 			upperWickPct = (tapCandle.High - tapCandle.Open) / totalRange
 			lowerWickPct = (tapCandle.Close - tapCandle.Low) / totalRange
 		}
@@ -793,11 +839,11 @@ func DetectTouchAndGoPattern(
 				tapCandle.Low <= poiHigh && tapCandle.Low >= poiLow && // Wick touches zone
 				tapCandle.Close > poiHigh && // Close above zone (rejection)
 				confirmCandle.Low > poiHigh { // Confirmation: next candle respects zone
-				
+
 				validPattern = true
 				entryPrice = (confirmCandle.Open + confirmCandle.Close) / 2 // Middle of confirmation candle
-				
-				debug(cfg, "Valid bullish Touch and Go with confirmation", map[string]any{
+
+				debug(cfg, "Valid bullish Touch and Go with zone respect", map[string]any{
 					"tap_candle_idx":     i,
 					"tap_candle_low":     tapCandle.Low,
 					"tap_candle_close":   tapCandle.Close,
@@ -806,6 +852,8 @@ func DetectTouchAndGoPattern(
 					"zone_high":          poiHigh,
 					"lower_wick_pct":     lowerWickPct * 100,
 					"entry_price":        entryPrice,
+					"respect_validated":  true,
+					"respect_lookback":   cfg.TouchAndGoRespectLookback,
 				})
 			}
 
@@ -817,19 +865,21 @@ func DetectTouchAndGoPattern(
 				tapCandle.High >= poiLow && tapCandle.High <= poiHigh && // Wick touches zone
 				tapCandle.Close < poiLow && // Close below zone (rejection)
 				confirmCandle.High < poiLow { // Confirmation: next candle respects zone
-				
+
 				validPattern = true
 				entryPrice = (confirmCandle.Open + confirmCandle.Close) / 2 // Middle of confirmation candle
-				
-				debug(cfg, "Valid bearish Touch and Go with confirmation", map[string]any{
-					"tap_candle_idx":     i,
-					"tap_candle_high":    tapCandle.High, 
-					"tap_candle_close":   tapCandle.Close,
-					"confirm_candle_idx": i + 1,
+
+				debug(cfg, "Valid bearish Touch and Go with zone respect", map[string]any{
+					"tap_candle_idx":      i,
+					"tap_candle_high":     tapCandle.High,
+					"tap_candle_close":    tapCandle.Close,
+					"confirm_candle_idx":  i + 1,
 					"confirm_candle_high": confirmCandle.High,
-					"zone_low":           poiLow,
-					"upper_wick_pct":     upperWickPct * 100,
-					"entry_price":        entryPrice,
+					"zone_low":            poiLow,
+					"upper_wick_pct":      upperWickPct * 100,
+					"entry_price":         entryPrice,
+					"respect_validated":   true,
+					"respect_lookback":    cfg.TouchAndGoRespectLookback,
 				})
 			}
 		}
@@ -857,7 +907,8 @@ func DetectTouchAndGoPattern(
 	}
 
 	debug(cfg, "No Touch and Go pattern found", map[string]any{
-		"scanned_candles": cfg.TouchAndGoLookback,
+		"scanned_candles":  cfg.TouchAndGoLookback,
+		"respect_lookback": cfg.TouchAndGoRespectLookback,
 	})
 	return nil
 }
@@ -1112,7 +1163,7 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 			}
 
 			// Find consolidation zone near swing low
-			ob := findBullishOrderBlockNearSwing(candles, swingLow, atr, cfg)
+			ob := findBullishOrderBlockNearSwing(candles, swingLow, atr)
 			if ob != nil {
 				ob.Age = age
 				orderBlocks = append(orderBlocks, *ob)
@@ -1128,7 +1179,7 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 			}
 
 			// Find consolidation zone near swing high
-			ob := findBearishOrderBlockNearSwing(candles, swingHigh, atr, cfg)
+			ob := findBearishOrderBlockNearSwing(candles, swingHigh, atr)
 			if ob != nil {
 				ob.Age = age
 				orderBlocks = append(orderBlocks, *ob)
@@ -1224,7 +1275,7 @@ func calculateATR(candles CandleSlice, period int) float64 {
 	return sum / float64(period)
 }
 
-func findBullishOrderBlockNearSwing(candles CandleSlice, swingLow SwingPoint, atr float64, cfg PatternConfig) *OrderBlock {
+func findBullishOrderBlockNearSwing(candles CandleSlice, swingLow SwingPoint, atr float64) *OrderBlock {
 	swingIdx := swingLow.Index
 
 	// Look for consolidation 1-3 candles around the swing low
@@ -1249,7 +1300,7 @@ func findBullishOrderBlockNearSwing(candles CandleSlice, swingLow SwingPoint, at
 	return nil
 }
 
-func findBearishOrderBlockNearSwing(candles CandleSlice, swingHigh SwingPoint, atr float64, cfg PatternConfig) *OrderBlock {
+func findBearishOrderBlockNearSwing(candles CandleSlice, swingHigh SwingPoint, atr float64) *OrderBlock {
 	swingIdx := swingHigh.Index
 
 	// Look for consolidation 1-3 candles around the swing high

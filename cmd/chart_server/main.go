@@ -131,10 +131,10 @@ func (cs *ChartServer) getCandlesHandler(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	// Get timeframe from query param, default to "4h"
+	// Get timeframe from query param, default to "1h"
 	timeframe := r.URL.Query().Get("timeframe")
 	if timeframe == "" {
-		timeframe = "4h"
+		timeframe = "1h"
 	}
 
 	cs.logger.Info().
@@ -387,7 +387,7 @@ func (cs *ChartServer) updateLiquidationZones(w http.ResponseWriter, r *http.Req
 		serviceBData["direction"] = "bearish" // Default
 	}
 	if _, exists := serviceBData["timeframe"]; !exists {
-		serviceBData["timeframe"] = "4h"
+		serviceBData["timeframe"] = "1h"
 	}
 
 	// Save updated Service B data (ONLY source of truth)
@@ -794,7 +794,7 @@ func main() {
 
 	port := os.Getenv("CHART_SERVER_PORT")
 	if port == "" {
-		port = "8081" // Default port
+		port = "4000" // Default port
 	}
 	port = ":" + port
 

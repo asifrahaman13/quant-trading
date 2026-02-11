@@ -50,6 +50,8 @@ type RedisConfig struct {
 	LiquidityMode               string                `yaml:"liquidity_mode"`
 	RangedMaxResistanceZones    int                   `yaml:"ranged_max_resistance_zones"`
 	RangedMaxSupportZones       int                   `yaml:"ranged_max_support_zones"`
+	BullishMaxSupportZones      int                   `yaml:"bullish_max_support_zones"`
+	BearishMaxResistanceZones   int                   `yaml:"bearish_max_resistance_zones"`
 }
 
 // StructureChangeConfig holds structure change detection settings
@@ -201,11 +203,11 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHAnalysisCandles                    int     `yaml:"choch_analysis_candles"`
 	CHOCHSwingLookback                      int     `yaml:"choch_swing_lookback"`
 	CHOCHRequireLiquidationZoneTouch        bool    `yaml:"choch_require_liquidation_zone_touch"`
-	
+
 	// **CHOCH Validation - Respect of Extremes**
-	CHOCHRespectValidationEnabled           bool    `yaml:"choch_respect_validation_enabled"`
-	CHOCHRespectLookbackCandles            int     `yaml:"choch_respect_lookback_candles"`
-	CHOCHAsDirectEntry                      bool    `yaml:"choch_as_direct_entry"`
+	CHOCHRespectValidationEnabled bool `yaml:"choch_respect_validation_enabled"`
+	CHOCHRespectLookbackCandles   int  `yaml:"choch_respect_lookback_candles"`
+	CHOCHAsDirectEntry            bool `yaml:"choch_as_direct_entry"`
 
 	// SMC Order Block Entry Configuration
 	OrderBlockEnabled            bool    `yaml:"order_block_enabled"`
@@ -218,9 +220,10 @@ type SmartMoneyExecutionConfig struct {
 	// SMC Fair Value Gap Entry Configuration
 	FVGEnabled bool `yaml:"fvg_enabled"`
 
-	TouchAndGoEnabled    bool    `yaml:"touch_and_go_enabled"`
-	TouchAndGoLookback   int     `yaml:"touch_and_go_lookback"`
-	TouchAndGoMinWickPct float64 `yaml:"touch_and_go_min_wick_pct"`
+	TouchAndGoEnabled         bool    `yaml:"touch_and_go_enabled"`
+	TouchAndGoLookback        int     `yaml:"touch_and_go_lookback"`
+	TouchAndGoMinWickPct      float64 `yaml:"touch_and_go_min_wick_pct"`
+	TouchAndGoRespectLookback int     `yaml:"touch_and_go_respect_lookback"`
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidationEnabled     bool    `yaml:"liquidity_invalidation_enabled"`
@@ -399,7 +402,7 @@ func (c *Config) setDefaults() {
 		c.Redis.AnalysisIntervalSeconds = 600
 	}
 	if c.Redis.AnalysisTimeframe == "" {
-		c.Redis.AnalysisTimeframe = "4h"
+		c.Redis.AnalysisTimeframe = "1h"
 	}
 	if len(c.Redis.DirectionDetectionCascade) == 0 {
 		c.Redis.DirectionDetectionCascade = [][]int{{120, 5}, {70, 3}, {30, 3}}
@@ -421,6 +424,12 @@ func (c *Config) setDefaults() {
 	}
 	if c.Redis.MaxWorkers == 0 {
 		c.Redis.MaxWorkers = 300
+	}
+	if c.Redis.BullishMaxSupportZones == 0 {
+		c.Redis.BullishMaxSupportZones = 1 // Keep only 1 support zone for bullish markets
+	}
+	if c.Redis.BearishMaxResistanceZones == 0 {
+		c.Redis.BearishMaxResistanceZones = 1 // Keep only 1 resistance zone for bearish markets
 	}
 
 	// Structure change detection defaults
@@ -505,7 +514,7 @@ func (c *Config) setDefaults() {
 		c.Strategy.SmartMoneyExecution.CHOCHSwingLookback = 2
 	}
 	// CHOCHRequireLiquidationZoneTouch defaults to true (recommended for better signals)
-	
+
 	// CHOCH Respect Validation - Use value from YAML config (defaults handled in pattern_detection.go)
 	fmt.Printf("DEBUG: CHOCHRespectValidationEnabled loaded from config: %v\n", c.Strategy.SmartMoneyExecution.CHOCHRespectValidationEnabled)
 	// CHOCH Respect Lookback Candles - Use value from YAML or set reasonable default if zero

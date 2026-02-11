@@ -24,6 +24,7 @@ func main() {
 	var symbols multiFlag
 	candles4h := flag.Int("candles4h", 120, "Number of 4h candles for direction/zones")
 	timeframeExec := flag.String("exec-tf", "15m", "Execution timeframe candles for pattern detection")
+	timeframeAnalysis := flag.String("analysis-tf", "4h", "Analysis timeframe for direction/zones (default: 4h)")
 	configPath := flag.String("config", "", "Path to service config YAML (merged with configs/shared.yaml if present)")
 	envPath := flag.String("env", "", "Path to .env file")
 	flag.Var(&symbols, "symbols", "Symbols to test (repeatable)")
@@ -51,8 +52,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	// This tool is intended to run Service A/B analysis on 4h.
-	cfg.Redis.AnalysisTimeframe = "4h"
+	// Use analysis timeframe from flag instead of hardcoding
+	cfg.Redis.AnalysisTimeframe = *timeframeAnalysis
 	if *candles4h > 0 {
 		// Make sure Service B uses the same max candles (it derives from cascade[0][0]).
 		if len(cfg.Redis.DirectionDetectionCascade) > 0 && len(cfg.Redis.DirectionDetectionCascade[0]) > 0 {

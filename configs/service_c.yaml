@@ -19,7 +19,7 @@ strategy:
     # **Market direction filters**
     trade_bullish_markets: true
     trade_bearish_markets: true
-    trade_ranged_markets: false
+    trade_ranged_markets: false 
 
     # **Data requirements**
     candles_required: 100
@@ -35,12 +35,13 @@ strategy:
     touch_and_go_enabled: true
     touch_and_go_lookback: 4         # Number of candles to look back for tap pattern
     touch_and_go_min_wick_pct: 0.3  # Minimum wick percentage for valid tap (30%)
+    touch_and_go_respect_lookback: 10  # N candles before tap must respect zone
 
     # ============================================
     # CHOCH (Change of Character) Configuration
     # ============================================
     choch_enabled: true
-    choch_as_direct_entry: true  # If true, use CHOCH break candle as entry (pure structure trading)
+    choch_as_direct_entry: false  # If true, use CHOCH break candle as entry (pure structure trading)
                                   # If false, use CHOCH as confirmation + Order Block/FVG for entry
     choch_timeframe: "5m"  # 5m for precision within 4H zones
     choch_candles: 100
@@ -70,7 +71,7 @@ strategy:
     # SMC Execution Settings
     # ============================================
     execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
-    order_type: "limit"  # Always limit orders for SMC precision
+    order_type: "market"  # Always limit orders for SMC precision
     
     # Stop Loss beyond liquidity zone (SMC principle)
     sl_type: "liquidity_zone"

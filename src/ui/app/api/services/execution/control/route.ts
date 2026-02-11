@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const CHART_SERVER_URL = process.env.NEXT_PUBLIC_CHART_SERVER_URL || 'http://localhost:8081';
+const CHART_SERVER_URL = process.env.NEXT_PUBLIC_CHART_SERVER_URL || 'http://localhost:4000';
 
 export async function GET(_request: NextRequest) {
   try {

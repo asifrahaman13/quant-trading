@@ -293,7 +293,7 @@ go build -o bin/chart_server ./cmd/chart_server
 ./bin/chart_server
 ```
 
-The chart server runs on port `:8081` and provides:
+The chart server runs on port `:4000` and provides:
 - `GET /api/candles/{symbol}?limit=70&timeframe=4h` - Fetch candle data with optional liquidation zones
 - `PUT /api/zones/{symbol}` - Save/update liquidation zones for interactive chart editing
 - Supports timeframes: `1h`, `4h`, `1d`
@@ -302,6 +302,71 @@ The chart server runs on port `:8081` and provides:
 - Redis integration for zone persistence (24-hour TTL)
 
 **Note:** The chart server is required for the frontend chart functionality in both the directions and liquidation pages.
+
+### Frontend (Next.js UI)
+
+The project includes a Next.js web frontend located in `src/ui/` that provides:
+- Market direction visualization (`/directions`)
+- Liquidation zones analysis (`/liquidation`) 
+- Trading analytics dashboard (`/analytics`)
+- Trade history and management (`/trades`)
+
+#### Quick Start
+
+```bash
+# Create environment file with default settings
+make ui-env
+
+# Install dependencies and start development server
+make ui-install
+make ui
+
+# Alternative using bun
+make ui-bun-install
+make ui-bun
+
+# Production build
+make ui-build
+make ui-start
+```
+
+#### Full-Stack Development
+
+```bash
+# Start complete development environment (backend + frontend)
+make dev-full
+
+# Start only backend services
+make dev-backend
+
+# Initial setup for new development environment
+make dev-setup
+```
+
+#### Frontend Configuration
+
+The UI requires a `.env.local` file in `src/ui/`:
+
+```bash
+# Automatically create with defaults
+make ui-env
+
+# Or manually create src/ui/.env.local with:
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_DB=0
+REDIS_KEY_PREFIX=smc_go
+MONGODB_URI=mongodb://localhost:27017
+MONGODB_DB=smart_money_trading
+```
+
+#### Available URLs
+
+- Frontend: http://localhost:3000
+- Chart Server API: http://localhost:4000  
+- Service Control API: http://localhost:8080
+
+**Prerequisites:** Ensure Redis and MongoDB are running, and that backend services (Service A, Service B) are generating data.
 
 ## Logs
 

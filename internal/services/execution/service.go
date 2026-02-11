@@ -147,7 +147,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 
 	// Parse pattern config - Pure SMC only
 	patternCfg := core.DefaultPatternConfig()
-	
+
 	// Debug log function for pattern detection
 	debugLogFunc := func(msg string, fields map[string]any) {
 		ev := log.Debug().Str("component", "pattern")
@@ -156,7 +156,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		}
 		ev.Msg(msg)
 	}
-	
+
 	// Override with config values where available
 	patternCfg.CHOCHEnabled = smc.CHOCHEnabled
 	patternCfg.CHOCHTimeframe = smc.CHOCHTimeframe
@@ -165,11 +165,11 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
 	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
-	
+
 	// CHOCH Respect Validation configuration
 	patternCfg.CHOCHRespectValidationEnabled = smc.CHOCHRespectValidationEnabled
 	patternCfg.CHOCHRespectLookbackCandles = smc.CHOCHRespectLookbackCandles
-	
+
 	// Debug log the CHOCH respect validation settings
 	log.Info().
 		Bool("choch_respect_enabled", patternCfg.CHOCHRespectValidationEnabled).
@@ -191,13 +191,14 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled
 	patternCfg.TouchAndGoLookback = smc.TouchAndGoLookback
 	patternCfg.TouchAndGoMinWickPct = smc.TouchAndGoMinWickPct
+	patternCfg.TouchAndGoRespectLookback = smc.TouchAndGoRespectLookback
 
 	// Liquidity zone invalidation
 	patternCfg.LiquidityInvalidation = core.LiquidityInvalidationConfig{
-		Enabled:                      smc.LiquidityInvalidationEnabled,
-		CloseBeyondEnabled:          smc.LiquidityCloseBeyondEnabled,
-		SwingRetracementEnabled:     smc.LiquiditySwingRetracementEnabled,
-		SwingRetracementPct:         smc.LiquiditySwingRetracementPct,
+		Enabled:                 smc.LiquidityInvalidationEnabled,
+		CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
+		SwingRetracementEnabled: smc.LiquiditySwingRetracementEnabled,
+		SwingRetracementPct:     smc.LiquiditySwingRetracementPct,
 	}
 
 	patternCfg.DebugLog = debugLogFunc
@@ -294,7 +295,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	if patternCfg.OrderBlockEnabled {
 		orderBlockStatus = "enabled"
 	}
-	
+
 	fvgStatus := "disabled"
 	if patternCfg.FVGEnabled {
 		fvgStatus = "enabled"
@@ -478,7 +479,7 @@ func (s *Service) calculateSLTP(
 		} else {
 			slPrice = zoneHigh * (1 + buffer)
 		}
-		slDistance = math.Abs(entryPrice - slPrice)  // Fix: use actual distance from entry to SL
+		slDistance = math.Abs(entryPrice - slPrice) // Fix: use actual distance from entry to SL
 	}
 
 	// Apply SL cap
@@ -547,7 +548,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 	if pattern.EntryPrice > 0 {
 		return pattern.EntryPrice, true
 	}
-	
+
 	// Fallback for legacy patterns (should not be used in pure SMC)
 	switch pattern.PatternType {
 	case core.PatternCHOCH:
@@ -555,14 +556,14 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 		if pattern.PatternCandle == nil {
 			return 0, false
 		}
-		
+
 		// Get protected swing from pattern (should be available from CHOCH result)
 		protectedSwing := pattern.PatternSLPrice // This contains the protected swing
 		breakClose := pattern.PatternCandle.Close
-		
+
 		// Entry at midpoint between structure level and break
 		entryPrice := (protectedSwing + breakClose) / 2
-		
+
 		return entryPrice, true
 	case core.PatternOrderBlock:
 		// Legacy fallback: Entry at configured mitigation level (should not reach here)
@@ -865,7 +866,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		}
 
 		// Pure SMC Pattern Detection: Only CHOCH (mandatory) and Order Block (entry tool)
-		
+
 		// CHOCH (Change of Character) - CONFIRMATION CHECK ONLY
 		var chochConfirmed bool
 		var chochPattern *core.PatternResult
@@ -883,7 +884,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Str("pattern", string(chochPattern.PatternType)).
 					Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
 					Msg("🚀 CHOCH CONFIRMATION detected")
-				
+
 				// If CHOCH as direct entry is enabled, use it as the pattern
 				if pcfg.CHOCHAsDirectEntry {
 					pattern = chochPattern
@@ -1303,15 +1304,15 @@ func (s *Service) executeTrade(
 
 	// Create signal record regardless of order success/failure
 	signal := repository.Signal{
-		Symbol:          symbol,
-		Direction:       direction,
-		Pattern:         string(pattern.PatternType),
-		EntryPrice:      entryPrice,
-		StopLoss:        slPrice,
-		TakeProfit:      tpPrice,
-		ZoneType:        zone.Type,
-		ZoneLow:         zone.Low,
-		ZoneHigh:        zone.High,
+		Symbol:     symbol,
+		Direction:  direction,
+		Pattern:    string(pattern.PatternType),
+		EntryPrice: entryPrice,
+		StopLoss:   slPrice,
+		TakeProfit: tpPrice,
+		ZoneType:   zone.Type,
+		ZoneLow:    zone.Low,
+		ZoneHigh:   zone.High,
 		// SMC Structure Details (Order Block/FVG range used for entry)
 		StructureHigh:   pattern.StructureHigh,
 		StructureLow:    pattern.StructureLow,

@@ -29,6 +29,8 @@ type LiquidationConfig struct {
 	FVGATRPeriod              int
 	RangedMaxResistanceZones  int
 	RangedMaxSupportZones     int
+	BullishMaxSupportZones    int
+	BearishMaxResistanceZones int
 	ZoneTolerance             float64
 	FibRetracementLow         float64
 	FibRetracementHigh        float64
@@ -146,6 +148,8 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		FVGATRPeriod:              cfg.Strategy.SmartMoneyExecution.FVGATRPeriod,
 		RangedMaxResistanceZones:  cfg.Redis.RangedMaxResistanceZones,
 		RangedMaxSupportZones:     cfg.Redis.RangedMaxSupportZones,
+		BullishMaxSupportZones:    cfg.Redis.BullishMaxSupportZones,
+		BearishMaxResistanceZones: cfg.Redis.BearishMaxResistanceZones,
 		ZoneTolerance:             cfg.Strategy.SmartMoneyLiquidation.ZoneTolerance,
 		FibRetracementLow:         cfg.Strategy.SmartMoneyLiquidation.FibRetracementLow,
 		FibRetracementHigh:        cfg.Strategy.SmartMoneyLiquidation.FibRetracementHigh,
@@ -289,6 +293,8 @@ func buildFibonacciRetracementPOIZones(
 	direction string,
 	fibLow float64,
 	fibHigh float64,
+	maxSupportZones int,
+	maxResistanceZones int,
 ) []rawPOIZone {
 	if direction != "bullish" && direction != "bearish" {
 		return nil
@@ -339,6 +345,12 @@ func buildFibonacciRetracementPOIZones(
 				poiCandle: poi,
 			})
 		}
+
+		// Limit to most recent support zones (keep only the last N zones)
+		if maxSupportZones > 0 && len(zones) > maxSupportZones {
+			zones = zones[len(zones)-maxSupportZones:]
+		}
+
 		return zones
 	}
 
@@ -375,6 +387,11 @@ func buildFibonacciRetracementPOIZones(
 			zoneType:  "resistance",
 			poiCandle: poi,
 		})
+	}
+
+	// Limit to most recent resistance zones (keep only the last N zones)
+	if maxResistanceZones > 0 && len(zones) > maxResistanceZones {
+		zones = zones[len(zones)-maxResistanceZones:]
 	}
 
 	return zones
@@ -453,17 +470,17 @@ func (s *Service) publishLiquidationData(
 	isLocked := false
 	var existingZones []LiquidationZone
 	var existingManualOverride bool
-	
+
 	if err == nil && existingData != nil {
 		isLocked = existingData.Locked
 		existingManualOverride = existingData.ManualOverride
-		
+
 		// If locked, preserve existing zone data but update price/distance info
 		if isLocked {
 			s.logger.WithSymbol(symbol).Info().
 				Bool("locked", true).
 				Msg("🔒 Data is locked: preserving zones, updating price/distance only")
-			
+
 			// Convert existing zones back to our format for distance calculation
 			for _, zone := range existingData.LiquidationZones {
 				existingZones = append(existingZones, LiquidationZone{
@@ -552,7 +569,7 @@ func (s *Service) publishLiquidationData(
 		s.logger.WithSymbol(symbol).Info().
 			Float64("current_price", currentPrice).
 			Msg("📍 Current price recorded")
-		
+
 		if nearestSupport != nil {
 			s.logger.WithSymbol(symbol).Info().
 				Float64("support_distance", nearestSupport.Distance).
@@ -561,7 +578,7 @@ func (s *Service) publishLiquidationData(
 				Float64("support_zone_high", nearestSupport.ZoneHigh).
 				Msg("🟢 Nearest support zone identified")
 		}
-		
+
 		if nearestResistance != nil {
 			s.logger.WithSymbol(symbol).Info().
 				Float64("resistance_distance", nearestResistance.Distance).
@@ -577,8 +594,8 @@ func (s *Service) publishLiquidationData(
 	manualOverride := existingManualOverride
 
 	liquidationData := &repository.LiquidationData{
-		Symbol:            symbol,
-		Direction:         directionDataMap,
+		Symbol:    symbol,
+		Direction: directionDataMap,
 		// Match Python's datetime.now().isoformat() (no timezone, microsecond-ish)
 		Timestamp:         time.Now().Format("2006-01-02T15:04:05.999999"),
 		Timeframe:         s.config.Timeframe,
@@ -602,7 +619,13 @@ func (s *Service) publishLiquidationData(
 		Msg("📤 Published liquidation zones")
 	s.logger.WithSymbol(symbol).Info().Msgf("📤 [%s] %s zones: %d (direction=%s, TTL: %ds, price: %.8f, locked: %v)",
 		symbol,
-		func() string { if locked { return "Updated locked" } else { return "Published" } }(),
+		func() string {
+			if locked {
+				return "Updated locked"
+			} else {
+				return "Published"
+			}
+		}(),
 		len(zones),
 		strings.ToUpper(directionData.Direction),
 		s.config.LiquidationTTL,
@@ -939,6 +962,8 @@ func (s *Service) createFibRetracementZones(candles core.CandleSlice, swingHighs
 		direction,
 		s.config.FibRetracementLow,
 		s.config.FibRetracementHigh,
+		s.config.BullishMaxSupportZones,
+		s.config.BearishMaxResistanceZones,
 	)
 
 	// Convert raw zones to LiquidationZone format
@@ -1022,11 +1047,16 @@ func (s *Service) generateZonesFromExistingLogic(candles core.CandleSlice, direc
 			direction,
 			s.config.FibRetracementLow,
 			s.config.FibRetracementHigh,
+			s.config.BullishMaxSupportZones,
+			s.config.BearishMaxResistanceZones,
 		)...)
 
 		// Add Order Block / Breaker Block liquidity zones
 		orderBlockZones := s.buildOrderBlockLiquidityZones(candles, validSwingHighs, validSwingLows, direction)
 		rawZones = append(rawZones, orderBlockZones...)
+
+		// Apply final zone limits after combining all sources (Fibonacci + Order Block)
+		rawZones = s.applyZoneLimits(rawZones, direction)
 	}
 
 	// Convert raw zones to LiquidationZone format
@@ -1053,6 +1083,100 @@ func (s *Service) generateZonesFromExistingLogic(candles core.CandleSlice, direc
 	}
 
 	return zones
+}
+
+// applyZoneLimits applies final zone limits to ensure only the most recent zones are kept
+func (s *Service) applyZoneLimits(rawZones []rawPOIZone, direction string) []rawPOIZone {
+	if len(rawZones) == 0 {
+		return rawZones
+	}
+
+	s.logger.Debug().
+		Str("direction", direction).
+		Int("input_zones", len(rawZones)).
+		Msg("🔢 Applying zone limits")
+
+	// Separate zones by type
+	var supportZones []rawPOIZone
+	var resistanceZones []rawPOIZone
+
+	for _, zone := range rawZones {
+		if zone.zoneType == "support" {
+			supportZones = append(supportZones, zone)
+		} else if zone.zoneType == "resistance" {
+			resistanceZones = append(resistanceZones, zone)
+		}
+	}
+
+	s.logger.Debug().
+		Int("support_zones", len(supportZones)).
+		Int("resistance_zones", len(resistanceZones)).
+		Msg("🔢 Zone separation")
+
+	// Sort zones by POI candle index to keep the most recent ones
+	// (zones with higher indices are more recent)
+	sortZonesByRecency := func(zones []rawPOIZone) {
+		sort.Slice(zones, func(i, j int) bool {
+			// Handle nil poiCandle cases
+			if zones[i].poiCandle == nil && zones[j].poiCandle == nil {
+				return false
+			}
+			if zones[i].poiCandle == nil {
+				return false // nil comes first (older)
+			}
+			if zones[j].poiCandle == nil {
+				return true // non-nil comes later (newer)
+			}
+			// Sort by timestamp - newer timestamps come later
+			return zones[i].poiCandle.Timestamp.Before(zones[j].poiCandle.Timestamp)
+		})
+	}
+
+	sortZonesByRecency(supportZones)
+	sortZonesByRecency(resistanceZones)
+
+	// Apply limits based on market direction
+	var limitedZones []rawPOIZone
+
+	switch direction {
+	case "bullish":
+		// Keep only the most recent support zones
+		originalSupportCount := len(supportZones)
+		if s.config.BullishMaxSupportZones > 0 && len(supportZones) > s.config.BullishMaxSupportZones {
+			supportZones = supportZones[len(supportZones)-s.config.BullishMaxSupportZones:]
+		}
+		limitedZones = append(limitedZones, supportZones...)
+		// In bullish markets, we typically don't need resistance zones, but keep them if present
+		limitedZones = append(limitedZones, resistanceZones...)
+
+		s.logger.Debug().
+			Int("original_support_zones", originalSupportCount).
+			Int("limited_support_zones", len(supportZones)).
+			Int("max_support_limit", s.config.BullishMaxSupportZones).
+			Int("final_zones", len(limitedZones)).
+			Msg("🔢 Applied bullish zone limits")
+	case "bearish":
+		// Keep only the most recent resistance zones
+		originalResistanceCount := len(resistanceZones)
+		if s.config.BearishMaxResistanceZones > 0 && len(resistanceZones) > s.config.BearishMaxResistanceZones {
+			resistanceZones = resistanceZones[len(resistanceZones)-s.config.BearishMaxResistanceZones:]
+		}
+		limitedZones = append(limitedZones, resistanceZones...)
+		// In bearish markets, we typically don't need support zones, but keep them if present
+		limitedZones = append(limitedZones, supportZones...)
+
+		s.logger.Debug().
+			Int("original_resistance_zones", originalResistanceCount).
+			Int("limited_resistance_zones", len(resistanceZones)).
+			Int("max_resistance_limit", s.config.BearishMaxResistanceZones).
+			Int("final_zones", len(limitedZones)).
+			Msg("🔢 Applied bearish zone limits")
+	default:
+		// For other directions (shouldn't happen here), keep all
+		limitedZones = rawZones
+	}
+
+	return limitedZones
 }
 
 // generateNormalLiquidationZonesFromDirectionData uses existing logic with direction data
@@ -1116,7 +1240,11 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles core.C
 		rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
 			candles, swingHighs, swingLows, direction,
 			s.config.FibRetracementLow, s.config.FibRetracementHigh,
+			s.config.BullishMaxSupportZones, s.config.BearishMaxResistanceZones,
 		)...)
+
+		// Apply final zone limits after combining all sources
+		rawZones = s.applyZoneLimits(rawZones, direction)
 	}
 
 	if len(rawZones) == 0 {

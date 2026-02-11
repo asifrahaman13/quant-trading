@@ -44,7 +44,7 @@ interface ChartModalLiquidationProps {
   onZonesUpdate?: (zones: ZoneData[]) => void;
 }
 
-const CHART_SERVER_URL = process.env.NEXT_PUBLIC_CHART_SERVER_URL || 'http://localhost:8081';
+const CHART_SERVER_URL = process.env.NEXT_PUBLIC_CHART_SERVER_URL || 'http://localhost:4000';
 
 const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   symbol,

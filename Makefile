@@ -31,6 +31,86 @@ service-d: ## 🎲 Run Service D (Experimental)
 	go run ./cmd/service_d --config ./configs/service_d.yaml
 
 # ============================================================================
+# 🖥️ FRONTEND SERVICES
+# ============================================================================
+
+ui: ## 🎨 Start Next.js UI development server
+	@echo "🎨 Starting Next.js UI (development mode)..."
+	@cd src/ui && npm run dev
+
+ui-build: ## 🏗️ Build Next.js UI for production
+	@echo "🏗️ Building Next.js UI for production..."
+	@cd src/ui && npm run build
+
+ui-start: ## 🚀 Start Next.js UI production server
+	@echo "🚀 Starting Next.js UI (production mode)..."
+	@cd src/ui && npm start
+
+ui-install: ## 📦 Install UI dependencies
+	@echo "📦 Installing UI dependencies..."
+	@cd src/ui && npm install
+
+ui-lint: ## 🔍 Lint UI code
+	@echo "🔍 Linting UI code..."
+	@cd src/ui && npm run lint
+
+ui-clean: ## 🧹 Clean UI build artifacts
+	@echo "🧹 Cleaning UI build artifacts..."
+	@cd src/ui && rm -rf .next node_modules package-lock.json
+
+# Alternative commands using bun (if preferred)
+ui-bun: ## 🎨 Start UI with Bun (alternative to ui)
+	@echo "🎨 Starting UI with Bun..."
+	@cd src/ui && bun run dev
+
+ui-bun-install: ## 📦 Install UI dependencies with Bun
+	@echo "📦 Installing UI dependencies with Bun..."
+	@cd src/ui && bun install
+
+# ============================================================================
+# 🚀 FULL-STACK DEVELOPMENT
+# ============================================================================
+
+dev-full: ## 🚀 Start full development stack (backend + frontend)
+	@echo "🚀 Starting full development stack..."
+	@echo "This will start Service A, Service B, Chart Server, Control Server, and UI"
+	@echo "Make sure Redis and MongoDB are running first!"
+	@$(MAKE) -j5 service-a service-b chart-server control-server ui
+
+dev-backend: ## 🔧 Start all backend services
+	@echo "🔧 Starting all backend services..."
+	@$(MAKE) -j4 service-a service-b chart-server control-server
+
+dev-setup: ## ⚙️ Initial setup for development (install all deps)
+	@echo "⚙️ Setting up development environment..."
+	@echo "Installing Go dependencies..."
+	@$(MAKE) deps
+	@echo "Installing UI dependencies..."
+	@$(MAKE) ui-install
+	@echo "✅ Development environment ready!"
+
+dev-clean: ## 🧹 Clean all development artifacts
+	@echo "🧹 Cleaning all development artifacts..."
+	@$(MAKE) clean
+	@$(MAKE) ui-clean
+	@echo "✅ All artifacts cleaned!"
+
+ui-env: ## ⚙️ Create .env.local for UI (with default values)
+	@echo "⚙️ Creating .env.local for UI..."
+	@mkdir -p src/ui
+	@echo "# Redis Configuration (must match configs/shared.yaml)" > src/ui/.env.local
+	@echo "REDIS_HOST=localhost" >> src/ui/.env.local
+	@echo "REDIS_PORT=6379" >> src/ui/.env.local
+	@echo "REDIS_DB=0" >> src/ui/.env.local
+	@echo "REDIS_KEY_PREFIX=smc_go" >> src/ui/.env.local
+	@echo "" >> src/ui/.env.local
+	@echo "# MongoDB Configuration" >> src/ui/.env.local
+	@echo "MONGODB_URI=mongodb://localhost:27017" >> src/ui/.env.local
+	@echo "MONGODB_DB=smart_money_trading" >> src/ui/.env.local
+	@echo "✅ Created src/ui/.env.local with default configuration"
+	@echo "📝 Edit the file if you need different settings"
+
+# ============================================================================
 # 🛠️ DEVELOPMENT TOOLS
 # ============================================================================
 
@@ -131,13 +211,29 @@ insert-signals: ## 📝 Insert sample trading signals
 # 🚦 PROCESS MANAGEMENT
 # ============================================================================
 
-stop: ## 🛑 Stop all running Go processes (gentle)
-	@echo "🛑 Stopping all Go services..."
+stop: ## 🛑 Stop all running processes (gentle)
+	@echo "🛑 Stopping all services..."
+	@pkill -f "go run.*service_" || echo "No Go services running"
+	@pkill -f "npm run dev" || echo "No npm dev server running"
+	@pkill -f "bun run dev" || echo "No bun dev server running"
+	@pkill -f "next-server" || echo "No Next.js server running"
+
+kill: ## ⚡ Force kill all processes
+	@echo "⚡ Force killing all services..."
+	@pkill -9 -f "go run.*service_" || echo "No Go services running"
+	@pkill -9 -f "npm run dev" || echo "No npm dev server running"
+	@pkill -9 -f "bun run dev" || echo "No bun dev server running"
+	@pkill -9 -f "next-server" || echo "No Next.js server running"
+
+stop-backend: ## 🛑 Stop only backend services
+	@echo "🛑 Stopping backend services..."
 	@pkill -f "go run.*service_" || echo "No Go services running"
 
-kill: ## ⚡ Force kill all Go processes
-	@echo "⚡ Force killing all Go services..."
-	@pkill -9 -f "go run.*service_" || echo "No Go services running"
+stop-frontend: ## 🛑 Stop only frontend services
+	@echo "🛑 Stopping frontend services..."
+	@pkill -f "npm run dev" || echo "No npm dev server running"
+	@pkill -f "bun run dev" || echo "No bun dev server running"
+	@pkill -f "next-server" || echo "No Next.js server running"
 
 logs: ## 📋 Show recent logs from terminal files
 	@echo "📋 Recent service logs:"
@@ -162,6 +258,8 @@ c: service-c ## 🔥 Quick shortcut for Service C (SMC Trading)
 a: service-a ## 🔥 Quick shortcut for Service A
 b: service-b ## 🔥 Quick shortcut for Service B  
 d: service-d ## 🔥 Quick shortcut for Service D
+web: ui ## 🔥 Quick shortcut for UI (web frontend)
+frontend: ui ## 🔥 Another shortcut for UI
 
 # ============================================================================
 # 📖 DOCUMENTATION
@@ -198,7 +296,11 @@ vet: ## 🔬 Run go vet
 status: ## 📊 Show running services status
 	@echo "📊 Go Scalping Services Status:"
 	@echo ""
-	@ps aux | grep "go run.*service_" | grep -v grep || echo "No services currently running"
+	@echo "🔧 Backend Services:"
+	@ps aux | grep "go run.*service_" | grep -v grep || echo "No backend services running"
 	@echo ""
-	@echo "Recent terminal outputs:"
+	@echo "🎨 Frontend Services:"
+	@ps aux | grep -E "(npm run dev|bun run dev|next-server)" | grep -v grep || echo "No frontend services running"
+	@echo ""
+	@echo "📋 Recent terminal outputs:"
 	@find ~/.cursor/projects -name "*.txt" -path "*/terminals/*" -newer ~/.cursor/projects -exec basename {} \; 2>/dev/null | head -3 || echo "No recent terminal outputs"

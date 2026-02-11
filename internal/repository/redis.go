@@ -210,18 +210,18 @@ func (r *RedisRepository) GetAllDirections(ctx context.Context) ([]DirectionData
 
 // LiquidationData represents liquidation zone data stored in Redis.
 type LiquidationData struct {
-	Symbol            string         `json:"symbol"`
-	Direction         interface{}    `json:"direction"` // Full direction data object or string
-	Timestamp         string         `json:"timestamp"`
-	Timeframe         string         `json:"timeframe"`
-	POIZones          interface{}    `json:"liquidation_zones"` // Match Python field name
-	ServiceVersion    string         `json:"service_version,omitempty"`
-	FVGZones          interface{}    `json:"fvg_zones,omitempty"`
-	CurrentPrice      float64        `json:"current_price,omitempty"`
-	NearestSupport    *ZoneDistance  `json:"nearest_support,omitempty"`
-	NearestResistance *ZoneDistance  `json:"nearest_resistance,omitempty"`
-	Locked            bool           `json:"locked,omitempty"`
-	ManualOverride    bool           `json:"manual_override,omitempty"`
+	Symbol            string        `json:"symbol"`
+	Direction         interface{}   `json:"direction"` // Full direction data object or string
+	Timestamp         string        `json:"timestamp"`
+	Timeframe         string        `json:"timeframe"`
+	POIZones          interface{}   `json:"liquidation_zones"` // Match Python field name
+	ServiceVersion    string        `json:"service_version,omitempty"`
+	FVGZones          interface{}   `json:"fvg_zones,omitempty"`
+	CurrentPrice      float64       `json:"current_price,omitempty"`
+	NearestSupport    *ZoneDistance `json:"nearest_support,omitempty"`
+	NearestResistance *ZoneDistance `json:"nearest_resistance,omitempty"`
+	Locked            bool          `json:"locked,omitempty"`
+	ManualOverride    bool          `json:"manual_override,omitempty"`
 }
 
 // GetLiquidation retrieves liquidation data for a symbol.
@@ -341,26 +341,26 @@ type LiquidationZoneData struct {
 
 // ZoneDistance represents distance calculation from current price to a zone
 type ZoneDistance struct {
-	Type            string  `json:"type"`           // support | resistance
-	Distance        float64 `json:"distance"`       // absolute price distance
-	DistancePercent float64 `json:"distance_pct"`   // percentage distance
+	Type            string  `json:"type"`         // support | resistance
+	Distance        float64 `json:"distance"`     // absolute price distance
+	DistancePercent float64 `json:"distance_pct"` // percentage distance
 	ZoneLow         float64 `json:"zone_low"`
 	ZoneHigh        float64 `json:"zone_high"`
 }
 
 // LiquidationDataFull represents full liquidation data with zones parsed.
 type LiquidationDataFull struct {
-	Symbol              string                `json:"symbol"`
-	Direction           interface{}           `json:"direction"` // Can be string or map
-	LiquidationZones    []LiquidationZoneData `json:"liquidation_zones"`
-	Timestamp           string                `json:"timestamp"`
-	Timeframe           string                `json:"timeframe"`
-	ServiceVersion      string                `json:"service_version,omitempty"`
-	Locked              bool                  `json:"locked,omitempty"`
-	ManualOverride      bool                  `json:"manual_override,omitempty"`
-	CurrentPrice        float64               `json:"current_price,omitempty"`
-	NearestSupport      *ZoneDistance         `json:"nearest_support,omitempty"`
-	NearestResistance   *ZoneDistance         `json:"nearest_resistance,omitempty"`
+	Symbol            string                `json:"symbol"`
+	Direction         interface{}           `json:"direction"` // Can be string or map
+	LiquidationZones  []LiquidationZoneData `json:"liquidation_zones"`
+	Timestamp         string                `json:"timestamp"`
+	Timeframe         string                `json:"timeframe"`
+	ServiceVersion    string                `json:"service_version,omitempty"`
+	Locked            bool                  `json:"locked,omitempty"`
+	ManualOverride    bool                  `json:"manual_override,omitempty"`
+	CurrentPrice      float64               `json:"current_price,omitempty"`
+	NearestSupport    *ZoneDistance         `json:"nearest_support,omitempty"`
+	NearestResistance *ZoneDistance         `json:"nearest_resistance,omitempty"`
 }
 
 // GetDirection returns the direction as a string.

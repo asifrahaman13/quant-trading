@@ -91,7 +91,7 @@ swing_detection:
   lookback_period: 50        # Candles for swing analysis
   min_swing_distance: 2      # Minimum distance between swings
 analysis:
-  timeframe: "4h"           # Higher timeframe context
+  timeframe: "1h"           # Higher timeframe context
   symbols: ["BTCUSDT", ...] # Monitored cryptocurrency pairs
 ```
 

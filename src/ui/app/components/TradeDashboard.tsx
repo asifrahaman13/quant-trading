@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 
 interface TradeRecord {
   _id: string;
@@ -55,7 +55,8 @@ interface ApiResponse {
 }
 
 export default function TradeDashboard() {
-  const [trades, setTrades] = useState<TradeRecord[]>([]);
+  const [allTrades, setAllTrades] = useState<TradeRecord[]>([]); // All trades for client-side filtering
+  const [trades, setTrades] = useState<TradeRecord[]>([]); // Currently displayed trades
   const [pagination, setPagination] = useState<PaginationInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -92,27 +93,19 @@ export default function TradeDashboard() {
     setTimeout(() => setToast({ show: false, message: '', type: 'success' }), 3000);
   };
 
-  const fetchTrades = async (page: number = 1) => {
+  // Fetch all trades for client-side filtering
+  const fetchAllTrades = async () => {
     setLoading(true);
     setError(null);
 
     try {
-      const params = new URLSearchParams({
-        page: page.toString(),
-        limit: limit.toString(),
-        ...Object.fromEntries(
-          Object.entries(filters).filter(([_, value]) => value !== '')
-        ),
-      });
-
-      const response = await fetch(`/api/trades?${params}`);
+      const response = await fetch('/api/trades?limit=1000'); // Get more trades for filtering
       if (!response.ok) {
         throw new Error('Failed to fetch trades');
       }
 
       const data: ApiResponse = await response.json();
-      setTrades(data.trades);
-      setPagination(data.pagination);
+      setAllTrades(data.trades);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
@@ -120,13 +113,97 @@ export default function TradeDashboard() {
     }
   };
 
+  // Client-side filtering of all trades
+  const filteredTrades = useMemo(() => {
+    let filtered = allTrades;
+
+    // Apply all filters
+    if (filters.symbol) {
+      filtered = filtered.filter(trade => 
+        trade.symbol.toUpperCase().includes(filters.symbol.toUpperCase())
+      );
+    }
+    
+    if (filters.direction) {
+      filtered = filtered.filter(trade => 
+        trade.direction.toLowerCase() === filters.direction.toLowerCase()
+      );
+    }
+    
+    if (filters.status) {
+      filtered = filtered.filter(trade => 
+        trade.status.toLowerCase() === filters.status.toLowerCase()
+      );
+    }
+    
+    if (filters.orderId) {
+      filtered = filtered.filter(trade => 
+        trade.order_id?.toLowerCase().includes(filters.orderId.toLowerCase())
+      );
+    }
+    
+    if (filters.marketStructure) {
+      filtered = filtered.filter(trade => {
+        const marketStructure = trade.market_structure || trade.trend_direction || '';
+        return marketStructure.toLowerCase() === filters.marketStructure.toLowerCase();
+      });
+    }
+    
+    if (filters.positionStatus) {
+      filtered = filtered.filter(trade => 
+        (trade.position_status || 'open').toLowerCase() === filters.positionStatus.toLowerCase()
+      );
+    }
+    
+    if (filters.patternType) {
+      filtered = filtered.filter(trade => 
+        trade.pattern_type?.toLowerCase() === filters.patternType.toLowerCase()
+      );
+    }
+    
+    if (filters.comment) {
+      filtered = filtered.filter(trade => 
+        (trade.comment || '').toLowerCase().includes(filters.comment.toLowerCase())
+      );
+    }
+
+    return filtered;
+  }, [allTrades, filters]);
+
+  // Paginated results from filtered trades
+  const paginatedTrades = useMemo(() => {
+    const startIndex = (currentPage - 1) * limit;
+    const endIndex = startIndex + limit;
+    return filteredTrades.slice(startIndex, endIndex);
+  }, [filteredTrades, currentPage, limit]);
+
+  // Update pagination info based on filtered results
+  const clientPagination = useMemo((): PaginationInfo => {
+    const totalCount = filteredTrades.length;
+    const totalPages = Math.ceil(totalCount / limit);
+    return {
+      currentPage,
+      totalPages,
+      totalCount,
+      limit,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
+      nextPage: currentPage < totalPages ? currentPage + 1 : null,
+      prevPage: currentPage > 1 ? currentPage - 1 : null,
+    };
+  }, [filteredTrades.length, currentPage, limit]);
+
   useEffect(() => {
-    fetchTrades(currentPage);
-  }, [currentPage, filters]);
+    fetchAllTrades(); // Load all trades once on mount
+  }, []);
+
+  useEffect(() => {
+    // Reset to page 1 when filters change
+    setCurrentPage(1);
+  }, [filters]);
 
   const handleFilterChange = (key: string, value: string) => {
     setFilters(prev => ({ ...prev, [key]: value }));
-    setCurrentPage(1);
   };
 
   const updateTradeStatus = async (tradeId: string, status: string) => {
@@ -141,7 +218,8 @@ export default function TradeDashboard() {
         throw new Error('Failed to update trade status');
       }
 
-      setTrades(prevTrades =>
+      // Update both allTrades (for filtering) and any existing trades array
+      setAllTrades(prevTrades =>
         prevTrades.map(trade =>
           trade._id === tradeId ? { ...trade, position_status: status } : trade
         )
@@ -163,7 +241,8 @@ export default function TradeDashboard() {
         throw new Error('Failed to update trade comment');
       }
 
-      setTrades(prevTrades =>
+      // Update allTrades array
+      setAllTrades(prevTrades =>
         prevTrades.map(trade =>
           trade._id === tradeId ? { ...trade, comment: comment } : trade
         )
@@ -175,7 +254,8 @@ export default function TradeDashboard() {
 
   const updateIdealRR = async (tradeId: string, idealRR: number | undefined) => {
     try {
-      setTrades(prevTrades =>
+      // Update allTrades array immediately for responsive UI
+      setAllTrades(prevTrades =>
         prevTrades.map(trade =>
           trade._id === tradeId ? { ...trade, ideal_risk_reward_ratio: idealRR } : trade
         )
@@ -216,15 +296,7 @@ export default function TradeDashboard() {
         throw new Error('Failed to delete trade');
       }
 
-      setTrades(prevTrades => prevTrades.filter(trade => trade._id !== deleteModal.tradeId));
-      
-      if (pagination) {
-        setPagination(prev => prev ? {
-          ...prev,
-          totalCount: prev.totalCount - 1,
-          totalPages: Math.ceil((prev.totalCount - 1) / prev.limit),
-        } : null);
-      }
+      setAllTrades(prevTrades => prevTrades.filter(trade => trade._id !== deleteModal.tradeId));
 
       showToast(`Trade ${deleteModal.symbol} deleted successfully`, 'success');
       closeDeleteModal();
@@ -362,7 +434,7 @@ export default function TradeDashboard() {
               <div className="flex items-center justify-center py-12">
                 <div className="w-8 h-8 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin"></div>
               </div>
-            ) : trades.length === 0 ? (
+            ) : paginatedTrades.length === 0 ? (
               <div className="text-center py-12">
                 <div className="text-slate-400 text-lg">No trades found</div>
                 <div className="text-slate-500 text-sm mt-2">Try adjusting your filters</div>
@@ -387,7 +459,7 @@ export default function TradeDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/30">
-                    {trades.map((trade) => (
+                    {paginatedTrades.map((trade) => (
                       <tr key={trade._id} className="hover:bg-slate-800/30 transition-colors duration-150">
                         <td className="px-4 py-4">
                           <div className="flex items-center space-x-2">
@@ -598,32 +670,32 @@ export default function TradeDashboard() {
             )}
 
             {/* Pagination */}
-            {pagination && pagination.totalPages > 1 && (
+            {clientPagination && clientPagination.totalPages > 1 && (
               <div className="px-6 py-4 border-t border-slate-800/50 flex-shrink-0">
                 <div className="flex items-center justify-between">
                   <div className="text-sm text-slate-400">
-                    Showing {((pagination.currentPage - 1) * pagination.limit) + 1} to{' '}
-                    {Math.min(pagination.currentPage * pagination.limit, pagination.totalCount)} of{' '}
-                    {pagination.totalCount} results
+                    Showing {((clientPagination.currentPage - 1) * clientPagination.limit) + 1} to{' '}
+                    {Math.min(clientPagination.currentPage * clientPagination.limit, clientPagination.totalCount)} of{' '}
+                    {clientPagination.totalCount} results
                   </div>
                   <div className="flex items-center space-x-2">
                     <button
-                      onClick={() => handlePageChange(pagination.currentPage - 1)}
-                      disabled={!pagination.hasPrevPage}
+                      onClick={() => handlePageChange(clientPagination.currentPage - 1)}
+                      disabled={!clientPagination.hasPrevPage}
                       className="px-3 py-2 text-sm font-medium text-slate-400 bg-slate-800/50 border border-slate-700/50 rounded-lg hover:bg-slate-700/50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
                     >
                       Previous
                     </button>
                     <div className="flex space-x-1">
-                      {Array.from({ length: Math.min(5, pagination.totalPages) }, (_, i) => {
-                        const pageNum = Math.max(1, Math.min(pagination.totalPages - 4, pagination.currentPage - 2)) + i;
-                        if (pageNum > pagination.totalPages) return null;
+                      {Array.from({ length: Math.min(5, clientPagination.totalPages) }, (_, i) => {
+                        const pageNum = Math.max(1, Math.min(clientPagination.totalPages - 4, clientPagination.currentPage - 2)) + i;
+                        if (pageNum > clientPagination.totalPages) return null;
                         return (
                           <button
                             key={pageNum}
                             onClick={() => handlePageChange(pageNum)}
                             className={`px-3 py-2 text-sm font-medium rounded-lg cursor-pointer transition-colors ${
-                              pageNum === pagination.currentPage
+                              pageNum === clientPagination.currentPage
                                 ? 'text-blue-400 bg-blue-500/20 border border-blue-500/30'
                                 : 'text-slate-400 bg-slate-800/50 border border-slate-700/50 hover:bg-slate-700/50'
                             }`}
@@ -634,8 +706,8 @@ export default function TradeDashboard() {
                       })}
                     </div>
                     <button
-                      onClick={() => handlePageChange(pagination.currentPage + 1)}
-                      disabled={!pagination.hasNextPage}
+                      onClick={() => handlePageChange(clientPagination.currentPage + 1)}
+                      disabled={!clientPagination.hasNextPage}
                       className="px-3 py-2 text-sm font-medium text-slate-400 bg-slate-800/50 border border-slate-700/50 rounded-lg hover:bg-slate-700/50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
                     >
                       Next
