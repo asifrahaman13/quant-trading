@@ -588,3 +588,29 @@ func (api *CoinDCXAPI) GetOpenPositions(ctx context.Context) ([]map[string]inter
 	}
 	return out, nil
 }
+
+// GetFuturesWallets retrieves futures wallet balances
+func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
+	body := map[string]interface{}{
+		"timestamp": time.Now().UnixMilli(),
+		"stage":     "all",
+		"page":      "1",
+		"size":      "10",
+	}
+
+	resp, _, err := api.doAuthedJSON(ctx, "GET", "/exchange/v1/derivatives/futures/wallets", body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("wallets status %d", resp.StatusCode)
+	}
+
+	var out []map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, fmt.Errorf("parse wallets response: %w", err)
+	}
+	return out, nil
+}

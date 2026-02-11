@@ -7,6 +7,13 @@ import WinLossStreakChart from '../components/WinLossStreakChart';
 import TradeSequenceChart from '../components/TradeSequenceChart';
 import SessionWinRateChart from '../components/SessionWinRateChart';
 import EntryTypeWinRateChart from '../components/EntryTypeWinRateChart';
+import {
+  getSummaryData,
+  getEntryTypeStats,
+  getTradeSequenceData,
+  getStreakData,
+  getSessionData
+} from '../lib/api';
 
 // Cache for API responses to improve performance
 const CACHE_DURATION = 2 * 60 * 1000; // 2 minutes
@@ -52,7 +59,13 @@ interface SyncResult {
 }
 
 export default function AnalyticsPage() {
-  const [trades, setTrades] = useState<TradeRecord[]>([]);
+  // ⚡ OPTIMIZED: Each chart gets its own pre-aggregated data from backend
+  const [summaryData, setSummaryData] = useState<any>(null);
+  const [entryTypeData, setEntryTypeData] = useState<any[]>([]);
+  const [sequenceData, setSequenceData] = useState<any>(null);
+  const [streakData, setStreakData] = useState<any[]>([]);
+  const [sessionData, setSessionData] = useState<any[]>([]);
+  
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
@@ -65,7 +78,7 @@ export default function AnalyticsPage() {
   });
 
   useEffect(() => {
-    syncAndFetchTrades();
+    fetchAnalyticsData();
   }, []);
 
   const syncTrades = async (): Promise<SyncResult | null> => {
@@ -100,13 +113,24 @@ export default function AnalyticsPage() {
     }
   };
 
-  const fetchTrades = async () => {
+  const fetchAnalyticsData = async () => {
     try {
+      setLoading(true);
+      
       // Check cache first
-      const cached = getCachedData('trades');
-      if (cached) {
-        setTrades(cached);
-        // Mark all components as ready when data is cached
+      const cachedSummary = getCachedData('summary');
+      const cachedEntries = getCachedData('entries');
+      const cachedSequence = getCachedData('sequence');
+      const cachedStreaks = getCachedData('streaks');
+      const cachedSessions = getCachedData('sessions');
+
+      if (cachedSummary && cachedEntries && cachedSequence && cachedStreaks && cachedSessions) {
+        setSummaryData(cachedSummary);
+        setEntryTypeData(cachedEntries);
+        setSequenceData(cachedSequence);
+        setStreakData(cachedStreaks);
+        setSessionData(cachedSessions);
+        
         setComponentsReady({
           summary: true,
           sequence: true,
@@ -114,49 +138,78 @@ export default function AnalyticsPage() {
           streaks: true,
           sessions: true
         });
+        setLoading(false);
         return;
       }
 
-      // Reduce from 1000 to 200 for better performance
-      // Most analytics work well with recent trade sample
-      const response = await fetch('/api/trades?limit=200&sortBy=timestamp&sortOrder=desc');
-      if (response.ok) {
-        const data = await response.json();
-        const trades = data.trades || [];
-        setTrades(trades);
-        setCachedData('trades', trades);
-        
-        // Gradually mark components as ready with small delays for smooth loading
-        setTimeout(() => setComponentsReady(prev => ({...prev, summary: true})), 50);
-        setTimeout(() => setComponentsReady(prev => ({...prev, sequence: true})), 100);
-        setTimeout(() => setComponentsReady(prev => ({...prev, entries: true})), 150);
-        setTimeout(() => setComponentsReady(prev => ({...prev, streaks: true})), 200);
-        setTimeout(() => setComponentsReady(prev => ({...prev, sessions: true})), 250);
-      }
+      // Fetch optimized data from backend using MongoDB aggregation
+      console.log('🚀 Fetching optimized chart data from backend...');
+      console.log('Backend API URL:', process.env.NEXT_PUBLIC_BACKEND_API_URL);
+      
+      // Parallel requests for all chart data
+      const [summary, entryTypes, sequence, streaks, sessions] = await Promise.all([
+        getSummaryData(),
+        getEntryTypeStats(),
+        getTradeSequenceData(),
+        getStreakData(),
+        getSessionData()
+      ]);
+
+      console.log('✅ Fetched data:', { 
+        summaryCount: summary?.total_trades, 
+        entryTypesCount: entryTypes?.length, 
+        sequenceDataExists: !!sequence,
+        streakDataCount: streaks?.length,
+        sessionDataCount: sessions?.length 
+      });
+
+      // Update state with backend aggregated data
+      setSummaryData(summary);
+      setEntryTypeData(entryTypes);
+      setSequenceData(sequence);
+      setStreakData(streaks);        // Backend aggregated daily data
+      setSessionData(sessions);      // Backend aggregated hourly data
+
+      // Cache the results
+      setCachedData('summary', summary);
+      setCachedData('entries', entryTypes);
+      setCachedData('sequence', sequence);
+      setCachedData('streaks', streaks);
+      setCachedData('sessions', sessions);
+      
+      // Mark components as ready gradually
+      setTimeout(() => setComponentsReady(prev => ({...prev, summary: true})), 50);
+      setTimeout(() => setComponentsReady(prev => ({...prev, sequence: true})), 100);
+      setTimeout(() => setComponentsReady(prev => ({...prev, entries: true})), 150);
+      setTimeout(() => setComponentsReady(prev => ({...prev, streaks: true})), 200);
+      setTimeout(() => setComponentsReady(prev => ({...prev, sessions: true})), 250);
+      
     } catch (error) {
-      console.error('Error fetching trades:', error);
+      console.error('Error fetching analytics data:', error);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const syncAndFetchTrades = async () => {
+  const syncAndFetchData = async () => {
     try {
       setLoading(true);
       // Clear cache when syncing new data
       cache.clear();
       // First sync trades from CoinDCX
       await syncTrades();
-      // Then fetch updated trades
-      await fetchTrades();
+      // Then fetch updated analytics data
+      await fetchAnalyticsData();
     } finally {
       setLoading(false);
     }
   };
 
   const analytics = {
-    totalTrades: trades.length,
-    wins: trades.filter(t => t.position_status === 'win').length,
-    losses: trades.filter(t => t.position_status === 'loss').length,
-    openPositions: trades.filter(t => t.position_status === 'open' || !t.position_status).length
+    totalTrades: summaryData?.total_trades || 0,
+    wins: summaryData?.wins || 0,
+    losses: summaryData?.losses || 0,
+    openPositions: summaryData?.open_trades || 0
   };
 
   if (loading) {
@@ -183,7 +236,7 @@ export default function AnalyticsPage() {
       streaks: false,
       sessions: false
     });
-    await syncAndFetchTrades();
+    await syncAndFetchData();
   };
 
   // Component loading skeleton
@@ -269,7 +322,7 @@ export default function AnalyticsPage() {
         {/* Trade Sequence Chart - Individual trades as bars (TOP) */}
         <div className="mb-6">
           {componentsReady.sequence ? (
-            <TradeSequenceChart trades={trades} />
+            <TradeSequenceChart trades={sequenceData?.trades || []} />
           ) : (
             <ChartSkeleton height="h-80" />
           )}
@@ -278,7 +331,7 @@ export default function AnalyticsPage() {
         {/* Entry Type Win Rates - Full Width */}
         <div className="mb-6">
           {componentsReady.entries ? (
-            <EntryTypeWinRateChart trades={trades} />
+            <EntryTypeWinRateChart trades={entryTypeData || []} />
           ) : (
             <ChartSkeleton height="h-96" />
           )}
@@ -302,7 +355,7 @@ export default function AnalyticsPage() {
         {/* Win/Loss by Day Chart - Full Width */}
         <div className="mt-6">
           {componentsReady.streaks ? (
-            <WinLossStreakChart trades={trades} />
+            <WinLossStreakChart trades={streakData || []} />
           ) : (
             <ChartSkeleton height="h-80" />
           )}
@@ -311,7 +364,7 @@ export default function AnalyticsPage() {
         {/* Win Rate by Trading Session (Asia / London / NY UTC) - Full Width */}
         <div className="mt-6">
           {componentsReady.sessions ? (
-            <SessionWinRateChart trades={trades} />
+            <SessionWinRateChart trades={sessionData || []} />
           ) : (
             <ChartSkeleton height="h-80" />
           )}

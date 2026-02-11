@@ -1,13 +1,15 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { getBalance, BalanceData as APIBalanceData } from '../lib/api';
 
 interface BalanceData {
   id: string;
+  symbol: string;
   currency: string;
   balance: number;
-  locked_balance: number;
   available_balance: number;
+  locked_balance: number;
   cross_order_margin: number;
   cross_user_margin: number;
 }
@@ -29,14 +31,25 @@ export default function BalanceDisplay() {
       setLoading(true);
       setError(null);
 
-      const response = await fetch('/api/balance');
-      if (!response.ok) {
-        throw new Error(`Failed to fetch balance: ${response.status}`);
+      const balanceData = await getBalance();
+      
+      // Find USDT balance from the array
+      const usdtBalance = balanceData.find(b => b.symbol === 'USDT');
+      
+      if (usdtBalance) {
+        setBalance({
+          id: usdtBalance.symbol, // Use symbol as id since we don't have id in API
+          symbol: usdtBalance.symbol,
+          currency: usdtBalance.symbol,
+          balance: usdtBalance.balance,
+          available_balance: usdtBalance.available_balance,
+          locked_balance: usdtBalance.locked_balance,
+          cross_order_margin: usdtBalance.cross_order_margin || 0,
+          cross_user_margin: usdtBalance.cross_user_margin || 0
+        });
       }
-
-      const data: BalanceResponse = await response.json();
-      setBalance(data.balance);
-      setLastUpdated(new Date(data.timestamp));
+      
+      setLastUpdated(new Date());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch balance');
       console.error('Balance fetch error:', err);

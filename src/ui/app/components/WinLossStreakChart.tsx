@@ -12,14 +12,17 @@ import {
   ReferenceLine,
 } from 'recharts';
 
-interface Trade {
-  _id: string;
-  timestamp: string;
-  position_status?: string;
+interface DayData {
+  _id: { day: number; month: number; year: number };
+  wins: number;
+  losses: number;
+  total: number;
+  win_rate: number;
+  net_result: number;
 }
 
 interface WinLossStreakChartProps {
-  trades: Trade[];
+  trades: DayData[];
 }
 
 const IST = 'Asia/Kolkata';
@@ -36,7 +39,7 @@ function getISTDisplayDate(timestamp: string): string {
   });
 }
 
-interface DayData {
+interface ChartDayData {
   date: string;
   displayDate: string;
   wins: number;
@@ -46,73 +49,43 @@ interface DayData {
 }
 
 function WinLossStreakChart({ trades }: WinLossStreakChartProps) {
-  const closedTrades = trades.filter(
-    (t) => t.position_status === 'win' || t.position_status === 'loss'
-  );
-
-  const groupedByDay = closedTrades.reduce((acc: Record<string, DayData>, trade) => {
-    const dateKey = getISTDateKey(trade.timestamp);
-    const displayDate = getISTDisplayDate(trade.timestamp);
-
-    if (!acc[dateKey]) {
-      acc[dateKey] = {
-        date: dateKey,
-        displayDate,
-        wins: 0,
-        losses: 0,
-        net: 0,
-        total: 0,
-      };
-    }
-
-    if (trade.position_status === 'win') {
-      acc[dateKey].wins += 1;
-      acc[dateKey].net += 1;
-    } else if (trade.position_status === 'loss') {
-      acc[dateKey].losses += 1;
-      acc[dateKey].net -= 1;
-    }
-    acc[dateKey].total += 1;
-
-    return acc;
-  }, {});
-
-  const dailyData = Object.values(groupedByDay).sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-  );
-
-  const calculateStreaks = () => {
-    let currentStreak = 0;
-    let maxWinStreak = 0;
-    let maxLossStreak = 0;
-    let currentWinStreak = 0;
-    let currentLossStreak = 0;
-
-    const sortedTrades = [...closedTrades].sort(
-      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+  if (!trades || trades.length === 0) {
+    return (
+      <div className="bg-slate-900/50 backdrop-blur-xl rounded-2xl border border-slate-800/50 p-6">
+        <h3 className="text-lg font-semibold text-white mb-4">Win/Loss by Day</h3>
+        <div className="flex items-center justify-center h-48">
+          <div className="text-center">
+            <div className="text-slate-500 text-4xl mb-2">📊</div>
+            <div className="text-slate-400 text-sm">No trade data to display</div>
+          </div>
+        </div>
+      </div>
     );
+  }
 
-    for (const trade of sortedTrades) {
-      if (trade.position_status === 'win') {
-        currentWinStreak += 1;
-        currentLossStreak = 0;
-        maxWinStreak = Math.max(maxWinStreak, currentWinStreak);
-      } else {
-        currentLossStreak += 1;
-        currentWinStreak = 0;
-        maxLossStreak = Math.max(maxLossStreak, currentLossStreak);
-      }
-    }
+  // Backend provides aggregated data: [{_id: {day, month, year}, wins, losses, total, win_rate, net_result}]
+  const dailyData: ChartDayData[] = trades.map(dayData => {
+    const date = new Date(dayData._id.year, dayData._id.month - 1, dayData._id.day);
+    const displayDate = date.toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short'
+    });
 
-    if (sortedTrades.length > 0) {
-      const lastTrade = sortedTrades[sortedTrades.length - 1];
-      currentStreak = lastTrade.position_status === 'win' ? currentWinStreak : -currentLossStreak;
-    }
+    return {
+      date: date.toISOString().split('T')[0],
+      displayDate,
+      wins: dayData.wins,
+      losses: dayData.losses,
+      total: dayData.total,
+      net: dayData.net_result
+    };
+  }).sort((a, b) => a.date.localeCompare(b.date));
 
-    return { currentStreak, maxWinStreak, maxLossStreak };
-  };
-
-  const streaks = calculateStreaks();
+  // Calculate simple stats from aggregated data
+  const totalWins = dailyData.reduce((sum, day) => sum + day.wins, 0);
+  const totalLosses = dailyData.reduce((sum, day) => sum + day.losses, 0);
+  const totalTrades = totalWins + totalLosses;
+  const overallWinRate = totalTrades > 0 ? (totalWins / totalTrades) * 100 : 0;
 
   const CustomTooltip = ({ active, payload }: any) => {
     if (active && payload && payload.length) {
@@ -141,7 +114,7 @@ function WinLossStreakChart({ trades }: WinLossStreakChartProps) {
     return null;
   };
 
-  if (closedTrades.length === 0) {
+  if (!trades || trades.length === 0) {
     return (
       <div className="bg-slate-900/50 backdrop-blur-xl rounded-2xl border border-slate-800/50 p-6">
         <h3 className="text-lg font-semibold text-white mb-4">Win/Loss Performance</h3>
@@ -195,24 +168,21 @@ function WinLossStreakChart({ trades }: WinLossStreakChartProps) {
         </ResponsiveContainer>
       </div>
 
-      {/* Streak Stats */}
+      {/* Stats */}
       <div className="mt-6 grid grid-cols-3 gap-4">
         <div className="text-center p-4 bg-slate-800/50 rounded-xl border border-slate-700/30">
-          <div className={`text-2xl font-bold ${
-            streaks.currentStreak > 0 ? 'text-emerald-400' : 
-            streaks.currentStreak < 0 ? 'text-red-400' : 'text-slate-400'
-          }`}>
-            {streaks.currentStreak > 0 ? `+${streaks.currentStreak}` : streaks.currentStreak}
+          <div className="text-2xl font-bold text-blue-400">
+            {overallWinRate.toFixed(1)}%
           </div>
-          <div className="text-xs text-slate-500 mt-1">Current Streak</div>
+          <div className="text-xs text-slate-500 mt-1">Win Rate</div>
         </div>
         <div className="text-center p-4 bg-emerald-500/10 rounded-xl border border-emerald-500/20">
-          <div className="text-2xl font-bold text-emerald-400">{streaks.maxWinStreak}</div>
-          <div className="text-xs text-slate-500 mt-1">Best Win Streak</div>
+          <div className="text-2xl font-bold text-emerald-400">{totalWins}</div>
+          <div className="text-xs text-slate-500 mt-1">Total Wins</div>
         </div>
         <div className="text-center p-4 bg-red-500/10 rounded-xl border border-red-500/20">
-          <div className="text-2xl font-bold text-red-400">{streaks.maxLossStreak}</div>
-          <div className="text-xs text-slate-500 mt-1">Worst Loss Streak</div>
+          <div className="text-2xl font-bold text-red-400">{totalLosses}</div>
+          <div className="text-xs text-slate-500 mt-1">Total Losses</div>
         </div>
       </div>
 

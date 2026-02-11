@@ -1,22 +1,14 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import { getTrades, TradeRecord as APITradeRecord, PaginationInfo as APIPaginationInfo, TradesResponse } from '../lib/api';
 
-interface TradeRecord {
-  _id: string;
-  symbol: string;
-  direction: string;
-  order_type?: string; // "market" | "limit"
-  entry_price?: number;
-  stop_loss_price?: number;
-  take_profit_price?: number;
-  sl_price?: number;  // MongoDB field name
-  tp_price?: number;  // MongoDB field name
-  status: string;
-  timestamp: string;
-  market_structure?: string;
-  trend_direction?: string;
-  pattern_type?: string;
+interface TradeRecord extends APITradeRecord {
+  sl_price?: number;  // MongoDB field name for backward compatibility
+  tp_price?: number;  // MongoDB field name for backward compatibility
+  trend_direction?: string; // For backward compatibility
+  order_id?: string;
+  pattern_sl_price?: number;
   poi_zone?: {
     low: number;
     high: number;
@@ -24,18 +16,11 @@ interface TradeRecord {
     confidence: number;
     size_percent?: number;
   };
-  risk_reward_ratio?: number;
   tp_distance?: number;
   sl_distance?: number;
-  ideal_risk_reward_ratio?: number;
-  position_status?: string;
-  order_id?: string;
-  comment?: string;
-  pattern_sl_price?: number;
-  atr?: number;
-  sl_atr_ratio?: number;
   tp_multiplier_used?: number;
   tp_multiplier_source?: string;
+  ideal_risk_reward_ratio?: number;
 }
 
 interface PaginationInfo {
@@ -55,10 +40,12 @@ interface ApiResponse {
 }
 
 export default function TradeDashboard() {
-  const [allTrades, setAllTrades] = useState<TradeRecord[]>([]); // All trades for client-side filtering
-  const [trades, setTrades] = useState<TradeRecord[]>([]); // Currently displayed trades
+  // ⚡ PERFORMANCE OPTIMIZED: Now uses efficient backend API with server-side filtering/pagination
+  // Instead of fetching 200+ trades and processing client-side, we use MongoDB aggregation
+  const [allTrades, setAllTrades] = useState<TradeRecord[]>([]);
+  const [trades, setTrades] = useState<TradeRecord[]>([]);
   const [pagination, setPagination] = useState<PaginationInfo | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; tradeId: string | null; symbol: string }>({
@@ -93,117 +80,79 @@ export default function TradeDashboard() {
     setTimeout(() => setToast({ show: false, message: '', type: 'success' }), 3000);
   };
 
-  // Fetch all trades for client-side filtering
-  const fetchAllTrades = async () => {
+  // Fetch trades using optimized backend API
+  const fetchTrades = async (page: number = currentPage) => {
     setLoading(true);
     setError(null);
 
     try {
-      const response = await fetch('/api/trades?limit=1000'); // Get more trades for filtering
-      if (!response.ok) {
-        throw new Error('Failed to fetch trades');
-      }
+      const response: TradesResponse = await getTrades({
+        page,
+        limit,
+        symbol: filters.symbol || undefined,
+        direction: filters.direction || undefined,
+        pattern_type: filters.patternType || undefined,
+        position_status: filters.positionStatus || undefined,
+        sort_by: 'timestamp',
+        sort_order: 'desc',
+      });
 
-      const data: ApiResponse = await response.json();
-      setAllTrades(data.trades);
+      setAllTrades(response.trades);
+      setTrades(response.trades);
+      setPagination({
+        currentPage: response.pagination.current_page,
+        totalPages: response.pagination.total_pages,
+        totalCount: response.pagination.total_count,
+        limit: response.pagination.limit,
+        hasNextPage: response.pagination.has_next_page,
+        hasPrevPage: response.pagination.has_prev_page,
+        nextPage: response.pagination.has_next_page ? response.pagination.current_page + 1 : null,
+        prevPage: response.pagination.has_prev_page ? response.pagination.current_page - 1 : null,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      console.error('Failed to fetch trades:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch trades');
     } finally {
       setLoading(false);
     }
   };
 
-  // Client-side filtering of all trades
-  const filteredTrades = useMemo(() => {
-    let filtered = allTrades;
+  // Server-side filtering eliminates need for complex client-side filtering
+  const filteredTrades = useMemo(() => allTrades, [allTrades]);
 
-    // Apply all filters
-    if (filters.symbol) {
-      filtered = filtered.filter(trade => 
-        trade.symbol.toUpperCase().includes(filters.symbol.toUpperCase())
-      );
-    }
-    
-    if (filters.direction) {
-      filtered = filtered.filter(trade => 
-        trade.direction.toLowerCase() === filters.direction.toLowerCase()
-      );
-    }
-    
-    if (filters.status) {
-      filtered = filtered.filter(trade => 
-        trade.status.toLowerCase() === filters.status.toLowerCase()
-      );
-    }
-    
-    if (filters.orderId) {
-      filtered = filtered.filter(trade => 
-        trade.order_id?.toLowerCase().includes(filters.orderId.toLowerCase())
-      );
-    }
-    
-    if (filters.marketStructure) {
-      filtered = filtered.filter(trade => {
-        const marketStructure = trade.market_structure || trade.trend_direction || '';
-        return marketStructure.toLowerCase() === filters.marketStructure.toLowerCase();
-      });
-    }
-    
-    if (filters.positionStatus) {
-      filtered = filtered.filter(trade => 
-        (trade.position_status || 'open').toLowerCase() === filters.positionStatus.toLowerCase()
-      );
-    }
-    
-    if (filters.patternType) {
-      filtered = filtered.filter(trade => 
-        trade.pattern_type?.toLowerCase() === filters.patternType.toLowerCase()
-      );
-    }
-    
-    if (filters.comment) {
-      filtered = filtered.filter(trade => 
-        (trade.comment || '').toLowerCase().includes(filters.comment.toLowerCase())
-      );
-    }
+  // Use server-side pagination info
+  const paginatedTrades = useMemo(() => allTrades, [allTrades]);
 
-    return filtered;
-  }, [allTrades, filters]);
-
-  // Paginated results from filtered trades
-  const paginatedTrades = useMemo(() => {
-    const startIndex = (currentPage - 1) * limit;
-    const endIndex = startIndex + limit;
-    return filteredTrades.slice(startIndex, endIndex);
-  }, [filteredTrades, currentPage, limit]);
-
-  // Update pagination info based on filtered results
+  // Server-side pagination info from API response
   const clientPagination = useMemo((): PaginationInfo => {
-    const totalCount = filteredTrades.length;
-    const totalPages = Math.ceil(totalCount / limit);
+    if (pagination) {
+      return pagination;
+    }
     return {
-      currentPage,
-      totalPages,
-      totalCount,
-      limit,
-      hasNextPage: currentPage < totalPages,
-      hasPrevPage: currentPage > 1,
-      nextPage: currentPage < totalPages ? currentPage + 1 : null,
-      prevPage: currentPage > 1 ? currentPage - 1 : null,
+      currentPage: 1,
+      totalPages: 1,
+      totalCount: allTrades.length,
+      limit: limit,
+      hasNextPage: false,
+      hasPrevPage: false,
+      nextPage: null,
+      prevPage: null,
     };
-  }, [filteredTrades.length, currentPage, limit]);
+  }, [pagination, allTrades.length, limit]);
 
   useEffect(() => {
-    fetchAllTrades(); // Load all trades once on mount
-  }, []);
+    fetchTrades(1); // Load trades with server-side filtering
+  }, [filters]); // Refetch when filters change
 
   useEffect(() => {
-    // Reset to page 1 when filters change
-    setCurrentPage(1);
-  }, [filters]);
+    if (currentPage > 1) { // Avoid double fetch on initial load
+      fetchTrades(currentPage);
+    }
+  }, [currentPage]);
 
   const handleFilterChange = (key: string, value: string) => {
     setFilters(prev => ({ ...prev, [key]: value }));
+    setCurrentPage(1); // Reset to first page when filters change
   };
 
   const updateTradeStatus = async (tradeId: string, status: string) => {

@@ -12,14 +12,16 @@ import {
   Cell,
 } from 'recharts';
 
-interface Trade {
-  _id: string;
-  timestamp: string;
-  position_status?: string;
+interface SessionHourData {
+  _id: { hour: number };
+  wins: number;
+  losses: number;
+  trades: number;
+  win_rate: number;
 }
 
 interface SessionWinRateChartProps {
-  trades: Trade[];
+  trades: SessionHourData[];
 }
 
 const SESSIONS = [
@@ -28,11 +30,6 @@ const SESSIONS = [
   { id: 'ny', name: 'NY', label: 'NY', utcRange: '12:00–21:00 UTC', istRange: '5:30 pm – 2:30 am IST', emoji: '🇺🇸', hourStart: 12, hourEnd: 21, color: '#34d399' },
   { id: 'others', name: 'Others (remaining times)', label: 'Others', utcRange: '21:00–01:00 UTC', istRange: '2:30 am – 5:30 am IST', emoji: '🕐', hourStart: 21, hourEnd: 1, color: '#94a3b8' },
 ] as const;
-
-function getUTCHour(timestamp: string): number {
-  const date = new Date(timestamp);
-  return date.getUTCHours();
-}
 
 function inSession(hour: number, start: number, end: number): boolean {
   // Handle wrap-around sessions (like Others: 21:00-01:00)
@@ -44,23 +41,44 @@ function inSession(hour: number, start: number, end: number): boolean {
 }
 
 function SessionWinRateChart({ trades }: SessionWinRateChartProps) {
-  const closedTrades = trades.filter(
-    (t) => t.position_status === 'win' || t.position_status === 'loss'
-  );
+  if (!trades || trades.length === 0) {
+    return (
+      <div className="bg-slate-900/50 backdrop-blur-xl rounded-2xl border border-slate-800/50 p-6">
+        <h3 className="text-lg font-semibold text-white mb-4">Win Rate by Trading Session</h3>
+        <div className="flex items-center justify-center h-48">
+          <div className="text-center">
+            <div className="text-slate-500 text-4xl mb-2">🕐</div>
+            <div className="text-slate-400 text-sm">No session data to display</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
+  // Backend provides hourly data: [{_id: {hour}, wins, losses, trades, win_rate}]
+  // Map hourly data to sessions
   const sessionData = SESSIONS.map((session) => {
-    const inRange = closedTrades.filter((t) => {
-      const h = getUTCHour(t.timestamp);
-      return inSession(h, session.hourStart, session.hourEnd);
+    let totalWins = 0;
+    let totalLosses = 0;
+    let totalTrades = 0;
+
+    // Sum up the relevant hours for this session
+    trades.forEach(hourData => {
+      const hour = hourData._id.hour;
+      if (inSession(hour, session.hourStart, session.hourEnd)) {
+        totalWins += hourData.wins;
+        totalLosses += hourData.losses;
+        totalTrades += hourData.trades;
+      }
     });
-    const wins = inRange.filter((t) => t.position_status === 'win').length;
-    const total = inRange.length;
-    const winRatePct = total > 0 ? Math.round((wins / total) * 1000) / 10 : 0;
+
+    const winRatePct = totalTrades > 0 ? Math.round((totalWins / totalTrades) * 1000) / 10 : 0;
+    
     return {
       ...session,
-      wins,
-      losses: total - wins,
-      total,
+      wins: totalWins,
+      losses: totalLosses,
+      total: totalTrades,
       winRatePct,
       displayLabel: `${session.emoji} ${session.label}`,
     };
@@ -94,7 +112,7 @@ function SessionWinRateChart({ trades }: SessionWinRateChartProps) {
     );
   };
 
-  if (closedTrades.length === 0) {
+  if (!trades || trades.length === 0 || sessionData.every(s => s.total === 0)) {
     return (
       <div className="bg-slate-900/50 backdrop-blur-xl rounded-2xl border border-slate-800/50 p-6">
         <h3 className="text-lg font-semibold text-white mb-4">Win Rate by Trading Session (IST)</h3>

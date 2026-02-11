@@ -219,8 +219,8 @@ type SmartMoneyExecutionConfig struct {
 	OrderBlockEntryLevelPct               float64 `yaml:"order_block_entry_level_pct"`
 
 	// SMC Fair Value Gap Entry Configuration
-	FVGEnabled                         bool `yaml:"fvg_enabled"`
-	FVGRequireLiquidationZoneTouch     bool `yaml:"fvg_require_liquidation_zone_touch"`
+	FVGEnabled                     bool `yaml:"fvg_enabled"`
+	FVGRequireLiquidationZoneTouch bool `yaml:"fvg_require_liquidation_zone_touch"`
 
 	TouchAndGoEnabled         bool    `yaml:"touch_and_go_enabled"`
 	TouchAndGoLookback        int     `yaml:"touch_and_go_lookback"`

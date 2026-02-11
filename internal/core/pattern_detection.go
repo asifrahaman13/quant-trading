@@ -62,17 +62,17 @@ type PatternConfig struct {
 	CHOCHAsDirectEntry bool
 
 	// SMC Order Block Entry - ENABLED
-	OrderBlockEnabled                      bool
-	OrderBlockRequireLiquidationZoneTouch  bool    // Order Block MUST be within liquidation zone  
-	OrderBlockMinCandles                   int     // Minimum candles for valid order block (3+ candles)
-	OrderBlockMaxAgeCandles                int     // Maximum age of order block in candles
-	OrderBlockValidation                   bool    // Enable order block quality validation
-	OrderBlockEntryLevelPct                float64 // Entry level within order block (0.5 = 50% mitigation)
-	OrderBlockMinStrength                  float64 // Minimum strength score for valid order block
+	OrderBlockEnabled                     bool
+	OrderBlockRequireLiquidationZoneTouch bool    // Order Block MUST be within liquidation zone
+	OrderBlockMinCandles                  int     // Minimum candles for valid order block (3+ candles)
+	OrderBlockMaxAgeCandles               int     // Maximum age of order block in candles
+	OrderBlockValidation                  bool    // Enable order block quality validation
+	OrderBlockEntryLevelPct               float64 // Entry level within order block (0.5 = 50% mitigation)
+	OrderBlockMinStrength                 float64 // Minimum strength score for valid order block
 
 	// SMC Fair Value Gap Entry - ALTERNATIVE
-	FVGEnabled                         bool // Enable FVG pattern detection
-	FVGRequireLiquidationZoneTouch     bool // FVG MUST be within liquidation zone - non negotiable
+	FVGEnabled                     bool // Enable FVG pattern detection
+	FVGRequireLiquidationZoneTouch bool // FVG MUST be within liquidation zone - non negotiable
 
 	// SMC Touch and Go Entry - TAP PATTERN
 	TouchAndGoEnabled         bool    // Enable Touch and Go pattern detection
@@ -114,8 +114,8 @@ func DefaultPatternConfig() PatternConfig {
 		OrderBlockMinStrength:                 0.3,   // Minimum strength requirement
 
 		// SMC FVG defaults (Pure SMC - Alternative Entry Tool)
-		FVGEnabled:                         false, // Disabled by default (choose OB or FVG)
-		FVGRequireLiquidationZoneTouch:     false, // Will be overridden from config
+		FVGEnabled:                     false, // Disabled by default (choose OB or FVG)
+		FVGRequireLiquidationZoneTouch: false, // Will be overridden from config
 
 		// SMC Touch and Go defaults (Pure SMC - Tap Pattern)
 		TouchAndGoEnabled:         false, // Disabled by default
@@ -971,20 +971,20 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 
 		// Check if order block overlaps with liquidation zone
 		orderBlockOverlaps := isOrderBlockInZone(ob, poiLow, poiHigh)
-		
-		// NEW: Enforce liquidation zone validation if required  
+
+		// NEW: Enforce liquidation zone validation if required
 		if cfg.OrderBlockRequireLiquidationZoneTouch && !orderBlockOverlaps {
 			debug(cfg, "Order Block REJECTED: does not touch liquidation zone (non-negotiable)", map[string]any{
-				"direction":     direction,
-				"ob_high":       ob.High,
-				"ob_low":        ob.Low,
-				"poi_low":       poiLow,
-				"poi_high":      poiHigh,
-				"ob_overlaps":   orderBlockOverlaps,
+				"direction":   direction,
+				"ob_high":     ob.High,
+				"ob_low":      ob.Low,
+				"poi_low":     poiLow,
+				"poi_high":    poiHigh,
+				"ob_overlaps": orderBlockOverlaps,
 			})
 			continue
 		}
-		
+
 		if orderBlockOverlaps {
 			// Calculate entry price at 50% of order block
 			entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct

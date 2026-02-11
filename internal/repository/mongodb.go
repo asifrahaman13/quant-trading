@@ -139,6 +139,11 @@ func (m *MongoDBStorage) Close(ctx context.Context) error {
 	return m.client.Disconnect(ctx)
 }
 
+// GetDB returns the MongoDB database instance for direct access
+func (m *MongoDBStorage) GetDB() *mongo.Database {
+	return m.db
+}
+
 func (m *MongoDBStorage) SaveOrderExecution(ctx context.Context, orderData map[string]interface{}) error {
 	if !m.cfg.Enabled || m.db == nil {
 		return nil

@@ -26,6 +26,9 @@ interface Trade {
   tp_price?: number;  // MongoDB field name
   quantity?: number;
   trade_value_usdt?: number;
+  risk_reward_ratio?: number;
+  pnl?: number;       // Backend provided normalized PnL (-1/0/+1)
+  pnl_usd?: number;   // Backend provided actual dollar PnL
 }
 
 interface TradeBar {
@@ -33,6 +36,7 @@ interface TradeBar {
   value: number;
   pnl: number;
   pnlPercent: number;
+  pnl_usd: number;
   status: 'win' | 'loss';
   symbol: string;
   pattern_type?: string;
@@ -40,49 +44,7 @@ interface TradeBar {
   time: string;
 }
 
-type DisplayMode = 'usdt' | 'percent';
-
-function calculatePnL(trade: Trade): { pnl: number; pnlPercent: number } {
-  const entry = trade.entry_price || 0;
-  const tp = trade.take_profit_price || trade.tp_price || 0;
-  const sl = trade.stop_loss_price || trade.sl_price || 0;
-  const quantity = trade.quantity || 0;
-  const direction = trade.direction?.toLowerCase() || 'long';
-  const isWin = trade.position_status === 'win';
-
-  if (!entry || !quantity) {
-    const tradeValue = trade.trade_value_usdt || 50;
-    const pnl = isWin ? tradeValue * 0.01 : -tradeValue * 0.01;
-    const pnlPercent = isWin ? 1 : -1;
-    return { pnl, pnlPercent };
-  }
-
-  let pnl = 0;
-  let pnlPercent = 0;
-  
-  if (direction === 'long') {
-    if (isWin && tp) {
-      pnl = (tp - entry) * quantity;
-      pnlPercent = ((tp - entry) / entry) * 100;
-    } else if (!isWin && sl) {
-      pnl = (sl - entry) * quantity;
-      pnlPercent = ((sl - entry) / entry) * 100;
-    }
-  } else {
-    if (isWin && tp) {
-      pnl = (entry - tp) * quantity;
-      pnlPercent = ((entry - tp) / entry) * 100;
-    } else if (!isWin && sl) {
-      pnl = (entry - sl) * quantity;
-      pnlPercent = ((entry - sl) / entry) * 100;
-    }
-  }
-
-  return { pnl, pnlPercent };
-}
-
 function TradeSequenceChart({ trades }: { trades: Trade[] }) {
-  const [displayMode, setDisplayMode] = useState<DisplayMode>('usdt');
 
   const closedTrades = trades
     .filter((t) => t.position_status === 'win' || t.position_status === 'loss')
@@ -112,14 +74,17 @@ function TradeSequenceChart({ trades }: { trades: Trade[] }) {
   };
 
   const barData: TradeBar[] = closedTrades.map((trade, index) => {
-    const { pnl, pnlPercent } = calculatePnL(trade);
+    // Use backend-provided pnl (-1/0/+1) for chart bars, pnl_usd for display
+    const pnl = trade.pnl || 0; // Backend provides -1, 0, or +1 for chart
+    const pnl_usd = trade.pnl_usd || 0; // Backend provides actual dollar amounts
     const formatted = formatToIST(trade.timestamp);
     
     return {
       index: index + 1,
-      value: displayMode === 'usdt' ? pnl : pnlPercent,
+      value: pnl_usd, // Use actual dollar amounts for bar height
       pnl: pnl,
-      pnlPercent: pnlPercent,
+      pnlPercent: pnl, // Keep same for compatibility
+      pnl_usd: pnl_usd, // Add actual dollar amount
       status: trade.position_status as 'win' | 'loss',
       symbol: trade.symbol || 'Unknown',
       pattern_type: trade.pattern_type,
@@ -132,20 +97,16 @@ function TradeSequenceChart({ trades }: { trades: Trade[] }) {
 
   let cumulative = 0;
   const cumulativeData = displayData.map((bar) => {
-    cumulative += bar.pnl;
+    cumulative += bar.pnl_usd; // Use actual dollar amounts for cumulative
     return { ...bar, cumulative };
   });
 
-  const totalPnL = displayData.reduce((sum, d) => sum + d.pnl, 0);
-  const totalProfit = displayData.filter(d => d.pnl > 0).reduce((sum, d) => sum + d.pnl, 0);
-  const totalLoss = displayData.filter(d => d.pnl < 0).reduce((sum, d) => sum + Math.abs(d.pnl), 0);
-  
-  const avgWinPercent = displayData.filter(d => d.pnlPercent > 0).length > 0
-    ? displayData.filter(d => d.pnlPercent > 0).reduce((sum, d) => sum + d.pnlPercent, 0) / displayData.filter(d => d.pnlPercent > 0).length
-    : 0;
-  const avgLossPercent = displayData.filter(d => d.pnlPercent < 0).length > 0
-    ? displayData.filter(d => d.pnlPercent < 0).reduce((sum, d) => sum + Math.abs(d.pnlPercent), 0) / displayData.filter(d => d.pnlPercent < 0).length
-    : 0;
+  const totalPnL_USD = displayData.reduce((sum, d) => sum + d.pnl_usd, 0);
+  const totalWins = displayData.filter(d => d.pnl > 0).length;
+  const totalLosses = displayData.filter(d => d.pnl < 0).length;
+  const totalWinAmount = displayData.filter(d => d.pnl > 0).reduce((sum, d) => sum + d.pnl_usd, 0);
+  const totalLossAmount = Math.abs(displayData.filter(d => d.pnl < 0).reduce((sum, d) => sum + d.pnl_usd, 0));
+  const winRate = displayData.length > 0 ? (totalWins / displayData.length) * 100 : 0;
 
   let peak = 0;
   let maxDrawdown = 0;
@@ -169,8 +130,8 @@ function TradeSequenceChart({ trades }: { trades: Trade[] }) {
   }
 
   const maxAbsValue = Math.max(
-    ...displayData.map(d => Math.abs(displayMode === 'usdt' ? d.pnl : d.pnlPercent)),
-    0.01
+    ...displayData.map(d => Math.abs(d.pnl_usd)),
+    1 // Minimum value to prevent zero domain
   );
 
   const CustomTooltip = ({ active, payload }: any) => {
@@ -200,10 +161,9 @@ function TradeSequenceChart({ trades }: { trades: Trade[] }) {
             </p>
           )}
           <p className={`text-lg font-bold ${data.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-            {data.pnl >= 0 ? '+' : ''}{data.pnl.toFixed(2)} USDT
-          </p>
-          <p className={`text-sm ${data.pnlPercent >= 0 ? 'text-emerald-400/70' : 'text-red-400/70'}`}>
-            {data.pnlPercent >= 0 ? '+' : ''}{data.pnlPercent.toFixed(2)}%
+            {data.pnl > 0 ? `WIN: +$${Math.abs(data.pnl_usd).toFixed(2)}` : 
+             data.pnl < 0 ? `LOSS: -$${Math.abs(data.pnl_usd).toFixed(2)}` : 
+             'OPEN ($0.00)'}
           </p>
           <p className="text-xs text-slate-500 mt-2">{data.date} at {data.time}</p>
           <p className="text-xs text-slate-500">Trade #{data.index}</p>
@@ -236,60 +196,36 @@ function TradeSequenceChart({ trades }: { trades: Trade[] }) {
         <div>
           <h3 className="text-lg font-semibold text-white">Trade Sequence</h3>
           <p className="text-xs text-slate-500">
-            Last {displayData.length} trades • Bar height = {displayMode === 'usdt' ? 'P&L (USDT)' : 'P&L (%)'}
+            Last {displayData.length} closed trades • Win/Loss visualization
           </p>
         </div>
         
         <div className="flex items-center gap-4">
-          {/* Toggle Switch */}
-          <div className="flex items-center bg-slate-800/50 rounded-lg p-1 border border-slate-700/30">
-            <button
-              onClick={() => setDisplayMode('usdt')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
-                displayMode === 'usdt'
-                  ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              USDT
-            </button>
-            <button
-              onClick={() => setDisplayMode('percent')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
-                displayMode === 'percent'
-                  ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              %
-            </button>
-          </div>
-
           {/* Stats */}
           <div className="flex items-center gap-2">
             <div className="text-center px-3 py-1.5 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
               <span className="text-xs font-bold text-emerald-400">
-                {displayMode === 'usdt' ? `+${totalProfit.toFixed(2)}` : `+${avgWinPercent.toFixed(2)}%`}
+                +${totalWinAmount.toFixed(2)}
               </span>
-              <span className="text-xs text-slate-500 ml-1">({recentWins}W)</span>
+              <span className="text-xs text-slate-500 ml-1">({totalWins}W)</span>
             </div>
             <div className="text-center px-3 py-1.5 bg-red-500/10 rounded-lg border border-red-500/20">
               <span className="text-xs font-bold text-red-400">
-                {displayMode === 'usdt' ? `-${totalLoss.toFixed(2)}` : `-${avgLossPercent.toFixed(2)}%`}
+                -${totalLossAmount.toFixed(2)}
               </span>
-              <span className="text-xs text-slate-500 ml-1">({recentLosses}L)</span>
+              <span className="text-xs text-slate-500 ml-1">({totalLosses}L)</span>
             </div>
             <div className={`text-center px-3 py-1.5 rounded-lg border ${
-              totalPnL > 0 ? 'bg-emerald-500/10 border-emerald-500/20' 
-              : totalPnL < 0 ? 'bg-red-500/10 border-red-500/20' 
+              totalPnL_USD > 0 ? 'bg-emerald-500/10 border-emerald-500/20' 
+              : totalPnL_USD < 0 ? 'bg-red-500/10 border-red-500/20' 
               : 'bg-slate-800/50 border-slate-700/30'
             }`}>
               <span className={`text-xs font-bold ${
-                totalPnL > 0 ? 'text-emerald-400' : totalPnL < 0 ? 'text-red-400' : 'text-slate-400'
+                totalPnL_USD > 0 ? 'text-emerald-400' : totalPnL_USD < 0 ? 'text-red-400' : 'text-slate-400'
               }`}>
-                {totalPnL >= 0 ? '+' : ''}{totalPnL.toFixed(2)}
+                {totalPnL_USD >= 0 ? '+' : ''}${totalPnL_USD.toFixed(2)}
               </span>
-              <span className="text-xs text-slate-500 ml-1">Net</span>
+              <span className="text-xs text-slate-500 ml-1">Net P&L</span>
             </div>
           </div>
         </div>
@@ -303,14 +239,17 @@ function TradeSequenceChart({ trades }: { trades: Trade[] }) {
             <XAxis dataKey="index" hide={true} />
             <YAxis
               domain={[-maxAbsValue * 1.2, maxAbsValue * 1.2]}
-              tickFormatter={(value) => displayMode === 'usdt' ? `$${value.toFixed(1)}` : `${value.toFixed(1)}%`}
+              tickFormatter={(value) => {
+                if (Math.abs(value) < 0.01) return '$0';
+                return `$${value.toFixed(1)}`;
+              }}
               tick={{ fontSize: 10, fill: '#64748b' }}
               axisLine={false}
               tickLine={false}
               width={45}
             />
             <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.02)' }} />
-            <Bar dataKey={displayMode === 'usdt' ? 'pnl' : 'pnlPercent'} maxBarSize={14} radius={[3, 3, 3, 3]}>
+            <Bar dataKey="value" maxBarSize={14} radius={[3, 3, 3, 3]}>
               {cumulativeData.map((entry, index) => (
                 <Cell
                   key={`cell-${index}`}
@@ -351,7 +290,7 @@ function TradeSequenceChart({ trades }: { trades: Trade[] }) {
             className={`w-3 h-3 rounded-sm flex-shrink-0 ${
               trade.status === 'win' ? 'bg-emerald-400' : 'bg-red-400'
             }`}
-            title={`${trade.symbol} - ${trade.status} (${trade.pnl >= 0 ? '+' : ''}${trade.pnl.toFixed(2)} / ${trade.pnlPercent >= 0 ? '+' : ''}${trade.pnlPercent.toFixed(2)}%)`}
+            title={`${trade.symbol} - ${trade.status} (${trade.pnl_usd >= 0 ? '+' : ''}$${trade.pnl_usd.toFixed(2)})`}
           />
         ))}
       </div>

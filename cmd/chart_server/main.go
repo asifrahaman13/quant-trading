@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,6 +21,8 @@ import (
 	"github.com/asifr/go-scalping/pkg/logger"
 	"github.com/gorilla/mux"
 	"github.com/rs/cors"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 type ChartServer struct {
@@ -789,6 +792,21 @@ func main() {
 	api.HandleFunc("/signals", server.getSignalsHandler).Methods("GET")
 	api.HandleFunc("/signals/{id}", server.deleteSignalHandler).Methods("DELETE")
 
+	// Analytics endpoints
+	api.HandleFunc("/analytics/trades", server.getTradesHandler).Methods("GET")
+	api.HandleFunc("/analytics/stats", server.getTradeStatsHandler).Methods("GET")
+	api.HandleFunc("/analytics/entry-types", server.getEntryTypeStatsHandler).Methods("GET")
+	api.HandleFunc("/analytics/performance", server.getPerformanceHandler).Methods("GET")
+
+	// Specific chart data endpoints
+	api.HandleFunc("/analytics/trade-sequence", server.getTradeSequenceHandler).Methods("GET")
+	api.HandleFunc("/analytics/streaks", server.getStreakDataHandler).Methods("GET")
+	api.HandleFunc("/analytics/sessions", server.getSessionDataHandler).Methods("GET")
+	api.HandleFunc("/analytics/summary", server.getSummaryDataHandler).Methods("GET")
+
+	// Balance endpoint
+	api.HandleFunc("/balance", server.getBalanceHandler).Methods("GET")
+
 	// Apply CORS
 	handler := c.Handler(r)
 
@@ -800,4 +818,1200 @@ func main() {
 
 	chartLogger.Info().Str("port", port).Msg("Starting Chart Server")
 	log.Fatal(http.ListenAndServe(port, handler))
+}
+
+// Analytics handlers
+
+// TradeStats represents aggregated trade statistics
+type TradeStats struct {
+	TotalTrades   int64   `json:"total_trades"`
+	WinningTrades int64   `json:"winning_trades"`
+	LosingTrades  int64   `json:"losing_trades"`
+	WinRate       float64 `json:"win_rate"`
+	TotalPnL      float64 `json:"total_pnl"`
+	AverageWin    float64 `json:"average_win"`
+	AverageLoss   float64 `json:"average_loss"`
+	ProfitFactor  float64 `json:"profit_factor"`
+	LargestWin    float64 `json:"largest_win"`
+	LargestLoss   float64 `json:"largest_loss"`
+}
+
+// EntryTypeStats represents statistics per entry type
+type EntryTypeStats struct {
+	PatternType   string  `json:"pattern_type"`
+	TotalTrades   int64   `json:"total_trades"`
+	WinningTrades int64   `json:"winning_trades"`
+	LosingTrades  int64   `json:"losing_trades"`
+	OpenTrades    int64   `json:"open_trades"`
+	WinRate       float64 `json:"win_rate"`
+	AvgRR         float64 `json:"average_rr"`
+	TotalPnL      float64 `json:"total_pnl"`
+}
+
+// getTradesHandler returns paginated trades with server-side filtering
+func (cs *ChartServer) getTradesHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Parse query parameters
+	limit := 50 // Default limit
+	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
+		if parsed, err := strconv.Atoi(limitStr); err == nil && parsed > 0 && parsed <= 200 {
+			limit = parsed
+		}
+	}
+
+	page := 1
+	if pageStr := r.URL.Query().Get("page"); pageStr != "" {
+		if parsed, err := strconv.Atoi(pageStr); err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+
+	skip := (page - 1) * limit
+
+	// Build filter
+	filter := bson.M{}
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		filter["symbol"] = symbol
+	}
+	if direction := r.URL.Query().Get("direction"); direction != "" {
+		filter["direction"] = direction
+	}
+	if patternType := r.URL.Query().Get("pattern_type"); patternType != "" {
+		filter["pattern_type"] = patternType
+	}
+	if positionStatus := r.URL.Query().Get("position_status"); positionStatus != "" {
+		filter["position_status"] = positionStatus
+	}
+
+	// Build sort
+	sortBy := r.URL.Query().Get("sort_by")
+	if sortBy == "" {
+		sortBy = "timestamp"
+	}
+	sortOrder := -1 // desc
+	if r.URL.Query().Get("sort_order") == "asc" {
+		sortOrder = 1
+	}
+
+	// Get total count and trades
+	totalCount, err := collection.CountDocuments(ctx, filter)
+	if err != nil {
+		http.Error(w, "Failed to count trades", http.StatusInternalServerError)
+		return
+	}
+
+	cursor, err := collection.Find(ctx, filter, &options.FindOptions{
+		Sort:  bson.D{{Key: sortBy, Value: sortOrder}},
+		Skip:  &[]int64{int64(skip)}[0],
+		Limit: &[]int64{int64(limit)}[0],
+	})
+	if err != nil {
+		http.Error(w, "Failed to fetch trades", http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var trades []bson.M
+	if err := cursor.All(ctx, &trades); err != nil {
+		http.Error(w, "Failed to decode trades", http.StatusInternalServerError)
+		return
+	}
+
+	// Calculate pagination info
+	totalPages := (totalCount + int64(limit) - 1) / int64(limit)
+	hasNextPage := int64(page) < totalPages
+	hasPrevPage := page > 1
+
+	response := map[string]interface{}{
+		"trades": trades,
+		"pagination": map[string]interface{}{
+			"current_page":  page,
+			"total_pages":   totalPages,
+			"total_count":   totalCount,
+			"limit":         limit,
+			"has_next_page": hasNextPage,
+			"has_prev_page": hasPrevPage,
+		},
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+// getTradeStatsHandler returns aggregated trade statistics using MongoDB aggregation
+func (cs *ChartServer) getTradeStatsHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Build filter
+	matchFilter := bson.M{}
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		matchFilter["symbol"] = symbol
+	}
+	if direction := r.URL.Query().Get("direction"); direction != "" {
+		matchFilter["direction"] = direction
+	}
+
+	// MongoDB aggregation pipeline
+	pipeline := []bson.M{
+		{"$match": matchFilter},
+		{
+			"$addFields": bson.M{
+				"pnl": bson.M{
+					"$switch": bson.M{
+						"branches": []bson.M{
+							{
+								"case": bson.M{"$eq": []interface{}{"$position_status", "win"}},
+								"then": bson.M{
+									"$multiply": []interface{}{
+										bson.M{"$subtract": []interface{}{"$take_profit_price", "$entry_price"}},
+										"$quantity",
+									},
+								},
+							},
+							{
+								"case": bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+								"then": bson.M{
+									"$multiply": []interface{}{
+										bson.M{"$subtract": []interface{}{"$stop_loss_price", "$entry_price"}},
+										"$quantity",
+									},
+								},
+							},
+						},
+						"default": 0,
+					},
+				},
+			},
+		},
+		{
+			"$group": bson.M{
+				"_id":          nil,
+				"total_trades": bson.M{"$sum": 1},
+				"winning_trades": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "win"}},
+							1,
+							0,
+						},
+					},
+				},
+				"losing_trades": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+							1,
+							0,
+						},
+					},
+				},
+				"total_pnl": bson.M{"$sum": "$pnl"},
+				"total_wins_pnl": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "win"}},
+							"$pnl",
+							0,
+						},
+					},
+				},
+				"total_losses_pnl": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+							"$pnl",
+							0,
+						},
+					},
+				},
+				"largest_win":  bson.M{"$max": "$pnl"},
+				"largest_loss": bson.M{"$min": "$pnl"},
+			},
+		},
+	}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		http.Error(w, "Failed to aggregate stats", http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		http.Error(w, "Failed to decode stats", http.StatusInternalServerError)
+		return
+	}
+
+	if len(results) == 0 {
+		// No trades found
+		stats := TradeStats{}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(stats)
+		return
+	}
+
+	result := results[0]
+
+	// Extract values with type assertions and defaults
+	totalTrades := getInt64(result, "total_trades")
+	winningTrades := getInt64(result, "winning_trades")
+	losingTrades := getInt64(result, "losing_trades")
+	totalPnL := getFloat64(result, "total_pnl")
+	totalWinsPnL := getFloat64(result, "total_wins_pnl")
+	totalLossesPnL := getFloat64(result, "total_losses_pnl")
+	largestWin := getFloat64(result, "largest_win")
+	largestLoss := getFloat64(result, "largest_loss")
+
+	// Calculate derived stats
+	winRate := 0.0
+	if totalTrades > 0 {
+		winRate = float64(winningTrades) / float64(totalTrades) * 100
+	}
+
+	averageWin := 0.0
+	if winningTrades > 0 {
+		averageWin = totalWinsPnL / float64(winningTrades)
+	}
+
+	averageLoss := 0.0
+	if losingTrades > 0 {
+		averageLoss = totalLossesPnL / float64(losingTrades)
+	}
+
+	profitFactor := 0.0
+	if totalLossesPnL != 0 {
+		profitFactor = math.Abs(totalWinsPnL / totalLossesPnL)
+	}
+
+	stats := TradeStats{
+		TotalTrades:   totalTrades,
+		WinningTrades: winningTrades,
+		LosingTrades:  losingTrades,
+		WinRate:       winRate,
+		TotalPnL:      totalPnL,
+		AverageWin:    averageWin,
+		AverageLoss:   averageLoss,
+		ProfitFactor:  profitFactor,
+		LargestWin:    largestWin,
+		LargestLoss:   largestLoss,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(stats)
+}
+
+// getEntryTypeStatsHandler returns statistics grouped by entry type
+func (cs *ChartServer) getEntryTypeStatsHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Build filter
+	matchFilter := bson.M{}
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		matchFilter["symbol"] = symbol
+	}
+
+	// MongoDB aggregation pipeline
+	pipeline := []bson.M{
+		{"$match": matchFilter},
+		{
+			"$addFields": bson.M{
+				"pnl": bson.M{
+					"$switch": bson.M{
+						"branches": []bson.M{
+							{
+								"case": bson.M{"$eq": []interface{}{"$position_status", "win"}},
+								"then": bson.M{
+									"$cond": []interface{}{
+										bson.M{"$and": []interface{}{
+											bson.M{"$ne": []interface{}{"$tp_price", nil}},
+											bson.M{"$ne": []interface{}{"$entry_price", nil}},
+											bson.M{"$ne": []interface{}{"$quantity", nil}},
+										}},
+										bson.M{
+											"$cond": []interface{}{
+												bson.M{"$eq": []interface{}{"$direction", "long"}},
+												bson.M{"$multiply": []interface{}{
+													bson.M{"$subtract": []interface{}{"$tp_price", "$entry_price"}},
+													"$quantity",
+												}},
+												bson.M{"$multiply": []interface{}{
+													bson.M{"$subtract": []interface{}{"$entry_price", "$tp_price"}},
+													"$quantity",
+												}},
+											},
+										},
+										0,
+									},
+								},
+							},
+							{
+								"case": bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+								"then": bson.M{
+									"$cond": []interface{}{
+										bson.M{"$and": []interface{}{
+											bson.M{"$ne": []interface{}{"$sl_price", nil}},
+											bson.M{"$ne": []interface{}{"$entry_price", nil}},
+											bson.M{"$ne": []interface{}{"$quantity", nil}},
+										}},
+										bson.M{
+											"$cond": []interface{}{
+												bson.M{"$eq": []interface{}{"$direction", "long"}},
+												bson.M{"$multiply": []interface{}{
+													bson.M{"$subtract": []interface{}{"$sl_price", "$entry_price"}},
+													"$quantity",
+												}},
+												bson.M{"$multiply": []interface{}{
+													bson.M{"$subtract": []interface{}{"$entry_price", "$sl_price"}},
+													"$quantity",
+												}},
+											},
+										},
+										0,
+									},
+								},
+							},
+						},
+						"default": 0,
+					},
+				},
+				"rr_ratio": bson.M{
+					"$cond": []interface{}{
+						bson.M{"$and": []interface{}{
+							bson.M{"$ne": []interface{}{"$entry_price", nil}},
+							bson.M{"$ne": []interface{}{"$sl_price", nil}},
+							bson.M{"$ne": []interface{}{"$tp_price", nil}},
+							bson.M{"$ne": []interface{}{bson.M{"$subtract": []interface{}{"$entry_price", "$sl_price"}}, 0}},
+						}},
+						bson.M{
+							"$abs": bson.M{
+								"$divide": []interface{}{
+									bson.M{"$subtract": []interface{}{"$tp_price", "$entry_price"}},
+									bson.M{"$subtract": []interface{}{"$entry_price", "$sl_price"}},
+								},
+							},
+						},
+						nil,
+					},
+				},
+			},
+		},
+		{
+			"$group": bson.M{
+				"_id":          "$pattern_type",
+				"total_trades": bson.M{"$sum": 1},
+				"winning_trades": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "win"}},
+							1,
+							0,
+						},
+					},
+				},
+				"losing_trades": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+							1,
+							0,
+						},
+					},
+				},
+				"open_trades": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$and": []interface{}{
+								bson.M{"$ne": []interface{}{"$position_status", "win"}},
+								bson.M{"$ne": []interface{}{"$position_status", "loss"}},
+							}},
+							1,
+							0,
+						},
+					},
+				},
+				"total_pnl": bson.M{"$sum": "$pnl"},
+				"avg_rr": bson.M{
+					"$avg": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$ne": []interface{}{"$rr_ratio", nil}},
+							"$rr_ratio",
+							nil,
+						},
+					},
+				},
+			},
+		},
+		{
+			"$addFields": bson.M{
+				"win_rate": bson.M{
+					"$cond": []interface{}{
+						bson.M{"$gt": []interface{}{"$total_trades", 0}},
+						bson.M{
+							"$multiply": []interface{}{
+								bson.M{"$divide": []interface{}{"$winning_trades", "$total_trades"}},
+								100,
+							},
+						},
+						0,
+					},
+				},
+			},
+		},
+		{
+			"$sort": bson.M{"total_trades": -1},
+		},
+	}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		http.Error(w, "Failed to aggregate entry type stats", http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		http.Error(w, "Failed to decode entry type stats", http.StatusInternalServerError)
+		return
+	}
+
+	// Convert to structured response
+	var entryTypeStats []EntryTypeStats
+	for _, result := range results {
+		patternType := getString(result, "_id")
+		if patternType == "" {
+			patternType = "unknown"
+		}
+
+		stats := EntryTypeStats{
+			PatternType:   patternType,
+			TotalTrades:   getInt64(result, "total_trades"),
+			WinningTrades: getInt64(result, "winning_trades"),
+			LosingTrades:  getInt64(result, "losing_trades"),
+			OpenTrades:    getInt64(result, "open_trades"),
+			WinRate:       getFloat64(result, "win_rate"),
+			AvgRR:         getFloat64(result, "avg_rr"),
+			TotalPnL:      getFloat64(result, "total_pnl"),
+		}
+		entryTypeStats = append(entryTypeStats, stats)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(entryTypeStats)
+}
+
+// getPerformanceHandler returns performance metrics over time
+func (cs *ChartServer) getPerformanceHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Parse timeframe (daily, weekly, monthly)
+	timeframe := r.URL.Query().Get("timeframe")
+	if timeframe == "" {
+		timeframe = "daily"
+	}
+
+	// Build date grouping based on timeframe
+	var dateGroup bson.M
+	switch timeframe {
+	case "weekly":
+		dateGroup = bson.M{
+			"year": bson.M{"$year": "$timestamp"},
+			"week": bson.M{"$week": "$timestamp"},
+		}
+	case "monthly":
+		dateGroup = bson.M{
+			"year":  bson.M{"$year": "$timestamp"},
+			"month": bson.M{"$month": "$timestamp"},
+		}
+	default: // daily
+		dateGroup = bson.M{
+			"year":  bson.M{"$year": "$timestamp"},
+			"month": bson.M{"$month": "$timestamp"},
+			"day":   bson.M{"$dayOfMonth": "$timestamp"},
+		}
+	}
+
+	// Build filter
+	matchFilter := bson.M{}
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		matchFilter["symbol"] = symbol
+	}
+
+	pipeline := []bson.M{
+		{"$match": matchFilter},
+		{
+			"$addFields": bson.M{
+				"timestamp": bson.M{
+					"$dateFromString": bson.M{
+						"dateString": "$timestamp",
+						"onError":    bson.M{"$toDate": "$timestamp"},
+					},
+				},
+				"pnl": bson.M{
+					"$switch": bson.M{
+						"branches": []bson.M{
+							{
+								"case": bson.M{"$eq": []interface{}{"$position_status", "win"}},
+								"then": bson.M{
+									"$multiply": []interface{}{
+										bson.M{"$subtract": []interface{}{"$take_profit_price", "$entry_price"}},
+										"$quantity",
+									},
+								},
+							},
+							{
+								"case": bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+								"then": bson.M{
+									"$multiply": []interface{}{
+										bson.M{"$subtract": []interface{}{"$stop_loss_price", "$entry_price"}},
+										"$quantity",
+									},
+								},
+							},
+						},
+						"default": 0,
+					},
+				},
+			},
+		},
+		{
+			"$group": bson.M{
+				"_id":    dateGroup,
+				"trades": bson.M{"$sum": 1},
+				"wins": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "win"}},
+							1,
+							0,
+						},
+					},
+				},
+				"losses": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+							1,
+							0,
+						},
+					},
+				},
+				"pnl": bson.M{"$sum": "$pnl"},
+			},
+		},
+		{
+			"$addFields": bson.M{
+				"win_rate": bson.M{
+					"$cond": []interface{}{
+						bson.M{"$gt": []interface{}{"$trades", 0}},
+						bson.M{
+							"$multiply": []interface{}{
+								bson.M{"$divide": []interface{}{"$wins", "$trades"}},
+								100,
+							},
+						},
+						0,
+					},
+				},
+			},
+		},
+		{
+			"$sort": bson.M{"_id": 1},
+		},
+	}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		http.Error(w, "Failed to aggregate performance data", http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		http.Error(w, "Failed to decode performance data", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(results)
+}
+
+// Helper functions for type assertions
+func getInt64(doc bson.M, key string) int64 {
+	if val, ok := doc[key]; ok {
+		switch v := val.(type) {
+		case int32:
+			return int64(v)
+		case int64:
+			return v
+		case int:
+			return int64(v)
+		}
+	}
+	return 0
+}
+
+func getFloat64(doc bson.M, key string) float64 {
+	if val, ok := doc[key]; ok {
+		switch v := val.(type) {
+		case float32:
+			return float64(v)
+		case float64:
+			return v
+		case int32:
+			return float64(v)
+		case int64:
+			return float64(v)
+		case int:
+			return float64(v)
+		}
+	}
+	return 0.0
+}
+
+func getString(doc bson.M, key string) string {
+	if val, ok := doc[key]; ok {
+		if str, ok := val.(string); ok {
+			return str
+		}
+	}
+	return ""
+}
+
+// getTradeSequenceHandler returns chronological trade data for sequence chart
+func (cs *ChartServer) getTradeSequenceHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Build filter
+	matchFilter := bson.M{}
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		matchFilter["symbol"] = symbol
+	}
+
+	// Aggregation pipeline for trade sequence data
+	pipeline := []bson.M{
+		{"$match": matchFilter},
+		// Only include closed trades (wins and losses) for sequence chart
+		{
+			"$match": bson.M{
+				"position_status": bson.M{
+					"$in": []interface{}{"win", "loss"},
+				},
+			},
+		},
+		{
+			"$addFields": bson.M{
+				"timestamp_date": bson.M{
+					"$dateFromString": bson.M{
+						"dateString": "$timestamp",
+						"onError":    bson.M{"$toDate": "$timestamp"},
+					},
+				},
+				"pnl_normalized": bson.M{
+					"$switch": bson.M{
+						"branches": []bson.M{
+							{
+								"case": bson.M{"$eq": []interface{}{"$position_status", "win"}},
+								"then": 1,
+							},
+							{
+								"case": bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+								"then": -1,
+							},
+						},
+						"default": 0,
+					},
+				},
+				"pnl_usd": bson.M{
+					"$switch": bson.M{
+						"branches": []bson.M{
+							{
+								"case": bson.M{"$and": []interface{}{
+									bson.M{"$eq": []interface{}{"$position_status", "win"}},
+									bson.M{"$ne": []interface{}{"$tp_price", nil}},
+									bson.M{"$ne": []interface{}{"$entry_price", nil}},
+									bson.M{"$ne": []interface{}{"$quantity", nil}},
+								}},
+								"then": bson.M{
+									"$cond": []interface{}{
+										bson.M{"$eq": []interface{}{"$direction", "long"}},
+										bson.M{"$multiply": []interface{}{
+											bson.M{"$subtract": []interface{}{"$tp_price", "$entry_price"}},
+											"$quantity",
+										}},
+										bson.M{"$multiply": []interface{}{
+											bson.M{"$subtract": []interface{}{"$entry_price", "$tp_price"}},
+											"$quantity",
+										}},
+									},
+								},
+							},
+							{
+								"case": bson.M{"$and": []interface{}{
+									bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+									bson.M{"$ne": []interface{}{"$sl_price", nil}},
+									bson.M{"$ne": []interface{}{"$entry_price", nil}},
+									bson.M{"$ne": []interface{}{"$quantity", nil}},
+								}},
+								"then": bson.M{
+									"$cond": []interface{}{
+										bson.M{"$eq": []interface{}{"$direction", "long"}},
+										bson.M{"$multiply": []interface{}{
+											bson.M{"$subtract": []interface{}{"$sl_price", "$entry_price"}},
+											"$quantity",
+										}},
+										bson.M{"$multiply": []interface{}{
+											bson.M{"$subtract": []interface{}{"$entry_price", "$sl_price"}},
+											"$quantity",
+										}},
+									},
+								},
+							},
+						},
+						"default": 0,
+					},
+				},
+			},
+		},
+		{
+			"$sort": bson.M{"timestamp_date": 1},
+		},
+		// Limit to last 50 trades only
+		{
+			"$limit": 50,
+		},
+		{
+			"$project": bson.M{
+				"timestamp":       1,
+				"symbol":          1,
+				"direction":       1,
+				"pattern_type":    1,
+				"position_status": 1,
+				"pnl":             "$pnl_normalized",
+				"pnl_usd":         "$pnl_usd",
+				"entry_price":     1,
+			},
+		},
+	}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		http.Error(w, "Failed to aggregate trade sequence", http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		http.Error(w, "Failed to decode trade sequence", http.StatusInternalServerError)
+		return
+	}
+
+	if len(results) == 0 {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]interface{}{})
+		return
+	}
+
+	// Return the trades directly (no longer grouped)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(bson.M{
+		"trades": results,
+	})
+}
+
+// getStreakDataHandler returns win/loss streak analysis
+func (cs *ChartServer) getStreakDataHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Build filter
+	matchFilter := bson.M{}
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		matchFilter["symbol"] = symbol
+	}
+
+	// Aggregation for daily win/loss streaks
+	pipeline := []bson.M{
+		{"$match": matchFilter},
+		{
+			"$addFields": bson.M{
+				"timestamp_date": bson.M{
+					"$dateFromString": bson.M{
+						"dateString": "$timestamp",
+						"onError":    bson.M{"$toDate": "$timestamp"},
+					},
+				},
+			},
+		},
+		{
+			"$group": bson.M{
+				"_id": bson.M{
+					"year":  bson.M{"$year": "$timestamp_date"},
+					"month": bson.M{"$month": "$timestamp_date"},
+					"day":   bson.M{"$dayOfMonth": "$timestamp_date"},
+				},
+				"wins": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "win"}},
+							1,
+							0,
+						},
+					},
+				},
+				"losses": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+							1,
+							0,
+						},
+					},
+				},
+				"total": bson.M{"$sum": 1},
+			},
+		},
+		{
+			"$addFields": bson.M{
+				"net_result": bson.M{"$subtract": []interface{}{"$wins", "$losses"}},
+				"win_rate": bson.M{
+					"$cond": []interface{}{
+						bson.M{"$gt": []interface{}{"$total", 0}},
+						bson.M{
+							"$multiply": []interface{}{
+								bson.M{"$divide": []interface{}{"$wins", "$total"}},
+								100,
+							},
+						},
+						0,
+					},
+				},
+			},
+		},
+		{
+			"$sort": bson.M{"_id": 1},
+		},
+	}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		http.Error(w, "Failed to aggregate streak data", http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		http.Error(w, "Failed to decode streak data", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(results)
+}
+
+// getSessionDataHandler returns session-based trading performance
+func (cs *ChartServer) getSessionDataHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Build filter
+	matchFilter := bson.M{}
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		matchFilter["symbol"] = symbol
+	}
+
+	// Aggregation for session analysis (by hour of day)
+	pipeline := []bson.M{
+		{"$match": matchFilter},
+		{
+			"$addFields": bson.M{
+				"timestamp_date": bson.M{
+					"$dateFromString": bson.M{
+						"dateString": "$timestamp",
+						"onError":    bson.M{"$toDate": "$timestamp"},
+					},
+				},
+			},
+		},
+		{
+			"$group": bson.M{
+				"_id": bson.M{
+					"hour": bson.M{"$hour": "$timestamp_date"},
+				},
+				"trades": bson.M{"$sum": 1},
+				"wins": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "win"}},
+							1,
+							0,
+						},
+					},
+				},
+				"losses": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+							1,
+							0,
+						},
+					},
+				},
+			},
+		},
+		{
+			"$addFields": bson.M{
+				"win_rate": bson.M{
+					"$cond": []interface{}{
+						bson.M{"$gt": []interface{}{"$trades", 0}},
+						bson.M{
+							"$multiply": []interface{}{
+								bson.M{"$divide": []interface{}{"$wins", "$trades"}},
+								100,
+							},
+						},
+						0,
+					},
+				},
+			},
+		},
+		{
+			"$sort": bson.M{"_id.hour": 1},
+		},
+	}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		http.Error(w, "Failed to aggregate session data", http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		http.Error(w, "Failed to decode session data", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(results)
+}
+
+// getSummaryDataHandler returns aggregated summary metrics
+func (cs *ChartServer) getSummaryDataHandler(w http.ResponseWriter, r *http.Request) {
+	if cs.mongo == nil {
+		http.Error(w, "MongoDB not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := context.Background()
+	collection := cs.mongo.GetDB().Collection("orders")
+
+	// Build filter
+	matchFilter := bson.M{}
+	if symbol := r.URL.Query().Get("symbol"); symbol != "" {
+		matchFilter["symbol"] = symbol
+	}
+
+	// Aggregation for comprehensive summary
+	pipeline := []bson.M{
+		{"$match": matchFilter},
+		{
+			"$group": bson.M{
+				"_id":          nil,
+				"total_trades": bson.M{"$sum": 1},
+				"wins": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "win"}},
+							1,
+							0,
+						},
+					},
+				},
+				"losses": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$eq": []interface{}{"$position_status", "loss"}},
+							1,
+							0,
+						},
+					},
+				},
+				"open_trades": bson.M{
+					"$sum": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$and": []interface{}{
+								bson.M{"$ne": []interface{}{"$position_status", "win"}},
+								bson.M{"$ne": []interface{}{"$position_status", "loss"}},
+							}},
+							1,
+							0,
+						},
+					},
+				},
+				"avg_risk_reward": bson.M{
+					"$avg": bson.M{
+						"$cond": []interface{}{
+							bson.M{"$ne": []interface{}{"$risk_reward_ratio", nil}},
+							"$risk_reward_ratio",
+							nil,
+						},
+					},
+				},
+				"symbols":  bson.M{"$addToSet": "$symbol"},
+				"patterns": bson.M{"$addToSet": "$pattern_type"},
+			},
+		},
+		{
+			"$addFields": bson.M{
+				"win_rate": bson.M{
+					"$cond": []interface{}{
+						bson.M{"$gt": []interface{}{"$total_trades", 0}},
+						bson.M{
+							"$multiply": []interface{}{
+								bson.M{"$divide": []interface{}{"$wins", "$total_trades"}},
+								100,
+							},
+						},
+						0,
+					},
+				},
+				"unique_symbols":  bson.M{"$size": "$symbols"},
+				"unique_patterns": bson.M{"$size": "$patterns"},
+			},
+		},
+	}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		http.Error(w, "Failed to aggregate summary data", http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		http.Error(w, "Failed to decode summary data", http.StatusInternalServerError)
+		return
+	}
+
+	if len(results) == 0 {
+		// Return empty summary
+		summary := map[string]interface{}{
+			"total_trades":    0,
+			"wins":            0,
+			"losses":          0,
+			"open_trades":     0,
+			"win_rate":        0,
+			"avg_risk_reward": 0,
+			"unique_symbols":  0,
+			"unique_patterns": 0,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(summary)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(results[0])
+}
+
+// getBalanceHandler returns account balance from CoinDCX API
+func (cs *ChartServer) getBalanceHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := context.Background()
+
+	wallets, err := cs.api.GetFuturesWallets(ctx)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to fetch balance: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	// Process wallet data to calculate correct balances
+	var processedWallets []map[string]interface{}
+
+	for _, wallet := range wallets {
+		// Parse available and locked balances
+		availableStr, ok := wallet["balance"].(string)
+		if !ok {
+			continue
+		}
+		lockedStr, ok := wallet["locked_balance"].(string)
+		if !ok {
+			continue
+		}
+
+		available, err := strconv.ParseFloat(availableStr, 64)
+		if err != nil {
+			continue
+		}
+		locked, err := strconv.ParseFloat(lockedStr, 64)
+		if err != nil {
+			continue
+		}
+
+		// Calculate total balance = available + locked
+		total := available + locked
+
+		// Create processed wallet with correct field names
+		processedWallet := make(map[string]interface{})
+		for k, v := range wallet {
+			processedWallet[k] = v
+		}
+
+		// Update balance fields
+		processedWallet["available_balance"] = availableStr     // Keep original available
+		processedWallet["locked_balance"] = lockedStr           // Keep original locked
+		processedWallet["balance"] = fmt.Sprintf("%.8f", total) // New total = available + locked
+
+		processedWallets = append(processedWallets, processedWallet)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(processedWallets)
 }

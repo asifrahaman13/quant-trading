@@ -120,9 +120,9 @@ func main() {
 	var chosen core.MarketStructureResult
 	var chosenWindow int
 	var chosenLookback int
-	
+
 	fmt.Printf("🔍 CASCADE ANALYSIS (Total candles available: %d)\n", len(candles))
-	
+
 	for cascadeIdx, c := range cfg.Redis.DirectionDetectionCascade {
 		if len(c) < 2 {
 			fmt.Printf("❌ CASCADE #%d: Invalid config %v\n", cascadeIdx+1, c)
@@ -130,14 +130,14 @@ func main() {
 		}
 		candlesRequired := c[0]
 		lookback := c[1]
-		
+
 		fmt.Printf("🎯 CASCADE #%d [%d, %d]: ", cascadeIdx+1, candlesRequired, lookback)
-		
+
 		if len(candles) < candlesRequired {
 			fmt.Printf("❌ INSUFFICIENT CANDLES (need %d, have %d)\n", candlesRequired, len(candles))
 			continue
 		}
-		
+
 		sub := candles.Tail(candlesRequired)
 		ms := core.AnalyzeMarketStructure(sub, core.MarketStructureConfig{
 			Lookback:                    lookback,
@@ -148,33 +148,37 @@ func main() {
 			ManipulationWickThreshold:   cfg.Redis.ManipulationWickThreshold,
 			ManipulationATRMultiplier:   cfg.Redis.ManipulationATRMultiplier,
 		})
-		
-		fmt.Printf("%s (highs=%d, lows=%d, reason='%s')", 
+
+		fmt.Printf("%s (highs=%d, lows=%d, reason='%s')",
 			strings.ToUpper(ms.Direction), len(ms.SwingHighs), len(ms.SwingLows), ms.Reason)
-		
+
 		// Show swing points for each cascade
 		if len(ms.SwingHighs) > 0 {
 			fmt.Printf("\n    📈 Highs: ")
 			for i, sh := range ms.SwingHighs {
-				if i > 0 { fmt.Printf(" → ") }
+				if i > 0 {
+					fmt.Printf(" → ")
+				}
 				fmt.Printf("%.4f", sh.Price)
 			}
 		}
 		if len(ms.SwingLows) > 0 {
 			fmt.Printf("\n    📉 Lows:  ")
 			for i, sl := range ms.SwingLows {
-				if i > 0 { fmt.Printf(" → ") }
+				if i > 0 {
+					fmt.Printf(" → ")
+				}
 				fmt.Printf("%.4f", sl.Price)
 			}
 		}
-		
+
 		if ms.TiebreakerInconclusive {
 			fmt.Printf("\n    ❌ TIEBREAKER INCONCLUSIVE, trying next\n")
 			continue
 		}
-		
+
 		fmt.Printf("\n    ✅ ACCEPTED\n")
-		
+
 		finalDir = ms.Direction
 		chosen = ms
 		chosenWindow = candlesRequired

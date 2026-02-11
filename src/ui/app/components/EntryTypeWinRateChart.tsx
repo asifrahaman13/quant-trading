@@ -2,17 +2,19 @@
 
 import React, { useMemo } from 'react';
 
-interface TradeRecord {
-  _id: string;
-  pattern_type?: string;
-  position_status?: string;
-  timestamp: string;
-  symbol?: string;
-  direction?: string;
+interface BackendEntryTypeStats {
+  pattern_type: string;
+  total_trades: number;
+  winning_trades: number;
+  losing_trades: number;
+  open_trades: number;
+  win_rate: number;
+  average_rr: number;
+  total_pnl: number;
 }
 
 interface EntryTypeWinRateChartProps {
-  trades: TradeRecord[];
+  trades: BackendEntryTypeStats[];
 }
 
 interface EntryTypeStats {
@@ -73,32 +75,18 @@ function EntryTypeWinRateChart({ trades }: EntryTypeWinRateChartProps) {
   };
 
   const entryTypeStats = useMemo((): EntryTypeStats[] => {
-    // Group trades by entry type (use original pattern_type values as-is)
-    const grouped = trades.reduce((acc, trade) => {
-      const entryType = trade.pattern_type || 'unknown';
-
-      if (!acc[entryType]) {
-        acc[entryType] = [];
-      }
-      acc[entryType].push(trade);
-      return acc;
-    }, {} as Record<string, TradeRecord[]>);
-
-    // Calculate stats for each entry type
-    const stats: EntryTypeStats[] = Object.entries(grouped).map(([entryType, typeTrades], index) => {
-      const wins = typeTrades.filter(t => t.position_status === 'win').length;
-      const losses = typeTrades.filter(t => t.position_status === 'loss').length;
-      const openTrades = typeTrades.filter(t => !t.position_status || t.position_status === 'open').length;
-      const totalClosedTrades = wins + losses;
-      const winRate = totalClosedTrades > 0 ? (wins / totalClosedTrades) * 100 : 0;
+    // Process pre-aggregated backend data
+    const stats: EntryTypeStats[] = trades.map((backendStats, index) => {
+      const closedTrades = backendStats.winning_trades + backendStats.losing_trades;
+      const winRate = closedTrades > 0 ? (backendStats.winning_trades / closedTrades) * 100 : 0;
 
       return {
-        entryType,
-        displayName: formatDisplayName(entryType),
-        totalTrades: typeTrades.length,
-        wins,
-        losses,
-        openTrades,
+        entryType: backendStats.pattern_type,
+        displayName: formatDisplayName(backendStats.pattern_type),
+        totalTrades: backendStats.total_trades,
+        wins: backendStats.winning_trades,
+        losses: backendStats.losing_trades,
+        openTrades: backendStats.open_trades,
         winRate,
         color: generateColor(index)
       };
