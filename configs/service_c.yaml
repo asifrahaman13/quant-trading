@@ -44,15 +44,15 @@ strategy:
     choch_as_direct_entry: false  # If true, use CHOCH break candle as entry (pure structure trading)
                                   # If false, use CHOCH as confirmation + Order Block/FVG for entry
     choch_timeframe: "5m"  # 5m for precision within 4H zones
-    choch_candles: 100
-    choch_analysis_candles: 70
-    choch_swing_lookback: 2
+    choch_candles: 300
+    choch_analysis_candles: 250
+    choch_swing_lookback: 15
     choch_require_liquidation_zone_touch: true
     
     # **CHOCH Validation - Respect of Extremes**
     choch_respect_validation_enabled: false  # Enable validation that price respected the structure before break
     choch_respect_lookback_candles: 10       # N candles before break must respect the extreme
-    choch_max_age_candles: 5                 # Maximum age of CHOCH break in candles (default: 5)
+    choch_max_age_candles: 7                 # Maximum age of CHOCH break in candles (default: 5)
 
     # ============================================
     # ENTRY TOOL: Order Block (Choose ONE)
