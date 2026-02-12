@@ -615,7 +615,7 @@ export default function LiquidationPage() {
       {selectedSymbol && (
         <ChartModalLiquidation
           symbol={selectedSymbol}
-          timeframe="1h"
+          timeframe="4h"
           onClose={() => setSelectedSymbol(null)}
           onZonesUpdate={() => {
             // Optionally refresh liquidation data when zones are updated

@@ -25,7 +25,7 @@ func NewAnalyticsHandler(repo *repository.AnalyticsRepository, logger zerolog.Lo
 
 func (h *AnalyticsHandler) GetSummaryData(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	
+
 	stats, err := h.repo.GetTradeStats(ctx)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to get trade stats")
@@ -41,7 +41,7 @@ func (h *AnalyticsHandler) GetSummaryData(w http.ResponseWriter, r *http.Request
 
 func (h *AnalyticsHandler) GetEntryTypeStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	
+
 	stats, err := h.repo.GetEntryTypeStats(ctx)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to get entry type stats")
@@ -53,15 +53,15 @@ func (h *AnalyticsHandler) GetEntryTypeStats(w http.ResponseWriter, r *http.Requ
 	entryStats := make([]models.EntryTypeStats, 0, len(stats))
 	for _, stat := range stats {
 		entryStats = append(entryStats, models.EntryTypeStats{
-			PatternType:     stat.ID,
-			TotalTrades:     stat.TotalTrades,
-			ClosedTrades:    stat.ClosedTrades,
-			WinningTrades:   stat.Wins,
-			LosingTrades:    stat.Losses,
-			OpenTrades:      stat.OpenTrades,
-			WinRate:         stat.WinRate,
-			AverageRR:       2.0, // Mock average risk-reward ratio
-			TotalPnL:        stat.TotalPnL,
+			PatternType:   stat.ID,
+			TotalTrades:   stat.TotalTrades,
+			ClosedTrades:  stat.ClosedTrades,
+			WinningTrades: stat.Wins,
+			LosingTrades:  stat.Losses,
+			OpenTrades:    stat.OpenTrades,
+			WinRate:       stat.WinRate,
+			AverageRR:     2.0, // Mock average risk-reward ratio
+			TotalPnL:      stat.TotalPnL,
 		})
 	}
 
@@ -76,7 +76,7 @@ func (h *AnalyticsHandler) GetStats(w http.ResponseWriter, r *http.Request) {
 	h.GetSummaryData(w, r)
 }
 
-// GetEntryTypes is an alias for GetEntryTypeStats for backward compatibility  
+// GetEntryTypes is an alias for GetEntryTypeStats for backward compatibility
 func (h *AnalyticsHandler) GetEntryTypes(w http.ResponseWriter, r *http.Request) {
 	h.GetEntryTypeStats(w, r)
 }
@@ -90,7 +90,7 @@ func (h *AnalyticsHandler) GetPerformance(w http.ResponseWriter, r *http.Request
 // GetStreaks returns daily win/loss data for streak analysis
 func (h *AnalyticsHandler) GetStreaks(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	
+
 	dayData, err := h.repo.GetDayData(ctx)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to get day data")
@@ -112,7 +112,7 @@ func (h *AnalyticsHandler) GetStreaks(w http.ResponseWriter, r *http.Request) {
 // GetSessions returns hourly win/loss data for session analysis
 func (h *AnalyticsHandler) GetSessions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	
+
 	sessionData, err := h.repo.GetSessionHourData(ctx)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to get session hour data")
@@ -133,7 +133,7 @@ func (h *AnalyticsHandler) GetSessions(w http.ResponseWriter, r *http.Request) {
 
 func (h *AnalyticsHandler) GetTradeSequenceData(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	
+
 	// Default limit of 50, but allow override via query parameter
 	limit := 50
 	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
@@ -141,7 +141,7 @@ func (h *AnalyticsHandler) GetTradeSequenceData(w http.ResponseWriter, r *http.R
 			limit = parsed
 		}
 	}
-	
+
 	sequenceData, err := h.repo.GetTradeSequenceData(ctx, limit)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to get trade sequence data")

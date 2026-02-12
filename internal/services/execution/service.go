@@ -188,6 +188,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	// SMC FVG configuration
 	patternCfg.FVGEnabled = smc.FVGEnabled
 	patternCfg.FVGRequireLiquidationZoneTouch = smc.FVGRequireLiquidationZoneTouch
+	patternCfg.FVGEntryLevelPct = smc.FVGEntryLevelPct
 
 	// SMC Touch and Go configuration
 	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled
@@ -925,30 +926,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			}
 		}
 
-		// Order Block Entry - Primary entry tool (50% mitigation)
-		if pcfg.OrderBlockEnabled && pattern == nil {
-			pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
-			if pattern != nil {
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Float64("entry_price", pattern.EntryPrice).
-					Float64("structure_high", pattern.StructureHigh).
-					Float64("structure_low", pattern.StructureLow).
-					Msg("📦 ORDER BLOCK detected")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No order block pattern")
-			}
-		}
-
-		// FVG Entry - Secondary entry tool (50% mitigation of gap)
+		// FVG Entry - PRIMARY entry tool (configurable % mitigation of gap)
 		if pcfg.FVGEnabled && pattern == nil {
 			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
 			if pattern != nil {
@@ -968,6 +946,29 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Msg("No FVG pattern")
+			}
+		}
+
+		// Order Block Entry - SECONDARY entry tool (50% mitigation)
+		if pcfg.OrderBlockEnabled && pattern == nil {
+			pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Float64("entry_price", pattern.EntryPrice).
+					Float64("structure_high", pattern.StructureHigh).
+					Float64("structure_low", pattern.StructureLow).
+					Msg("📦 ORDER BLOCK detected")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No order block pattern")
 			}
 		}
 
@@ -1251,6 +1252,21 @@ func (s *Service) executeTrade(
 			log.Info().Msg("⏭️ Skipping trade: existing open position")
 			return false
 		}
+	}
+
+	// Check for existing pending limit orders for this symbol
+	log.Debug().Str("symbol", symbol).Str("direction", direction).Msg("Checking for existing pending limit orders")
+	hasPendingOrder, pendingOrderErr := s.hasPendingLimitOrder(ctx, symbol, direction)
+	if pendingOrderErr != nil {
+		log.Warn().Err(pendingOrderErr).Msg("Failed to check pending orders (continuing)")
+	} else if hasPendingOrder {
+		log.Info().
+			Str("symbol", symbol).
+			Str("direction", direction).
+			Msg("⏭️ Skipping trade: existing pending limit order")
+		return false
+	} else {
+		log.Debug().Str("symbol", symbol).Str("direction", direction).Msg("✅ No existing pending limit orders found")
 	}
 
 	// Log trade details
@@ -1565,4 +1581,43 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 			}
 		}
 	}
+}
+
+// hasPendingLimitOrder checks if there are any existing pending limit orders for the symbol
+func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction string) (bool, error) {
+	// Convert direction to side for API call
+	sides := []string{"buy", "sell"}
+	if direction == "long" {
+		sides = []string{"buy"}
+	} else if direction == "short" {
+		sides = []string{"sell"}
+	}
+
+	// Convert symbol to CoinDCX pair format for comparison
+	targetPair := s.api.ConvertSymbolToPair(symbol)
+
+	// Check for open orders on relevant sides
+	for _, side := range sides {
+		// Check first page only (most recent orders)
+		orders, err := s.api.GetFuturesOrders(ctx, "open", side, 1, 50)
+		if err != nil {
+			return false, fmt.Errorf("failed to fetch open orders for side %s: %w", side, err)
+		}
+
+		for _, order := range orders {
+			// Check if it's the same symbol and it's a limit order
+			if order.Pair == targetPair && strings.ToLower(order.OrderType) == "limit" {
+				s.logger.Debug().
+					Str("existing_order_id", order.ID).
+					Str("existing_pair", order.Pair).
+					Str("existing_side", order.Side).
+					Str("existing_type", order.OrderType).
+					Str("existing_status", order.Status).
+					Msg("Found existing pending limit order")
+				return true, nil
+			}
+		}
+	}
+
+	return false, nil
 }

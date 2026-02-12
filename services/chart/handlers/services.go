@@ -73,7 +73,7 @@ func (h *ServicesHandler) controlExecution(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// RunDirectionAnalysis handles POST requests to /api/services/direction/run  
+// RunDirectionAnalysis handles POST requests to /api/services/direction/run
 func (h *ServicesHandler) RunDirectionAnalysis(w http.ResponseWriter, r *http.Request) {
 	// TODO: Implement actual direction analysis triggering
 	// For now, return a mock response
@@ -96,7 +96,7 @@ func (h *ServicesHandler) RunLiquidationAnalysis(w http.ResponseWriter, r *http.
 	// For now, return a mock response
 	response := map[string]interface{}{
 		"success": true,
-		"message": "Liquidation analysis started", 
+		"message": "Liquidation analysis started",
 		"status":  "running",
 	}
 

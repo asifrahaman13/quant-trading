@@ -23,7 +23,7 @@ import (
 const serviceName = "chart_server"
 
 func main() {
-	// Parse command-line arguments  
+	// Parse command-line arguments
 	envPath := flag.String("env", "", "Path to .env file")
 	flag.Parse()
 
@@ -51,7 +51,7 @@ func main() {
 
 	// Initialize Redis client
 	redisClient := redis.NewClient(&redis.Options{
-		Addr:     fmt.Sprintf("%s:%d", cfg.Redis.Host, cfg.Redis.Port),
+		Addr: fmt.Sprintf("%s:%d", cfg.Redis.Host, cfg.Redis.Port),
 		Password: func() string {
 			if cfg.Redis.Password != nil {
 				return *cfg.Redis.Password
@@ -63,7 +63,7 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	
+
 	if err := redisClient.Ping(ctx).Err(); err != nil {
 		appLogger.Fatal().Err(err).Msg("Failed to connect to Redis")
 	}
@@ -76,9 +76,9 @@ func main() {
 
 	// Initialize MongoDB
 	mongoURI := fmt.Sprintf("mongodb://%s:%d", cfg.MongoDB.Host, cfg.MongoDB.Port)
-	if cfg.MongoDB.Username != nil && *cfg.MongoDB.Username != "" && 
-	   cfg.MongoDB.Password != nil && *cfg.MongoDB.Password != "" {
-		mongoURI = fmt.Sprintf("mongodb://%s:%s@%s:%d", 
+	if cfg.MongoDB.Username != nil && *cfg.MongoDB.Username != "" &&
+		cfg.MongoDB.Password != nil && *cfg.MongoDB.Password != "" {
+		mongoURI = fmt.Sprintf("mongodb://%s:%s@%s:%d",
 			*cfg.MongoDB.Username, *cfg.MongoDB.Password, cfg.MongoDB.Host, cfg.MongoDB.Port)
 	}
 
@@ -107,7 +107,7 @@ func main() {
 		appLogger.Info().Str("service", serviceName).Msg("✅ MongoDB indexes created")
 	}
 
-	// Initialize CoinDCX API  
+	// Initialize CoinDCX API
 	coinDCXAPI := exchange.NewCoinDCXAPI(creds.APIKey, creds.APISecret, cfg.Exchange.BaseURL, appLogger, true)
 
 	// Initialize chart server
@@ -153,7 +153,7 @@ func main() {
 func createIndexes(ctx context.Context, db *mongo.Database, logger logger.Logger) error {
 	// Create indexes for orders collection (this is where trades are stored)
 	ordersCollection := db.Collection("orders")
-	
+
 	indexes := []mongo.IndexModel{
 		{
 			Keys: map[string]interface{}{"symbol": 1},

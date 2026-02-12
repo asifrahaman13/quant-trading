@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/redis/go-redis/v9"
 	"github.com/gorilla/mux"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/cors"
 	"github.com/rs/zerolog"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -19,14 +19,14 @@ import (
 )
 
 type ChartServer struct {
-	logger          zerolog.Logger
-	redisClient     *redis.Client
-	mongoDB         *mongo.Database
-	analyticsRepo   *repository.AnalyticsRepository
+	logger           zerolog.Logger
+	redisClient      *redis.Client
+	mongoDB          *mongo.Database
+	analyticsRepo    *repository.AnalyticsRepository
 	analyticsHandler *handlers.AnalyticsHandler
-	dataHandler     *handlers.DataHandler
-	servicesHandler *handlers.ServicesHandler
-	router          http.Handler
+	dataHandler      *handlers.DataHandler
+	servicesHandler  *handlers.ServicesHandler
+	router           http.Handler
 }
 
 type Config struct {
@@ -40,7 +40,7 @@ type Config struct {
 func New(config Config) *ChartServer {
 	// Initialize repositories
 	analyticsRepo := repository.NewAnalyticsRepository(config.MongoDB)
-	
+
 	// Initialize handlers
 	analyticsHandler := handlers.NewAnalyticsHandler(analyticsRepo, config.Logger)
 	dataHandler := handlers.NewDataHandler(config.RedisClient, config.MongoDB, config.CoinDCXAPI, config.Logger)
@@ -75,7 +75,7 @@ func (s *ChartServer) setupRoutes() {
 	api.HandleFunc("/analytics/performance", s.analyticsHandler.GetPerformance).Methods("GET")
 	api.HandleFunc("/analytics/streaks", s.analyticsHandler.GetStreaks).Methods("GET")
 	api.HandleFunc("/analytics/sessions", s.analyticsHandler.GetSessions).Methods("GET")
-	
+
 	// Data endpoints
 	api.HandleFunc("/directions", s.dataHandler.GetDirections).Methods("GET")
 	api.HandleFunc("/liquidation", s.dataHandler.GetLiquidation).Methods("GET")
@@ -136,7 +136,7 @@ func (s *ChartServer) healthCheck(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	
+
 	if err := json.NewEncoder(w).Encode(status); err != nil {
 		s.logger.Error().Err(err).Msg("Failed to encode health check response")
 	}
@@ -160,7 +160,7 @@ func (s *ChartServer) Start(port string) error {
 
 func (s *ChartServer) Shutdown(ctx context.Context) error {
 	s.logger.Info().Msg("Shutting down Chart Server")
-	
+
 	// Close connections
 	if s.redisClient != nil {
 		if err := s.redisClient.Close(); err != nil {

@@ -219,8 +219,9 @@ type SmartMoneyExecutionConfig struct {
 	OrderBlockEntryLevelPct               float64 `yaml:"order_block_entry_level_pct"`
 
 	// SMC Fair Value Gap Entry Configuration
-	FVGEnabled                     bool `yaml:"fvg_enabled"`
-	FVGRequireLiquidationZoneTouch bool `yaml:"fvg_require_liquidation_zone_touch"`
+	FVGEnabled                     bool    `yaml:"fvg_enabled"`
+	FVGRequireLiquidationZoneTouch bool    `yaml:"fvg_require_liquidation_zone_touch"`
+	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
 
 	TouchAndGoEnabled         bool    `yaml:"touch_and_go_enabled"`
 	TouchAndGoLookback        int     `yaml:"touch_and_go_lookback"`
@@ -404,7 +405,7 @@ func (c *Config) setDefaults() {
 		c.Redis.AnalysisIntervalSeconds = 600
 	}
 	if c.Redis.AnalysisTimeframe == "" {
-		c.Redis.AnalysisTimeframe = "1h"
+		c.Redis.AnalysisTimeframe = "4h"
 	}
 	if len(c.Redis.DirectionDetectionCascade) == 0 {
 		c.Redis.DirectionDetectionCascade = [][]int{{120, 5}, {70, 3}, {30, 3}}
@@ -547,6 +548,16 @@ func (c *Config) setDefaults() {
 	// Don't override explicit enable/disable settings from config files
 	if c.Strategy.SmartMoneyExecution.LiquiditySwingRetracementPct == 0 {
 		c.Strategy.SmartMoneyExecution.LiquiditySwingRetracementPct = 0.60
+	}
+
+	// FVG Entry Level default (10% for higher fill rate)
+	if c.Strategy.SmartMoneyExecution.FVGEntryLevelPct == 0 {
+		c.Strategy.SmartMoneyExecution.FVGEntryLevelPct = 0.10
+	}
+
+	// Order Block Entry Level default (50% mitigation)
+	if c.Strategy.SmartMoneyExecution.OrderBlockEntryLevelPct == 0 {
+		c.Strategy.SmartMoneyExecution.OrderBlockEntryLevelPct = 0.50
 	}
 }
 

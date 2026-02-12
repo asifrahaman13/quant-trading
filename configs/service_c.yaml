@@ -17,7 +17,7 @@ strategy:
     require_verified_zones: false 
 
     # **Market direction filters**
-    trade_bullish_markets: true
+    trade_bullish_markets: false
     trade_bearish_markets: true
     trade_ranged_markets: false 
 
@@ -68,6 +68,7 @@ strategy:
     # Alternative: Fair Value Gap (ENABLED for additional entry opportunities)
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: true  # FVG candle MUST be in liquidation zone - non negotiable
+    fvg_entry_level_pct: 0.10  # 10% entry level for higher fill rate (instead of 50%)
 
     # ============================================
     # SMC Execution Settings
@@ -80,7 +81,7 @@ strategy:
     sl_buffer_percent: 0.002
 
     # Position sizing and cooldown
-    trade_amount_usdt: 100.0
+    trade_amount_usdt: 300.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 

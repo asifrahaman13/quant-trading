@@ -71,8 +71,9 @@ type PatternConfig struct {
 	OrderBlockMinStrength                 float64 // Minimum strength score for valid order block
 
 	// SMC Fair Value Gap Entry - ALTERNATIVE
-	FVGEnabled                     bool // Enable FVG pattern detection
-	FVGRequireLiquidationZoneTouch bool // FVG MUST be within liquidation zone - non negotiable
+	FVGEnabled                     bool    // Enable FVG pattern detection
+	FVGRequireLiquidationZoneTouch bool    // FVG MUST be within liquidation zone - non negotiable
+	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
 
 	// SMC Touch and Go Entry - TAP PATTERN
 	TouchAndGoEnabled         bool    // Enable Touch and Go pattern detection
@@ -116,6 +117,7 @@ func DefaultPatternConfig() PatternConfig {
 		// SMC FVG defaults (Pure SMC - Alternative Entry Tool)
 		FVGEnabled:                     false, // Disabled by default (choose OB or FVG)
 		FVGRequireLiquidationZoneTouch: false, // Will be overridden from config
+		FVGEntryLevelPct:               0.10,  // 10% entry level for higher fill rate (was 50% hardcoded)
 
 		// SMC Touch and Go defaults (Pure SMC - Tap Pattern)
 		TouchAndGoEnabled:         false, // Disabled by default
@@ -1107,8 +1109,8 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 		}
 
 		if fvgOverlaps {
-			// Calculate entry price at 50% of FVG
-			entryPrice := fvg.GapBottom + (fvg.GapTop-fvg.GapBottom)*0.5
+			// Calculate entry price using configurable level of FVG (default 10% for higher fill rate)
+			entryPrice := fvg.GapBottom + (fvg.GapTop-fvg.GapBottom)*cfg.FVGEntryLevelPct
 
 			// Ensure entry price is within liquidation zone for better execution
 			if entryPrice < poiLow {
@@ -1124,6 +1126,7 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 				"fvg_bottom":   fvg.GapBottom,
 				"gap_size":     fvg.GapSize,
 				"entry_price":  entryPrice,
+				"entry_pct":    cfg.FVGEntryLevelPct,
 				"candle_idx":   fvg.FVGCandleIdx,
 				"poi_low":      poiLow,
 				"poi_high":     poiHigh,

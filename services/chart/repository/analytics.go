@@ -55,7 +55,7 @@ func (r *AnalyticsRepository) GetTradeStats(ctx context.Context) (*models.TradeS
 		},
 		{
 			"$group": bson.M{
-				"_id": nil,
+				"_id":          nil,
 				"total_trades": bson.M{"$sum": 1},
 				"winning_trades": bson.M{
 					"$sum": bson.M{
@@ -78,7 +78,7 @@ func (r *AnalyticsRepository) GetTradeStats(ctx context.Context) (*models.TradeS
 				"open_trades": bson.M{
 					"$sum": bson.M{
 						"$cond": bson.M{
-							"if": bson.M{"$not": bson.M{"$in": []interface{}{"$position_status", []string{"win", "loss"}}}},
+							"if":   bson.M{"$not": bson.M{"$in": []interface{}{"$position_status", []string{"win", "loss"}}}},
 							"then": 1,
 							"else": 0,
 						},
@@ -177,8 +177,8 @@ func (r *AnalyticsRepository) GetEntryTypeStats(ctx context.Context) ([]models.B
 		},
 		{
 			"$group": bson.M{
-				"_id":           "$pattern_type",
-				"total_trades":  bson.M{"$sum": 1},
+				"_id":          "$pattern_type",
+				"total_trades": bson.M{"$sum": 1},
 				"closed_trades": bson.M{
 					"$sum": bson.M{
 						"$cond": bson.M{
@@ -209,7 +209,7 @@ func (r *AnalyticsRepository) GetEntryTypeStats(ctx context.Context) ([]models.B
 				"open_trades": bson.M{
 					"$sum": bson.M{
 						"$cond": bson.M{
-							"if": bson.M{"$not": bson.M{"$in": []interface{}{"$position_status", []string{"win", "loss"}}}},
+							"if":   bson.M{"$not": bson.M{"$in": []interface{}{"$position_status", []string{"win", "loss"}}}},
 							"then": 1,
 							"else": 0,
 						},
@@ -264,7 +264,7 @@ func (r *AnalyticsRepository) GetTradeSequenceData(ctx context.Context, limit in
 								"then": 1,
 							},
 							{
-								"case": bson.M{"$eq": []interface{}{"$position_status", "loss"}},  
+								"case": bson.M{"$eq": []interface{}{"$position_status", "loss"}},
 								"then": -1,
 							},
 						},
@@ -397,7 +397,7 @@ func getFloat64FromBSON(data bson.M, key string) float64 {
 // GetDayData returns daily win/loss aggregation for streak analysis
 func (r *AnalyticsRepository) GetDayData(ctx context.Context) ([]models.DayData, error) {
 	collection := r.db.Collection("orders")
-	
+
 	pipeline := []bson.M{
 		// Only include trades with actual win/loss status
 		{
@@ -530,7 +530,7 @@ func (r *AnalyticsRepository) GetDayData(ctx context.Context) ([]models.DayData,
 // GetSessionHourData returns hourly win/loss aggregation for session analysis
 func (r *AnalyticsRepository) GetSessionHourData(ctx context.Context) ([]models.SessionHourData, error) {
 	collection := r.db.Collection("orders")
-	
+
 	pipeline := []bson.M{
 		// Use created_at or timestamp field for aggregation
 		{

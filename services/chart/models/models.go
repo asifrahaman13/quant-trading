@@ -11,8 +11,8 @@ type TradeStats struct {
 	TotalTrades   int     `json:"total_trades"`
 	WinningTrades int     `json:"winning_trades"`
 	LosingTrades  int     `json:"losing_trades"`
-	Wins          int     `json:"wins"`          // Alias for winning_trades
-	Losses        int     `json:"losses"`        // Alias for losing_trades
+	Wins          int     `json:"wins"`   // Alias for winning_trades
+	Losses        int     `json:"losses"` // Alias for losing_trades
 	OpenTrades    int     `json:"open_trades"`
 	WinRate       float64 `json:"win_rate"`
 	TotalPnL      float64 `json:"total_pnl"`
@@ -21,15 +21,15 @@ type TradeStats struct {
 }
 
 type EntryTypeStats struct {
-	PatternType     string  `json:"pattern_type"`
-	TotalTrades     int     `json:"total_trades"`
-	ClosedTrades    int     `json:"closed_trades"`
-	WinningTrades   int     `json:"winning_trades"`
-	LosingTrades    int     `json:"losing_trades"`
-	OpenTrades      int     `json:"open_trades"`
-	WinRate         float64 `json:"win_rate"`
-	AverageRR       float64 `json:"average_rr"`
-	TotalPnL        float64 `json:"total_pnl"`
+	PatternType   string  `json:"pattern_type"`
+	TotalTrades   int     `json:"total_trades"`
+	ClosedTrades  int     `json:"closed_trades"`
+	WinningTrades int     `json:"winning_trades"`
+	LosingTrades  int     `json:"losing_trades"`
+	OpenTrades    int     `json:"open_trades"`
+	WinRate       float64 `json:"win_rate"`
+	AverageRR     float64 `json:"average_rr"`
+	TotalPnL      float64 `json:"total_pnl"`
 }
 
 type TradeSequenceData struct {
@@ -95,16 +95,16 @@ type DirectionInfo struct {
 }
 
 type Zone struct {
-	Type         string  `json:"type"`
-	High         float64 `json:"high"`
-	Low          float64 `json:"low"`
-	Strength     float64 `json:"strength"`
-	TouchCount   int     `json:"touch_count"`
-	LastTouch    string  `json:"last_touch"`
-	IsBroken     bool    `json:"is_broken"`
-	Verified     bool    `json:"verified"`
-	CreatedFrom  string  `json:"created_from"`
-	SwingType    string  `json:"swing_type"`
+	Type         string   `json:"type"`
+	High         float64  `json:"high"`
+	Low          float64  `json:"low"`
+	Strength     float64  `json:"strength"`
+	TouchCount   int      `json:"touch_count"`
+	LastTouch    string   `json:"last_touch"`
+	IsBroken     bool     `json:"is_broken"`
+	Verified     bool     `json:"verified"`
+	CreatedFrom  string   `json:"created_from"`
+	SwingType    string   `json:"swing_type"`
 	PatternTypes []string `json:"pattern_types"`
 }
 
@@ -160,25 +160,25 @@ type DayData struct {
 }
 
 type SignalRecord struct {
-	ID          primitive.ObjectID `bson:"_id" json:"id"`
-	Symbol      string             `bson:"symbol" json:"symbol"`
-	Direction   string             `bson:"direction" json:"direction"`
-	Pattern     string             `bson:"pattern" json:"pattern"`
-	EntryPrice  float64            `bson:"entry_price" json:"entry_price"`
-	StopLoss    float64            `bson:"stop_loss" json:"stop_loss"`
-	TakeProfit  float64            `bson:"take_profit" json:"take_profit"`
-	ZoneType    string             `bson:"zone_type" json:"zone_type"`
-	ZoneLow     float64            `bson:"zone_low" json:"zone_low"`
-	ZoneHigh    float64            `bson:"zone_high" json:"zone_high"`
-	StructureHigh   *float64       `bson:"structure_high,omitempty" json:"structure_high,omitempty"`
-	StructureLow    *float64       `bson:"structure_low,omitempty" json:"structure_low,omitempty"`
-	StructureRange  *float64       `bson:"structure_range,omitempty" json:"structure_range,omitempty"`
-	MarketStructure string         `bson:"market_structure" json:"market_structure"`
-	OrderStatus     string         `bson:"order_status" json:"order_status"`
-	OrderError      *string        `bson:"order_error,omitempty" json:"order_error,omitempty"`
-	OrderID         *string        `bson:"order_id,omitempty" json:"order_id,omitempty"`
-	Timestamp       time.Time      `bson:"timestamp" json:"timestamp"`
-	CreatedAt       time.Time      `bson:"created_at" json:"created_at"`
+	ID              primitive.ObjectID `bson:"_id" json:"id"`
+	Symbol          string             `bson:"symbol" json:"symbol"`
+	Direction       string             `bson:"direction" json:"direction"`
+	Pattern         string             `bson:"pattern" json:"pattern"`
+	EntryPrice      float64            `bson:"entry_price" json:"entry_price"`
+	StopLoss        float64            `bson:"stop_loss" json:"stop_loss"`
+	TakeProfit      float64            `bson:"take_profit" json:"take_profit"`
+	ZoneType        string             `bson:"zone_type" json:"zone_type"`
+	ZoneLow         float64            `bson:"zone_low" json:"zone_low"`
+	ZoneHigh        float64            `bson:"zone_high" json:"zone_high"`
+	StructureHigh   *float64           `bson:"structure_high,omitempty" json:"structure_high,omitempty"`
+	StructureLow    *float64           `bson:"structure_low,omitempty" json:"structure_low,omitempty"`
+	StructureRange  *float64           `bson:"structure_range,omitempty" json:"structure_range,omitempty"`
+	MarketStructure string             `bson:"market_structure" json:"market_structure"`
+	OrderStatus     string             `bson:"order_status" json:"order_status"`
+	OrderError      *string            `bson:"order_error,omitempty" json:"order_error,omitempty"`
+	OrderID         *string            `bson:"order_id,omitempty" json:"order_id,omitempty"`
+	Timestamp       time.Time          `bson:"timestamp" json:"timestamp"`
+	CreatedAt       time.Time          `bson:"created_at" json:"created_at"`
 }
 
 type ServiceStatus struct {
