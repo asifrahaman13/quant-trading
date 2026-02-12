@@ -1131,6 +1131,8 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 				"poi_low":      poiLow,
 				"poi_high":     poiHigh,
 				"fvg_overlaps": true,
+				"swing_low":    fvg.SwingLow,
+				"swing_high":   fvg.SwingHigh,
 			})
 
 			return &PatternResult{
@@ -1158,13 +1160,26 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 }
 
 func calculateFVGStopLoss(fvg FVGZone, direction string) float64 {
-	// Place stop loss beyond the FVG with small buffer
-	buffer := fvg.GapSize * 0.1 // 10% buffer
-
+	// Use swing point for stop loss (SMC principle)
+	buffer := 0.001 // Small 0.1% buffer beyond swing point
+	
 	if direction == "bullish" {
-		return fvg.GapBottom - buffer
+		// For bullish FVG, use swing low that initiated the move
+		if fvg.SwingLow > 0 {
+			return fvg.SwingLow * (1 - buffer)
+		}
+		// Fallback to gap-based SL if swing not available
+		fallbackSL := fvg.GapBottom - (fvg.GapSize * 0.1)
+		return fallbackSL
+	} else {
+		// For bearish FVG, use swing high that initiated the move
+		if fvg.SwingHigh > 0 {
+			return fvg.SwingHigh * (1 + buffer)
+		}
+		// Fallback to gap-based SL if swing not available
+		fallbackSL := fvg.GapTop + (fvg.GapSize * 0.1)
+		return fallbackSL
 	}
-	return fvg.GapTop + buffer
 }
 
 // detectOrderBlocks identifies Order Blocks in the candle data

@@ -11,6 +11,9 @@ type FVGZone struct {
 	ZoneType      string  // "support" or "resistance"
 	ATR           float64 // ATR value used
 	ATRMultiplier float64 // Multiplier used
+	// SMC swing point for stop loss calculation
+	SwingLow      float64 // Lowest swing point that initiated the bullish move
+	SwingHigh     float64 // Highest swing point that initiated the bearish move
 }
 
 // FVGConfig holds configuration for FVG detection.
@@ -72,6 +75,9 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 					isTested := isGapTestedBullish(candles, i, gapTop, gapBottom)
 
 					if !isTested {
+						// Find the swing low that initiated this bullish move
+						swingLow := findSwingLowForBullishFVG(candles, i-2, i) // Look from C1 backwards
+						
 						fvgZones = append(fvgZones, FVGZone{
 							FVGType:       "bullish",
 							FVGCandleIdx:  i,
@@ -82,6 +88,8 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 							ZoneType:      "support",
 							ATR:           atr,
 							ATRMultiplier: cfg.ATRMultiplier,
+							SwingLow:      swingLow, // Store swing low for stop loss
+							SwingHigh:     0,        // Not used for bullish FVG
 						})
 					}
 				}
@@ -103,6 +111,9 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 					isTested := isGapTestedBearish(candles, i, gapTop, gapBottom)
 
 					if !isTested {
+						// Find the swing high that initiated this bearish move
+						swingHigh := findSwingHighForBearishFVG(candles, i-2, i) // Look from C1 backwards
+						
 						fvgZones = append(fvgZones, FVGZone{
 							FVGType:       "bearish",
 							FVGCandleIdx:  i,
@@ -113,6 +124,8 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 							ZoneType:      "resistance",
 							ATR:           atr,
 							ATRMultiplier: cfg.ATRMultiplier,
+							SwingLow:      0,         // Not used for bearish FVG
+							SwingHigh:     swingHigh, // Store swing high for stop loss
 						})
 					}
 				}
@@ -167,4 +180,56 @@ func FilterFVGByDirection(fvgZones []FVGZone, direction string) []FVGZone {
 		}
 	}
 	return relevant
+}
+
+// findSwingLowForBullishFVG finds the swing low that initiated the bullish move leading to FVG
+func findSwingLowForBullishFVG(candles CandleSlice, startIdx, endIdx int) float64 {
+	if startIdx < 5 || endIdx >= len(candles) {
+		return 0
+	}
+	
+	// Look back from the FVG formation point to find the swing low
+	// This is the lowest point in recent swing structure (5-10 candles back)
+	minLow := candles[startIdx].Low
+	lookback := 10 // Look back 10 candles for swing structure
+	
+	searchStart := startIdx - lookback
+	if searchStart < 0 {
+		searchStart = 0
+	}
+	
+	// Find the lowest low in the lookback period
+	for i := searchStart; i <= startIdx; i++ {
+		if candles[i].Low < minLow {
+			minLow = candles[i].Low
+		}
+	}
+	
+	return minLow
+}
+
+// findSwingHighForBearishFVG finds the swing high that initiated the bearish move leading to FVG
+func findSwingHighForBearishFVG(candles CandleSlice, startIdx, endIdx int) float64 {
+	if startIdx < 5 || endIdx >= len(candles) {
+		return 0
+	}
+	
+	// Look back from the FVG formation point to find the swing high
+	// This is the highest point in recent swing structure (5-10 candles back)
+	maxHigh := candles[startIdx].High
+	lookback := 10 // Look back 10 candles for swing structure
+	
+	searchStart := startIdx - lookback
+	if searchStart < 0 {
+		searchStart = 0
+	}
+	
+	// Find the highest high in the lookback period
+	for i := searchStart; i <= startIdx; i++ {
+		if candles[i].High > maxHigh {
+			maxHigh = candles[i].High
+		}
+	}
+	
+	return maxHigh
 }

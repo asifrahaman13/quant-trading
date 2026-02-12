@@ -77,7 +77,7 @@ strategy:
     order_type: "limit"  # Always limit orders for SMC precision
     
     # Stop Loss beyond liquidity zone (SMC principle)
-    sl_type: "liquidity_zone"
+    sl_type: "behind_candle" # behind_candle for tighter stops, liquidity_zone for safer stops
     sl_buffer_percent: 0.002
 
     # Position sizing and cooldown
