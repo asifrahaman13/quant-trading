@@ -79,6 +79,7 @@ func (s *ChartServer) setupRoutes() {
 	// Data endpoints
 	api.HandleFunc("/directions", s.dataHandler.GetDirections).Methods("GET")
 	api.HandleFunc("/liquidation", s.dataHandler.GetLiquidation).Methods("GET")
+	api.HandleFunc("/candles/{symbol}", s.dataHandler.GetCandles).Methods("GET")
 	api.HandleFunc("/trades", s.dataHandler.GetTrades).Methods("GET")
 	api.HandleFunc("/trades/sync", s.dataHandler.SyncTrades).Methods("POST")
 	api.HandleFunc("/signals", s.dataHandler.GetSignals).Methods("GET")

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/gorilla/mux"
@@ -75,6 +76,7 @@ func (h *DataHandler) GetDirections(w http.ResponseWriter, r *http.Request) {
 
 func (h *DataHandler) GetLiquidation(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	h.logger.Info().Msg("GetLiquidation endpoint called")
 	
 	// Get all liquidation keys from Redis
 	keys, err := h.redisClient.Keys(ctx, "smc_go:liquidation:*").Result()
@@ -92,23 +94,213 @@ func (h *DataHandler) GetLiquidation(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		var liquidation models.LiquidationData
-		if err := json.Unmarshal([]byte(val), &liquidation); err != nil {
+		// Parse the complete Redis liquidation data structure
+		var redisData struct {
+			Symbol           string      `json:"symbol"`
+			Direction        interface{} `json:"direction"`
+			LiquidationZones []struct {
+				Type           string  `json:"type"`
+				High           float64 `json:"high"`
+				Low            float64 `json:"low"`
+				Confidence     float64 `json:"confidence"`
+				SizePercent    float64 `json:"size_percent"`
+				CandlesAnalyzed int    `json:"candles_analyzed"`
+				LastPrice      float64 `json:"last_price"`
+			} `json:"liquidation_zones"`
+			Timestamp        string  `json:"timestamp"`
+			Timeframe        string  `json:"timeframe"`
+			ServiceVersion   string  `json:"service_version"`
+			CurrentPrice     float64 `json:"current_price"`
+			NearestSupport   *struct {
+				Type        string  `json:"type"`
+				Distance    float64 `json:"distance"`
+				DistancePct float64 `json:"distance_pct"`
+				ZoneLow     float64 `json:"zone_low"`
+				ZoneHigh    float64 `json:"zone_high"`
+			} `json:"nearest_support"`
+			NearestResistance *struct {
+				Type        string  `json:"type"`
+				Distance    float64 `json:"distance"`
+				DistancePct float64 `json:"distance_pct"`
+				ZoneLow     float64 `json:"zone_low"`
+				ZoneHigh    float64 `json:"zone_high"`
+			} `json:"nearest_resistance"`
+		}
+		
+		if err := json.Unmarshal([]byte(val), &redisData); err != nil {
 			h.logger.Warn().Str("key", key).Err(err).Msg("Failed to unmarshal liquidation data")
 			continue
+		}
+
+		// Convert zones to the expected format
+		zones := make([]models.Zone, len(redisData.LiquidationZones))
+		for i, zone := range redisData.LiquidationZones {
+			zones[i] = models.Zone{
+				Type:            zone.Type,
+				High:            zone.High,
+				Low:             zone.Low,
+				// Map additional fields that frontend expects in LiquidationZone interface
+				// Note: models.Zone might need to be extended to include these fields
+			}
+		}
+
+		// Map to the expected format for liquidation page
+		liquidation := models.LiquidationData{
+			Symbol:    redisData.Symbol,
+			Direction: redisData.Direction,
+			Zones:     zones, // This will be serialized as "zones" but frontend expects "liquidation_zones"
+		}
+		
+		// Parse timestamp if available
+		if redisData.Timestamp != "" {
+			if ts, err := time.Parse("2006-01-02T15:04:05.999999999", redisData.Timestamp); err == nil {
+				liquidation.LastUpdated = ts
+			}
 		}
 
 		liquidations = append(liquidations, liquidation)
 	}
 
-	// Wrap in the format the frontend expects
+	// Build response with exact structure the frontend liquidation page expects
 	response := map[string]interface{}{
-		"liquidations": liquidations,
+		"liquidations": make([]map[string]interface{}, len(liquidations)),
+	}
+	
+	for i, liquidation := range liquidations {
+		// Create response matching frontend LiquidationData interface
+		responseItem := map[string]interface{}{
+			"symbol":            liquidation.Symbol,
+			"direction":         liquidation.Direction,
+			"liquidation_zones": liquidation.Zones, // Frontend expects "liquidation_zones", not "zones"
+			"timestamp":         liquidation.LastUpdated.Format(time.RFC3339),
+		}
+		
+		// Add fields from Redis if they exist
+		val, err := h.redisClient.Get(ctx, fmt.Sprintf("smc_go:liquidation:%s", liquidation.Symbol)).Result()
+		if err == nil {
+			var redisData map[string]interface{}
+			if json.Unmarshal([]byte(val), &redisData) == nil {
+				// Add additional fields that frontend expects
+				if timeframe, ok := redisData["timeframe"].(string); ok {
+					responseItem["timeframe"] = timeframe
+				}
+				if serviceVersion, ok := redisData["service_version"].(string); ok {
+					responseItem["service_version"] = serviceVersion
+				}
+				if currentPrice, ok := redisData["current_price"].(float64); ok {
+					responseItem["current_price"] = currentPrice
+				}
+				if nearestSupport, ok := redisData["nearest_support"]; ok {
+					responseItem["nearest_support"] = nearestSupport
+				}
+				if nearestResistance, ok := redisData["nearest_resistance"]; ok {
+					responseItem["nearest_resistance"] = nearestResistance
+				}
+			}
+		}
+		
+		response["liquidations"].([]map[string]interface{})[i] = responseItem
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		h.logger.Error().Err(err).Msg("Failed to encode response")
+	}
+}
+
+// GetCandles handles candles requests
+func (h *DataHandler) GetCandles(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	vars := mux.Vars(r)
+	symbol := vars["symbol"]
+	h.logger.Info().Str("symbol", symbol).Msg("GetCandles endpoint called")
+	
+	// Parse query parameters
+	timeframe := r.URL.Query().Get("timeframe")
+	limitStr := r.URL.Query().Get("limit")
+	
+	if symbol == "" {
+		http.Error(w, "Symbol is required", http.StatusBadRequest)
+		return
+	}
+	
+	if timeframe == "" {
+		timeframe = "5m" // default
+	}
+	
+	limit := 100 // default
+	if limitStr != "" {
+		if parsed, err := strconv.Atoi(limitStr); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+	
+	// Fetch candles from exchange
+	candlesData, err := h.coinDCXAPI.GetKlines(ctx, symbol, timeframe, limit)
+	if err != nil {
+		h.logger.Error().Err(err).Str("symbol", symbol).Str("timeframe", timeframe).Int("limit", limit).Msg("Failed to fetch candles")
+		http.Error(w, "Failed to fetch candles", http.StatusInternalServerError)
+		return
+	}
+	
+	// Transform candles data for charting library
+	// Frontend expects: timestamp in milliseconds, not Unix seconds
+	candles := make([]map[string]interface{}, len(candlesData))
+	for i, candle := range candlesData {
+		candles[i] = map[string]interface{}{
+			"timestamp": candle.Timestamp.Unix() * 1000, // Convert to milliseconds for frontend
+			"open":      candle.Open,
+			"high":      candle.High,
+			"low":       candle.Low,
+			"close":     candle.Close,
+			"volume":    candle.Volume,
+		}
+	}
+	
+	// Fetch zones for this symbol from liquidation data
+	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol)
+	val, err := h.redisClient.Get(ctx, liquidationKey).Result()
+	var zones []map[string]interface{}
+	
+	if err == nil {
+		// Parse liquidation data to extract zones
+		var redisData struct {
+			LiquidationZones []struct {
+				Type         string  `json:"type"`
+				High         float64 `json:"high"`
+				Low          float64 `json:"low"`
+				Strength     float64 `json:"strength"`
+				SizePercent  float64 `json:"size_percent"`
+			} `json:"liquidation_zones"`
+		}
+		
+		if json.Unmarshal([]byte(val), &redisData) == nil {
+			zones = make([]map[string]interface{}, len(redisData.LiquidationZones))
+			for i, zone := range redisData.LiquidationZones {
+				zones[i] = map[string]interface{}{
+					"id":           fmt.Sprintf("zone_%d", i),
+					"type":         zone.Type,
+					"high":         zone.High,
+					"low":          zone.Low,
+					"strength":     zone.Strength,
+					"size_percent": zone.SizePercent,
+				}
+			}
+		}
+	}
+	
+	// Wrap in the format the frontend expects
+	response := map[string]interface{}{
+		"symbol":           symbol,
+		"candles":          candles,
+		"zones":            zones, // Include zones data for this symbol
+		"locked":           false,
+		"manual_override":  false,
+	}
+	
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		h.logger.Error().Err(err).Msg("Failed to encode candles response")
 	}
 }
 
