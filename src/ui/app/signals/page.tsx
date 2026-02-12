@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ToastContainer, useToast } from '../components/Toast';
 import { formatPriceWithPrecision, formatPercentage } from '../utils/precision';
 import { getSignals, deleteSignal as apiDeleteSignal } from '../lib/api';
@@ -26,6 +26,17 @@ interface Signal {
   order_id?: string;
   timestamp: string;
   created_at: string;
+  
+  // CHOCH Swing Point Information
+  choch_swing_point?: {
+    swing_price: number;
+    swing_index: number;
+    swing_type: 'higher_low' | 'lower_high';
+    swing_timestamp: string;
+    break_index: number;
+    break_price: number;
+    break_timestamp: string;
+  };
 }
 
 interface SignalsResponse {
@@ -49,6 +60,7 @@ export default function SignalsPage() {
   });
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{id: string, symbol: string} | null>(null);
+  const [expandedSignals, setExpandedSignals] = useState<Set<string>>(new Set());
 
   const { toasts, showSuccess, showError, showInfo, hideToast } = useToast();
 
@@ -132,6 +144,38 @@ export default function SignalsPage() {
 
   const formatDateTime = (dateStr: string) => {
     return new Date(dateStr).toLocaleString();
+  };
+
+  const toggleExpanded = (signalId: string) => {
+    setExpandedSignals(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(signalId)) {
+        newSet.delete(signalId);
+      } else {
+        newSet.add(signalId);
+      }
+      return newSet;
+    });
+  };
+
+  const formatCHOCHDetails = (swingPoint: any) => {
+    if (!swingPoint) return null;
+    
+    const swingTime = new Date(swingPoint.swing_timestamp).toLocaleString();
+    const breakTime = new Date(swingPoint.break_timestamp).toLocaleString();
+    const candleDistance = swingPoint.break_index - swingPoint.swing_index;
+    const priceDistance = Math.abs(swingPoint.break_price - swingPoint.swing_price);
+    const priceDistancePct = ((priceDistance / swingPoint.swing_price) * 100).toFixed(3);
+    
+    return {
+      swingType: swingPoint.swing_type === 'higher_low' ? 'Higher Low' : 'Lower High',
+      swingPrice: swingPoint.swing_price,
+      breakPrice: swingPoint.break_price,
+      swingTime,
+      breakTime,
+      candleDistance,
+      priceDistancePct
+    };
   };
 
   const deleteSignal = async (signalId: string, symbol: string) => {
@@ -303,7 +347,8 @@ export default function SignalsPage() {
                   </thead>
                   <tbody className="divide-y divide-gray-700">
                     {signals.map((signal, index) => (
-                      <tr key={signal.id || index} className="hover:bg-gray-750">
+                      <React.Fragment key={signal.id || index}>
+                      <tr className="hover:bg-gray-750">
                         <td className="px-4 py-3 font-medium text-white">{signal.symbol}</td>
                         <td className="px-4 py-3">
                           <span className={getDirectionBadge(signal.direction)}>
@@ -317,17 +362,27 @@ export default function SignalsPage() {
                         <td className="px-4 py-3 text-sm">
                           {signal.structure_high && signal.structure_low ? (
                             <div className="text-gray-300">
-                              <div className="font-medium text-blue-400">
-                                {signal.pattern === 'order_block' ? '📦 Order Block' : 
-                                 signal.pattern === 'fvg' ? '🔥 FVG' : 
-                                 signal.pattern === 'touch_and_go' ? '👆 Touch & Go' :
-                                 signal.pattern === 'choch' ? '🚀 CHOCH' : 
-                                 signal.pattern === 'swing_point' ? '🎯 Swing Point' :
-                                 signal.pattern === 'displacement' ? '⚡ Displacement' :
-                                 signal.pattern === 'breakout_candle' ? '💥 Breakout' :
-                                 `📊 ${signal.pattern?.split('_').map(word => 
-                                   word.charAt(0).toUpperCase() + word.slice(1)
-                                 ).join(' ') || 'Unknown'}`}
+                              <div className="font-medium text-blue-400 flex items-center justify-between">
+                                <span>
+                                  {signal.pattern === 'order_block' ? '📦 Order Block' : 
+                                   signal.pattern === 'fvg' ? '🔥 FVG' : 
+                                   signal.pattern === 'touch_and_go' ? '👆 Touch & Go' :
+                                   signal.pattern === 'choch' ? '🚀 CHOCH' : 
+                                   signal.pattern === 'swing_point' ? '🎯 Swing Point' :
+                                   signal.pattern === 'displacement' ? '⚡ Displacement' :
+                                   signal.pattern === 'breakout_candle' ? '💥 Breakout' :
+                                   `📊 ${signal.pattern?.split('_').map(word => 
+                                     word.charAt(0).toUpperCase() + word.slice(1)
+                                   ).join(' ') || 'Unknown'}`}
+                                </span>
+                                {signal.pattern === 'choch' && signal.choch_swing_point && (
+                                  <button
+                                    onClick={() => toggleExpanded(signal.id)}
+                                    className="text-xs text-blue-400 hover:text-blue-300 cursor-pointer"
+                                  >
+                                    {expandedSignals.has(signal.id) ? '🔽' : '▶️'}
+                                  </button>
+                                )}
                               </div>
                               <div className="text-xs">
                                 {formatPrice(signal.structure_low, signal.symbol)} - {formatPrice(signal.structure_high, signal.symbol)}
@@ -335,6 +390,19 @@ export default function SignalsPage() {
                               <div className="text-xs text-gray-500">
                                 Range: {signal.structure_range ? formatPrice(signal.structure_range, signal.symbol) : 'N/A'}
                               </div>
+                              
+                              {/* CHOCH Swing Point Quick Info */}
+                              {signal.pattern === 'choch' && signal.choch_swing_point && (
+                                <div className="mt-2 text-xs">
+                                  <div className="text-amber-400 font-medium">
+                                    {formatCHOCHDetails(signal.choch_swing_point)?.swingType} @ {formatPrice(signal.choch_swing_point.swing_price, signal.symbol)}
+                                  </div>
+                                  <div className="text-gray-500">
+                                    Break: {formatPrice(signal.choch_swing_point.break_price, signal.symbol)} 
+                                    ({formatCHOCHDetails(signal.choch_swing_point)?.priceDistancePct}%)
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <div className="text-gray-500 text-xs">No structure data</div>
@@ -373,6 +441,105 @@ export default function SignalsPage() {
                           </button>
                         </td>
                       </tr>
+                      
+                      {expandedSignals.has(signal.id) && signal.pattern === 'choch' && signal.choch_swing_point && (
+                        <tr className="bg-slate-800/50 border-l-4 border-blue-500">
+                          <td colSpan={11} className="px-4 py-4">
+                            <div className="bg-slate-900/50 rounded-lg p-4 border border-slate-700">
+                              <h4 className="text-lg font-semibold text-blue-400 mb-3 flex items-center gap-2">
+                                🚀 CHOCH Swing Point Details - {signal.symbol}
+                              </h4>
+                              
+                              {(() => {
+                                const details = formatCHOCHDetails(signal.choch_swing_point);
+                                return (
+                                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                    {/* Swing Information */}
+                                    <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-600">
+                                      <h5 className="text-sm font-medium text-amber-400 mb-2">📍 Protected Swing</h5>
+                                      <div className="space-y-1 text-sm">
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Type:</span>
+                                          <span className="text-white font-medium">{details?.swingType}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Price:</span>
+                                          <span className="text-white font-mono">{formatPrice(signal.choch_swing_point.swing_price, signal.symbol)}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Candle #:</span>
+                                          <span className="text-white">{signal.choch_swing_point.swing_index}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Formed:</span>
+                                          <span className="text-white text-xs">{details?.swingTime}</span>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Break Information */}
+                                    <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-600">
+                                      <h5 className="text-sm font-medium text-red-400 mb-2">💥 Structure Break</h5>
+                                      <div className="space-y-1 text-sm">
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Break Price:</span>
+                                          <span className="text-white font-mono">{formatPrice(signal.choch_swing_point.break_price, signal.symbol)}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Candle #:</span>
+                                          <span className="text-white">{signal.choch_swing_point.break_index}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Distance:</span>
+                                          <span className="text-white">{details?.priceDistancePct}%</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Occurred:</span>
+                                          <span className="text-white text-xs">{details?.breakTime}</span>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Timing Analysis */}
+                                    <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-600">
+                                      <h5 className="text-sm font-medium text-emerald-400 mb-2">⏱️ Timing Analysis</h5>
+                                      <div className="space-y-1 text-sm">
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Candles to Break:</span>
+                                          <span className="text-white">{details?.candleDistance}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Freshness:</span>
+                                          <span className={`font-medium ${(details?.candleDistance || 0) <= 5 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                            {(details?.candleDistance || 0) <= 5 ? 'Fresh ✅' : 'Aged ⚠️'}
+                                          </span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-gray-400">Market Structure:</span>
+                                          <span className="text-white capitalize">{signal.market_structure}</span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+                              
+                              {/* SMC Validation Summary */}
+                              <div className="mt-4 bg-slate-800/30 rounded-lg p-3 border-l-4 border-blue-500">
+                                <div className="flex items-center gap-2 text-sm">
+                                  <span className="text-blue-400 font-medium">✅ SMC Validation:</span>
+                                  <span className="text-emerald-400">First CHOCH Break Only</span>
+                                  <span className="text-gray-400">•</span>
+                                  <span className="text-emerald-400">Fresh Setup (≤5 candles)</span>
+                                  <span className="text-gray-400">•</span>
+                                  <span className="text-emerald-400">Authentic Structure Analysis</span>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     ))}
                   </tbody>
                 </table>

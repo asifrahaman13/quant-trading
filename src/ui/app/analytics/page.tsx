@@ -7,12 +7,14 @@ import WinLossStreakChart from '../components/WinLossStreakChart';
 import TradeSequenceChart from '../components/TradeSequenceChart';
 import SessionWinRateChart from '../components/SessionWinRateChart';
 import EntryTypeWinRateChart from '../components/EntryTypeWinRateChart';
+import CHOCHSwingPointAnalytics from '../components/CHOCHSwingPointAnalytics';
 import {
   getSummaryData,
   getEntryTypeStats,
   getTradeSequenceData,
   getStreakData,
   getSessionData,
+  getTradesData,
   syncTrades as apiSyncTrades
 } from '../lib/api';
 
@@ -38,7 +40,7 @@ interface TradeRecord {
   timestamp: string;
   symbol?: string;
   direction?: string;
-  pattern_type?: string;  // "swing_point" | "displacement" | "breakout_candle"
+  pattern_type?: string;  // "swing_point" | "displacement" | "breakout_candle" | "choch"
   entry_price?: number;
   stop_loss_price?: number;
   take_profit_price?: number;
@@ -47,6 +49,17 @@ interface TradeRecord {
   quantity?: number;
   trade_value_usdt?: number;
   position_status?: string;
+  
+  // CHOCH Swing Point Information
+  choch_swing_point?: {
+    swing_price: number;
+    swing_index: number;
+    swing_type: 'higher_low' | 'lower_high';
+    swing_timestamp: string;
+    break_index: number;
+    break_price: number;
+    break_timestamp: string;
+  };
 }
 
 interface SyncResult {
@@ -66,6 +79,7 @@ export default function AnalyticsPage() {
   const [sequenceData, setSequenceData] = useState<any>(null);
   const [streakData, setStreakData] = useState<any[]>([]);
   const [sessionData, setSessionData] = useState<any[]>([]);
+  const [chochTrades, setChochTrades] = useState<TradeRecord[]>([]);
   
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -75,7 +89,8 @@ export default function AnalyticsPage() {
     sequence: false,
     entries: false,
     streaks: false,
-    sessions: false
+    sessions: false,
+    choch: false
   });
 
   useEffect(() => {
@@ -113,20 +128,23 @@ export default function AnalyticsPage() {
       const cachedSequence = getCachedData('sequence');
       const cachedStreaks = getCachedData('streaks');
       const cachedSessions = getCachedData('sessions');
+      const cachedChoch = getCachedData('choch');
 
-      if (cachedSummary && cachedEntries && cachedSequence && cachedStreaks && cachedSessions) {
+      if (cachedSummary && cachedEntries && cachedSequence && cachedStreaks && cachedSessions && cachedChoch) {
         setSummaryData(cachedSummary);
         setEntryTypeData(cachedEntries);
         setSequenceData(cachedSequence);
         setStreakData(cachedStreaks);
         setSessionData(cachedSessions);
+        setChochTrades(cachedChoch);
         
         setComponentsReady({
           summary: true,
           sequence: true,
           entries: true,
           streaks: true,
-          sessions: true
+          sessions: true,
+          choch: true
         });
         setLoading(false);
         return;
@@ -137,12 +155,13 @@ export default function AnalyticsPage() {
       console.log('Backend API URL:', process.env.NEXT_PUBLIC_BACKEND_API_URL);
       
       // Parallel requests for all chart data
-      const [summary, entryTypes, sequence, streaks, sessions] = await Promise.all([
+      const [summary, entryTypes, sequence, streaks, sessions, chochTradesData] = await Promise.all([
         getSummaryData(),
         getEntryTypeStats(),
         getTradeSequenceData(),
         getStreakData(),
-        getSessionData()
+        getSessionData(),
+        getTradesData({ pattern_type: 'choch', limit: 1000 }) // Get CHOCH trades for swing point analysis
       ]);
 
       console.log('✅ Fetched data:', { 
@@ -150,7 +169,8 @@ export default function AnalyticsPage() {
         entryTypesCount: entryTypes?.length, 
         sequenceDataExists: !!sequence,
         streakDataCount: streaks?.length,
-        sessionDataCount: sessions?.length 
+        sessionDataCount: sessions?.length,
+        chochTradesCount: chochTradesData?.trades?.length
       });
 
       // Update state with backend aggregated data
@@ -159,6 +179,7 @@ export default function AnalyticsPage() {
       setSequenceData(sequence);
       setStreakData(streaks);        // Backend aggregated daily data
       setSessionData(sessions);      // Backend aggregated hourly data
+      setChochTrades(chochTradesData?.trades || []); // CHOCH trades for swing point analysis
 
       // Cache the results
       setCachedData('summary', summary);
@@ -166,6 +187,7 @@ export default function AnalyticsPage() {
       setCachedData('sequence', sequence);
       setCachedData('streaks', streaks);
       setCachedData('sessions', sessions);
+      setCachedData('choch', chochTradesData?.trades || []);
       
       // Mark components as ready gradually
       setTimeout(() => setComponentsReady(prev => ({...prev, summary: true})), 50);
@@ -173,6 +195,7 @@ export default function AnalyticsPage() {
       setTimeout(() => setComponentsReady(prev => ({...prev, entries: true})), 150);
       setTimeout(() => setComponentsReady(prev => ({...prev, streaks: true})), 200);
       setTimeout(() => setComponentsReady(prev => ({...prev, sessions: true})), 250);
+      setTimeout(() => setComponentsReady(prev => ({...prev, choch: true})), 300);
       
     } catch (error) {
       console.error('Error fetching analytics data:', error);
@@ -224,7 +247,8 @@ export default function AnalyticsPage() {
       sequence: false,
       entries: false,
       streaks: false,
-      sessions: false
+      sessions: false,
+      choch: false
     });
     await syncAndFetchData();
   };
@@ -322,6 +346,15 @@ export default function AnalyticsPage() {
         <div className="mb-6">
           {componentsReady.entries ? (
             <EntryTypeWinRateChart trades={entryTypeData || []} />
+          ) : (
+            <ChartSkeleton height="h-96" />
+          )}
+        </div>
+
+        {/* CHOCH Swing Point Analytics - Full Width */}
+        <div className="mb-6">
+          {componentsReady.choch ? (
+            <CHOCHSwingPointAnalytics trades={chochTrades} />
           ) : (
             <ChartSkeleton height="h-96" />
           )}

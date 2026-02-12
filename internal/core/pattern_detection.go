@@ -42,6 +42,20 @@ type PatternResult struct {
 	EntryPrice    float64
 	StructureHigh float64 // High of the detected structure (Order Block or FVG)
 	StructureLow  float64 // Low of the detected structure (Order Block or FVG)
+	
+	// CHOCH Swing Point Information (for database analytics)
+	CHOCHSwingPoint *CHOCHSwingPointInfo
+}
+
+// CHOCHSwingPointInfo contains information about the swing point that caused CHOCH
+type CHOCHSwingPointInfo struct {
+	SwingPrice     float64 `json:"swing_price"`     // Price level of the protected swing
+	SwingIndex     int     `json:"swing_index"`     // Candle index where swing was formed
+	SwingType      string  `json:"swing_type"`      // "higher_low" or "lower_high" 
+	SwingTimestamp string  `json:"swing_timestamp"` // When the swing point was formed
+	BreakIndex     int     `json:"break_index"`     // Candle index where CHOCH break occurred
+	BreakPrice     float64 `json:"break_price"`     // Price at which structure was broken
+	BreakTimestamp string  `json:"break_timestamp"` // When the structure break occurred
 }
 
 // PatternConfig holds configuration for pattern detection.
@@ -58,6 +72,7 @@ type PatternConfig struct {
 	// **CHOCH Validation - Respect of Extremes**
 	CHOCHRespectValidationEnabled bool // Enable validation that price respected structure before break
 	CHOCHRespectLookbackCandles   int  // N candles before break must respect the extreme
+	CHOCHMaxAgeCandles            int  // Maximum age of CHOCH break in candles (default: 5)
 	// If enabled, use CHOCH break candle as direct entry (no need for OB/FVG)
 	CHOCHAsDirectEntry bool
 
@@ -104,6 +119,7 @@ func DefaultPatternConfig() PatternConfig {
 		// CHOCH Respect Validation defaults
 		CHOCHRespectValidationEnabled: false, // Disabled by default - will be overridden from config
 		CHOCHRespectLookbackCandles:   10,    // Default 10 candles lookback - will be overridden from config
+		CHOCHMaxAgeCandles:            5,     // Default 5 candles max age - fresh setups only
 
 		// SMC Order Block defaults (Pure SMC - Entry Tool)
 		OrderBlockEnabled:                     true,
@@ -186,6 +202,8 @@ type CHOCHResult struct {
 	PrevStructure   string
 	NewStructure    string
 	ProtectedSwing  float64
+	SwingIndex      int     // Index of the protected swing candle
+	SwingType       string  // "higher_low" or "lower_high"
 	BreakPrice      float64
 	BreakCandleIdx  int
 	BreakCandleIdxs []int // All break candle indices for zone validation
@@ -308,13 +326,41 @@ func DetectCHOCHPattern(
 		PatternType:    PatternCHOCH,
 		Direction:      tradeDir,
 		PatternCandle:  patternCandle,
-		SwingCandle:    nil,                        // CHOCH doesn't use swing candle reference
+		SwingCandle:    nil, // Keep as nil for compatibility, swing info in CHOCHSwingPoint
 		PatternSLPrice: chochResult.ProtectedSwing, // Use protected swing for behind_candle SL
 		// SMC Entry Price - 50% between protected swing and break candle close
 		EntryPrice:    (chochResult.ProtectedSwing + patternCandle.Close) / 2,
 		StructureHigh: math.Max(patternCandle.Open, patternCandle.Close),
 		StructureLow:  math.Min(patternCandle.Open, patternCandle.Close),
+		
+		// CHOCH Swing Point Information for database analytics
+		CHOCHSwingPoint: &CHOCHSwingPointInfo{
+			SwingPrice:     chochResult.ProtectedSwing,
+			SwingIndex:     chochResult.SwingIndex,
+			SwingType:      chochResult.SwingType,
+			SwingTimestamp: candles[chochResult.SwingIndex].Timestamp.Format(time.RFC3339),
+			BreakIndex:     chochResult.BreakCandleIdx,
+			BreakPrice:     chochResult.BreakPrice,
+			BreakTimestamp: patternCandle.Timestamp.Format(time.RFC3339),
+		},
 	}
+}
+
+// determineSwingType determines if the protected swing is a Higher Low or Lower High
+func determineSwingType(structureDirection string) string {
+	switch structureDirection {
+	case "bullish":
+		return "higher_low" // In bullish structure, protected swing is Higher Low
+	case "bearish":
+		return "lower_high" // In bearish structure, protected swing is Lower High
+	default:
+		return "unknown"
+	}
+}
+
+// DetectCHOCHRaw exposes the raw CHOCH detection algorithm for timing validation
+func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg PatternConfig) CHOCHResult {
+	return detectCHOCH(candles, htfDirection, cfg, "")
 }
 
 // detectCHOCH implements the precise CHOCH detection algorithm
@@ -361,19 +407,29 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		return result
 	}
 
-	// Step 2: Look for CHOCH in recent candles (check last 20 candles for break)
-	startIdx := len(candles) - 20
-	if startIdx < structure.SwingIndex+1 {
-		startIdx = structure.SwingIndex + 1
+	// Step 2: Look for CHOCH - scan from AFTER protected swing formation (true SMC logic)
+	// No arbitrary candle limits - scan entire relevant period for first structure break
+	startIdx := structure.SwingIndex + 1
+	
+	// Ensure we have candles to scan
+	if startIdx >= len(candles) {
+		debug(cfg, "CHOCH rejected: protected swing too recent", map[string]any{
+			"symbol":        symbol,
+			"swing_index":   structure.SwingIndex,
+			"total_candles": len(candles),
+		})
+		return result
 	}
 
 	var chochCandles []int
 
-	debug(cfg, "Scanning for CHOCH breaks", map[string]any{
+	debug(cfg, "Scanning for CHOCH breaks from protected swing", map[string]any{
 		"symbol":              symbol,
 		"scan_range":          fmt.Sprintf("candles %d to %d", startIdx, len(candles)-1),
 		"protected_swing":     structure.ProtectedSwing,
 		"structure_direction": structure.Direction,
+		"swing_formed_at":     structure.SwingIndex,
+		"smc_principle":       "Scan ALL candles after protected swing for TRUE first break",
 	})
 
 	// Step 3: Check for CLOSE-based break of protected swing WITH respect validation
@@ -464,12 +520,37 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 	// This aligns with SMC principle: "first swing invalidation means change of structure"
 	validCHOCHIdx := chochCandles[0]
 
-	debug(cfg, "Using first break as valid CHOCH", map[string]any{
+	// NEW: Check CHOCH age - must be recent enough to be tradeable
+	currentIdx := len(candles) - 1
+	chochAge := currentIdx - validCHOCHIdx
+	maxCHOCHAge := 5 // Default: CHOCH must be within 5 candles (configurable)
+	if cfg.CHOCHMaxAgeCandles > 0 {
+		maxCHOCHAge = cfg.CHOCHMaxAgeCandles
+	}
+
+	if chochAge > maxCHOCHAge {
+		debug(cfg, "CHOCH rejected: too old (setup stale)", map[string]any{
+			"symbol":            symbol,
+			"valid_choch_idx":   validCHOCHIdx,
+			"current_idx":       currentIdx,
+			"choch_age":         chochAge,
+			"max_allowed_age":   maxCHOCHAge,
+			"break_candle_time": candles[validCHOCHIdx].Timestamp.Format("15:04:05"),
+			"reason":            "CHOCH too old - market dynamics likely changed",
+			"smc_principle":     "Only fresh structure breaks are tradeable",
+		})
+		return result
+	}
+
+	debug(cfg, "Using first break as valid CHOCH (age validated)", map[string]any{
 		"symbol":            symbol,
 		"valid_choch_idx":   validCHOCHIdx,
+		"choch_age":         chochAge,
+		"max_allowed_age":   maxCHOCHAge,
 		"break_candle_time": candles[validCHOCHIdx].Timestamp.Format("15:04:05"),
 		"break_price":       candles[validCHOCHIdx].Close,
 		"protected_swing":   structure.ProtectedSwing,
+		"smc_principle":     "Fresh CHOCH within acceptable age limit",
 	})
 
 	// Step 5: Check for invalidation (reclaim of protected swing)
@@ -544,6 +625,8 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 	if isHTFAligned {
 		result.HasCHOCH = true
 		result.NewStructure = newDirection
+		result.SwingIndex = structure.SwingIndex
+		result.SwingType = determineSwingType(structure.Direction)
 		result.BreakPrice = candles[validCHOCHIdx].Close
 		result.BreakCandleIdx = validCHOCHIdx
 		result.BreakCandleIdxs = chochCandles // Store all break candles for zone validation
@@ -556,6 +639,8 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		// Structure already aligned with HTF - allow Order Block/FVG entry without CHOCH
 		result.HasCHOCH = true                    // Enable pattern detection
 		result.NewStructure = structure.Direction // Keep current aligned direction
+		result.SwingIndex = structure.SwingIndex
+		result.SwingType = determineSwingType(structure.Direction)
 		result.BreakPrice = candles[validCHOCHIdx].Close
 		result.BreakCandleIdx = validCHOCHIdx
 		result.BreakCandleIdxs = chochCandles // Store all break candles for zone validation
@@ -932,7 +1017,7 @@ type OrderBlock struct {
 }
 
 // DetectOrderBlockPattern detects pure SMC Order Block entry patterns
-func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig) *PatternResult {
+func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig, chochResult *CHOCHResult) *PatternResult {
 	debug(cfg, "Order Block pattern detection started", map[string]any{
 		"direction": direction,
 		"candles":   len(candles),
@@ -963,6 +1048,49 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 			"direction": direction,
 		})
 		return nil
+	}
+
+	// NEW: Filter Order Blocks by CHOCH timing - only consider OBs formed BEFORE structure break
+	if chochResult != nil && chochResult.HasCHOCH {
+		// Use ONLY the first valid CHOCH break (SMC principle: first break = valid signal)
+		firstBreakIdx := chochResult.BreakCandleIdx
+
+		// Filter out Order Blocks formed after FIRST CHOCH break
+		var validOrderBlocks []OrderBlock
+		for _, ob := range orderBlocks {
+			// Order Block must END before FIRST CHOCH break (ob.EndIdx < firstBreakIdx)
+			if ob.EndIdx < firstBreakIdx {
+				validOrderBlocks = append(validOrderBlocks, ob)
+				debug(cfg, "Order Block ACCEPTED: formed before FIRST CHOCH break", map[string]any{
+					"direction":           direction,
+					"ob_end_idx":          ob.EndIdx,
+					"first_choch_idx":     firstBreakIdx,
+					"ob_high":            ob.High,
+					"ob_low":             ob.Low,
+					"smc_principle":      "Only first CHOCH matters - momentum intact",
+				})
+			} else {
+				debug(cfg, "Order Block REJECTED: formed after FIRST CHOCH break (momentum lost)", map[string]any{
+					"direction":           direction,
+					"ob_end_idx":          ob.EndIdx,
+					"first_choch_idx":     firstBreakIdx,
+					"ob_high":            ob.High,
+					"ob_low":             ob.Low,
+					"reason":             "Order Block formed after first structure break - momentum already lost",
+					"smc_principle":      "Only first CHOCH break is valid signal",
+				})
+			}
+		}
+
+		orderBlocks = validOrderBlocks
+		if len(orderBlocks) == 0 {
+			debug(cfg, "Order Block: all order blocks rejected - formed after FIRST CHOCH break", map[string]any{
+				"direction":       direction,
+				"first_choch_idx": firstBreakIdx,
+				"smc_rule":       "Only first structure break matters",
+			})
+			return nil
+		}
 	}
 
 	// Find the best order block that aligns with the liquidation zone
@@ -1038,7 +1166,7 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 }
 
 // DetectFVGPattern detects Fair Value Gap entry patterns for SMC
-func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig) *PatternResult {
+func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig, chochResult *CHOCHResult) *PatternResult {
 	debug(cfg, "FVG pattern detection started", map[string]any{
 		"direction": direction,
 		"candles":   len(candles),
@@ -1080,6 +1208,49 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 			"direction": direction,
 		})
 		return nil
+	}
+
+	// NEW: Filter FVGs by CHOCH timing - only consider FVGs formed BEFORE structure break
+	if chochResult != nil && chochResult.HasCHOCH {
+		// Use ONLY the first valid CHOCH break (SMC principle: first break = valid signal)
+		firstBreakIdx := chochResult.BreakCandleIdx
+
+		// Filter out FVGs formed after FIRST CHOCH break
+		var validFVGs []FVGZone
+		for _, fvg := range fvgZones {
+			// FVG must form before FIRST CHOCH break (fvg.FVGCandleIdx < firstBreakIdx)
+			if fvg.FVGCandleIdx < firstBreakIdx {
+				validFVGs = append(validFVGs, fvg)
+				debug(cfg, "FVG ACCEPTED: formed before FIRST CHOCH break", map[string]any{
+					"direction":           direction,
+					"fvg_candle_idx":      fvg.FVGCandleIdx,
+					"first_choch_idx":     firstBreakIdx,
+					"fvg_top":            fvg.GapTop,
+					"fvg_bottom":         fvg.GapBottom,
+					"smc_principle":      "Only first CHOCH matters - momentum intact",
+				})
+			} else {
+				debug(cfg, "FVG REJECTED: formed after FIRST CHOCH break (momentum lost)", map[string]any{
+					"direction":           direction,
+					"fvg_candle_idx":      fvg.FVGCandleIdx,
+					"first_choch_idx":     firstBreakIdx,
+					"fvg_top":            fvg.GapTop,
+					"fvg_bottom":         fvg.GapBottom,
+					"reason":             "FVG formed after first structure break - momentum already lost",
+					"smc_principle":      "Only first CHOCH break is valid signal",
+				})
+			}
+		}
+
+		fvgZones = validFVGs
+		if len(fvgZones) == 0 {
+			debug(cfg, "FVG: all FVGs rejected - formed after FIRST CHOCH break", map[string]any{
+				"direction":       direction,
+				"first_choch_idx": firstBreakIdx,
+				"smc_rule":       "Only first structure break matters",
+			})
+			return nil
+		}
 	}
 
 	// Find the most recent FVG that overlaps with liquidation zone

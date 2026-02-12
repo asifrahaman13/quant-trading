@@ -41,6 +41,17 @@ export interface TradeRecord {
   position_status?: string;
   comment?: string;
   risk_reward_ratio?: number;
+  
+  // CHOCH Swing Point Information
+  choch_swing_point?: {
+    swing_price: number;
+    swing_index: number;
+    swing_type: 'higher_low' | 'lower_high';
+    swing_timestamp: string;
+    break_index: number;
+    break_price: number;
+    break_timestamp: string;
+  };
 }
 
 export interface PaginationInfo {

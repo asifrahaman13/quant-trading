@@ -169,11 +169,13 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	// CHOCH Respect Validation configuration
 	patternCfg.CHOCHRespectValidationEnabled = smc.CHOCHRespectValidationEnabled
 	patternCfg.CHOCHRespectLookbackCandles = smc.CHOCHRespectLookbackCandles
+	patternCfg.CHOCHMaxAgeCandles = smc.CHOCHMaxAgeCandles
 
 	// Debug log the CHOCH respect validation settings
 	log.Info().
 		Bool("choch_respect_enabled", patternCfg.CHOCHRespectValidationEnabled).
 		Int("choch_respect_lookback", patternCfg.CHOCHRespectLookbackCandles).
+		Int("choch_max_age", patternCfg.CHOCHMaxAgeCandles).
 		Msg("CHOCH Respect Validation Configuration Loaded")
 
 	// SMC Order Block configuration
@@ -873,11 +875,18 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		// CHOCH (Change of Character) - CONFIRMATION CHECK ONLY
 		var chochConfirmed bool
 		var chochPattern *core.PatternResult
+		var chochResult *core.CHOCHResult // Store raw CHOCH result for timing validation
 		if pcfg.CHOCHEnabled && chochCandles != nil {
 			// Use pre-fetched CHOCH candles (fetched once per symbol outside zone loop)
 			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
 			if chochPattern != nil {
 				chochConfirmed = true
+				
+				// Extract raw CHOCH result for timing validation
+				closedCandles := chochCandles[:len(chochCandles)-1]
+				chochResult = &core.CHOCHResult{}
+				*chochResult = core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg)
+				
 				log.Info().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
@@ -905,6 +914,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		} else {
 			// If CHOCH disabled, consider it always confirmed
 			chochConfirmed = true
+			chochResult = nil // No CHOCH result available
 		}
 
 		// Only proceed to entry patterns if CHOCH is confirmed (or disabled) AND no direct CHOCH entry
@@ -928,7 +938,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// FVG Entry - PRIMARY entry tool (configurable % mitigation of gap)
 		if pcfg.FVGEnabled && pattern == nil {
-			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
+			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
 			if pattern != nil {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -951,7 +961,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// Order Block Entry - SECONDARY entry tool (50% mitigation)
 		if pcfg.OrderBlockEnabled && pattern == nil {
-			pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg)
+			pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
 			if pattern != nil {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -1432,6 +1442,8 @@ func (s *Service) executeTrade(
 			},
 			"pattern_type": string(pattern.PatternType),
 			"status":       "open",
+			// CHOCH swing point information for analytics
+			"choch_swing_point": getSwingPointInfo(pattern),
 			// keep full exchange response for debugging / parity
 			"order_result": execData.OrderResult,
 		}
@@ -1454,6 +1466,23 @@ func (s *Service) executeTrade(
 
 	log.Info().Msg("✅ Trade executed successfully")
 	return true
+}
+
+// getSwingPointInfo extracts swing point information from pattern for database storage
+func getSwingPointInfo(pattern *core.PatternResult) map[string]interface{} {
+	if pattern.CHOCHSwingPoint == nil {
+		return nil // No swing point info for non-CHOCH patterns
+	}
+	
+	return map[string]interface{}{
+		"swing_price":     pattern.CHOCHSwingPoint.SwingPrice,
+		"swing_index":     pattern.CHOCHSwingPoint.SwingIndex,
+		"swing_type":      pattern.CHOCHSwingPoint.SwingType,
+		"swing_timestamp": pattern.CHOCHSwingPoint.SwingTimestamp,
+		"break_index":     pattern.CHOCHSwingPoint.BreakIndex,
+		"break_price":     pattern.CHOCHSwingPoint.BreakPrice,
+		"break_timestamp": pattern.CHOCHSwingPoint.BreakTimestamp,
+	}
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.

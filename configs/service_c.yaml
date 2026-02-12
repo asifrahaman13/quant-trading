@@ -52,6 +52,7 @@ strategy:
     # **CHOCH Validation - Respect of Extremes**
     choch_respect_validation_enabled: false  # Enable validation that price respected the structure before break
     choch_respect_lookback_candles: 10       # N candles before break must respect the extreme
+    choch_max_age_candles: 5                 # Maximum age of CHOCH break in candles (default: 5)
 
     # ============================================
     # ENTRY TOOL: Order Block (Choose ONE)

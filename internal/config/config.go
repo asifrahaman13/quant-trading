@@ -207,6 +207,7 @@ type SmartMoneyExecutionConfig struct {
 	// **CHOCH Validation - Respect of Extremes**
 	CHOCHRespectValidationEnabled bool `yaml:"choch_respect_validation_enabled"`
 	CHOCHRespectLookbackCandles   int  `yaml:"choch_respect_lookback_candles"`
+	CHOCHMaxAgeCandles            int  `yaml:"choch_max_age_candles"`
 	CHOCHAsDirectEntry            bool `yaml:"choch_as_direct_entry"`
 
 	// SMC Order Block Entry Configuration
@@ -526,6 +527,14 @@ func (c *Config) setDefaults() {
 		c.Strategy.SmartMoneyExecution.CHOCHRespectLookbackCandles = 10 // Default 10 candles lookback (less strict than 50)
 	} else {
 		fmt.Printf("DEBUG: CHOCHRespectLookbackCandles loaded from config: %d\n", c.Strategy.SmartMoneyExecution.CHOCHRespectLookbackCandles)
+	}
+
+	// CHOCH Max Age Candles - Use value from YAML or set reasonable default if zero
+	if c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles == 0 {
+		fmt.Printf("DEBUG: Setting default CHOCHMaxAgeCandles=5\n")
+		c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles = 5 // Default 5 candles max age (fresh setups only)
+	} else {
+		fmt.Printf("DEBUG: CHOCHMaxAgeCandles loaded from config: %d\n", c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles)
 	}
 
 	// API Rate Limiting defaults
