@@ -82,7 +82,7 @@ strategy:
     sl_buffer_percent: 0.002
 
     # Position sizing and cooldown
-    trade_amount_usdt: 300.0
+    trade_amount_usdt: 75.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 

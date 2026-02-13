@@ -199,7 +199,7 @@ market:
   # Service C: 5m timeframe for CHOCH + entry patterns
   timeframe: "4h"  # Service B uses 4H for liquidity zones
   # Default leverage used by execution/position sizing logic.
-  leverage: 3
+  leverage: 1
   # The universe of symbols the services will iterate over.
   # Keep this list aligned with what your exchange account supports.
   symbols:

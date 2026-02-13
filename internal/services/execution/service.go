@@ -547,7 +547,7 @@ func candleToCandleData(c *core.Candle) *repository.CandleData {
 	}
 }
 
-func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
+func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult, zoneLow, zoneHigh, marketPrice float64) (float64, bool) {
 	// Pure SMC: Use the entry price calculated by pattern detection
 	// This ensures we use the actual structure range (Order Block or FVG) not the entire zone
 	if pattern.EntryPrice > 0 {
@@ -562,13 +562,40 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 			return 0, false
 		}
 
-		// Get protected swing from pattern (should be available from CHOCH result)
-		protectedSwing := pattern.PatternSLPrice // This contains the protected swing
-		breakClose := pattern.PatternCandle.Close
-
-		// Entry at midpoint between structure level and break
-		entryPrice := (protectedSwing + breakClose) / 2
-
+		// Get swing point from pattern (for new SL/entry strategy)
+		swingPoint := pattern.PatternSLPrice // This contains the swing point for SL
+		currentPrice := marketPrice // Current market price from CoinDCX API
+		
+		// Entry price: current price + half distance toward swing point
+		// This creates a limit order between current price and swing point
+		entryPrice := currentPrice + (swingPoint - currentPrice) / 2
+		
+		s.logger.Debug().
+			Str("direction", direction).
+			Float64("swing_point", swingPoint).
+			Float64("current_price", currentPrice).
+			Float64("entry_price", entryPrice).
+			Float64("distance_to_swing", math.Abs(swingPoint - currentPrice)).
+			Float64("entry_distance", math.Abs(entryPrice - currentPrice)).
+			Msg("🎯 NEW CHOCH Strategy: Entry price calculation")
+		
+		// Validate entry price makes sense for the trade direction
+		if direction == "long" && entryPrice <= currentPrice {
+			s.logger.Debug().
+				Str("direction", direction).
+				Float64("entry", entryPrice).
+				Float64("current", currentPrice).
+				Msg("⚠️ Long entry below current price - using current price")
+			return currentPrice, true
+		} else if direction == "short" && entryPrice >= currentPrice {
+			s.logger.Debug().
+				Str("direction", direction).
+				Float64("entry", entryPrice).
+				Float64("current", currentPrice).
+				Msg("⚠️ Short entry above current price - using current price")
+			return currentPrice, true
+		}
+		
 		return entryPrice, true
 	case core.PatternOrderBlock:
 		// Legacy fallback: Entry at configured mitigation level (should not reach here)
@@ -605,7 +632,7 @@ func (s *Service) determineEntryPrice(symbol string, direction string, pattern *
 		return marketPrice, OrderTypeMarket
 	}
 
-	limitPrice, ok := s.calculateLimitEntryPrice(direction, pattern, zoneLow, zoneHigh)
+	limitPrice, ok := s.calculateLimitEntryPrice(direction, pattern, zoneLow, zoneHigh, marketPrice)
 	if ok && limitPrice > 0 {
 		s.logger.WithSymbol(symbol).Info().
 			Float64("limit", limitPrice).
@@ -1615,11 +1642,14 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 // hasPendingLimitOrder checks if there are any existing pending limit orders for the symbol
 func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction string) (bool, error) {
 	// Convert direction to side for API call
-	sides := []string{"buy", "sell"}
-	if direction == "long" {
+	var sides []string
+	switch direction {
+	case "long":
 		sides = []string{"buy"}
-	} else if direction == "short" {
+	case "short":
 		sides = []string{"sell"}
+	default:
+		sides = []string{"buy", "sell"}
 	}
 
 	// Convert symbol to CoinDCX pair format for comparison
