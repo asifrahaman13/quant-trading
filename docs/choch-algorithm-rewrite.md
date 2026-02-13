@@ -1,6 +1,150 @@
-# CHOCH Algorithm Complete Rewrite (v3.1)
+# Complete Smart Money Concepts Trading Algorithm (v3.2)
+## CHOCH Detection + FVG Integration + Full SMC System
 
-**Complete transformation of the Change of Character (CHOCH) detection algorithm to implement correct Smart Money Concepts trading logic.**
+**Complete SMC trading system with microservices architecture, implementing institutional-grade CHOCH detection, Fair Value Gap analysis, and precise SMC entry execution.**
+
+---
+
+## Table of Contents
+
+1. [SMC System Architecture](#smc-system-architecture)
+2. [Service A: Market Direction](#service-a-market-direction-4h-timeframe)  
+3. [Service B: Liquidity Zones](#service-b-liquidity-zone-detection-4h-timeframe)
+4. [Service C: CHOCH + FVG Execution](#service-c-smc-pattern-execution-1m-timeframe)
+5. [CHOCH Algorithm (v3.1)](#choch-algorithm-complete-rewrite-v31)
+6. [FVG Algorithm (v3.2)](#fair-value-gap-fvg-algorithm-integration-v32)
+7. [Risk Management](#risk-management--position-sizing)
+8. [Configuration Guide](#configuration-reference)
+9. [Trade Execution Flow](#trade-execution-flow)
+10. [Algorithm Changelog](#algorithm-version-history)
+
+---
+
+## SMC System Architecture
+
+**Pure SMC Strategy**: Higher Timeframe Context (1H) + Lower Timeframe Execution (1M)
+
+```
+1H Analysis (Service A + B):        1M Execution (Service C):
+├── Market Direction Detection  →   ├── CHOCH Confirmation (Required)
+├── Liquidity Zone Identification → ├── FVG Detection (10% Entry) 
+└── Zone Validation             →   ├── Order Block Detection (50% Entry)
+                                   └── Precise Limit Order Execution
+```
+
+### Core SMC Principles
+- **1H Context**: Market direction and institutional liquidity zones
+- **1M Precision**: Structure change confirmation and precise entries  
+- **SMC Entries**: 10% FVG mitigation, 50% Order Block mitigation
+- **Institutional SL**: Behind extreme swing points (CHOCH reference)
+- **Adaptive TP**: Based on actual risk distance and pattern type
+
+---
+
+## Service A: Market Direction (1H Timeframe)
+
+**Purpose**: Determine the higher timeframe bias using swing structure analysis.
+
+### Swing Point Detection Algorithm
+
+**Input**: 1H candlestick data  
+**Output**: Market direction (`"bullish"`, `"bearish"`, `"ranged"`)
+
+```go
+Algorithm:
+1. Identify Swing Points (50-candle lookback)
+   - Swing High: candle.High > adjacent 2 candles on each side
+   - Swing Low: candle.Low < adjacent 2 candles on each side
+
+2. Structure Analysis (Last 3 swings)
+   - Bullish: Higher Highs (HH) + Higher Lows (HL) 
+   - Bearish: Lower Highs (LH) + Lower Lows (LL)
+   - Ranged: Mixed or sideways movement
+
+3. Direction Classification
+   - Clear trend: 2+ consecutive swing confirmations
+   - Ranged market: Conflicting or weak signals
+```
+
+**Configuration**:
+```yaml
+# configs/service_a.yaml
+swing_detection:
+  lookback_period: 50      # Candles for swing detection
+  min_swing_distance: 2    # Minimum candles between swings
+```
+
+---
+
+## Service B: Liquidity Zone Detection (1H Timeframe)
+
+**Purpose**: Identify institutional liquidity zones where price is likely to react.
+
+### POI (Point of Interest) Zone Algorithm
+
+**Based on**: Order flow analysis and swing structure validation
+
+```go
+Algorithm:
+1. Swing Structure Analysis
+   - Identify significant swing moves using validated swing points
+   - Apply swing validation (real movement confirmation)
+   - Filter swing highs: Must have BODY closes below previous swing lows
+   - Filter swing lows: Must have BODY closes above previous swing highs
+
+2. Order Block Zone Creation
+   - Bearish: Find structure breaks below swing lows → Create resistance zones
+   - Bullish: Find structure breaks above swing highs → Create support zones
+   - Zone calculation based on Order Block formation candles
+   
+3. Zone Validation & Limits
+   - Maximum zones per symbol: 1 (most significant)
+   - Zone age limit: 180 seconds TTL
+   - Current price proximity for relevance
+
+4. Zone Types
+   - Support/Demand: Expected bounce zones (bullish bias)
+   - Resistance/Supply: Expected rejection zones (bearish bias)
+```
+
+**Output Format**:
+```json
+{
+  "symbol": "BTCUSDT",
+  "direction": "bearish",
+  "zones": [
+    {
+      "type": "resistance",
+      "high": 45000.0,
+      "low": 44500.0,
+      "created_at": "2026-02-13T10:00:00Z"
+    }
+  ]
+}
+```
+
+---
+
+## Service C: SMC Pattern Execution (1M Timeframe)
+
+**Purpose**: Execute precise SMC entries within 1H liquidity zones using 1M structure analysis.
+
+### Pattern Detection Hierarchy
+
+**1. CHOCH (Change of Character) - REQUIRED**
+- **Purpose**: Confirms structure change and provides swing point reference  
+- **Mode**: Confirmation only (`choch_as_direct_entry: false`)
+- **Flow**: CHOCH confirms → Look for FVG/Order Block → Precise entry
+
+**2. Fair Value Gap (FVG) - PRIMARY ENTRY** 
+- **Formation**: 3-candle gap structure with institutional timing
+- **Entry**: 10% mitigation of gap range (optimal fill rate)
+- **Priority**: Oldest FVG after extreme swing point (best SMC entry)
+
+**3. Order Block - SECONDARY ENTRY**
+- **Formation**: 3+ consecutive candles + displacement  
+- **Entry**: 50% mitigation of Order Block range
+- **Validation**: Must overlap with 1H liquidity zone
 
 ---
 
@@ -534,4 +678,493 @@ choch_analysis_candles: 350    # Match exactly with choch_candles
 
 ---
 
+## Related Documentation
+
+- **[Pure SMC Algorithm](./pure-smc-algorithm.md)** - Overall SMC trading system
+- **[Architecture Overview](./architecture.md)** - System architecture and components
+
+---
+
 This completes the comprehensive documentation of the CHOCH algorithm rewrite (v3.1), transforming the system from a flawed implementation to a proper Smart Money Concepts compliant CHOCH detection algorithm with significant performance improvements.
+
+---
+
+# Fair Value Gap (FVG) Algorithm Integration (v3.2)
+## Complete SMC FVG Implementation
+
+**This section documents the complete Fair Value Gap algorithm that works in conjunction with the CHOCH detection above.**
+
+---
+
+## FVG Algorithm Overview
+
+The Fair Value Gap (FVG) algorithm identifies imbalances in price action that represent institutional order flow inefficiencies, providing high-probability entry opportunities after CHOCH confirmation.
+
+### Core SMC Principles Implemented:
+
+1. **Institutional Flow Tracking**: FVGs mark areas where smart money moved aggressively
+2. **Timing Precision**: Only FVGs within specific momentum windows are considered
+3. **Entry Optimization**: Oldest/first FVG provides best risk-reward ratio
+4. **Gap Validity**: Only unfilled gaps remain valid for trading
+
+---
+
+## FVG Detection Logic
+
+### Bullish FVG (Support Zone)
+```
+Pattern: C1 → C2 → C3
+Condition: C3.Low > C1.High (upward gap exists)
+Requirements:
+- C2 must be bullish candle (C2.Close > C2.Open)
+- Gap size must exceed ATR threshold
+- Gap must not be completely filled
+```
+
+### Bearish FVG (Resistance Zone)
+```
+Pattern: C1 → C2 → C3  
+Condition: C1.Low > C3.High (downward gap exists)
+Requirements:
+- C2 must be bearish candle (C2.Close < C2.Open)
+- Gap size must exceed ATR threshold
+- Gap must not be completely filled
+```
+
+### Gap Size Validation
+```go
+minGapThreshold = ATR * cfg.ATRMultiplier
+// Default: ATR * 0.08
+```
+
+---
+
+## ✅ NEW - Lenient Gap Testing (v3.2)
+
+### Problem with Previous Gap Test (Too Strict):
+```go
+// OLD: Any touch of gap edge = INVALID
+if candles[j].High >= gapBottom { return true } // Bearish FVG
+if candles[j].Low <= gapTop { return true }     // Bullish FVG
+```
+
+### ✅ Current Gap Test (SMC Aligned):
+```go
+// NEW: Only complete gap crossover = INVALID
+
+// Bullish FVG Test - Only invalid if HIGH crosses ABOVE entire gap
+func isGapTestedBullish(candles CandleSlice, fvgCandleIdx int, gapTop, gapBottom float64) bool {
+    for j := fvgCandleIdx + 1; j < len(candles); j++ {
+        if candles[j].High >= gapTop { // Must cross ABOVE gap
+            return true // INVALID - gap completely crossed
+        }
+    }
+    return false // VALID - gap intact or only partially filled
+}
+
+// Bearish FVG Test - Only invalid if LOW crosses BELOW entire gap  
+func isGapTestedBearish(candles CandleSlice, fvgCandleIdx int, gapTop, gapBottom float64) bool {
+    for j := fvgCandleIdx + 1; j < len(candles); j++ {
+        if candles[j].Low <= gapBottom { // Must cross BELOW gap
+            return true // INVALID - gap completely crossed
+        }
+    }
+    return false // VALID - gap intact or only partially filled
+}
+```
+
+### Gap Validity States:
+- ✅ **VALID**: Untouched or partially filled gaps
+- ❌ **INVALID**: Completely crossed gaps
+
+---
+
+## Timing Window Filter
+
+### ✅ SMC Timing Rule - FVGs Only Valid Within Momentum Window:
+
+```go
+// FVG must form: extremeSwingIdx <= fvgCandleIdx <= chochBreakIdx
+if fvg.FVGCandleIdx >= extremeSwingIdx && fvg.FVGCandleIdx <= chochBreakIdx {
+    validFVGs = append(validFVGs, fvg) // ✅ ACCEPT
+} else {
+    // ❌ REJECT - Outside momentum window
+}
+```
+
+### Timing Window Examples:
+
+#### Bearish Market Setup:
+```
+Highest Swing (idx=100) → FVG1 (idx=120) → FVG2 (idx=140) → CHOCH Break (idx=160) → FVG3 (idx=180)
+                           ✅ VALID        ✅ VALID          ❌ INVALID (after CHOCH)
+                           ⭐ SELECTED     (skipped)
+```
+
+#### Bullish Market Setup:
+```
+Lowest Swing (idx=100) → FVG1 (idx=120) → FVG2 (idx=140) → CHOCH Break (idx=160) → FVG3 (idx=180)
+                          ✅ VALID        ✅ VALID          ❌ INVALID (after CHOCH)
+                          ⭐ SELECTED     (skipped)
+```
+
+### Rejection Reasons:
+- **Before Extreme Swing**: "Not part of current institutional move"
+- **After CHOCH Break**: "Momentum already lost"
+
+---
+
+## ✅ NEW - Oldest FVG Selection (v3.2)
+
+### Problem with Previous Logic (Suboptimal):
+```go
+// OLD: Started from newest FVG (wrong!)
+for i := len(fvgZones) - 1; i >= 0; i-- {
+```
+
+### ✅ Current Logic (Optimal SMC Entry):
+```go
+// NEW: Find the OLDEST FVG that overlaps with liquidation zone (best SMC entry)
+for i := 0; i < len(fvgZones); i++ {
+```
+
+### Why Oldest FVG is Best SMC Entry:
+
+1. **Closest to Institutional Move**: First imbalance created by smart money
+2. **Highest Momentum**: Maximum institutional flow velocity  
+3. **Best Risk-Reward**: Closest to the source of the move
+4. **Least Likely to be Filled**: Fresh institutional inefficiency
+
+### Selection Process:
+1. **Filter**: Only FVGs within valid timing window (extreme swing ↔ CHOCH break)
+2. **Sort**: Chronological order (oldest first)
+3. **Select**: First valid FVG that overlaps liquidation zone
+4. **Validate**: Direction alignment and zone requirements
+
+---
+
+## Entry Price Calculation
+
+### FVG Entry Price Formula:
+```go
+// 10% mitigation into FVG for higher fill probability
+entryPrice = fvg.GapBottom + (fvg.GapTop - fvg.GapBottom) * cfg.FVGEntryLevelPct
+// Default: cfg.FVGEntryLevelPct = 0.10 (10%)
+```
+
+### Entry Price Safety Adjustment:
+```go
+// Ensure entry price stays within liquidation zone
+if entryPrice < poiLow {
+    entryPrice = poiLow
+} else if entryPrice > poiHigh {
+    entryPrice = poiHigh
+}
+```
+
+### Entry Examples:
+
+#### Bearish FVG Entry:
+- **FVG Range**: 1.2000 to 1.2010
+- **Entry Price**: 1.2000 + (0.0010 × 0.10) = **1.2001**
+- **Logic**: 10% into the gap from bottom
+
+#### Bullish FVG Entry:
+- **FVG Range**: 1.1990 to 1.2000  
+- **Entry Price**: 1.1990 + (0.0010 × 0.10) = **1.1991**
+- **Logic**: 10% into the gap from bottom
+
+---
+
+## Complete SMC Integration Flow
+
+### CHOCH + FVG Trading Flow:
+
+```
+1. Market Analysis (Service A) → Direction: Bearish/Bullish
+2. Liquidation Zone Detection (Service B) → Zones: Support/Resistance  
+3. CHOCH Detection (Service C):
+   ├─ Find Extreme Swing Point (highest/lowest)
+   ├─ Find Target Swing Point (prior opposite swing)
+   ├─ Detect First Break (structure reversal)
+   └─ Validate Timing (max age check)
+4. FVG Analysis (if CHOCH confirmed):
+   ├─ Find all FVGs in candle history
+   ├─ Filter by Timing Window (extreme swing ↔ CHOCH break)
+   ├─ Select Oldest Valid FVG
+   ├─ Check Liquidation Zone Overlap
+   └─ Calculate Entry Price (10% mitigation)
+5. Order Execution:
+   ├─ Place Limit Order at Entry Price
+   ├─ Set Stop Loss behind Extreme Swing Point
+   └─ Monitor for Fill and Management
+```
+
+### Integration Points:
+
+1. **CHOCH Confirmation**: Provides timing window for FVG analysis
+2. **Liquidation Zones**: FVGs must overlap with institutional zones
+3. **Entry Calculation**: 10% into oldest valid FVG
+4. **Risk Management**: SL at extreme swing point from CHOCH
+
+---
+
+## Configuration Parameters
+
+### FVG Settings in service_c.yaml:
+```yaml
+strategy:
+  smart_money_execution:
+    # FVG Configuration
+    fvg_enabled: true
+    fvg_require_liquidation_zone_touch: true  # Non-negotiable requirement
+    fvg_entry_level_pct: 0.10                 # 10% mitigation into FVG
+    
+    # CHOCH Integration
+    choch_enabled: true
+    choch_max_age_candles: 60                 # Maximum CHOCH age
+    choch_analysis_candles: 480               # Extreme swing lookback
+```
+
+### ATR Configuration in Code:
+```go
+// fvg_analysis.go
+DefaultFVGConfig() FVGConfig {
+    return FVGConfig{
+        ATRMultiplier: 0.08, // Reduced from 0.15 for more FVG detection
+        ATRPeriod:     20,   // 20-period ATR calculation
+    }
+}
+```
+
+---
+
+## Real Example: ZROUSDT Analysis
+
+### Market Setup:
+- **Direction**: Bearish (from Service A)
+- **Liquidation Zone**: [1.9206, 1.9469] (from Service B)
+- **Extreme Swing**: 1.9976 @ idx=446 (highest swing)
+- **CHOCH Break**: 1.9372 @ idx=448 (first break below target)
+
+### FVG Analysis Process:
+1. **Timing Window**: Candles 446-448 (very narrow - 2 candles)
+2. **FVG Search**: Look for bearish FVGs at idx 446, 447, or 448
+3. **Gap Validation**: Check ATR threshold and unfilled status
+4. **Zone Overlap**: Must overlap with liquidation zone [1.9206, 1.9469]
+5. **Entry Calculation**: If valid FVG found → 10% mitigation entry
+
+### Why ZROUSDT Failed (Historical):
+- **Issue**: No valid FVGs found in narrow timing window
+- **Cause**: Either no gaps formed or gaps were completely filled
+- **Solution**: Updated gap test logic now allows partially filled gaps
+
+---
+
+## Changelog - Complete SMC Implementation
+
+### v3.2 (2026-02-13) - FVG Algorithm Overhaul
+
+#### ✅ Gap Test Logic - More Lenient
+- **Changed**: Gap invalidation from "any touch" to "complete crossover"
+- **Impact**: More FVGs remain valid, increasing trading opportunities
+
+#### ✅ Timing Window - Perfect SMC Alignment  
+- **Changed**: FVG timing from "before CHOCH only" to "extreme swing ↔ CHOCH break"
+- **Impact**: Proper momentum window filtering, better SMC compliance
+
+#### ✅ FVG Selection - Oldest First (Optimal Entry)
+- **Changed**: Selection from "newest FVG" to "oldest FVG"  
+- **Impact**: Better entry prices closer to institutional move origin
+
+#### 🔧 Enhanced Debugging
+- **Added**: Comprehensive FVG detection and rejection logging
+- **Added**: Timing window validation details
+- **Added**: Gap test results and reasoning
+
+### v3.1 (Previous)
+- Complete CHOCH algorithm rewrite
+- Extreme swing point detection
+- First break only logic
+- Proper SMC structure validation
+
+### v3.0 (Base)
+- Initial SMC implementation
+- Basic pattern detection
+- Integration framework
+
+---
+
+## Technical Implementation Files
+
+### Key Files Modified:
+- `internal/core/fvg_analysis.go` - Core FVG detection and gap testing
+- `internal/core/pattern_detection.go` - CHOCH + FVG integration
+- `configs/service_c.yaml` - SMC trading configuration
+
+### Performance Notes:
+- FVG analysis: O(n²) complexity for gap testing
+- CHOCH detection: O(n) for swing point validation
+- Combined: Optimized with early exits and filtered processing
+- Debug logging: Can be disabled in production for performance
+
+---
+
+**This completes the comprehensive documentation of both CHOCH (v3.1) and FVG (v3.2) algorithms, providing a complete Smart Money Concepts trading system implementation.**
+
+---
+
+## Migration Guide & System Evolution
+
+### v2.0 → v3.0 Migration (Historical)
+**Major SMC implementation introduction with microservices architecture.**
+
+#### Key Changes (Historical Reference):
+- **Microservices**: Monolithic → 3-service architecture (A: Direction, B: Zones, C: Execution)
+- **SMC Foundations**: Basic trend → Full SMC methodology (CHOCH, FVG, Order Blocks)  
+- **Timeframe Split**: Single → Multi-timeframe (1H context, 1M execution)
+- **Database**: File → MongoDB integration
+- **Pattern Detection**: Basic → Advanced institutional pattern recognition
+
+### v3.0 → v3.1 Migration (CHOCH Rewrite)
+**Complete CHOCH algorithm transformation to swing-based detection.**
+
+#### Breaking Changes:
+- **Swing Logic**: Candle-based → Swing point-based CHOCH detection
+- **First Break Rule**: Multiple breaks → Single break validation only  
+- **Age Validation**: No limit → Configurable `choch_max_age_candles` filter
+- **Extreme Swing**: Target swing → Extreme swing stop loss placement
+
+### v3.1 → v3.2 Migration (FVG Integration)  
+**Fair Value Gap algorithm enhancement and SMC timing precision.**
+
+#### Algorithm Updates:
+- **Gap Testing**: Touch invalidation → Full body crossing invalidation
+- **Timing Window**: All FVGs → Only FVGs between extreme swing and CHOCH break
+- **Selection Priority**: Latest FVG → Oldest FVG (best SMC entry)
+- **Debug Integration**: Silent → Full debug logging with SMC rationale
+
+### Configuration Migration Path
+
+#### v2.0 Configuration (Legacy):
+```yaml
+# Basic pattern detection
+candles_required: 200
+analysis_candles: 100
+enable_choch: true
+```
+
+#### v3.2 Configuration (Current):
+```yaml
+# Advanced SMC configuration
+choch_candles: 500                    # Total candles for analysis
+choch_analysis_candles: 350          # Lookback for extreme swing detection
+choch_max_age_candles: 60            # Maximum CHOCH age for validity
+choch_swing_lookback: 15             # Swing point detection period
+
+# FVG Configuration
+fvg_enabled: true
+fvg_require_liquidation_zone_touch: true
+fvg_entry_level_pct: 0.10           # 10% FVG mitigation
+
+# Order Block Configuration  
+order_block_enabled: true
+order_block_require_liquidation_zone_touch: true
+order_block_min_strength: 0.3
+order_block_entry_level_pct: 0.50   # 50% Order Block mitigation
+
+# Risk Management
+sl_type: "behind_candle"             # SL behind extreme swing point
+sl_buffer_pct: 0.002                # 0.2% buffer
+tp_multiplier: 2.0                   # 2:1 risk/reward
+order_type: "limit"                  # Precise SMC entries
+```
+
+---
+
+## Algorithm Version History
+
+### v3.2 (Current) - FVG Algorithm Integration
+- **Release**: 2026-02-13
+- **Focus**: Fair Value Gap precision and SMC timing
+- **Changes**:
+  - Modified FVG gap testing (full crossing vs touch)
+  - Added FVG timing window (extreme swing → CHOCH break)
+  - Updated FVG selection (oldest = best entry)
+  - Enhanced debug logging with SMC rationale
+
+### v3.1 - CHOCH Algorithm Rewrite
+- **Release**: 2026-02-12  
+- **Focus**: Structure change detection accuracy
+- **Changes**:
+  - Complete CHOCH algorithm rewrite (swing-based)
+  - "First break only" validation implementation
+  - Configurable CHOCH age filtering
+  - Extreme swing point stop loss reference
+
+### v3.0 - SMC Foundation
+- **Release**: 2026-02-10
+- **Focus**: Smart Money Concepts methodology
+- **Changes**:
+  - Microservices architecture implementation
+  - Multi-timeframe analysis (1H + 1M)
+  - SMC pattern detection (CHOCH, FVG, Order Blocks)
+  - MongoDB integration and API structure
+
+### v2.0 - Legacy System  
+- **Status**: Deprecated
+- **Focus**: Basic pattern detection
+- **Note**: Pre-SMC implementation, file-based storage
+
+---
+
+## Technical Implementation Notes
+
+### Performance Optimizations
+```yaml
+# Concurrency Control
+max_workers: 50                      # Balanced throughput vs resource usage
+execution_interval_seconds: 180      # Reduced frequency for stability
+
+# API Efficiency  
+unified_candle_fetching: true        # Single API call for all patterns
+candle_reuse: true                   # CHOCH candles → FVG/OB analysis
+```
+
+### Logging Strategy
+```go
+// Structured logging with SMC context
+debug(cfg, "CHOCH CONFIRMED", map[string]any{
+    "symbol":               symbol,
+    "direction":            direction,
+    "extreme_swing_price":  extremeSwing.Price,
+    "target_swing_price":   targetSwing.Price,
+    "break_candle_idx":     breakCandle.Index,
+    "candles_ago":          candlesAgo,
+    "smc_principle":        "First break of extreme swing = trend change",
+})
+```
+
+### Database Schema
+```javascript
+// MongoDB Trade Record
+{
+  "_id": ObjectId("..."),
+  "symbol": "BTCUSDT",
+  "pattern_type": "FVG",
+  "direction": "bearish",
+  "choch_result": {
+    "extreme_swing": { "price": 45000, "index": 123, "type": "high" },
+    "target_swing": { "price": 44000, "index": 89, "type": "low" },
+    "break_candle": { "index": 456, "price": 43950 }
+  },
+  "entry_price": 44200,
+  "stop_loss": 45100,
+  "take_profit": 42400,
+  "created_at": ISODate("2026-02-13T10:00:00Z")
+}
+```
+
+---
+
+**This document serves as the complete reference for the SMC trading system implementation. All legacy documentation has been consolidated into this single source of truth.**

@@ -42,7 +42,7 @@ strategy:
     choch_timeframe: "1m"  # 5m for precision within 1H zones
     choch_candles: 500
     choch_analysis_candles: 480
-    choch_swing_lookback: 7
+    choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
     
     # **CHOCH Validation - Respect of Extremes**
