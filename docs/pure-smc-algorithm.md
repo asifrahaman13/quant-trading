@@ -464,6 +464,180 @@ tp_multiplier_by_pattern:
 
 ---
 
+## CHOCH Algorithm Complete Rewrite (v3.1)
+
+### 🔥 Major CHOCH Algorithm Transformation
+
+**Revolutionary Change**: Complete rewrite of the Change of Character (CHOCH) detection algorithm to implement correct Smart Money Concepts trading logic.
+
+#### **BEFORE** (v3.0 - Incorrect Implementation):
+- Found extreme **candles** (highest/lowest price candles) ❌
+- Used complex HTF/LTF alignment logic ❌
+- Allowed multiple breaks of the same swing point ❌
+- Break validation was inconsistent ❌
+
+#### **AFTER** (v3.1 - Correct SMC Implementation):
+- Finds extreme **swing points** (validated swings with lookback) ✅
+- Pure trend reversal logic based on swing point breaks ✅
+- **First break only** - once a swing is broken, it's invalid forever ✅
+- Consistent age-based validation ✅
+
+### 🎯 New CHOCH Algorithm Logic
+
+#### **For BEARISH Market (HTF):**
+1. **Find HIGHEST swing point** among configured `choch_analysis_candles`
+2. **Find first swing LOW** prior to that highest swing point  
+3. **Find first break** after highest swing that breaks below the swing low
+4. **Validate timing**: First break must be within `choch_max_age_candles` from current
+5. **Result**: If valid → CHOCH confirmed, if not → swing point invalid forever
+
+#### **For BULLISH Market (HTF):**
+1. **Find LOWEST swing point** among configured `choch_analysis_candles`
+2. **Find first swing HIGH** prior to that lowest swing point
+3. **Find first break** after lowest swing that breaks above the swing high
+4. **Validate timing**: First break must be within `choch_max_age_candles` from current  
+5. **Result**: If valid → CHOCH confirmed, if not → swing point invalid forever
+
+### ⚡ First Break Only Principle
+```
+KEY RULE: Only the FIRST break of a swing point matters
+```
+
+**Implementation:**
+- Algorithm scans candles after extreme swing point
+- **Stops at first break** - no further scanning
+- Age validation applied only to the **first break**
+- Subsequent breaks of same swing point are **completely ignored**
+
+**Example:**
+```
+Symbol: 1000000MOGUSDT
+Extreme Swing (highest): Price 0.1717 @ Index 295 (21:45:00)
+Target Swing (lowest):   Price 0.1642 @ Index 255 (18:25:00)  
+First Break:             Price 0.1636 @ Index 296 (202 candles ago)
+Result: REJECTED (too old, max_age=7)
+Later breaks at index 400, 450, etc. → IGNORED (swing already broken)
+```
+
+### 🚀 Performance Optimizations
+
+#### **Eliminated Redundant API Calls**
+- **BEFORE**: 2 API calls per symbol (792 total per cycle)
+- **AFTER**: 1 API call per symbol (396 total per cycle)  
+- **Performance gain**: **50% reduction** in API calls
+
+#### **Configuration Cleanup**
+```yaml
+# REMOVED redundant configs:
+# candles_required: 100      ❌ (Eliminated)
+# analysis_candles: 100      ❌ (Eliminated)
+
+# ALIGNED essential configs:
+choch_candles: 350           ✅ (Fetched candles)
+choch_analysis_candles: 350  ✅ (Required candles) 
+choch_max_age_candles: 7     ✅ (Age validation)
+```
+
+#### **Concurrency Optimization**
+```yaml
+# Performance improvements:
+max_workers: 300 → 50                    # 83% reduction in goroutines
+execution_interval_seconds: 120 → 180    # 33% increase in cycle time
+```
+
+### 🎯 Stop Loss Logic Fix
+
+#### **BEFORE** (Incorrect):
+- SL placed behind random or incorrect swing points ❌
+- Inconsistent with SMC principles ❌
+
+#### **AFTER** (Correct SMC):
+- **For BEARISH CHOCH (short trades)**: SL behind **HIGHEST swing point** ✅
+- **For BULLISH CHOCH (long trades)**: SL behind **LOWEST swing point** ✅
+
+```go
+// Correct SL placement implementation
+result.ProtectedSwing = extremeSwingPoint.Price  // SL reference point
+result.SwingIndex = extremeSwingPoint.Index      // Extreme swing location
+result.SwingType = func() string {
+    if htfDirection == "bullish" {
+        return "swing_low"   // SL below lowest swing for long trades
+    }
+    return "swing_high"      // SL above highest swing for short trades  
+}()
+```
+
+### 🔧 Implementation Details
+
+#### **New Helper Functions Added:**
+- `findLowestSwingPoint()` - Finds lowest swing within range ✅
+- `findHighestSwingPoint()` - Finds highest swing within range ✅  
+- `findFirstSwingHighPriorTo()` - Finds first swing high before index ✅
+- `findFirstSwingLowPriorTo()` - Finds first swing low before index ✅
+
+#### **Dead Code Removed:**
+- `findLowestCandle()` - Found candles, not swings ❌
+- `findHighestCandle()` - Found candles, not swings ❌
+- `findSwingHighPriorTo()` - Found highest swing, not first ❌
+- `findSwingLowPriorTo()` - Found lowest swing, not first ❌
+
+### 📊 Enhanced Logging System
+
+#### **Added Detailed Debug Logs:**
+```
+✅ Bearish HTF: Found HIGHEST swing point
+✅ Found LOW swing PRIOR to highest swing point  
+📍 FIRST BREAK found after extreme swing
+🎯 FIRST BREAK is recent - CHOCH VALID
+⏰ FIRST BREAK is too old - swing point invalid
+🔥 CHOCH CONFIRMED
+❌ No breaks found after extreme swing point
+```
+
+#### **Fixed Symbol Logging:**
+- Pattern detection logs now include correct symbol names ✅
+- Fixed empty `symbol=` fields in debug output ✅
+- Added swing point details for break rejections ✅
+
+### 🧪 Algorithm Validation Results
+
+**Example Validation (THETAUSDT):**
+```
+✅ Market: Bearish HTF
+✅ Highest swing: 0.2158 @ index 235 (16:30:00)
+✅ Target swing: 0.2129 @ index 228 (15:55:00)
+✅ First break: 0.2063 @ index 250 (247 candles ago)
+❌ Result: REJECTED (break too old, max_age=7)
+```
+
+### 📈 Impact Summary
+
+#### **Algorithm Accuracy:** ✅ FIXED
+- Implements correct SMC CHOCH logic
+- Finds proper extreme swing points (not just candles)
+- Uses first-break-only principle  
+- Validates timing correctly with configurable age limits
+
+#### **Performance:** ✅ OPTIMIZED  
+- **50% reduction** in API calls (792 → 396 per cycle)
+- **83% reduction** in worker goroutines (300 → 50)
+- **33% increase** in execution interval (120s → 180s)
+- Eliminated redundant candle fetching completely
+
+#### **Code Quality:** ✅ IMPROVED
+- Removed all dead code and unused functions
+- Fixed linter warnings and compilation errors
+- Added comprehensive debug logging with swing details
+- Aligned configuration values to prevent waste
+
+#### **Trading Logic:** ✅ CORRECTED
+- Correct SL placement behind extreme swings (not target swings)
+- Proper swing point identification using lookback validation  
+- Age-based trade timing validation prevents stale entries
+- First-break-only prevents duplicate CHOCH signals
+
+---
+
 ## Recent Algorithm Changes (v3.0)
 
 ### Major Updates
@@ -480,4 +654,19 @@ tp_multiplier_by_pattern:
 - Updated SL type to `"liquidity_zone"` for safer institutional stops
 - Set `liquidity_invalidation_enabled: false` for static zone management
 
-This Pure SMC implementation provides institutional-grade precision with configurable risk management and adaptive position sizing.
+---
+
+## Files Modified in v3.1 CHOCH Rewrite
+
+1. **`internal/core/pattern_detection.go`** - Complete CHOCH algorithm rewrite with first-break-only logic
+2. **`internal/services/execution/service.go`** - Removed redundant candle fetching, fixed debug logging
+3. **`internal/config/config.go`** - Removed unused config fields (`CandlesRequired`, `AnalysisCandles`)
+4. **`configs/service_c.yaml`** - Aligned CHOCH candle values, increased execution intervals
+5. **`configs/shared.yaml`** - Reduced max_workers for better performance (300→50)
+6. **`cmd/check_service_config/main.go`** - Updated config display to remove obsolete fields
+
+## Algorithm Version History
+- **v3.0**: `OLD_COMPLEX_CHOCH` (incorrect candle-based algorithm)
+- **v3.1**: `CORRECTED_CHOCH_FIRST_BREAK_ONLY` (correct SMC swing-based algorithm)
+
+This Pure SMC v3.1 implementation provides institutional-grade precision with the correct CHOCH detection algorithm, significant performance improvements, and comprehensive risk management.

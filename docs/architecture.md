@@ -190,32 +190,37 @@ zone_invalidation:
 
 ### SMC Pattern Detection Flow
 
-#### 1. CHOCH (Change of Character)
-**Purpose**: Confirm 5M structure change alignment with 4H direction
+#### 1. CHOCH (Change of Character) - v3.1 COMPLETE REWRITE
+**Purpose**: Confirm 5M structure change alignment with 4H direction using correct SMC principles
 
-**Algorithm**:
+**Revolutionary Algorithm Change**:
 ```go
-1. Market Structure Analysis (50 candles)
-   - Detect current 5M structure (bullish/bearish/ranged)
-   - Identify protected swing levels
+BEFORE (v3.0): Find extreme CANDLES → Multiple breaks allowed → Inconsistent validation
+AFTER (v3.1):  Find extreme SWING POINTS → First break only → Age-based validation
 
-2. Normal Alignment Check
-   - If 5M already matches 4H → Direct signal
-   - Validate latest candle touches liquidity zone
+New Implementation:
+1. For BEARISH HTF: Find HIGHEST swing point in choch_analysis_candles
+2. Find FIRST swing LOW prior to that highest swing point
+3. Find FIRST candle after highest swing that breaks below the swing low  
+4. Validate: First break must be within choch_max_age_candles
+5. Result: If valid → CHOCH confirmed, else swing point invalid forever
 
-3. Structure Change Detection  
-   - Monitor breaks of protected swing levels (25-minute lookback)
-   - Confirm HTF alignment (break direction = 4H direction)
-   - Validate break candle within liquidity zone (if enabled)
-
-4. Entry Calculation
-   - Entry: Break candle body midpoint
-   - SL: Protected swing ± buffer
+For BULLISH HTF: Same logic but LOWEST swing → FIRST swing HIGH → break above
 ```
+
+**Key Principles**:
+- **First Break Only**: Once a swing is broken, subsequent breaks are ignored
+- **Extreme Swing Reference**: SL placed behind highest/lowest swing (not target swing)
+- **Age Validation**: Only recent breaks (within max_age) are valid
+- **Swing Point Based**: Uses validated swing points (not raw candle extremes)
 
 **Configuration**:
 ```yaml
 choch_enabled: true                          # Enable CHOCH detection
+choch_candles: 350                          # Candles to fetch for analysis  
+choch_analysis_candles: 350                 # Candles to analyze for extremes
+choch_max_age_candles: 7                    # Maximum age of first break
+choch_swing_lookback: 15                    # Swing point validation lookback
 choch_as_direct_entry: false                # Confirmation vs direct entry mode
 choch_require_liquidation_zone_touch: true  # Require break in zone
 ```
@@ -486,17 +491,26 @@ strategy:
 
 ## Performance & Scalability
 
-### Execution Metrics
-- **Scan Frequency**: 120-second cycles (Service C)
-- **Symbol Coverage**: 394 cryptocurrency pairs monitored
+### Execution Metrics (v3.1 Optimized)
+- **Scan Frequency**: 180-second cycles (increased from 120s for better performance)
+- **Symbol Coverage**: 396 cryptocurrency pairs monitored
+- **API Call Optimization**: 396 calls per cycle (50% reduction from 792 calls)
+- **Concurrency**: 50 worker goroutines (83% reduction from 300)
 - **Pattern Detection Rate**: 15-30 SMC patterns detected per cycle
 - **Trade Execution Rate**: 1-5 trades per hour (market-dependent)
 
 ### Resource Optimization
-- **Concurrent Processing**: Parallel symbol analysis within services
-- **Caching Strategy**: Redis-based caching of candlestick data
-- **Memory Management**: Efficient slice operations for large candle datasets
+- **Unified Candle Fetching**: Single API call per symbol (eliminated redundant CHOCH + general candle calls)
+- **Worker Pool Management**: Reduced from 300 to 50 concurrent workers for better stability
+- **Memory Efficiency**: Reuse CHOCH candles for all pattern detection (Order Block, FVG)
+- **Configuration Cleanup**: Removed unused `candles_required` and `analysis_candles` settings
 - **API Rate Limiting**: Built-in rate limiting for CoinDCX API calls
+
+### CHOCH Algorithm Performance Impact
+- **First Break Logic**: Eliminates redundant swing point processing after initial break
+- **Swing Point Caching**: Efficient swing point detection with configurable lookback
+- **Age Validation**: Early exit when breaks are too old (prevents unnecessary processing)
+- **Debug Logging**: Structured logging with symbol context for better troubleshooting
 
 ### Observability  
 - **Structured Logging**: JSON-formatted logs with symbol-level tracing
