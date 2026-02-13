@@ -1186,10 +1186,38 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 				"overlap_valid": true,
 			})
 
+			// Calculate stop loss: use CHOCH extreme swing point if available, otherwise Order Block range
+			var slPrice float64
+			if chochResult != nil && chochResult.HasCHOCH && chochResult.ProtectedSwing > 0 {
+				// Use CHOCH extreme swing point for SL (SMC principle)
+				buffer := 0.002 // 0.2% buffer (same as execution service default)
+				if direction == "bullish" {
+					slPrice = chochResult.ProtectedSwing * (1 - buffer)
+				} else {
+					slPrice = chochResult.ProtectedSwing * (1 + buffer)
+				}
+				debug(cfg, "Order Block SL: using CHOCH extreme swing point", map[string]any{
+					"direction":            direction,
+					"choch_extreme_swing":  chochResult.ProtectedSwing,
+					"sl_price":             slPrice,
+					"buffer":               buffer,
+					"smc_principle":        "SL behind extreme swing, not Order Block range",
+				})
+			} else {
+				// Fallback to Order Block range SL
+				slPrice = calculateOrderBlockStopLoss(ob, direction)
+				debug(cfg, "Order Block SL: using Order Block range (no CHOCH)", map[string]any{
+					"direction":   direction,
+					"ob_high":     ob.High,
+					"ob_low":      ob.Low,
+					"sl_price":    slPrice,
+				})
+			}
+
 			return &PatternResult{
 				PatternType:    PatternOrderBlock,
 				Direction:      TradeDirection(direction),
-				PatternSLPrice: calculateOrderBlockStopLoss(ob, direction),
+				PatternSLPrice: slPrice,
 				PatternCandle:  nil, // Will be set by caller if needed
 				SwingCandle:    nil, // Will be set by caller if needed
 				// SMC Entry Price - from actual Order Block range
@@ -1371,10 +1399,38 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 				"swing_high":   fvg.SwingHigh,
 			})
 
+			// Calculate stop loss: use CHOCH extreme swing point if available, otherwise FVG range
+			var slPrice float64
+			if chochResult != nil && chochResult.HasCHOCH && chochResult.ProtectedSwing > 0 {
+				// Use CHOCH extreme swing point for SL (SMC principle)
+				buffer := 0.002 // 0.2% buffer (same as execution service default)
+				if direction == "bullish" {
+					slPrice = chochResult.ProtectedSwing * (1 - buffer)
+				} else {
+					slPrice = chochResult.ProtectedSwing * (1 + buffer)
+				}
+				debug(cfg, "FVG SL: using CHOCH extreme swing point", map[string]any{
+					"direction":            direction,
+					"choch_extreme_swing":  chochResult.ProtectedSwing,
+					"sl_price":             slPrice,
+					"buffer":               buffer,
+					"smc_principle":        "SL behind extreme swing, not FVG range",
+				})
+			} else {
+				// Fallback to FVG range SL
+				slPrice = calculateFVGStopLoss(fvg, direction)
+				debug(cfg, "FVG SL: using FVG range (no CHOCH)", map[string]any{
+					"direction":    direction,
+					"fvg_top":      fvg.GapTop,
+					"fvg_bottom":   fvg.GapBottom,
+					"sl_price":     slPrice,
+				})
+			}
+
 			return &PatternResult{
 				PatternType:    PatternFVG,
 				Direction:      TradeDirection(direction),
-				PatternSLPrice: calculateFVGStopLoss(fvg, direction),
+				PatternSLPrice: slPrice,
 				PatternCandle:  fvg.POICandle,
 				SwingCandle:    nil,
 				// SMC Entry Price - from actual FVG range
