@@ -355,24 +355,13 @@ func DetectCHOCHPattern(
 	}
 }
 
-// determineSwingType determines if the protected swing is a Higher Low or Lower High
-func determineSwingType(structureDirection string) string {
-	switch structureDirection {
-	case "bullish":
-		return "higher_low" // In bullish structure, protected swing is Higher Low
-	case "bearish":
-		return "lower_high" // In bearish structure, protected swing is Lower High
-	default:
-		return "unknown"
-	}
-}
 
 // DetectCHOCHRaw exposes the raw CHOCH detection algorithm for timing validation
-func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg PatternConfig) CHOCHResult {
-	return detectCHOCH(candles, htfDirection, cfg, "")
+func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg PatternConfig, symbol string) CHOCHResult {
+	return detectCHOCH(candles, htfDirection, cfg, symbol)
 }
 
-// detectCHOCH implements the new simplified CHOCH detection algorithm
+// detectCHOCH implements the CORRECT CHOCH detection algorithm as specified
 func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, symbol string) CHOCHResult {
 	result := CHOCHResult{
 		HasCHOCH:       false,
@@ -393,337 +382,339 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		return result
 	}
 
-	// Step 1: Get lookback candles (use config value)
+	// Step 1: Lookback at the last N candles (use choch_analysis_candles from config)
 	lookbackCandles := cfg.CHOCHAnalysisCandles
 	startIdx := len(candles) - lookbackCandles
 	if startIdx < 0 {
 		startIdx = 0
 	}
-	analysisCandles := candles[startIdx:]
 
-	debug(cfg, "New CHOCH algorithm started", map[string]any{
+	debug(cfg, "🚀 CORRECT CHOCH Algorithm Started", map[string]any{
 		"symbol":           symbol,
 		"htf_direction":    htfDirection,
 		"lookback_candles": lookbackCandles,
 		"analysis_range":   fmt.Sprintf("candles %d to %d", startIdx, len(candles)-1),
 	})
 
-	var extremeIdx int
-	var extremePrice float64
-	var swingPoint SwingPoint
-	var chochType string
+	var extremeSwingPoint SwingPoint
+	var targetSwingPoint SwingPoint
 	var found bool
 
 	switch htfDirection {
 	case "bullish":
-		// BULLISH HTF: Find lowest candle, then find high swing BEFORE it
-		extremeIdx, extremePrice = findLowestCandle(analysisCandles)
-		extremeIdx += startIdx // Adjust to global index
-
-		debug(cfg, "Bullish HTF: Found lowest candle", map[string]any{
-			"symbol":       symbol,
-			"lowest_index": extremeIdx,
-			"lowest_price": extremePrice,
-			"lowest_time":  candles[extremeIdx].Timestamp.Format("15:04:05"),
-		})
-
-		// Find swing high PRIOR to lowest candle
-		swingPoint, found = findSwingHighPriorTo(candles, extremeIdx, cfg.CHOCHSwingLookback)
+		// BULLISH HTF: Find LOWEST swing point among those N candles
+		extremeSwingPoint, found = findLowestSwingPoint(candles, startIdx, len(candles), cfg.CHOCHSwingLookback)
 		if !found {
-			debug(cfg, "No swing high found prior to lowest candle", map[string]any{
-				"symbol":       symbol,
-				"lowest_index": extremeIdx,
+			debug(cfg, "❌ No LOWEST swing point found in analysis window", map[string]any{
+				"symbol":           symbol,
+				"analysis_candles": lookbackCandles,
 			})
 			return result
 		}
 
-		chochType = "bullish" // Breaking above previous high while HTF is bullish
-		debug(cfg, "Found swing high prior to lowest candle", map[string]any{
-			"symbol":           symbol,
-			"swing_high_index": swingPoint.Index,
-			"swing_high_price": swingPoint.Price,
-			"swing_high_time":  candles[swingPoint.Index].Timestamp.Format("15:04:05"),
+		debug(cfg, "✅ Bullish HTF: Found LOWEST swing point", map[string]any{
+			"symbol":              symbol,
+			"lowest_swing_index":  extremeSwingPoint.Index,
+			"lowest_swing_price":  extremeSwingPoint.Price,
+			"lowest_swing_time":   candles[extremeSwingPoint.Index].Timestamp.Format("15:04:05"),
+		})
+
+		// Find the first HIGH swing point PRIOR to this lowest swing
+		targetSwingPoint, found = findFirstSwingHighPriorTo(candles, extremeSwingPoint.Index, cfg.CHOCHSwingLookback)
+		if !found {
+			debug(cfg, "❌ No HIGH swing found prior to lowest swing point", map[string]any{
+				"symbol":              symbol,
+				"lowest_swing_index":  extremeSwingPoint.Index,
+			})
+			return result
+		}
+
+		debug(cfg, "✅ Found HIGH swing PRIOR to lowest swing point", map[string]any{
+			"symbol":              symbol,
+			"target_swing_index":  targetSwingPoint.Index,
+			"target_swing_price":  targetSwingPoint.Price,
+			"target_swing_time":   candles[targetSwingPoint.Index].Timestamp.Format("15:04:05"),
 		})
 
 	case "bearish":
-		// BEARISH HTF: Find highest candle, then find low swing BEFORE it
-		extremeIdx, extremePrice = findHighestCandle(analysisCandles)
-		extremeIdx += startIdx // Adjust to global index
-
-		debug(cfg, "Bearish HTF: Found highest candle", map[string]any{
-			"symbol":        symbol,
-			"highest_index": extremeIdx,
-			"highest_price": extremePrice,
-			"highest_time":  candles[extremeIdx].Timestamp.Format("15:04:05"),
-		})
-
-		// Find swing low PRIOR to highest candle
-		swingPoint, found = findSwingLowPriorTo(candles, extremeIdx, cfg.CHOCHSwingLookback)
+		// BEARISH HTF: Find HIGHEST swing point among those N candles
+		extremeSwingPoint, found = findHighestSwingPoint(candles, startIdx, len(candles), cfg.CHOCHSwingLookback)
 		if !found {
-			debug(cfg, "No swing low found prior to highest candle", map[string]any{
-				"symbol":        symbol,
-				"highest_index": extremeIdx,
+			debug(cfg, "❌ No HIGHEST swing point found in analysis window", map[string]any{
+				"symbol":           symbol,
+				"analysis_candles": lookbackCandles,
 			})
 			return result
 		}
 
-		chochType = "bearish" // Breaking below previous low while HTF is bearish
-		debug(cfg, "Found swing low prior to highest candle", map[string]any{
-			"symbol":         symbol,
-			"swing_low_index": swingPoint.Index,
-			"swing_low_price": swingPoint.Price,
-			"swing_low_time":  candles[swingPoint.Index].Timestamp.Format("15:04:05"),
+		debug(cfg, "✅ Bearish HTF: Found HIGHEST swing point", map[string]any{
+			"symbol":               symbol,
+			"highest_swing_index":  extremeSwingPoint.Index,
+			"highest_swing_price":  extremeSwingPoint.Price,
+			"highest_swing_time":   candles[extremeSwingPoint.Index].Timestamp.Format("15:04:05"),
+		})
+
+		// Find the first LOW swing point PRIOR to this highest swing
+		targetSwingPoint, found = findFirstSwingLowPriorTo(candles, extremeSwingPoint.Index, cfg.CHOCHSwingLookback)
+		if !found {
+			debug(cfg, "❌ No LOW swing found prior to highest swing point", map[string]any{
+				"symbol":               symbol,
+				"highest_swing_index":  extremeSwingPoint.Index,
+			})
+			return result
+		}
+
+		debug(cfg, "✅ Found LOW swing PRIOR to highest swing point", map[string]any{
+			"symbol":              symbol,
+			"target_swing_index":  targetSwingPoint.Index,
+			"target_swing_price":  targetSwingPoint.Price,
+			"target_swing_time":   candles[targetSwingPoint.Index].Timestamp.Format("15:04:05"),
 		})
 
 	default:
-		debug(cfg, "Invalid HTF direction for CHOCH", map[string]any{
+		debug(cfg, "❌ Invalid HTF direction for CHOCH", map[string]any{
 			"symbol":        symbol,
 			"htf_direction": htfDirection,
 		})
 		return result
 	}
 
-	// Step 2: Check for breaks AFTER the extreme candle
-	chochCandles := []int{}
+	// Step 2: Find the FIRST candle after the extreme swing point that breaks the target swing point
+	// This is the ONLY break that matters - subsequent breaks should be ignored
+	var firstBreakIdx = -1
 	currentCandleIdx := len(candles) - 1
 
-	for i := extremeIdx + 1; i < len(candles); i++ {
+	// Look for the FIRST break AFTER the extreme swing point
+	for i := extremeSwingPoint.Index + 1; i < len(candles); i++ {
 		candle := candles[i]
 		var breakCondition bool
-		var breakAmount float64
 
 		if htfDirection == "bullish" {
-			// Check if candle breaks above the swing high
-			breakCondition = candle.Close > swingPoint.Price
-			breakAmount = candle.Close - swingPoint.Price
+			// Check if candle breaks ABOVE the HIGH swing point (target)
+			breakCondition = candle.Close > targetSwingPoint.Price
 		} else {
-			// Check if candle breaks below the swing low
-			breakCondition = candle.Close < swingPoint.Price
-			breakAmount = swingPoint.Price - candle.Close
+			// Check if candle breaks BELOW the LOW swing point (target)
+			breakCondition = candle.Close < targetSwingPoint.Price
 		}
 
 		if breakCondition {
-			// Check if this break is not too old (within max age)
-			candlesAgo := currentCandleIdx - i
-			if candlesAgo <= cfg.CHOCHMaxAgeCandles {
-				chochCandles = append(chochCandles, i)
-				debug(cfg, fmt.Sprintf("Valid %s CHOCH break detected", chochType), map[string]any{
-					"symbol":           symbol,
-					"break_candle_idx": i,
-					"break_time":       candle.Timestamp.Format("15:04:05"),
-					"break_price":      candle.Close,
-					"swing_price":      swingPoint.Price,
-					"break_amount":     breakAmount,
-					"candles_ago":      candlesAgo,
-					"max_age":          cfg.CHOCHMaxAgeCandles,
-				})
-			} else {
-				debug(cfg, "CHOCH break too old, rejected", map[string]any{
-					"symbol":      symbol,
-					"break_idx":   i,
-					"candles_ago": candlesAgo,
-					"max_age":     cfg.CHOCHMaxAgeCandles,
-				})
-			}
+			// Found the FIRST break - this is the only one that matters
+			firstBreakIdx = i
+			debug(cfg, "📍 FIRST BREAK found after extreme swing", map[string]any{
+				"symbol":              symbol,
+				"htf_direction":       htfDirection,
+				"extreme_swing_idx":   extremeSwingPoint.Index,
+				"first_break_idx":     i,
+				"first_break_time":    candle.Timestamp.Format("15:04:05"),
+				"first_break_price":   candle.Close,
+				"target_swing_price":  targetSwingPoint.Price,
+			})
+			break // Stop looking - we only care about the FIRST break
 		}
 	}
 
-	// Step 3: Validate CHOCH
-	if len(chochCandles) > 0 {
-		// Use the first valid break
-		validBreakIdx := chochCandles[0]
-
-		result.HasCHOCH = true
-		result.NewStructure = chochType
-		result.ProtectedSwing = swingPoint.Price  // Set the protected swing price for SL
-		result.SwingIndex = swingPoint.Index
-		result.SwingType = func() string {
-			if htfDirection == "bullish" {
-				return "swing_high"
-			}
-			return "swing_low"
-		}()
-		result.BreakPrice = candles[validBreakIdx].Close
-		result.BreakCandleIdx = validBreakIdx
-		result.BreakCandleIdxs = chochCandles
-
-		// Log swing data for analysis
-		swingHighs := findSwingPointsForCHOCH(candles, true, cfg.CHOCHSwingLookback)
-		swingLows := findSwingPointsForCHOCH(candles, false, cfg.CHOCHSwingLookback)
+	// Step 3: Check if the FIRST break is within the age limit
+	if firstBreakIdx != -1 {
+		candle := candles[firstBreakIdx]
+		candlesAgo := currentCandleIdx - firstBreakIdx
+		var breakAmount float64
 		
-		// Find appropriate swing point for SL based on trade direction
-		var swingForSL float64
-		if chochType == "bullish" {
-			// For bullish CHOCH (long trades), use lowest swing point for SL
-			if len(swingLows) > 0 {
-				swingForSL = swingLows[0].Price
-				for _, swing := range swingLows {
-					if swing.Price < swingForSL {
-						swingForSL = swing.Price
-					}
-				}
-			}
+		if htfDirection == "bullish" {
+			breakAmount = candle.Close - targetSwingPoint.Price
 		} else {
-			// For bearish CHOCH (short trades), use highest swing point for SL  
-			if len(swingHighs) > 0 {
-				swingForSL = swingHighs[0].Price
-				for _, swing := range swingHighs {
-					if swing.Price > swingForSL {
-						swingForSL = swing.Price
-					}
-				}
-			}
+			breakAmount = targetSwingPoint.Price - candle.Close
 		}
-		
-		// Store the appropriate swing point for SL calculation
-		result.ProtectedSwing = swingForSL
-		
-		debug(cfg, "🔍 CHOCH Swing Analysis", map[string]any{
-			"symbol": symbol,
-			"trend_change": fmt.Sprintf("%s → %s", htfDirection, chochType),
-			"protected_swing": swingPoint.Price,
-			"protected_swing_index": swingPoint.Index,
-			"break_price": candles[validBreakIdx].Close,
-			"swing_highs_count": len(swingHighs),
-			"swing_lows_count": len(swingLows),
-			"break_candles_count": len(chochCandles),
-		})
 
-		debug(cfg, "✅ NEW CHOCH ALGORITHM: CHOCH DETECTED", map[string]any{
-			"symbol":        symbol,
-			"htf_direction": htfDirection,
-			"choch_type":    chochType,
-			"extreme_candle": extremeIdx,
-			"swing_point":   fmt.Sprintf("%.6f@%d", swingPoint.Price, swingPoint.Index),
-			"break_candle":  validBreakIdx,
-			"break_price":   candles[validBreakIdx].Close,
-			"algorithm":     "NEW_SIMPLIFIED_CHOCH",
-		})
+		if candlesAgo <= cfg.CHOCHMaxAgeCandles {
+			// The FIRST break is recent enough - CHOCH confirmed
+			debug(cfg, "🎯 FIRST BREAK is recent - CHOCH VALID", map[string]any{
+				"symbol":              symbol,
+				"htf_direction":       htfDirection,
+				"first_break_idx":     firstBreakIdx,
+				"first_break_time":    candle.Timestamp.Format("15:04:05"),
+				"first_break_price":   candle.Close,
+				"target_swing_price":  targetSwingPoint.Price,
+				"break_amount":        breakAmount,
+				"candles_ago":         candlesAgo,
+				"max_age":             cfg.CHOCHMaxAgeCandles,
+			})
+
+			// Determine CHOCH type based on break direction
+			var chochType string
+			if htfDirection == "bullish" {
+				chochType = "bullish" // Breaking above previous high in bullish HTF
+			} else {
+				chochType = "bearish" // Breaking below previous low in bearish HTF
+			}
+
+			result.HasCHOCH = true
+			result.NewStructure = chochType
+			result.ProtectedSwing = extremeSwingPoint.Price  // SL should be behind the EXTREME swing point (highest/lowest)
+			result.SwingIndex = extremeSwingPoint.Index      // Index of the extreme swing point
+			result.SwingType = func() string {
+				if htfDirection == "bullish" {
+					return "swing_low"  // For bullish, we found the lowest swing
+				}
+				return "swing_high"   // For bearish, we found the highest swing
+			}()
+			result.BreakPrice = candle.Close
+			result.BreakCandleIdx = firstBreakIdx
+			result.BreakCandleIdxs = []int{firstBreakIdx} // Only the first break matters
+
+			debug(cfg, "🔥 CHOCH CONFIRMED", map[string]any{
+				"symbol":              symbol,
+				"htf_direction":       htfDirection,
+				"choch_type":          chochType,
+				"extreme_swing":       fmt.Sprintf("%.6f@%d", extremeSwingPoint.Price, extremeSwingPoint.Index),
+				"target_swing":        fmt.Sprintf("%.6f@%d", targetSwingPoint.Price, targetSwingPoint.Index),
+				"first_break_candle":  firstBreakIdx,
+				"first_break_price":   candle.Close,
+				"algorithm":           "CORRECTED_CHOCH_FIRST_BREAK_ONLY",
+			})
+		} else {
+			// The FIRST break is too old - swing point is invalid
+			debug(cfg, "⏰ FIRST BREAK is too old - swing point invalid", map[string]any{
+				"symbol":              symbol,
+				"htf_direction":       htfDirection,
+				"first_break_idx":     firstBreakIdx,
+				"first_break_time":    candle.Timestamp.Format("15:04:05"),
+				"first_break_price":   candle.Close,
+				"target_swing_price":  targetSwingPoint.Price,
+				"candles_ago":         candlesAgo,
+				"max_age":             cfg.CHOCHMaxAgeCandles,
+			})
+		}
 	} else {
-		debug(cfg, "No valid CHOCH breaks found", map[string]any{
-			"symbol":        symbol,
-			"htf_direction": htfDirection,
-			"extreme_idx":   extremeIdx,
-			"swing_point":   fmt.Sprintf("%.6f@%d", swingPoint.Price, swingPoint.Index),
-			"checked_range": fmt.Sprintf("candles %d to %d", extremeIdx+1, len(candles)-1),
+		debug(cfg, "❌ No breaks found after extreme swing point", map[string]any{
+			"symbol":             symbol,
+			"htf_direction":      htfDirection,
+			"extreme_swing":      fmt.Sprintf("%.6f@%d", extremeSwingPoint.Price, extremeSwingPoint.Index),
+			"target_swing":       fmt.Sprintf("%.6f@%d", targetSwingPoint.Price, targetSwingPoint.Index),
+			"checked_range":      fmt.Sprintf("candles %d to %d", extremeSwingPoint.Index+1, len(candles)-1),
 		})
 	}
 
 	return result
 }
 
-// Helper functions for the new CHOCH algorithm
+// Helper functions for the corrected CHOCH algorithm
 
-func findLowestCandle(candles CandleSlice) (int, float64) {
-	if len(candles) == 0 {
-		return -1, 0
-	}
-	
-	lowestIdx := 0
-	lowestPrice := candles[0].Low
-	
-	for i, candle := range candles {
-		if candle.Low < lowestPrice {
-			lowestPrice = candle.Low
-			lowestIdx = i
+// findLowestSwingPoint finds the LOWEST swing point within the specified range
+func findLowestSwingPoint(candles CandleSlice, startIdx, endIdx int, lookback int) (SwingPoint, bool) {
+	var lowestSwing SwingPoint
+	var foundAny bool
+
+	for i := startIdx + lookback; i < endIdx - lookback; i++ {
+		current := candles[i]
+		isSwingLow := true
+
+		// Check if current candle is lower than surrounding candles
+		for j := i - lookback; j <= i + lookback; j++ {
+			if j == i || j < 0 || j >= len(candles) {
+				continue
+			}
+			if current.Low >= candles[j].Low {
+				isSwingLow = false
+				break
+			}
+		}
+
+		if isSwingLow {
+			if !foundAny || current.Low < lowestSwing.Price {
+				lowestSwing = SwingPoint{Index: i, Price: current.Low}
+				foundAny = true
+			}
 		}
 	}
-	
-	return lowestIdx, lowestPrice
+
+	return lowestSwing, foundAny
 }
 
-func findHighestCandle(candles CandleSlice) (int, float64) {
-	if len(candles) == 0 {
-		return -1, 0
-	}
-	
-	highestIdx := 0
-	highestPrice := candles[0].High
-	
-	for i, candle := range candles {
-		if candle.High > highestPrice {
-			highestPrice = candle.High
-			highestIdx = i
+// findHighestSwingPoint finds the HIGHEST swing point within the specified range  
+func findHighestSwingPoint(candles CandleSlice, startIdx, endIdx int, lookback int) (SwingPoint, bool) {
+	var highestSwing SwingPoint
+	var foundAny bool
+
+	for i := startIdx + lookback; i < endIdx - lookback; i++ {
+		current := candles[i]
+		isSwingHigh := true
+
+		// Check if current candle is higher than surrounding candles
+		for j := i - lookback; j <= i + lookback; j++ {
+			if j == i || j < 0 || j >= len(candles) {
+				continue
+			}
+			if current.High <= candles[j].High {
+				isSwingHigh = false
+				break
+			}
+		}
+
+		if isSwingHigh {
+			if !foundAny || current.High > highestSwing.Price {
+				highestSwing = SwingPoint{Index: i, Price: current.High}
+				foundAny = true
+			}
 		}
 	}
-	
-	return highestIdx, highestPrice
+
+	return highestSwing, foundAny
 }
 
-func findSwingHighPriorTo(candles CandleSlice, beforeIdx int, lookback int) (SwingPoint, bool) {
-	if beforeIdx < lookback*2+1 {
-		return SwingPoint{}, false
-	}
-	
-	// Look for swing highs from start up to beforeIdx
+// findFirstSwingHighPriorTo finds the FIRST swing high PRIOR to the given index
+func findFirstSwingHighPriorTo(candles CandleSlice, beforeIdx int, lookback int) (SwingPoint, bool) {
+	// Look backwards from beforeIdx to find the first swing high
 	for i := beforeIdx - 1; i >= lookback; i-- {
-		if i+lookback >= len(candles) {
+		if i + lookback >= len(candles) {
 			continue
 		}
 		
-		currentHigh := candles[i].High
+		current := candles[i]
 		isSwingHigh := true
 		
-		// Check lookback candles before
-		for j := i - lookback; j < i; j++ {
-			if j < 0 || candles[j].High >= currentHigh {
+		// Check if current candle is higher than surrounding candles
+		for j := i - lookback; j <= i + lookback; j++ {
+			if j == i || j < 0 || j >= len(candles) {
+				continue
+			}
+			if current.High <= candles[j].High {
 				isSwingHigh = false
 				break
 			}
 		}
 		
-		// Check lookback candles after
 		if isSwingHigh {
-			for j := i + 1; j <= i + lookback && j < len(candles); j++ {
-				if candles[j].High >= currentHigh {
-					isSwingHigh = false
-					break
-				}
-			}
-		}
-		
-		if isSwingHigh {
-			return SwingPoint{Index: i, Price: currentHigh}, true
+			return SwingPoint{Index: i, Price: current.High}, true
 		}
 	}
 	
 	return SwingPoint{}, false
 }
 
-func findSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) (SwingPoint, bool) {
-	if beforeIdx < lookback*2+1 {
-		return SwingPoint{}, false
-	}
-	
-	// Look for swing lows from start up to beforeIdx
+// findFirstSwingLowPriorTo finds the FIRST swing low PRIOR to the given index
+func findFirstSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) (SwingPoint, bool) {
+	// Look backwards from beforeIdx to find the first swing low
 	for i := beforeIdx - 1; i >= lookback; i-- {
-		if i+lookback >= len(candles) {
+		if i + lookback >= len(candles) {
 			continue
 		}
 		
-		currentLow := candles[i].Low
+		current := candles[i]
 		isSwingLow := true
 		
-		// Check lookback candles before
-		for j := i - lookback; j < i; j++ {
-			if j < 0 || candles[j].Low <= currentLow {
+		// Check if current candle is lower than surrounding candles
+		for j := i - lookback; j <= i + lookback; j++ {
+			if j == i || j < 0 || j >= len(candles) {
+				continue
+			}
+			if current.Low >= candles[j].Low {
 				isSwingLow = false
 				break
 			}
 		}
 		
-		// Check lookback candles after
 		if isSwingLow {
-			for j := i + 1; j <= i + lookback && j < len(candles); j++ {
-				if candles[j].Low <= currentLow {
-					isSwingLow = false
-					break
-				}
-			}
-		}
-		
-		if isSwingLow {
-			return SwingPoint{Index: i, Price: currentLow}, true
+			return SwingPoint{Index: i, Price: current.Low}, true
 		}
 	}
 	
@@ -1830,97 +1821,3 @@ func calculateOrderBlockStopLoss(ob OrderBlock, direction string) float64 {
 	}
 }
 
-// validateCHOCHRespect validates that N candles before the break respected the structure extreme
-// This prevents late entries on already broken structures
-func validateCHOCHRespect(candles CandleSlice, breakIndex int, structure MarketStructure, cfg PatternConfig, symbol string) bool {
-	// Get the swing candle that created the protected swing
-	swingIndex := structure.SwingIndex
-	if swingIndex < 0 || swingIndex >= len(candles) {
-		debug(cfg, "CHOCH respect validation skipped: invalid swing index", map[string]any{
-			"symbol":      symbol,
-			"swing_index": swingIndex,
-			"candles_len": len(candles),
-		})
-		return false // Invalid swing index
-	}
-
-	swingCandle := candles[swingIndex]
-	lookbackCandles := cfg.CHOCHRespectLookbackCandles
-
-	// Calculate the validation range: N candles before the break
-	validateStartIdx := breakIndex - lookbackCandles
-	validateEndIdx := breakIndex - 1 // Don't include the break candle itself
-
-	if validateStartIdx < 0 {
-		validateStartIdx = 0
-	}
-	if validateEndIdx < validateStartIdx {
-		debug(cfg, "CHOCH respect validation skipped: insufficient lookback candles", map[string]any{
-			"symbol":            symbol,
-			"break_index":       breakIndex,
-			"lookback_required": lookbackCandles,
-			"available_candles": breakIndex,
-		})
-		return false // Not enough candles to validate
-	}
-
-	debug(cfg, "CHOCH respect validation starting", map[string]any{
-		"symbol":           symbol,
-		"structure":        structure.Direction,
-		"swing_index":      swingIndex,
-		"protected_swing":  structure.ProtectedSwing,
-		"break_index":      breakIndex,
-		"validation_range": fmt.Sprintf("candles %d to %d", validateStartIdx, validateEndIdx),
-		"lookback_candles": lookbackCandles,
-	})
-
-	// Check each candle in the validation range
-	for i := validateStartIdx; i <= validateEndIdx; i++ {
-		candle := candles[i]
-
-		switch structure.Direction {
-		case "bullish":
-			// For bearish CHOCH: N candles before must have LOW above the swing low's LOW
-			swingLowPrice := swingCandle.Low
-			if candle.Low <= swingLowPrice {
-				debug(cfg, "CHOCH respect validation FAILED (bullish structure)", map[string]any{
-					"symbol":              symbol,
-					"failed_candle_index": i,
-					"failed_candle_time":  candle.Timestamp.Format("15:04:05"),
-					"candle_low":          candle.Low,
-					"swing_low_price":     swingLowPrice,
-					"violation":           "candle low below swing low",
-					"reason":              "Price did not respect the Higher Low before break",
-				})
-				return false
-			}
-
-		case "bearish":
-			// For bullish CHOCH: N candles before must have HIGH below the swing high's HIGH
-			swingHighPrice := swingCandle.High
-			if candle.High >= swingHighPrice {
-				debug(cfg, "CHOCH respect validation FAILED (bearish structure)", map[string]any{
-					"symbol":              symbol,
-					"failed_candle_index": i,
-					"failed_candle_time":  candle.Timestamp.Format("15:04:05"),
-					"candle_high":         candle.High,
-					"swing_high_price":    swingHighPrice,
-					"violation":           "candle high above swing high",
-					"reason":              "Price did not respect the Lower High before break",
-				})
-				return false
-			}
-		}
-	}
-
-	// All candles respected the extreme
-	debug(cfg, "CHOCH respect validation PASSED", map[string]any{
-		"symbol":            symbol,
-		"structure":         structure.Direction,
-		"validated_candles": validateEndIdx - validateStartIdx + 1,
-		"swing_extreme":     structure.ProtectedSwing,
-		"reason":            "All N candles before break properly respected the structure extreme",
-	})
-
-	return true
-}

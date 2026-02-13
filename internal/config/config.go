@@ -162,8 +162,6 @@ type SmartMoneyExecutionConfig struct {
 	TradeBullishMarkets                     bool    `yaml:"trade_bullish_markets"`
 	TradeBearishMarkets                     bool    `yaml:"trade_bearish_markets"`
 	TradeRangedMarkets                      bool    `yaml:"trade_ranged_markets"`
-	CandlesRequired                         int     `yaml:"candles_required"`
-	AnalysisCandles                         int     `yaml:"analysis_candles"`
 	SwingPointEnabled                       bool    `yaml:"swing_point_enabled"`
 	PatternDetectionLookback                int     `yaml:"pattern_detection_lookback"`
 	StrongWickRatio                         float64 `yaml:"strong_wick_ratio"`

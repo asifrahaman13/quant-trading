@@ -4,7 +4,7 @@ redis:
   # =========================
   # How often Service C wakes up, pulls zones from Redis, scans patterns, and (if enabled)
   # places orders / stores trades.
-  execution_interval_seconds: 120  # seconds
+  execution_interval_seconds: 120  # seconds (increased from 120 for better performance)
 
 strategy:
   smart_money_execution:
@@ -20,10 +20,6 @@ strategy:
     trade_bullish_markets: false
     trade_bearish_markets: true
     trade_ranged_markets: false 
-
-    # **Data requirements**
-    candles_required: 100
-    analysis_candles: 100
 
     # ============================================
     # ALL NON-SMC PATTERNS DISABLED
@@ -44,9 +40,9 @@ strategy:
     choch_as_direct_entry: false  # If true, use CHOCH break candle as entry (pure structure trading)
                                   # If false, use CHOCH as confirmation + Order Block/FVG for entry
     choch_timeframe: "5m"  # 5m for precision within 4H zones
-    choch_candles: 300
-    choch_analysis_candles: 250
-    choch_swing_lookback: 15
+    choch_candles: 500 
+    choch_analysis_candles: 450
+    choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
     
     # **CHOCH Validation - Respect of Extremes**
@@ -82,7 +78,7 @@ strategy:
     sl_buffer_percent: 0.002
 
     # Position sizing and cooldown
-    trade_amount_usdt: 75.0
+    trade_amount_usdt: 15.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 

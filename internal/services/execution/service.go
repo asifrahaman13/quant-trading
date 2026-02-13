@@ -40,8 +40,6 @@ type ExecutionConfig struct {
 	Timeframe               string
 	ExecutionTTL            int
 	AnalysisIntervalSeconds int
-	CandlesRequired         int
-	AnalysisCandles         int
 	Leverage                int
 
 	// Pattern detection
@@ -252,8 +250,6 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		Timeframe:                 smc.ExecutionTimeframe,
 		ExecutionTTL:              3600,
 		AnalysisIntervalSeconds:   cfg.Redis.ExecutionIntervalSeconds,
-		CandlesRequired:           smc.CandlesRequired,
-		AnalysisCandles:           smc.AnalysisCandles,
 		Leverage:                  cfg.Market.Leverage,
 		PatternConfig:             patternCfg,
 		SLType:                    slType,
@@ -768,36 +764,10 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 	log.Info().Str("direction", marketStructure).Int("zones", len(zones)).Msg("Analyzing")
 
-	// Apply rate limiting before API call
-	if s.rateLimiter != nil {
-		if err := s.rateLimiter.Wait(ctx); err != nil {
-			log.Debug().Err(err).Msg("Rate limiter wait failed")
-		}
-	}
-
-	// Fetch candles
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.CandlesRequired)
-	if err != nil || len(candles) < s.config.AnalysisCandles {
-		log.Debug().Msg("Insufficient candles")
-		return nil
-	}
-
-	// Apply rate limiting before API call
-	if s.rateLimiter != nil {
-		if err := s.rateLimiter.Wait(ctx); err != nil {
-			log.Debug().Err(err).Msg("Rate limiter wait failed")
-		}
-	}
-
-	// Get current market price for distance validation
-	marketPrice, err := s.api.GetTicker(ctx, symbol)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to get market price")
-		return nil
-	}
 	// Pre-fetch CHOCH candles once per symbol (if CHOCH is enabled)
 	// This prevents duplicate API calls for each zone of the same symbol
 	var chochCandles core.CandleSlice
+	var candles core.CandleSlice
 	pcfg := s.config.PatternConfig
 	if pcfg.CHOCHEnabled {
 		// Apply rate limiting before API call
@@ -817,6 +787,38 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			// Set chochCandles to nil to disable CHOCH for this symbol
 			chochCandles = nil
 		}
+		
+		// Use CHOCH candles for all pattern detection to avoid duplicate API calls
+		candles = chochCandles
+	} else {
+		// If CHOCH is disabled, fetch minimal candles for other patterns
+		// Apply rate limiting before API call
+		if s.rateLimiter != nil {
+			if err := s.rateLimiter.Wait(ctx); err != nil {
+				log.Debug().Err(err).Msg("Rate limiter wait failed")
+			}
+		}
+		
+		candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
+		if err != nil {
+			log.Debug().Err(err).Msg("Failed to fetch candles")
+			return nil
+		}
+	}
+	
+	// Ensure we have sufficient candles
+	if len(candles) < 10 {  // Very minimal requirement - just need some basic data
+		log.Debug().
+			Int("available", len(candles)).
+			Msg("Insufficient candles")
+		return nil
+	}
+
+	// Get current market price for distance validation
+	marketPrice, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to get market price")
+		return nil
 	}
 
 	// Check each zone for patterns
@@ -884,7 +886,16 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// Zone-scoped debug hook so invalidation logs include zone details.
 		pcfg.DebugLog = func(msg string, fields map[string]any) {
+			// Use symbol from fields if available, otherwise use closure symbol
+			symbolToUse := symbol
+			if fieldSymbol, ok := fields["symbol"]; ok && fieldSymbol != nil {
+				if symbolStr, isString := fieldSymbol.(string); isString && symbolStr != "" {
+					symbolToUse = symbolStr
+				}
+			}
+			
 			ev := log.Debug().
+				Str("symbol", symbolToUse).  // Add symbol to all pattern detection logs
 				Int("zone", zoneIdx+1).
 				Str("zone_type", zoneType).
 				Float64("zone_low", poiLow).
@@ -892,7 +903,10 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 				Str("pattern_bias", patternBias).
 				Str("market_structure", marketStructure)
 			for k, v := range fields {
-				ev = ev.Interface(k, v)
+				// Skip the symbol field since we're already adding it above
+				if k != "symbol" {
+					ev = ev.Interface(k, v)
+				}
 			}
 			ev.Msg(msg)
 		}
@@ -912,7 +926,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 				// Extract raw CHOCH result for timing validation
 				closedCandles := chochCandles[:len(chochCandles)-1]
 				chochResult = &core.CHOCHResult{}
-				*chochResult = core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg)
+				*chochResult = core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg, symbol)
 				
 				log.Info().
 					Int("zone", zoneIdx+1).

@@ -59,7 +59,7 @@ func main() {
 	smc := cfg.Strategy.SmartMoneyExecution
 	fmt.Printf("  Enabled: %v\n", smc.Enabled)
 	fmt.Printf("  Timeframe: %s\n", smc.ExecutionTimeframe)
-	fmt.Printf("  Candles Required: %d\n", smc.CandlesRequired)
+	fmt.Printf("  CHOCH Candles: %d\n", smc.CHOCHCandles)
 	fmt.Printf("  Swing: %v\n", smc.SwingPointEnabled)
 	fmt.Printf("  Breakout: %v\n", smc.BreakoutCandleEnabled)
 	fmt.Printf("  Displacement: %v\n", smc.DisplacementEntryEnabled)
