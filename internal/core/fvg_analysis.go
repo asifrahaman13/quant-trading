@@ -12,8 +12,8 @@ type FVGZone struct {
 	ATR           float64 // ATR value used
 	ATRMultiplier float64 // Multiplier used
 	// SMC swing point for stop loss calculation
-	SwingLow      float64 // Lowest swing point that initiated the bullish move
-	SwingHigh     float64 // Highest swing point that initiated the bearish move
+	SwingLow  float64 // Lowest swing point that initiated the bullish move
+	SwingHigh float64 // Highest swing point that initiated the bearish move
 }
 
 // FVGConfig holds configuration for FVG detection.
@@ -77,7 +77,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 					if !isTested {
 						// Find the swing low that initiated this bullish move
 						swingLow := findSwingLowForBullishFVG(candles, i-2, i) // Look from C1 backwards
-						
+
 						fvgZones = append(fvgZones, FVGZone{
 							FVGType:       "bullish",
 							FVGCandleIdx:  i,
@@ -113,7 +113,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 					if !isTested {
 						// Find the swing high that initiated this bearish move
 						swingHigh := findSwingHighForBearishFVG(candles, i-2, i) // Look from C1 backwards
-						
+
 						fvgZones = append(fvgZones, FVGZone{
 							FVGType:       "bearish",
 							FVGCandleIdx:  i,
@@ -138,10 +138,11 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 
 // isGapTestedBullish checks if a bullish FVG gap has been tested.
 // A bullish FVG gap is BELOW C3 (between C1.high and C3.low).
-// It's TESTED if any subsequent candle's LOW dropped INTO the gap zone.
+// It's TESTED if any subsequent candle's HIGH CROSSES ABOVE the gap (goes above gapTop).
 func isGapTestedBullish(candles CandleSlice, fvgCandleIdx int, gapTop, gapBottom float64) bool {
 	for j := fvgCandleIdx + 1; j < len(candles); j++ {
-		if candles[j].Low <= gapTop {
+		// Only invalidate if candle HIGH crosses ABOVE the gap (above gapTop)
+		if candles[j].High >= gapTop {
 			return true
 		}
 	}
@@ -150,10 +151,11 @@ func isGapTestedBullish(candles CandleSlice, fvgCandleIdx int, gapTop, gapBottom
 
 // isGapTestedBearish checks if a bearish FVG gap has been tested.
 // A bearish FVG gap is ABOVE C3 (between C3.high and C1.low).
-// It's TESTED if any subsequent candle's HIGH rose INTO the gap zone.
+// It's TESTED if any subsequent candle's LOW CROSSES BELOW the gap (goes below gapBottom).
 func isGapTestedBearish(candles CandleSlice, fvgCandleIdx int, gapTop, gapBottom float64) bool {
 	for j := fvgCandleIdx + 1; j < len(candles); j++ {
-		if candles[j].High >= gapBottom {
+		// Only invalidate if candle LOW crosses BELOW the gap (below gapBottom)
+		if candles[j].Low <= gapBottom {
 			return true
 		}
 	}
@@ -187,24 +189,24 @@ func findSwingLowForBullishFVG(candles CandleSlice, startIdx, endIdx int) float6
 	if startIdx < 5 || endIdx >= len(candles) {
 		return 0
 	}
-	
+
 	// Look back from the FVG formation point to find the swing low
 	// This is the lowest point in recent swing structure (5-10 candles back)
 	minLow := candles[startIdx].Low
 	lookback := 10 // Look back 10 candles for swing structure
-	
+
 	searchStart := startIdx - lookback
 	if searchStart < 0 {
 		searchStart = 0
 	}
-	
+
 	// Find the lowest low in the lookback period
 	for i := searchStart; i <= startIdx; i++ {
 		if candles[i].Low < minLow {
 			minLow = candles[i].Low
 		}
 	}
-	
+
 	return minLow
 }
 
@@ -213,23 +215,23 @@ func findSwingHighForBearishFVG(candles CandleSlice, startIdx, endIdx int) float
 	if startIdx < 5 || endIdx >= len(candles) {
 		return 0
 	}
-	
+
 	// Look back from the FVG formation point to find the swing high
 	// This is the highest point in recent swing structure (5-10 candles back)
 	maxHigh := candles[startIdx].High
 	lookback := 10 // Look back 10 candles for swing structure
-	
+
 	searchStart := startIdx - lookback
 	if searchStart < 0 {
 		searchStart = 0
 	}
-	
+
 	// Find the highest high in the lookback period
 	for i := searchStart; i <= startIdx; i++ {
 		if candles[i].High > maxHigh {
 			maxHigh = candles[i].High
 		}
 	}
-	
+
 	return maxHigh
 }

@@ -20,9 +20,9 @@ strategy:
     fib_retracement_low: 0.612
     fib_retracement_high: 0.786
 
-  # Service B: 4H Liquidity Zones (Higher Timeframe Context)
+  # Service B: 1H Liquidity Zones (Higher Timeframe Context)
   smart_money_execution:
-    # Service B generates 4H liquidity zones
+    # Service B generates 1H liquidity zones
     # Service C uses 5m CHOCH + Order Block within these zones
     liquidity_zones_enabled: true
 

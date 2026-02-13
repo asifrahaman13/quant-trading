@@ -560,21 +560,21 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 
 		// Get swing point from pattern (for new SL/entry strategy)
 		swingPoint := pattern.PatternSLPrice // This contains the swing point for SL
-		currentPrice := marketPrice // Current market price from CoinDCX API
-		
+		currentPrice := marketPrice          // Current market price from CoinDCX API
+
 		// Entry price: current price + half distance toward swing point
 		// This creates a limit order between current price and swing point
-		entryPrice := currentPrice + (swingPoint - currentPrice) / 2
-		
+		entryPrice := currentPrice + (swingPoint-currentPrice)/2
+
 		s.logger.Debug().
 			Str("direction", direction).
 			Float64("swing_point", swingPoint).
 			Float64("current_price", currentPrice).
 			Float64("entry_price", entryPrice).
-			Float64("distance_to_swing", math.Abs(swingPoint - currentPrice)).
-			Float64("entry_distance", math.Abs(entryPrice - currentPrice)).
+			Float64("distance_to_swing", math.Abs(swingPoint-currentPrice)).
+			Float64("entry_distance", math.Abs(entryPrice-currentPrice)).
 			Msg("🎯 NEW CHOCH Strategy: Entry price calculation")
-		
+
 		// Validate entry price makes sense for the trade direction
 		if direction == "long" && entryPrice <= currentPrice {
 			s.logger.Debug().
@@ -591,7 +591,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 				Msg("⚠️ Short entry above current price - using current price")
 			return currentPrice, true
 		}
-		
+
 		return entryPrice, true
 	case core.PatternOrderBlock:
 		// Legacy fallback: Entry at configured mitigation level (should not reach here)
@@ -787,7 +787,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			// Set chochCandles to nil to disable CHOCH for this symbol
 			chochCandles = nil
 		}
-		
+
 		// Use CHOCH candles for all pattern detection to avoid duplicate API calls
 		candles = chochCandles
 	} else {
@@ -798,16 +798,16 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 				log.Debug().Err(err).Msg("Rate limiter wait failed")
 			}
 		}
-		
+
 		candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
 		if err != nil {
 			log.Debug().Err(err).Msg("Failed to fetch candles")
 			return nil
 		}
 	}
-	
+
 	// Ensure we have sufficient candles
-	if len(candles) < 10 {  // Very minimal requirement - just need some basic data
+	if len(candles) < 10 { // Very minimal requirement - just need some basic data
 		log.Debug().
 			Int("available", len(candles)).
 			Msg("Insufficient candles")
@@ -893,9 +893,9 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 					symbolToUse = symbolStr
 				}
 			}
-			
+
 			ev := log.Debug().
-				Str("symbol", symbolToUse).  // Add symbol to all pattern detection logs
+				Str("symbol", symbolToUse). // Add symbol to all pattern detection logs
 				Int("zone", zoneIdx+1).
 				Str("zone_type", zoneType).
 				Float64("zone_low", poiLow).
@@ -922,12 +922,12 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
 			if chochPattern != nil {
 				chochConfirmed = true
-				
+
 				// Extract raw CHOCH result for timing validation
 				closedCandles := chochCandles[:len(chochCandles)-1]
 				chochResult = &core.CHOCHResult{}
 				*chochResult = core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg, symbol)
-				
+
 				log.Info().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
@@ -1514,7 +1514,7 @@ func getSwingPointInfo(pattern *core.PatternResult) map[string]interface{} {
 	if pattern.CHOCHSwingPoint == nil {
 		return nil // No swing point info for non-CHOCH patterns
 	}
-	
+
 	return map[string]interface{}{
 		"swing_price":     pattern.CHOCHSwingPoint.SwingPrice,
 		"swing_index":     pattern.CHOCHSwingPoint.SwingIndex,
