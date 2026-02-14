@@ -1,13 +1,13 @@
-import { NextRequest, NextResponse } from 'next/server';
-import Redis from 'ioredis';
+import { NextRequest, NextResponse } from "next/server";
+import Redis from "ioredis";
 
-const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
-const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379');
+const REDIS_HOST = process.env.REDIS_HOST || "localhost";
+const REDIS_PORT = parseInt(process.env.REDIS_PORT || "6379");
 const REDIS_PASSWORD = process.env.REDIS_PASSWORD || undefined;
-const REDIS_DB = parseInt(process.env.REDIS_DB || '0');
+const REDIS_DB = parseInt(process.env.REDIS_DB || "0");
 // Must match backend `redis.key_prefix` (configs/shared.yaml defaults to "smc_go").
-const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || 'smc_go';
-const DIRECTION_TTL = parseInt(process.env.DIRECTION_TTL || '30000'); // Default 30000 seconds
+const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || "smc_go";
+const DIRECTION_TTL = parseInt(process.env.DIRECTION_TTL || "30000"); // Default 30000 seconds
 
 interface DirectionData {
   symbol: string;
@@ -47,38 +47,38 @@ function getDirectionKey(symbol: string): string {
 
 // GET - Get direction for a specific symbol
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ symbol: string }> }
 ) {
   const { symbol } = await params;
   const redis = getRedisClient();
-  
+
   try {
     await redis.connect();
-    
+
     const key = getDirectionKey(symbol.toUpperCase());
     const data = await redis.get(key);
-    
+
     await redis.quit();
-    
+
     if (!data) {
       return NextResponse.json(
-        { error: 'Direction not found for symbol', symbol },
+        { error: "Direction not found for symbol", symbol },
         { status: 404 }
       );
     }
-    
+
     const parsed = JSON.parse(data) as DirectionData;
     return NextResponse.json(parsed);
   } catch (error) {
     console.error(`Error fetching direction for ${symbol}:`, error);
     try {
       await redis.quit();
-    } catch (e) {
+    } catch (_e) {
       // Ignore quit errors
     }
     return NextResponse.json(
-      { error: 'Failed to fetch direction', details: String(error) },
+      { error: "Failed to fetch direction", details: String(error) },
       { status: 500 }
     );
   }
@@ -91,27 +91,27 @@ export async function PUT(
 ) {
   const { symbol } = await params;
   const redis = getRedisClient();
-  
+
   try {
     const body = await request.json();
     const { direction, locked } = body;
-    
+
     // Validate direction
-    const validDirections = ['bullish', 'bearish', 'ranged'];
+    const validDirections = ["bullish", "bearish", "ranged"];
     if (!direction || !validDirections.includes(direction.toLowerCase())) {
       return NextResponse.json(
-        { error: 'Invalid direction. Must be: bullish, bearish, or ranged' },
+        { error: "Invalid direction. Must be: bullish, bearish, or ranged" },
         { status: 400 }
       );
     }
-    
+
     await redis.connect();
-    
+
     const key = getDirectionKey(symbol.toUpperCase());
     const existingData = await redis.get(key);
-    
+
     let updatedData: DirectionData;
-    
+
     if (existingData) {
       // Update existing data
       const parsed = JSON.parse(existingData) as DirectionData;
@@ -128,7 +128,7 @@ export async function PUT(
         symbol: symbol.toUpperCase(),
         direction: direction.toLowerCase(),
         timestamp: new Date().toISOString(),
-        timeframe: '4h',
+        timeframe: "4h",
         candles_analyzed: 0,
         filtered_highs: [],
         filtered_lows: [],
@@ -137,12 +137,12 @@ export async function PUT(
         locked: locked || false,
       };
     }
-    
+
     // Store with TTL
     await redis.setex(key, DIRECTION_TTL, JSON.stringify(updatedData));
-    
+
     await redis.quit();
-    
+
     return NextResponse.json({
       success: true,
       message: `Direction for ${symbol.toUpperCase()} updated to ${direction}`,
@@ -152,11 +152,11 @@ export async function PUT(
     console.error(`Error updating direction for ${symbol}:`, error);
     try {
       await redis.quit();
-    } catch (e) {
+    } catch (_e) {
       // Ignore quit errors
     }
     return NextResponse.json(
-      { error: 'Failed to update direction', details: String(error) },
+      { error: "Failed to update direction", details: String(error) },
       { status: 500 }
     );
   }
@@ -164,31 +164,31 @@ export async function PUT(
 
 // DELETE - Remove manual override (will be replaced by Service A on next analysis)
 export async function DELETE(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ symbol: string }> }
 ) {
   const { symbol } = await params;
   const redis = getRedisClient();
-  
+
   try {
     await redis.connect();
-    
+
     const key = getDirectionKey(symbol.toUpperCase());
     const existingData = await redis.get(key);
-    
+
     if (!existingData) {
       await redis.quit();
       return NextResponse.json(
-        { error: 'Direction not found for symbol', symbol },
+        { error: "Direction not found for symbol", symbol },
         { status: 404 }
       );
     }
-    
+
     // Remove the key - Service A will recreate it on next analysis
     await redis.del(key);
-    
+
     await redis.quit();
-    
+
     return NextResponse.json({
       success: true,
       message: `Direction for ${symbol.toUpperCase()} deleted. Service A will recreate on next analysis.`,
@@ -197,11 +197,11 @@ export async function DELETE(
     console.error(`Error deleting direction for ${symbol}:`, error);
     try {
       await redis.quit();
-    } catch (e) {
+    } catch (_e) {
       // Ignore quit errors
     }
     return NextResponse.json(
-      { error: 'Failed to delete direction', details: String(error) },
+      { error: "Failed to delete direction", details: String(error) },
       { status: 500 }
     );
   }

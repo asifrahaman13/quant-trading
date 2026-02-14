@@ -79,7 +79,7 @@ func (m *MongoDBStorage) Connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "ping", Value: 1}}).Err(); err != nil {
+	if err := client.Database("admin").RunCommand(ctx, bson.D{bson.E{Key: "ping", Value: 1}}).Err(); err != nil {
 		_ = client.Disconnect(ctx)
 		return err
 	}
@@ -102,30 +102,30 @@ func (m *MongoDBStorage) createIndexes(ctx context.Context) error {
 
 	orders := m.db.Collection("orders")
 	_, _ = orders.Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{Keys: bson.D{{Key: "symbol", Value: 1}, {Key: "timestamp", Value: -1}}},
-		{Keys: bson.D{{Key: "order_id", Value: 1}}, Options: options.Index().SetUnique(true)},
-		{Keys: bson.D{{Key: "status", Value: 1}, {Key: "timestamp", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "symbol", Value: 1}, bson.E{Key: "timestamp", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "order_id", Value: 1}}, Options: options.Index().SetUnique(true)},
+		{Keys: bson.D{bson.E{Key: "status", Value: 1}, bson.E{Key: "timestamp", Value: -1}}},
 	})
 
 	positions := m.db.Collection("positions")
 	_, _ = positions.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{{Key: "symbol", Value: 1}, {Key: "status", Value: 1}, {Key: "timestamp", Value: -1}},
+		Keys: bson.D{bson.E{Key: "symbol", Value: 1}, bson.E{Key: "status", Value: 1}, bson.E{Key: "timestamp", Value: -1}},
 	})
 
 	analysis := m.db.Collection("market_analysis")
 	_, _ = analysis.Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{Keys: bson.D{{Key: "symbol", Value: 1}, {Key: "timestamp", Value: -1}}},
-		{Keys: bson.D{{Key: "direction", Value: 1}, {Key: "timestamp", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "symbol", Value: 1}, bson.E{Key: "timestamp", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "direction", Value: 1}, bson.E{Key: "timestamp", Value: -1}}},
 	})
 
 	// Add signals collection indexes
 	signals := m.db.Collection("signals")
 	_, _ = signals.Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{Keys: bson.D{{Key: "symbol", Value: 1}, {Key: "timestamp", Value: -1}}},
-		{Keys: bson.D{{Key: "direction", Value: 1}, {Key: "timestamp", Value: -1}}},
-		{Keys: bson.D{{Key: "pattern", Value: 1}, {Key: "timestamp", Value: -1}}},
-		{Keys: bson.D{{Key: "order_status", Value: 1}, {Key: "timestamp", Value: -1}}},
-		{Keys: bson.D{{Key: "created_at", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "symbol", Value: 1}, bson.E{Key: "timestamp", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "direction", Value: 1}, bson.E{Key: "timestamp", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "pattern", Value: 1}, bson.E{Key: "timestamp", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "order_status", Value: 1}, bson.E{Key: "timestamp", Value: -1}}},
+		{Keys: bson.D{bson.E{Key: "created_at", Value: -1}}},
 	})
 
 	m.log.Info().Msg("✅ MongoDB indexes created")
@@ -195,7 +195,7 @@ func (m *MongoDBStorage) GetSignals(ctx context.Context, limit, offset int, filt
 
 	// Find documents with sorting, limit, and offset
 	opts := options.Find().
-		SetSort(bson.D{{Key: "created_at", Value: -1}}).
+		SetSort(bson.D{bson.E{Key: "created_at", Value: -1}}).
 		SetLimit(int64(limit)).
 		SetSkip(int64(offset))
 

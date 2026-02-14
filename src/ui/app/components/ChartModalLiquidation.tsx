@@ -1,22 +1,26 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { X, Plus, Trash2, Move3D, RotateCcw, Save, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
-import { 
-  createChart, 
-  ColorType, 
-  LineStyle, 
-  CrosshairMode, 
-  IChartApi, 
-  ISeriesApi, 
-  CandlestickData, 
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from "react";
+import { X, Plus, Trash2, RotateCcw, Save, Maximize2 } from "lucide-react";
+import {
+  createChart,
+  ColorType,
+  LineStyle,
+  CrosshairMode,
+  IChartApi,
+  CandlestickData,
   UTCTimestamp,
   MouseEventParams,
   CandlestickSeries,
-  Time,
-  BaselineSeries
-} from 'lightweight-charts';
-import { formatPriceWithPrecision } from '../utils/precision';
+  BaselineSeries,
+} from "lightweight-charts";
+import { formatPriceWithPrecision } from "../utils/precision";
 
 interface CandleData {
   timestamp: number;
@@ -29,7 +33,7 @@ interface CandleData {
 
 interface ZoneData {
   id: string;
-  type: 'support' | 'resistance';
+  type: "support" | "resistance";
   high: number;
   low: number;
   strength: number;
@@ -44,14 +48,15 @@ interface ChartModalLiquidationProps {
   onZonesUpdate?: (zones: ZoneData[]) => void;
 }
 
-const CHART_SERVER_URL = process.env.NEXT_PUBLIC_CHART_SERVER_URL || 'http://localhost:4000';
+const CHART_SERVER_URL =
+  process.env.NEXT_PUBLIC_CHART_SERVER_URL || "http://localhost:4000";
 
 const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   symbol,
-  timeframe = '4h',
+  timeframe = "4h",
   isOpen = true,
   onClose,
-  onZonesUpdate
+  onZonesUpdate,
 }) => {
   // State management
   const [candles, setCandles] = useState<CandleData[]>([]);
@@ -59,7 +64,9 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedZone, setSelectedZone] = useState<ZoneData | null>(null);
-  const [dragMode, setDragMode] = useState<'move' | 'resize-top' | 'resize-bottom' | null>(null);
+  const [dragMode, setDragMode] = useState<
+    "move" | "resize-top" | "resize-bottom" | null
+  >(null);
   const [candleCount, setCandleCount] = useState(70);
   const [isLocked, setIsLocked] = useState(false);
 
@@ -67,11 +74,12 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [dragStartPrice, setDragStartPrice] = useState<number>(0);
   const [dragStartZone, setDragStartZone] = useState<ZoneData | null>(null);
-  const [currentCursorStyle, setCurrentCursorStyle] = useState<string>('default');
+  const [currentCursorStyle, setCurrentCursorStyle] =
+    useState<string>("default");
 
   // Local editing state for input fields
-  const [editingHigh, setEditingHigh] = useState<string>('');
-  const [editingLow, setEditingLow] = useState<string>('');
+  const [editingHigh, setEditingHigh] = useState<string>("");
+  const [editingLow, setEditingLow] = useState<string>("");
   const [isEditingHigh, setIsEditingHigh] = useState(false);
   const [isEditingLow, setIsEditingLow] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -89,28 +97,36 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   const dragModeRef = useRef(dragMode);
 
   // Keep refs in sync with state
-  useEffect(() => { zonesRef.current = zones; }, [zones]);
-  useEffect(() => { selectedZoneRef.current = selectedZone; }, [selectedZone]);
-  useEffect(() => { isDraggingRef.current = isDragging; }, [isDragging]);
-  useEffect(() => { dragModeRef.current = dragMode; }, [dragMode]);
+  useEffect(() => {
+    zonesRef.current = zones;
+  }, [zones]);
+  useEffect(() => {
+    selectedZoneRef.current = selectedZone;
+  }, [selectedZone]);
+  useEffect(() => {
+    isDraggingRef.current = isDragging;
+  }, [isDragging]);
+  useEffect(() => {
+    dragModeRef.current = dragMode;
+  }, [dragMode]);
 
   // Fetch candle data and zones together
   const fetchData = useCallback(async () => {
     if (!symbol || !isOpen) return;
-    
+
     setIsLoading(true);
     setError(null);
-    
+
     try {
-      console.log('🔄 Fetching data for symbol:', symbol);
+      console.log("🔄 Fetching data for symbol:", symbol);
       const response = await fetch(
         `${CHART_SERVER_URL}/api/candles/${symbol}?timeframe=${timeframe}&limit=${candleCount}`
       );
-      
+
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      
+
       const data: {
         symbol: string;
         candles: CandleData[];
@@ -118,77 +134,83 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
         locked?: boolean;
         manual_override?: boolean;
       } = await response.json();
-      
-      console.log('✅ Data fetched successfully:', {
+
+      console.log("✅ Data fetched successfully:", {
         symbol: data.symbol,
         candlesCount: data.candles?.length || 0,
         zonesCount: data.zones?.length || 0,
         zones: data.zones,
         locked: data.locked,
-        manual_override: data.manual_override
+        manual_override: data.manual_override,
       });
-      
+
       if (!Array.isArray(data.candles)) {
-        throw new Error('Invalid response format');
+        throw new Error("Invalid response format");
       }
-      
+
       setCandles(data.candles);
-      
+
       // Set lock state from server response
-      if (typeof data.locked === 'boolean') {
+      if (typeof data.locked === "boolean") {
         setIsLocked(data.locked);
       }
-      
+
       // Properly map zones with validation
       const loadedZones = (data.zones || []).map((zone, index) => ({
         id: zone.id || `backend_zone_${index}`,
-        type: (zone.type as 'support' | 'resistance') || 'support',
-        high: typeof zone.high === 'number' ? zone.high : 0,
-        low: typeof zone.low === 'number' ? zone.low : 0,
-        strength: typeof zone.strength === 'number' ? zone.strength : 1,
-        size_percent: typeof zone.size_percent === 'number' ? zone.size_percent : 1
+        type: (zone.type as "support" | "resistance") || "support",
+        high: typeof zone.high === "number" ? zone.high : 0,
+        low: typeof zone.low === "number" ? zone.low : 0,
+        strength: typeof zone.strength === "number" ? zone.strength : 1,
+        size_percent:
+          typeof zone.size_percent === "number" ? zone.size_percent : 1,
       }));
-      
-      console.log('📊 Mapped zones:', loadedZones);
+
+      console.log("📊 Mapped zones:", loadedZones);
       setZones(loadedZones);
-      
     } catch (err) {
-      console.error('❌ Error fetching data:', err);
-      setError(err instanceof Error ? err.message : 'Failed to fetch data');
+      console.error("❌ Error fetching data:", err);
+      setError(err instanceof Error ? err.message : "Failed to fetch data");
     } finally {
       setIsLoading(false);
     }
   }, [symbol, timeframe, candleCount, isOpen]);
 
   // Save zones to backend
-  const saveZones = useCallback(async (zonesToSave: ZoneData[]) => {
-    if (!symbol) return;
-    
-    try {
-      // Include lock state in the request body
-      const requestBody = {
-        zones: zonesToSave,
-        locked: isLocked,
-        manual_override: true,
-        timestamp: new Date().toISOString()
-      };
+  const saveZones = useCallback(
+    async (zonesToSave: ZoneData[]) => {
+      if (!symbol) return;
 
-      const response = await fetch(`${CHART_SERVER_URL}/api/zones/${symbol}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestBody),
-      });
-      
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      try {
+        // Include lock state in the request body
+        const requestBody = {
+          zones: zonesToSave,
+          locked: isLocked,
+          manual_override: true,
+          timestamp: new Date().toISOString(),
+        };
+
+        const response = await fetch(
+          `${CHART_SERVER_URL}/api/zones/${symbol}`,
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(requestBody),
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+      } catch (err) {
+        console.error("Error saving zones:", err);
+        setError(err instanceof Error ? err.message : "Failed to save zones");
       }
-    } catch (err) {
-      console.error('Error saving zones:', err);
-      setError(err instanceof Error ? err.message : 'Failed to save zones');
-    }
-  }, [symbol, isLocked]);
+    },
+    [symbol, isLocked]
+  );
 
   // Convert candle data for Lightweight Charts
   const chartData = useMemo((): CandlestickData[] => {
@@ -197,7 +219,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       open: candle.open,
       high: candle.high,
       low: candle.low,
-      close: candle.close
+      close: candle.close,
     }));
   }, [candles]);
 
@@ -207,44 +229,44 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
 
     const chart = createChart(chartContainerRef.current, {
       layout: {
-        background: { type: ColorType.Solid, color: '#0f172a' },
-        textColor: '#d1d5db',
+        background: { type: ColorType.Solid, color: "#0f172a" },
+        textColor: "#d1d5db",
       },
       grid: {
-        vertLines: { color: '#374151' },
-        horzLines: { color: '#374151' },
+        vertLines: { color: "#374151" },
+        horzLines: { color: "#374151" },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
-          color: '#9ca3af',
+          color: "#9ca3af",
           width: 1,
           style: LineStyle.Solid,
         },
         horzLine: {
-          color: '#9ca3af',
+          color: "#9ca3af",
           width: 1,
           style: LineStyle.Solid,
         },
       },
       rightPriceScale: {
-        borderColor: '#374151',
-        textColor: '#9ca3af',
+        borderColor: "#374151",
+        textColor: "#9ca3af",
       },
       timeScale: {
-        borderColor: '#374151',
+        borderColor: "#374151",
       },
       width: chartContainerRef.current.clientWidth,
       height: 500,
     });
 
     const candlestickSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#22c55e',
-      downColor: '#ef4444',
-      borderDownColor: '#ef4444',
-      borderUpColor: '#22c55e',
-      wickDownColor: '#ef4444',
-      wickUpColor: '#22c55e',
+      upColor: "#22c55e",
+      downColor: "#ef4444",
+      borderDownColor: "#ef4444",
+      borderUpColor: "#22c55e",
+      wickDownColor: "#ef4444",
+      wickUpColor: "#22c55e",
     });
 
     chartRef.current = chart;
@@ -266,117 +288,120 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     const chart = chartRef.current;
     const candlestickSeries = candlestickSeriesRef.current;
 
-    console.log('Setting up chart event handlers...');
+    console.log("Setting up chart event handlers...");
 
     // Handle chart click for zone selection, creation, and drag start
     const handleChartClick = (param: MouseEventParams) => {
-      console.log('=== CHART CLICK EVENT ===');
-      console.log('Click param:', param);
-      
+      console.log("=== CHART CLICK EVENT ===");
+      console.log("Click param:", param);
+
       if (!param.time || !param.point) {
-        console.log('❌ No time or point in click event');
+        console.log("❌ No time or point in click event");
         return;
       }
 
       const price = candlestickSeries.coordinateToPrice(param.point.y);
       if (!price) {
-        console.log('❌ Could not get price from coordinates');
+        console.log("❌ Could not get price from coordinates");
         return;
       }
 
-      console.log('✅ Chart clicked at price:', price);
-      console.log('✅ Available zones:', zonesRef.current.length);
-      
+      console.log("✅ Chart clicked at price:", price);
+      console.log("✅ Available zones:", zonesRef.current.length);
+
       // Check if click is near an existing zone
       let clickedZone = null;
-      let clickDetails = [];
-      
+      const clickDetails = [];
+
       for (const zone of zonesRef.current) {
         const zoneHeight = zone.high - zone.low;
         const tolerance = Math.max(zoneHeight * 0.2, 0.0001);
-        const inZone = price >= (zone.low - tolerance) && price <= (zone.high + tolerance);
-        
+        const inZone =
+          price >= zone.low - tolerance && price <= zone.high + tolerance;
+
         clickDetails.push({
           id: zone.id,
           range: `[${zone.low.toFixed(8)}-${zone.high.toFixed(8)}]`,
           tolerance: tolerance.toFixed(8),
           price: price.toFixed(8),
-          inZone
+          inZone,
         });
-        
+
         if (inZone && !clickedZone) {
           clickedZone = zone;
         }
       }
-      
-      console.log('Zone check details:', clickDetails);
+
+      console.log("Zone check details:", clickDetails);
 
       if (clickedZone) {
-        console.log('🎯 Found clicked zone:', clickedZone.id);
-        
+        console.log("🎯 Found clicked zone:", clickedZone.id);
+
         // Determine drag mode based on click position
         const zoneHeight = clickedZone.high - clickedZone.low;
         const topThreshold = clickedZone.high - zoneHeight * 0.3; // Top 30% for resize-top
         const bottomThreshold = clickedZone.low + zoneHeight * 0.3; // Bottom 30% for resize-bottom
-        
-        let mode: 'move' | 'resize-top' | 'resize-bottom';
+
+        let mode: "move" | "resize-top" | "resize-bottom";
         if (price >= topThreshold) {
-          mode = 'resize-top';
+          mode = "resize-top";
         } else if (price <= bottomThreshold) {
-          mode = 'resize-bottom';
+          mode = "resize-bottom";
         } else {
-          mode = 'move';
+          mode = "move";
         }
 
-        console.log('🎯 Drag mode determined:', mode);
-        console.log('🎯 Thresholds:', { 
-          price: price.toFixed(8), 
-          top: topThreshold.toFixed(8), 
-          bottom: bottomThreshold.toFixed(8) 
+        console.log("🎯 Drag mode determined:", mode);
+        console.log("🎯 Thresholds:", {
+          price: price.toFixed(8),
+          top: topThreshold.toFixed(8),
+          bottom: bottomThreshold.toFixed(8),
         });
 
         // Start drag operation
-        console.log('🚀 Starting drag operation...');
+        console.log("🚀 Starting drag operation...");
         setIsDragging(true);
         setDragMode(mode);
         setDragStartPrice(price);
         setDragStartZone({ ...clickedZone });
-        
+
         // Select the zone
         setSelectedZone(clickedZone);
-        
-        console.log('✅ Drag operation started:', { 
-          mode, 
-          startPrice: price, 
+
+        console.log("✅ Drag operation started:", {
+          mode,
+          startPrice: price,
           zoneId: clickedZone.id,
-          isDragging: true 
+          isDragging: true,
         });
       } else {
-        console.log('➕ No zone found, creating new zone');
-        
+        console.log("➕ No zone found, creating new zone");
+
         // Create new zone at clicked price
         if (candles.length > 0) {
-          const priceRange = Math.max(...candles.map(c => c.high)) - Math.min(...candles.map(c => c.low));
+          const priceRange =
+            Math.max(...candles.map(c => c.high)) -
+            Math.min(...candles.map(c => c.low));
           const zoneSize = priceRange * 0.02; // 2% of price range
-          
+
           const newZone: ZoneData = {
             id: `zone_${Date.now()}`,
-            type: 'support',
+            type: "support",
             high: price + zoneSize / 2,
             low: price - zoneSize / 2,
             strength: 1,
             size_percent: 2.0,
           };
-          
-          console.log('✅ Creating new zone:', newZone);
-          
+
+          console.log("✅ Creating new zone:", newZone);
+
           const updatedZones = [...zonesRef.current, newZone];
           setZones(updatedZones);
           setSelectedZone(newZone);
           onZonesUpdate?.(updatedZones);
         }
       }
-      console.log('=== END CHART CLICK ===\n');
+      console.log("=== END CHART CLICK ===\n");
     };
 
     // Handle mouse move for drag operations and cursor styling
@@ -389,102 +414,111 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       // Handle active dragging
       if (isDraggingRef.current && dragStartZone && dragModeRef.current) {
         const priceDelta = price - dragStartPrice;
-        const currentZone = zonesRef.current.find(z => z.id === dragStartZone.id);
-        
-        console.log('🔄 DRAGGING:', {
+        const currentZone = zonesRef.current.find(
+          z => z.id === dragStartZone.id
+        );
+
+        console.log("🔄 DRAGGING:", {
           mode: dragModeRef.current,
           currentPrice: price.toFixed(8),
           startPrice: dragStartPrice.toFixed(8),
           delta: priceDelta.toFixed(8),
-          zoneFound: !!currentZone
+          zoneFound: !!currentZone,
         });
-        
+
         if (currentZone) {
           let updatedZone: ZoneData;
-          
+
           switch (dragModeRef.current) {
-            case 'move':
+            case "move":
               // Move entire zone
               updatedZone = {
                 ...currentZone,
                 high: dragStartZone.high + priceDelta,
                 low: dragStartZone.low + priceDelta,
               };
-              console.log('📦 Moving zone:', {
+              console.log("📦 Moving zone:", {
                 originalHigh: dragStartZone.high.toFixed(8),
                 originalLow: dragStartZone.low.toFixed(8),
                 newHigh: updatedZone.high.toFixed(8),
-                newLow: updatedZone.low.toFixed(8)
+                newLow: updatedZone.low.toFixed(8),
               });
               break;
-            
-            case 'resize-top':
+
+            case "resize-top": {
               // Resize from top (change high value)
               const newHigh = dragStartZone.high + priceDelta;
               updatedZone = {
                 ...currentZone,
                 high: Math.max(newHigh, currentZone.low + 0.0001), // Ensure high > low
               };
-              console.log('⬆️ Resizing top:', {
+              console.log("⬆️ Resizing top:", {
                 originalHigh: dragStartZone.high.toFixed(8),
                 newHigh: updatedZone.high.toFixed(8),
-                lowConstraint: currentZone.low.toFixed(8)
+                lowConstraint: currentZone.low.toFixed(8),
               });
               break;
-              
-            case 'resize-bottom':
+            }
+
+            case "resize-bottom": {
               // Resize from bottom (change low value)
               const newLow = dragStartZone.low + priceDelta;
               updatedZone = {
                 ...currentZone,
                 low: Math.min(newLow, currentZone.high - 0.0001), // Ensure low < high
               };
-              console.log('⬇️ Resizing bottom:', {
+              console.log("⬇️ Resizing bottom:", {
                 originalLow: dragStartZone.low.toFixed(8),
                 newLow: updatedZone.low.toFixed(8),
-                highConstraint: currentZone.high.toFixed(8)
+                highConstraint: currentZone.high.toFixed(8),
               });
               break;
-              
+            }
+
             default:
-              console.log('❌ Unknown drag mode:', dragModeRef.current);
+              console.log("❌ Unknown drag mode:", dragModeRef.current);
               return;
           }
-          
+
           // Update zone immediately for smooth dragging
-          const updatedZones = zonesRef.current.map(z => 
+          const updatedZones = zonesRef.current.map(z =>
             z.id === dragStartZone.id ? updatedZone : z
           );
-          
-          console.log('✅ Updating zones array, total zones:', updatedZones.length);
+
+          console.log(
+            "✅ Updating zones array, total zones:",
+            updatedZones.length
+          );
           setZones(updatedZones);
           setSelectedZone(updatedZone);
         } else {
-          console.log('❌ Current zone not found for dragging');
+          console.log("❌ Current zone not found for dragging");
         }
       } else {
         // Handle cursor styling when not dragging
         const hoveredZone = zonesRef.current.find(zone => {
           const zoneHeight = zone.high - zone.low;
           const tolerance = Math.max(zoneHeight * 0.2, 0.0001);
-          return price >= (zone.low - tolerance) && price <= (zone.high + tolerance);
+          return (
+            price >= zone.low - tolerance && price <= zone.high + tolerance
+          );
         });
 
         if (hoveredZone) {
           const zoneHeight = hoveredZone.high - hoveredZone.low;
           const topThreshold = hoveredZone.high - zoneHeight * 0.3;
           const bottomThreshold = hoveredZone.low + zoneHeight * 0.3;
-          
+
           let cursorStyle: string;
           if (price >= topThreshold || price <= bottomThreshold) {
-            cursorStyle = 'cursor-ns-resize';
+            cursorStyle = "cursor-ns-resize";
           } else {
-            cursorStyle = 'cursor-grab';
+            cursorStyle = "cursor-grab";
           }
-          
+
           setCurrentCursorStyle(cursorStyle);
         } else {
-          setCurrentCursorStyle('cursor-crosshair');
+          setCurrentCursorStyle("cursor-crosshair");
         }
       }
     };
@@ -492,34 +526,34 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     // Handle mouse up to end drag operations
     const handleMouseUp = () => {
       if (isDraggingRef.current) {
-        console.log('Ending drag operation');
-        
+        console.log("Ending drag operation");
+
         setIsDragging(false);
         setDragMode(null);
         setDragStartPrice(0);
         setDragStartZone(null);
-        
+
         // Trigger save to backend after drag completion
         onZonesUpdate?.(zonesRef.current);
-        
-        console.log('Drag operation completed and saved');
+
+        console.log("Drag operation completed and saved");
       }
     };
 
     // Subscribe to chart events
-    console.log('Subscribing to chart events...');
+    console.log("Subscribing to chart events...");
     chart.subscribeClick(handleChartClick);
     chart.subscribeCrosshairMove(handleCrosshairMove);
-    
+
     // Add global mouse event listeners for drag completion
-    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener("mouseup", handleMouseUp);
 
     // Cleanup event listeners
     return () => {
-      console.log('Cleaning up chart event handlers');
+      console.log("Cleaning up chart event handlers");
       chart.unsubscribeClick(handleChartClick);
       chart.unsubscribeCrosshairMove(handleCrosshairMove);
-      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener("mouseup", handleMouseUp);
     };
   }, [isOpen, onZonesUpdate, candles]);
 
@@ -528,7 +562,7 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     if (!candlestickSeriesRef.current || chartData.length === 0) return;
 
     candlestickSeriesRef.current.setData(chartData);
-    
+
     // Fit content after data is loaded
     if (chartRef.current) {
       chartRef.current.timeScale().fitContent();
@@ -537,125 +571,141 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
 
   // Draw zones as filled rectangles using multiple price lines for better visibility
   useEffect(() => {
-    if (!chartRef.current || !candlestickSeriesRef.current || chartData.length === 0) return;
+    if (
+      !chartRef.current ||
+      !candlestickSeriesRef.current ||
+      chartData.length === 0
+    )
+      return;
 
-    console.log('Re-rendering zones, selectedZone:', selectedZone?.id, 'zones count:', zones.length);
+    console.log(
+      "Re-rendering zones, selectedZone:",
+      selectedZone?.id,
+      "zones count:",
+      zones.length
+    );
 
     // Clear existing zone drawings - FORCE CLEAR ALL
-    console.log('Clearing', zoneShapesRef.current.size, 'existing zone shapes');
-    
+    console.log("Clearing", zoneShapesRef.current.size, "existing zone shapes");
+
     // Clear all stored references and force remove everything
     const currentChart = chartRef.current;
     const currentCandlestickSeries = candlestickSeriesRef.current;
-    
+
     zoneShapesRef.current.forEach((item, key) => {
       try {
-        if (key.includes('-baseline')) {
+        if (key.includes("-baseline")) {
           // It's a baseline series
           currentChart.removeSeries(item);
-          console.log('Removed baseline series for key:', key);
-        } else if (key.includes('-line')) {
+          console.log("Removed baseline series for key:", key);
+        } else if (key.includes("-line")) {
           // It's a price line (top-line or bottom-line)
           currentCandlestickSeries.removePriceLine(item);
-          console.log('Removed price line for key:', key);
+          console.log("Removed price line for key:", key);
         }
       } catch (e) {
-        console.warn('Error removing zone item:', key, e);
+        console.warn("Error removing zone item:", key, e);
       }
     });
-    
+
     // Clear the map completely
     zoneShapesRef.current.clear();
-    console.log('Cleared all zone shapes, map size now:', zoneShapesRef.current.size);
+    console.log(
+      "Cleared all zone shapes, map size now:",
+      zoneShapesRef.current.size
+    );
 
     // Small delay to ensure cleanup is complete before redrawing
     setTimeout(() => {
       // Create filled zones using baseline series for proper rectangle fill
-      zones.forEach((zone, index) => {
+      zones.forEach((zone, _index) => {
         if (!chartRef.current || !candlestickSeriesRef.current) return;
 
-      const isSelected = selectedZone?.id === zone.id;
-      const borderColor = zone.type === 'support' ? '#22c55e' : '#ef4444';
-      const fillColor = zone.type === 'support' ? 'rgba(34, 197, 94, ' : 'rgba(239, 68, 68, ';
-      const opacity = isSelected ? '0.3' : '0.2';
-      
-      console.log(`Rendering zone ${zone.id}, selected: ${isSelected}, opacity: ${opacity}`);
-      
-      try {
-        // Create a baseline series to show filled zone rectangles
-        const baselineSeries = chartRef.current.addSeries(BaselineSeries, {
-          baseValue: {
-            type: 'price',
+        const isSelected = selectedZone?.id === zone.id;
+        const borderColor = zone.type === "support" ? "#22c55e" : "#ef4444";
+        const fillColor =
+          zone.type === "support" ? "rgba(34, 197, 94, " : "rgba(239, 68, 68, ";
+        const opacity = isSelected ? "0.3" : "0.2";
+
+        console.log(
+          `Rendering zone ${zone.id}, selected: ${isSelected}, opacity: ${opacity}`
+        );
+
+        try {
+          // Create a baseline series to show filled zone rectangles
+          const baselineSeries = chartRef.current.addSeries(BaselineSeries, {
+            baseValue: {
+              type: "price",
+              price: zone.low,
+            },
+            topLineColor: "transparent", // Hide the line itself
+            topFillColor1: `${fillColor + opacity})`,
+            topFillColor2: `${fillColor + parseFloat(opacity) * 0.5})`,
+            bottomLineColor: "transparent",
+            bottomFillColor1: `${fillColor + opacity})`,
+            bottomFillColor2: `${fillColor + parseFloat(opacity) * 0.5})`,
+            crosshairMarkerVisible: false,
+            lastValueVisible: false,
+            priceLineVisible: false,
+          });
+
+          // Create baseline data - all points at zone.high
+          // This creates fill between baseline (zone.low) and data points (zone.high)
+          const zoneData = chartData.map(candle => ({
+            time: candle.time,
+            value: zone.high,
+          }));
+
+          baselineSeries.setData(zoneData);
+
+          // Add clear boundary lines
+          const topLine = candlestickSeriesRef.current.createPriceLine({
+            price: zone.high,
+            color: borderColor,
+            lineWidth: isSelected ? 2 : 1,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: `${zone.type.toUpperCase()}: ${formatPriceWithPrecision(zone.low, symbol)}-${formatPriceWithPrecision(zone.high, symbol)}${isSelected ? " (SELECTED)" : ""}`,
+          });
+
+          const bottomLine = candlestickSeriesRef.current.createPriceLine({
             price: zone.low,
-          },
-          topLineColor: 'transparent', // Hide the line itself
-          topFillColor1: fillColor + opacity + ')',
-          topFillColor2: fillColor + (parseFloat(opacity) * 0.5) + ')',
-          bottomLineColor: 'transparent',
-          bottomFillColor1: fillColor + opacity + ')',
-          bottomFillColor2: fillColor + (parseFloat(opacity) * 0.5) + ')',
-          crosshairMarkerVisible: false,
-          lastValueVisible: false,
-          priceLineVisible: false,
-        });
+            color: borderColor,
+            lineWidth: isSelected ? 2 : 1,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: "",
+          });
 
-        // Create baseline data - all points at zone.high
-        // This creates fill between baseline (zone.low) and data points (zone.high)
-        const zoneData = chartData.map(candle => ({
-          time: candle.time,
-          value: zone.high,
-        }));
-        
-        baselineSeries.setData(zoneData);
+          zoneShapesRef.current.set(`${zone.id}-baseline`, baselineSeries);
+          zoneShapesRef.current.set(`${zone.id}-top-line`, topLine);
+          zoneShapesRef.current.set(`${zone.id}-bottom-line`, bottomLine);
+        } catch (error) {
+          console.error("Error creating zone visualization:", error);
 
-        // Add clear boundary lines
-        const topLine = candlestickSeriesRef.current.createPriceLine({
-          price: zone.high,
-          color: borderColor,
-          lineWidth: isSelected ? 2 : 1,
-          lineStyle: LineStyle.Solid,
-          axisLabelVisible: true,
-          title: `${zone.type.toUpperCase()}: ${formatPriceWithPrecision(zone.low, symbol)}-${formatPriceWithPrecision(zone.high, symbol)}${isSelected ? ' (SELECTED)' : ''}`,
-        });
+          // Fallback to just price lines if baseline series fails
+          const topLine = candlestickSeriesRef.current.createPriceLine({
+            price: zone.high,
+            color: borderColor,
+            lineWidth: isSelected ? 3 : 2,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: `${zone.type.toUpperCase()}: ${formatPriceWithPrecision(zone.low, symbol)}-${formatPriceWithPrecision(zone.high, symbol)}${isSelected ? " (SELECTED)" : ""}`,
+          });
 
-        const bottomLine = candlestickSeriesRef.current.createPriceLine({
-          price: zone.low,
-          color: borderColor,
-          lineWidth: isSelected ? 2 : 1,
-          lineStyle: LineStyle.Solid,
-          axisLabelVisible: true,
-          title: '',
-        });
+          const bottomLine = candlestickSeriesRef.current.createPriceLine({
+            price: zone.low,
+            color: borderColor,
+            lineWidth: isSelected ? 3 : 2,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: "",
+          });
 
-        zoneShapesRef.current.set(`${zone.id}-baseline`, baselineSeries);
-        zoneShapesRef.current.set(`${zone.id}-top-line`, topLine);
-        zoneShapesRef.current.set(`${zone.id}-bottom-line`, bottomLine);
-      } catch (error) {
-        console.error('Error creating zone visualization:', error);
-        
-        // Fallback to just price lines if baseline series fails
-        const topLine = candlestickSeriesRef.current.createPriceLine({
-          price: zone.high,
-          color: borderColor,
-          lineWidth: isSelected ? 3 : 2,
-          lineStyle: LineStyle.Solid,
-          axisLabelVisible: true,
-          title: `${zone.type.toUpperCase()}: ${formatPriceWithPrecision(zone.low, symbol)}-${formatPriceWithPrecision(zone.high, symbol)}${isSelected ? ' (SELECTED)' : ''}`,
-        });
-
-        const bottomLine = candlestickSeriesRef.current.createPriceLine({
-          price: zone.low,
-          color: borderColor,
-          lineWidth: isSelected ? 3 : 2,
-          lineStyle: LineStyle.Solid,
-          axisLabelVisible: true,
-          title: '',
-        });
-
-        zoneShapesRef.current.set(`${zone.id}-top-line`, topLine);
-        zoneShapesRef.current.set(`${zone.id}-bottom-line`, bottomLine);
-      }
-    });
+          zoneShapesRef.current.set(`${zone.id}-top-line`, topLine);
+          zoneShapesRef.current.set(`${zone.id}-bottom-line`, bottomLine);
+        }
+      });
     }, 10); // Small delay to ensure cleanup is complete
   }, [zones, selectedZone, chartData]);
 
@@ -676,8 +726,8 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
       }
     };
 
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
   }, []);
 
   // Zone management functions
@@ -691,67 +741,73 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
 
     const newZone: ZoneData = {
       id: Date.now().toString(),
-      type: 'support',
+      type: "support",
       high: maxPrice - priceRange * 0.3,
       low: maxPrice - priceRange * 0.35,
       strength: 1,
       size_percent: 0.1,
     };
-    
+
     const updatedZones = [...zones, newZone];
     setZones(updatedZones);
     onZonesUpdate?.(updatedZones);
   }, [candles, zones, onZonesUpdate]);
 
-  const deleteZone = useCallback((zoneId: string) => {
-    const updatedZones = zones.filter(z => z.id !== zoneId);
-    setZones(updatedZones);
-    
-    // Immediately notify parent
-    onZonesUpdate?.(updatedZones);
-    
-    if (selectedZone?.id === zoneId) {
-      setSelectedZone(null);
-    }
-  }, [zones, selectedZone, onZonesUpdate]);
+  const deleteZone = useCallback(
+    (zoneId: string) => {
+      const updatedZones = zones.filter(z => z.id !== zoneId);
+      setZones(updatedZones);
 
-  const updateZone = useCallback((zoneId: string, updates: Partial<ZoneData>) => {
-    const updatedZones = zones.map(z => 
-      z.id === zoneId ? { ...z, ...updates } : z
-    );
-    setZones(updatedZones);
-    
-    // Immediately notify parent
-    onZonesUpdate?.(updatedZones);
-    
-    if (selectedZone?.id === zoneId) {
-      setSelectedZone(prev => prev ? { ...prev, ...updates } : null);
-    }
-  }, [zones, selectedZone, onZonesUpdate]);
+      // Immediately notify parent
+      onZonesUpdate?.(updatedZones);
+
+      if (selectedZone?.id === zoneId) {
+        setSelectedZone(null);
+      }
+    },
+    [zones, selectedZone, onZonesUpdate]
+  );
+
+  const updateZone = useCallback(
+    (zoneId: string, updates: Partial<ZoneData>) => {
+      const updatedZones = zones.map(z =>
+        z.id === zoneId ? { ...z, ...updates } : z
+      );
+      setZones(updatedZones);
+
+      // Immediately notify parent
+      onZonesUpdate?.(updatedZones);
+
+      if (selectedZone?.id === zoneId) {
+        setSelectedZone(prev => (prev ? { ...prev, ...updates } : null));
+      }
+    },
+    [zones, selectedZone, onZonesUpdate]
+  );
 
   // Reset editing state when selectedZone changes
   useEffect(() => {
     setIsEditingHigh(false);
     setIsEditingLow(false);
-    setEditingHigh('');
-    setEditingLow('');
+    setEditingHigh("");
+    setEditingLow("");
   }, [selectedZone?.id]);
 
   const handleSave = useCallback(async () => {
     try {
       setIsSaving(true);
       await saveZones(zones);
-      
+
       // Refresh data from backend after successful save
       await fetchData();
-      
+
       // Also notify parent component
       onZonesUpdate?.(zones);
-      
-      console.log('[ChartModalLiquidation] Zones saved and data refreshed');
+
+      console.log("[ChartModalLiquidation] Zones saved and data refreshed");
     } catch (error) {
-      console.error('[ChartModalLiquidation] Save failed:', error);
-      setError('Failed to save zones');
+      console.error("[ChartModalLiquidation] Save failed:", error);
+      setError("Failed to save zones");
     } finally {
       setIsSaving(false);
     }
@@ -762,12 +818,6 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
     setSelectedZone(null);
   }, [fetchData]);
 
-  const handleZoomIn = useCallback(() => {
-    if (chartRef.current) {
-      chartRef.current.timeScale().scrollToRealTime();
-    }
-  }, []);
-
   const handleZoomOut = useCallback(() => {
     if (chartRef.current) {
       chartRef.current.timeScale().fitContent();
@@ -777,22 +827,29 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-slate-900 rounded-lg w-full max-w-7xl h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+      <div className="flex h-[90vh] w-full max-w-7xl flex-col rounded-lg bg-slate-900">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-slate-700">
+        <div className="flex items-center justify-between border-b border-slate-700 p-4">
           <div className="flex items-center gap-4">
             <h2 className="text-xl font-bold text-white">
               {symbol} - {timeframe.toUpperCase()} Liquidation Chart
             </h2>
             <div className="flex items-center gap-2 text-sm text-slate-300">
-              <span>{zones.filter(z => z.type === 'support').length} Support Zones</span>
+              <span>
+                {zones.filter(z => z.type === "support").length} Support Zones
+              </span>
               <span>•</span>
-              <span>{zones.filter(z => z.type === 'resistance').length} Resistance Zones</span>
+              <span>
+                {zones.filter(z => z.type === "resistance").length} Resistance
+                Zones
+              </span>
               {selectedZone && (
                 <>
                   <span>•</span>
-                  <span className={`font-medium ${selectedZone.type === 'support' ? 'text-green-400' : 'text-red-400'}`}>
+                  <span
+                    className={`font-medium ${selectedZone.type === "support" ? "text-green-400" : "text-red-400"}`}
+                  >
                     {selectedZone.type.toUpperCase()} Zone Selected
                   </span>
                 </>
@@ -800,10 +857,14 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               {isDragging && dragMode && (
                 <>
                   <span>•</span>
-                  <span className="font-medium text-blue-400 animate-pulse">
-                    {dragMode === 'move' ? '🔄 Moving Zone' : 
-                     dragMode === 'resize-top' ? '⬆️ Resizing Top' : 
-                     dragMode === 'resize-bottom' ? '⬇️ Resizing Bottom' : ''}
+                  <span className="animate-pulse font-medium text-blue-400">
+                    {dragMode === "move"
+                      ? "🔄 Moving Zone"
+                      : dragMode === "resize-top"
+                        ? "⬆️ Resizing Top"
+                        : dragMode === "resize-bottom"
+                          ? "⬇️ Resizing Bottom"
+                          : ""}
                   </span>
                 </>
               )}
@@ -811,14 +872,14 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
+            className="cursor-pointer rounded-lg p-2 transition-colors hover:bg-slate-700"
           >
-            <X className="w-5 h-5 text-slate-300" />
+            <X className="h-5 w-5 text-slate-300" />
           </button>
         </div>
 
         {/* Controls */}
-        <div className="flex items-center justify-between p-4 border-b border-slate-700">
+        <div className="flex items-center justify-between border-b border-slate-700 p-4">
           <div className="flex items-center gap-4">
             {/* Candle Count Input */}
             <div className="flex items-center gap-2">
@@ -828,8 +889,8 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                 min="10"
                 max="500"
                 value={candleCount}
-                onChange={(e) => setCandleCount(parseInt(e.target.value) || 70)}
-                className="w-20 px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm"
+                onChange={e => setCandleCount(parseInt(e.target.value) || 70)}
+                className="w-20 rounded border border-slate-600 bg-slate-700 px-2 py-1 text-sm text-white"
               />
             </div>
 
@@ -838,13 +899,13 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               <label className="text-sm text-slate-300">Lock:</label>
               <button
                 onClick={() => setIsLocked(!isLocked)}
-                className={`px-3 py-1 rounded text-sm font-medium transition-colors cursor-pointer ${
-                  isLocked 
-                    ? 'bg-red-600 hover:bg-red-700 text-white' 
-                    : 'bg-green-600 hover:bg-green-700 text-white'
+                className={`cursor-pointer rounded px-3 py-1 text-sm font-medium transition-colors ${
+                  isLocked
+                    ? "bg-red-600 text-white hover:bg-red-700"
+                    : "bg-green-600 text-white hover:bg-green-700"
                 }`}
               >
-                {isLocked ? 'Locked' : 'Unlocked'}
+                {isLocked ? "Locked" : "Unlocked"}
               </button>
             </div>
 
@@ -855,42 +916,42 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                   const currentPrice = candles[candles.length - 1]?.close || 1;
                   const newZone: ZoneData = {
                     id: `manual_${Date.now()}`,
-                    type: 'support',
+                    type: "support",
                     high: currentPrice * 1.005,
                     low: currentPrice * 0.995,
                     strength: 3,
-                    size_percent: 1.0
+                    size_percent: 1.0,
                   };
                   const updatedZones = [...zones, newZone];
                   setZones(updatedZones);
                   setSelectedZone(newZone);
                   onZonesUpdate?.(updatedZones);
                 }}
-                className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer"
+                className="flex cursor-pointer items-center gap-1 rounded bg-green-600 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-green-700"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="h-3 w-3" />
                 Support
               </button>
-              
+
               <button
                 onClick={() => {
                   const currentPrice = candles[candles.length - 1]?.close || 1;
                   const newZone: ZoneData = {
                     id: `manual_${Date.now()}`,
-                    type: 'resistance',
+                    type: "resistance",
                     high: currentPrice * 1.005,
                     low: currentPrice * 0.995,
                     strength: 3,
-                    size_percent: 1.0
+                    size_percent: 1.0,
                   };
                   const updatedZones = [...zones, newZone];
                   setZones(updatedZones);
                   setSelectedZone(newZone);
                   onZonesUpdate?.(updatedZones);
                 }}
-                className="px-2 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer"
+                className="flex cursor-pointer items-center gap-1 rounded bg-red-600 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-red-700"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="h-3 w-3" />
                 Resistance
               </button>
 
@@ -898,49 +959,84 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               <button
                 onClick={() => {
                   console.clear();
-                  console.log('=== 🔍 COMPREHENSIVE DEBUG INFO ===');
-                  console.log('📊 Zones state:', zones);
-                  console.log('📊 ZonesRef current:', zonesRef.current);
-                  console.log('🎯 Selected zone:', selectedZone);
-                  console.log('🖱️ Is dragging:', isDragging, 'isDraggingRef:', isDraggingRef.current);
-                  console.log('🎛️ Drag mode:', dragMode, 'dragModeRef:', dragModeRef.current);
-                  console.log('📍 Drag start price:', dragStartPrice);
-                  console.log('🗂️ Drag start zone:', dragStartZone);
-                  console.log('🖼️ Chart ref:', chartRef.current ? 'Available' : 'NULL');
-                  console.log('📈 Candlestick series ref:', candlestickSeriesRef.current ? 'Available' : 'NULL');
-                  console.log('🎨 Zone shapes count:', zoneShapesRef.current.size);
-                  console.log('🎨 Zone shape keys:', Array.from(zoneShapesRef.current.keys()));
-                  console.log('🖱️ Current cursor style:', currentCursorStyle);
-                  console.log('📊 Candles loaded:', candles.length);
-                  console.log('🔢 Chart data length:', chartData.length);
-                  
+                  console.log("=== 🔍 COMPREHENSIVE DEBUG INFO ===");
+                  console.log("📊 Zones state:", zones);
+                  console.log("📊 ZonesRef current:", zonesRef.current);
+                  console.log("🎯 Selected zone:", selectedZone);
+                  console.log(
+                    "🖱️ Is dragging:",
+                    isDragging,
+                    "isDraggingRef:",
+                    isDraggingRef.current
+                  );
+                  console.log(
+                    "🎛️ Drag mode:",
+                    dragMode,
+                    "dragModeRef:",
+                    dragModeRef.current
+                  );
+                  console.log("📍 Drag start price:", dragStartPrice);
+                  console.log("🗂️ Drag start zone:", dragStartZone);
+                  console.log(
+                    "🖼️ Chart ref:",
+                    chartRef.current ? "Available" : "NULL"
+                  );
+                  console.log(
+                    "📈 Candlestick series ref:",
+                    candlestickSeriesRef.current ? "Available" : "NULL"
+                  );
+                  console.log(
+                    "🎨 Zone shapes count:",
+                    zoneShapesRef.current.size
+                  );
+                  console.log(
+                    "🎨 Zone shape keys:",
+                    Array.from(zoneShapesRef.current.keys())
+                  );
+                  console.log("🖱️ Current cursor style:", currentCursorStyle);
+                  console.log("📊 Candles loaded:", candles.length);
+                  console.log("🔢 Chart data length:", chartData.length);
+
                   // Test coordinate conversion
-                  if (chartRef.current && candlestickSeriesRef.current && candles.length > 0) {
-                    const testPrice = candles[candles.length - 1]?.close || 50000;
-                    console.log('🧪 Testing coordinate conversion at price:', testPrice);
-                    
+                  if (
+                    chartRef.current &&
+                    candlestickSeriesRef.current &&
+                    candles.length > 0
+                  ) {
+                    const testPrice =
+                      candles[candles.length - 1]?.close || 50000;
+                    console.log(
+                      "🧪 Testing coordinate conversion at price:",
+                      testPrice
+                    );
+
                     // Test if we can convert price to coordinate and back
                     try {
-                      const coord = candlestickSeriesRef.current.priceToCoordinate(testPrice);
-                      const backToPrice = candlestickSeriesRef.current.coordinateToPrice(coord);
-                      console.log('✅ Price->Coord->Price test:', {
+                      const coord =
+                        candlestickSeriesRef.current.priceToCoordinate(
+                          testPrice
+                        );
+                      const backToPrice =
+                        candlestickSeriesRef.current.coordinateToPrice(coord);
+                      console.log("✅ Price->Coord->Price test:", {
                         original: testPrice,
                         coordinate: coord,
                         converted: backToPrice,
-                        success: Math.abs(testPrice - (backToPrice || 0)) < 0.01
+                        success:
+                          Math.abs(testPrice - (backToPrice || 0)) < 0.01,
                       });
                     } catch (e) {
-                      console.log('❌ Coordinate conversion test failed:', e);
+                      console.log("❌ Coordinate conversion test failed:", e);
                     }
                   }
-                  
-                  console.log('=== END DEBUG ===\n');
-                  
+
+                  console.log("=== END DEBUG ===\n");
+
                   // Force refetch data to see what's loaded
-                  console.log('🔄 Force refreshing data...');
+                  console.log("🔄 Force refreshing data...");
                   fetchData();
                 }}
-                className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs font-medium transition-colors cursor-pointer"
+                className="cursor-pointer rounded bg-purple-600 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-purple-700"
               >
                 🔍 Debug
               </button>
@@ -949,32 +1045,34 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
               <button
                 onClick={() => {
                   if (zones.length > 0) {
-                    console.log('🧪 TESTING DRAG ON FIRST ZONE');
+                    console.log("🧪 TESTING DRAG ON FIRST ZONE");
                     const firstZone = zones[0];
-                    console.log('Zone to test:', firstZone);
-                    
+                    console.log("Zone to test:", firstZone);
+
                     // Simulate starting drag
                     setIsDragging(true);
-                    setDragMode('move');
+                    setDragMode("move");
                     setDragStartPrice((firstZone.high + firstZone.low) / 2);
                     setDragStartZone({ ...firstZone });
                     setSelectedZone(firstZone);
-                    
-                    console.log('✅ Drag simulation started, move mouse to test');
-                    
+
+                    console.log(
+                      "✅ Drag simulation started, move mouse to test"
+                    );
+
                     // Auto-end drag after 3 seconds for testing
                     setTimeout(() => {
-                      console.log('🛑 Auto-ending test drag');
+                      console.log("🛑 Auto-ending test drag");
                       setIsDragging(false);
                       setDragMode(null);
                       setDragStartPrice(0);
                       setDragStartZone(null);
                     }, 3000);
                   } else {
-                    console.log('❌ No zones available to test');
+                    console.log("❌ No zones available to test");
                   }
                 }}
-                className="px-2 py-1 bg-orange-600 hover:bg-orange-700 text-white rounded text-xs font-medium transition-colors cursor-pointer"
+                className="cursor-pointer rounded bg-orange-600 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-orange-700"
               >
                 🧪 Test Drag
               </button>
@@ -985,75 +1083,81 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={addZone}
-              className="flex items-center gap-2 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors cursor-pointer"
+              className="flex cursor-pointer items-center gap-2 rounded bg-blue-600 px-3 py-1 text-sm text-white transition-colors hover:bg-blue-700"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="h-4 w-4" />
               Add Zone
             </button>
-            
+
             <button
               onClick={handleZoomOut}
-              className="p-1 hover:bg-slate-700 rounded transition-colors cursor-pointer"
+              className="cursor-pointer rounded p-1 transition-colors hover:bg-slate-700"
               title="Fit Content"
             >
-              <Maximize2 className="w-4 h-4 text-slate-300" />
+              <Maximize2 className="h-4 w-4 text-slate-300" />
             </button>
-            
+
             <button
               onClick={handleReset}
-              className="flex items-center gap-2 px-3 py-1 bg-slate-600 hover:bg-slate-700 text-white rounded text-sm transition-colors cursor-pointer"
+              className="flex cursor-pointer items-center gap-2 rounded bg-slate-600 px-3 py-1 text-sm text-white transition-colors hover:bg-slate-700"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="h-4 w-4" />
               Reset
             </button>
-            
+
             <button
               onClick={handleSave}
               disabled={isSaving}
-              className={`flex items-center gap-2 px-3 py-1 rounded text-sm transition-colors ${
-                isSaving 
-                  ? 'bg-gray-600 cursor-not-allowed' 
-                  : 'bg-green-600 hover:bg-green-700 cursor-pointer'
+              className={`flex items-center gap-2 rounded px-3 py-1 text-sm transition-colors ${
+                isSaving
+                  ? "cursor-not-allowed bg-gray-600"
+                  : "cursor-pointer bg-green-600 hover:bg-green-700"
               } text-white`}
             >
-              <Save className="w-4 h-4" />
-              {isSaving ? 'Saving...' : 'Save'}
+              <Save className="h-4 w-4" />
+              {isSaving ? "Saving..." : "Save"}
             </button>
           </div>
         </div>
 
         {/* Instructions */}
-        <div className="p-4 border-b border-slate-700 bg-slate-800/50">
+        <div className="border-b border-slate-700 bg-slate-800/50 p-4">
           <div className="text-xs text-slate-400">
             <span className="font-medium text-slate-300">Instructions:</span>
             <span className="ml-2">Click empty space to create new zones</span>
             <span className="ml-4">•</span>
-            <span className="ml-2">Click zone center to drag and move entire zone</span>
+            <span className="ml-2">
+              Click zone center to drag and move entire zone
+            </span>
             <span className="ml-4">•</span>
-            <span className="ml-2">Click zone edges to resize top/bottom boundaries</span>
+            <span className="ml-2">
+              Click zone edges to resize top/bottom boundaries
+            </span>
             <span className="ml-4">•</span>
-            <span className="ml-2">Use zone panel below for precise numerical editing</span>
+            <span className="ml-2">
+              Use zone panel below for precise numerical editing
+            </span>
           </div>
         </div>
 
         {/* Chart Container */}
         <div className="flex-1 p-4">
           {error && (
-            <div className="mb-4 p-3 bg-red-900/50 border border-red-700 rounded-lg text-red-200 text-sm">
+            <div className="mb-4 rounded-lg border border-red-700 bg-red-900/50 p-3 text-sm text-red-200">
               Error: {error}
             </div>
           )}
-          
+
           {isLoading ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+            <div className="flex h-full items-center justify-center">
+              <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-blue-500"></div>
               <span className="ml-2 text-slate-300">Loading chart data...</span>
             </div>
           ) : (
-            <div 
-              ref={chartContainerRef} 
-              className={`w-full h-full bg-slate-800 rounded-lg transition-all ${currentCursorStyle} ${
-                isDragging ? 'ring-2 ring-blue-500/50' : ''
+            <div
+              ref={chartContainerRef}
+              className={`h-full w-full rounded-lg bg-slate-800 transition-all ${currentCursorStyle} ${
+                isDragging ? "ring-2 ring-blue-500/50" : ""
               }`}
             />
           )}
@@ -1061,25 +1165,33 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
 
         {/* Selected Zone Info Panel */}
         {selectedZone && (
-          <div className="border-t border-slate-700 p-4 bg-slate-800">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-medium text-slate-300">Selected Zone</h3>
+          <div className="border-t border-slate-700 bg-slate-800 p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-medium text-slate-300">
+                Selected Zone
+              </h3>
               <button
                 onClick={() => setSelectedZone(null)}
-                className="p-1 hover:bg-slate-700 rounded transition-colors cursor-pointer"
+                className="cursor-pointer rounded p-1 transition-colors hover:bg-slate-700"
               >
-                <X className="w-4 h-4 text-slate-400" />
+                <X className="h-4 w-4 text-slate-400" />
               </button>
             </div>
-            
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
               {/* Zone Type */}
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Type</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  Type
+                </label>
                 <select
                   value={selectedZone.type}
-                  onChange={(e) => updateZone(selectedZone.id, { type: e.target.value as 'support' | 'resistance' })}
-                  className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm"
+                  onChange={e =>
+                    updateZone(selectedZone.id, {
+                      type: e.target.value as "support" | "resistance",
+                    })
+                  }
+                  className="w-full rounded border border-slate-600 bg-slate-700 px-2 py-1 text-sm text-white"
                 >
                   <option value="support">Support</option>
                   <option value="resistance">Resistance</option>
@@ -1088,15 +1200,19 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
 
               {/* High Price */}
               <div>
-                <label className="text-xs text-slate-400 block mb-1">High Price</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  High Price
+                </label>
                 <input
                   type="text"
-                  value={isEditingHigh ? editingHigh : selectedZone.high.toString()}
+                  value={
+                    isEditingHigh ? editingHigh : selectedZone.high.toString()
+                  }
                   onFocus={() => {
                     setIsEditingHigh(true);
                     setEditingHigh(selectedZone.high.toString());
                   }}
-                  onChange={(e) => {
+                  onChange={e => {
                     setEditingHigh(e.target.value);
                   }}
                   onBlur={() => {
@@ -1106,31 +1222,35 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                       updateZone(selectedZone.id, { high: numValue });
                     }
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
+                  onKeyDown={e => {
+                    if (e.key === "Enter") {
                       e.currentTarget.blur(); // This will trigger onBlur
                     }
-                    if (e.key === 'Escape') {
+                    if (e.key === "Escape") {
                       setIsEditingHigh(false);
                       setEditingHigh(selectedZone.high.toString());
                     }
                   }}
-                  className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded text-white text-sm font-mono focus:border-blue-500 focus:outline-none"
+                  className="w-full rounded border border-slate-600 bg-slate-700 px-3 py-2 font-mono text-sm text-white focus:border-blue-500 focus:outline-none"
                   placeholder="Enter price..."
                 />
               </div>
 
               {/* Low Price */}
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Low Price</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  Low Price
+                </label>
                 <input
                   type="text"
-                  value={isEditingLow ? editingLow : selectedZone.low.toString()}
+                  value={
+                    isEditingLow ? editingLow : selectedZone.low.toString()
+                  }
                   onFocus={() => {
                     setIsEditingLow(true);
                     setEditingLow(selectedZone.low.toString());
                   }}
-                  onChange={(e) => {
+                  onChange={e => {
                     setEditingLow(e.target.value);
                   }}
                   onBlur={() => {
@@ -1140,47 +1260,55 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                       updateZone(selectedZone.id, { low: numValue });
                     }
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
+                  onKeyDown={e => {
+                    if (e.key === "Enter") {
                       e.currentTarget.blur(); // This will trigger onBlur
                     }
-                    if (e.key === 'Escape') {
+                    if (e.key === "Escape") {
                       setIsEditingLow(false);
                       setEditingLow(selectedZone.low.toString());
                     }
                   }}
-                  className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded text-white text-sm font-mono focus:border-blue-500 focus:outline-none"
+                  className="w-full rounded border border-slate-600 bg-slate-700 px-3 py-2 font-mono text-sm text-white focus:border-blue-500 focus:outline-none"
                   placeholder="Enter price..."
                 />
               </div>
 
               {/* Strength */}
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Strength</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  Strength
+                </label>
                 <input
                   type="number"
                   min="1"
                   max="5"
                   value={selectedZone.strength}
-                  onChange={(e) => updateZone(selectedZone.id, { strength: parseInt(e.target.value) || selectedZone.strength })}
-                  className="w-full px-2 py-1 bg-slate-700 border border-slate-600 rounded text-white text-sm"
+                  onChange={e =>
+                    updateZone(selectedZone.id, {
+                      strength:
+                        parseInt(e.target.value) || selectedZone.strength,
+                    })
+                  }
+                  className="w-full rounded border border-slate-600 bg-slate-700 px-2 py-1 text-sm text-white"
                 />
               </div>
             </div>
 
             {/* Quick Actions */}
-            <div className="mt-4 p-3 bg-slate-900 rounded-lg border border-slate-600">
-              <div className="text-xs text-slate-400 mb-2">Quick Actions</div>
+            <div className="mt-4 rounded-lg border border-slate-600 bg-slate-900 p-3">
+              <div className="mb-2 text-xs text-slate-400">Quick Actions</div>
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => {
-                    const currentPrice = candles[candles.length - 1]?.close || selectedZone.high;
-                    updateZone(selectedZone.id, { 
-                      high: currentPrice * 1.01, 
-                      low: currentPrice * 0.99 
+                    const currentPrice =
+                      candles[candles.length - 1]?.close || selectedZone.high;
+                    updateZone(selectedZone.id, {
+                      high: currentPrice * 1.01,
+                      low: currentPrice * 0.99,
                     });
                   }}
-                  className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs transition-colors cursor-pointer"
+                  className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white transition-colors hover:bg-blue-700"
                 >
                   Set Around Current Price
                 </button>
@@ -1188,12 +1316,12 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                   onClick={() => {
                     const range = selectedZone.high - selectedZone.low;
                     const center = (selectedZone.high + selectedZone.low) / 2;
-                    updateZone(selectedZone.id, { 
-                      high: center + range * 0.75, 
-                      low: center - range * 0.75 
+                    updateZone(selectedZone.id, {
+                      high: center + range * 0.75,
+                      low: center - range * 0.75,
                     });
                   }}
-                  className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs transition-colors cursor-pointer"
+                  className="cursor-pointer rounded bg-green-600 px-2 py-1 text-xs text-white transition-colors hover:bg-green-700"
                 >
                   Shrink Zone (50%)
                 </button>
@@ -1201,43 +1329,53 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
                   onClick={() => {
                     const range = selectedZone.high - selectedZone.low;
                     const center = (selectedZone.high + selectedZone.low) / 2;
-                    updateZone(selectedZone.id, { 
-                      high: center + range * 0.67, 
-                      low: center - range * 0.67 
+                    updateZone(selectedZone.id, {
+                      high: center + range * 0.67,
+                      low: center - range * 0.67,
                     });
                   }}
-                  className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs transition-colors cursor-pointer"
+                  className="cursor-pointer rounded bg-purple-600 px-2 py-1 text-xs text-white transition-colors hover:bg-purple-700"
                 >
                   Expand Zone (33%)
                 </button>
                 <button
                   onClick={() => {
                     if (selectedZone.high < selectedZone.low) {
-                      updateZone(selectedZone.id, { 
-                        high: selectedZone.low, 
-                        low: selectedZone.high 
+                      updateZone(selectedZone.id, {
+                        high: selectedZone.low,
+                        low: selectedZone.high,
                       });
                     }
                   }}
-                  className="px-2 py-1 bg-yellow-600 hover:bg-yellow-700 text-white rounded text-xs transition-colors cursor-pointer"
+                  className="cursor-pointer rounded bg-yellow-600 px-2 py-1 text-xs text-white transition-colors hover:bg-yellow-700"
                 >
                   Fix High/Low Order
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 mt-3">
+            <div className="mt-3 flex items-center gap-2">
               <button
                 onClick={() => deleteZone(selectedZone.id)}
-                className="flex items-center gap-2 px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-sm transition-colors cursor-pointer"
+                className="flex cursor-pointer items-center gap-2 rounded bg-red-600 px-3 py-1 text-sm text-white transition-colors hover:bg-red-700"
               >
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="h-4 w-4" />
                 Delete Zone
               </button>
-              
+
               <div className="text-xs text-slate-400">
-                Range: {formatPriceWithPrecision(selectedZone.high - selectedZone.low, symbol)} • 
-                Size: {((selectedZone.high - selectedZone.low) / ((selectedZone.high + selectedZone.low) / 2) * 100).toFixed(2)}%
+                Range:{" "}
+                {formatPriceWithPrecision(
+                  selectedZone.high - selectedZone.low,
+                  symbol
+                )}{" "}
+                • Size:{" "}
+                {(
+                  ((selectedZone.high - selectedZone.low) /
+                    ((selectedZone.high + selectedZone.low) / 2)) *
+                  100
+                ).toFixed(2)}
+                %
               </div>
             </div>
           </div>
@@ -1246,37 +1384,44 @@ const ChartModalLiquidation: React.FC<ChartModalLiquidationProps> = ({
         {/* Zone List */}
         {zones.length > 0 && (
           <div className="border-t border-slate-700 p-4">
-            <h3 className="text-sm font-medium text-slate-300 mb-2">Liquidation Zones</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 max-h-32 overflow-y-auto">
-              {zones.map((zone) => (
+            <h3 className="mb-2 text-sm font-medium text-slate-300">
+              Liquidation Zones
+            </h3>
+            <div className="grid max-h-32 grid-cols-1 gap-2 overflow-y-auto md:grid-cols-2 lg:grid-cols-3">
+              {zones.map(zone => (
                 <div
                   key={zone.id}
-                  className={`p-2 rounded border cursor-pointer transition-colors ${
+                  className={`cursor-pointer rounded border p-2 transition-colors ${
                     selectedZone?.id === zone.id
-                      ? 'border-blue-500 bg-blue-900/20'
-                      : 'border-slate-600 bg-slate-700 hover:bg-slate-600'
+                      ? "border-blue-500 bg-blue-900/20"
+                      : "border-slate-600 bg-slate-700 hover:bg-slate-600"
                   }`}
                   onClick={() => setSelectedZone(zone)}
                 >
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className={`text-xs font-medium ${
-                        zone.type === 'support' ? 'text-green-400' : 'text-red-400'
-                      }`}>
+                      <span
+                        className={`text-xs font-medium ${
+                          zone.type === "support"
+                            ? "text-green-400"
+                            : "text-red-400"
+                        }`}
+                      >
                         {zone.type.toUpperCase()}
                       </span>
                       <div className="text-xs text-slate-300">
-                        {formatPriceWithPrecision(zone.low, symbol)} - {formatPriceWithPrecision(zone.high, symbol)}
+                        {formatPriceWithPrecision(zone.low, symbol)} -{" "}
+                        {formatPriceWithPrecision(zone.high, symbol)}
                       </div>
                     </div>
                     <button
-                      onClick={(e) => {
+                      onClick={e => {
                         e.stopPropagation();
                         deleteZone(zone.id);
                       }}
-                      className="p-1 hover:bg-red-600 rounded transition-colors cursor-pointer"
+                      className="cursor-pointer rounded p-1 transition-colors hover:bg-red-600"
                     >
-                      <Trash2 className="w-3 h-3 text-red-400" />
+                      <Trash2 className="h-3 w-3 text-red-400" />
                     </button>
                   </div>
                 </div>

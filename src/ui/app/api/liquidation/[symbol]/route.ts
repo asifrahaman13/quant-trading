@@ -1,12 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server';
-import Redis from 'ioredis';
+import { NextRequest, NextResponse } from "next/server";
+import Redis from "ioredis";
 
-const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
-const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379');
+const REDIS_HOST = process.env.REDIS_HOST || "localhost";
+const REDIS_PORT = parseInt(process.env.REDIS_PORT || "6379");
 const REDIS_PASSWORD = process.env.REDIS_PASSWORD || undefined;
-const REDIS_DB = parseInt(process.env.REDIS_DB || '0');
+const REDIS_DB = parseInt(process.env.REDIS_DB || "0");
 // Must match backend `redis.key_prefix` (configs/shared.yaml defaults to "smc_go").
-const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || 'smc_go';
+const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || "smc_go";
 
 interface LiquidationZone {
   low: number;
@@ -53,10 +53,11 @@ function getLiquidationKey(symbol: string): string {
 }
 
 function normalizeDirection(dir: any): string {
-  if (!dir) return 'unknown';
-  if (typeof dir === 'string') return dir;
-  if (typeof dir === 'object' && typeof dir.direction === 'string') return dir.direction;
-  return 'unknown';
+  if (!dir) return "unknown";
+  if (typeof dir === "string") return dir;
+  if (typeof dir === "object" && typeof dir.direction === "string")
+    return dir.direction;
+  return "unknown";
 }
 
 export async function GET(
@@ -76,7 +77,7 @@ export async function GET(
 
     if (!data) {
       return NextResponse.json(
-        { error: 'Liquidation zones not found for symbol', symbol },
+        { error: "Liquidation zones not found for symbol", symbol },
         { status: 404 }
       );
     }
@@ -96,9 +97,8 @@ export async function GET(
       // ignore
     }
     return NextResponse.json(
-      { error: 'Failed to fetch liquidation zones', details: String(error) },
+      { error: "Failed to fetch liquidation zones", details: String(error) },
       { status: 500 }
     );
   }
 }
-

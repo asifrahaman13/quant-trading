@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { MongoClient, ObjectId } from 'mongodb';
+import { NextRequest, NextResponse } from "next/server";
+import { MongoClient, ObjectId } from "mongodb";
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017';
-const DATABASE_NAME = process.env.DATABASE_NAME || 'smart_money_trading';
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017";
+const DATABASE_NAME = process.env.DATABASE_NAME || "smart_money_trading";
 
 export async function PUT(
   request: NextRequest,
@@ -14,15 +14,18 @@ export async function PUT(
 
     if (!ObjectId.isValid(id)) {
       return NextResponse.json(
-        { error: 'Invalid trade ID format' },
+        { error: "Invalid trade ID format" },
         { status: 400 }
       );
     }
 
     // Validate the ideal R:R ratio
-    if (ideal_risk_reward_ratio !== undefined && (isNaN(ideal_risk_reward_ratio) || ideal_risk_reward_ratio <= 0)) {
+    if (
+      ideal_risk_reward_ratio !== undefined &&
+      (isNaN(ideal_risk_reward_ratio) || ideal_risk_reward_ratio <= 0)
+    ) {
       return NextResponse.json(
-        { error: 'Ideal R:R ratio must be a positive number' },
+        { error: "Ideal R:R ratio must be a positive number" },
         { status: 400 }
       );
     }
@@ -31,10 +34,10 @@ export async function PUT(
     await client.connect();
 
     const db = client.db(DATABASE_NAME);
-    const collection = db.collection('orders');
+    const collection = db.collection("orders");
 
     const updateData: any = {
-      last_updated: new Date().toISOString()
+      last_updated: new Date().toISOString(),
     };
 
     if (ideal_risk_reward_ratio !== undefined) {
@@ -52,21 +55,17 @@ export async function PUT(
     await client.close();
 
     if (result.matchedCount === 0) {
-      return NextResponse.json(
-        { error: 'Trade not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Trade not found" }, { status: 404 });
     }
 
     return NextResponse.json({
-      message: 'Ideal R:R updated successfully',
-      ideal_risk_reward_ratio: ideal_risk_reward_ratio
+      message: "Ideal R:R updated successfully",
+      ideal_risk_reward_ratio,
     });
-
   } catch (error) {
-    console.error('Error updating ideal R:R:', error);
+    console.error("Error updating ideal R:R:", error);
     return NextResponse.json(
-      { error: 'Failed to update ideal R:R' },
+      { error: "Failed to update ideal R:R" },
       { status: 500 }
     );
   }
