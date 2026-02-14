@@ -74,7 +74,7 @@ func FindSwingPoints(candles CandleSlice, cfg SwingConfig) (swingHighs, swingLow
 		// Check for swing high
 		isSwingHigh := true
 		for j := -cfg.Lookback; j <= cfg.Lookback; j++ {
-			if j != 0 && currentHigh < effectiveHighs[i+j] {
+			if j != 0 && currentHigh <= effectiveHighs[i+j] {
 				isSwingHigh = false
 				break
 			}
@@ -86,7 +86,7 @@ func FindSwingPoints(candles CandleSlice, cfg SwingConfig) (swingHighs, swingLow
 		// Check for swing low
 		isSwingLow := true
 		for j := -cfg.Lookback; j <= cfg.Lookback; j++ {
-			if j != 0 && currentLow > effectiveLows[i+j] {
+			if j != 0 && currentLow >= effectiveLows[i+j] {
 				isSwingLow = false
 				break
 			}

@@ -164,9 +164,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
 	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
 
-	// CHOCH Respect Validation configuration
-	patternCfg.CHOCHRespectValidationEnabled = smc.CHOCHRespectValidationEnabled
-	patternCfg.CHOCHRespectLookbackCandles = smc.CHOCHRespectLookbackCandles
+	// CHOCH Age Validation configuration
 	patternCfg.CHOCHMaxAgeCandles = smc.CHOCHMaxAgeCandles
 
 	// CHOCH Break Confirmation configuration
@@ -174,12 +172,10 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHConfirmationLookback = smc.CHOCHConfirmationLookback
 	patternCfg.CHOCHConfirmationRequiredCount = smc.CHOCHConfirmationRequiredCount
 
-	// Debug log the CHOCH respect validation settings
+	// Debug log the CHOCH age validation settings
 	log.Info().
-		Bool("choch_respect_enabled", patternCfg.CHOCHRespectValidationEnabled).
-		Int("choch_respect_lookback", patternCfg.CHOCHRespectLookbackCandles).
 		Int("choch_max_age", patternCfg.CHOCHMaxAgeCandles).
-		Msg("CHOCH Respect Validation Configuration Loaded")
+		Msg("CHOCH Age Validation Configuration Loaded")
 
 	// SMC Order Block configuration
 	patternCfg.OrderBlockEnabled = smc.OrderBlockEnabled
@@ -194,6 +190,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.FVGEnabled = smc.FVGEnabled
 	patternCfg.FVGRequireLiquidationZoneTouch = smc.FVGRequireLiquidationZoneTouch
 	patternCfg.FVGEntryLevelPct = smc.FVGEntryLevelPct
+	patternCfg.FVGSelectionStrategy = smc.FVGSelectionStrategy
 
 	// SMC Touch and Go configuration
 	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled
@@ -985,7 +982,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// FVG Entry - PRIMARY entry tool (configurable % mitigation of gap)
 		if pcfg.FVGEnabled && pattern == nil {
-			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
+			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol)
 			if pattern != nil {
 				log.Info().
 					Int("zone", zoneIdx+1).
