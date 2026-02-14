@@ -254,59 +254,66 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
-	// DISABLED: Break candle zone validation - allow CHOCH breaks anywhere
-	// Validate that at least one break candle is within the liquidation zone (if enabled)
+	// ENABLED: Extreme swing zone validation - require extreme swing to at least touch the zone
+	// Validate that the extreme swing point (highest/lowest) touches or penetrates the liquidation zone (if enabled)
 	var patternCandle *Candle
-	// if cfg.CHOCHRequireLiquidationZoneTouch && poiHigh > poiLow {
-	//	// Check if ANY of the break candles overlap with the liquidation zone
-	//	isValid, validCandleIdx, validBreakCandle := validateAnyBreakCandleInZone(
-	//		chochResult.BreakCandleIdxs, closedCandles, poiLow, poiHigh)
-	//
-	//	// For already aligned structures, allow continuation trades even without zone overlap
-	//	// This is identified by checking if the previous structure was already aligned with HTF
-	//	isAlreadyAligned := chochResult.HasCHOCH && chochResult.PrevStructure == htfDirection
-	//
-	//	if !isValid && !isAlreadyAligned {
-	//		debug(cfg, "CHOCH rejected: no break candles within liquidation zone", map[string]any{
-	//			"break_candle_count": len(chochResult.BreakCandleIdxs),
-	//			"break_candle_idxs":  chochResult.BreakCandleIdxs,
-	//			"zone_low":           poiLow,
-	//			"zone_high":          poiHigh,
-	//			"is_continuation":    isAlreadyAligned,
-	//			"prev_structure":     chochResult.PrevStructure,
-	//			"htf_direction":      htfDirection,
-	//		})
-	//		return nil
-	//	}
-	//
-	//	if isValid {
-	//		// Use the valid break candle that overlaps with zone
-	//		debug(cfg, "CHOCH validated: break candle within liquidation zone", map[string]any{
-	//			"valid_break_candle_idx":  validCandleIdx,
-	//			"valid_break_candle_low":  validBreakCandle.Low,
-	//			"valid_break_candle_high": validBreakCandle.High,
-	//			"zone_low":                poiLow,
-	//			"zone_high":               poiHigh,
-	//			"break_ts":                validBreakCandle.Timestamp.Format(time.RFC3339),
-	//		})
-	//		// Update the pattern candle to use the valid break candle
-	//		patternCandle = validBreakCandle
-	//	} else if isAlreadyAligned {
-	//		// For continuation trades, use first break candle even without zone overlap
-	//		debug(cfg, "CHOCH validated: continuation trade allowed without zone touch", map[string]any{
-	//			"continuation_trade": true,
-	//			"break_candle_idx":   chochResult.BreakCandleIdx,
-	//			"prev_structure":     chochResult.PrevStructure,
-	//			"htf_direction":      htfDirection,
-	//			"zone_low":           poiLow,
-	//			"zone_high":          poiHigh,
-	//		})
-	//		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
-	//	}
-	// } else {
-	// Use the original break candle as pattern candle - ALWAYS use this now
-	patternCandle = &closedCandles[chochResult.BreakCandleIdx]
-	// }
+	if cfg.CHOCHRequireLiquidationZoneTouch && poiHigh > poiLow {
+		// Get the extreme swing candle (highest/lowest swing point)
+		extremeSwingCandle := &closedCandles[chochResult.SwingIndex]
+		
+		// Check if extreme swing candle overlaps with the liquidation zone
+		// For resistance: swing high must at least touch the zone (high >= zoneLow)
+		// For support: swing low must at least touch the zone (low <= zoneHigh)
+		extremeSwingOverlaps := extremeSwingCandle.Low <= poiHigh && extremeSwingCandle.High >= poiLow
+
+		// For already aligned structures, allow continuation trades even without zone overlap
+		// This is identified by checking if the previous structure was already aligned with HTF
+		isAlreadyAligned := chochResult.HasCHOCH && chochResult.PrevStructure == htfDirection
+
+		if !extremeSwingOverlaps && !isAlreadyAligned {
+			debug(cfg, "CHOCH rejected: extreme swing point does not touch liquidation zone", map[string]any{
+				"swing_type":       chochResult.SwingType,
+				"swing_index":      chochResult.SwingIndex,
+				"swing_price":      chochResult.ProtectedSwing,
+				"swing_low":        extremeSwingCandle.Low,
+				"swing_high":       extremeSwingCandle.High,
+				"zone_low":         poiLow,
+				"zone_high":        poiHigh,
+				"swing_overlaps":   extremeSwingOverlaps,
+				"is_continuation":  isAlreadyAligned,
+				"prev_structure":   chochResult.PrevStructure,
+				"htf_direction":    htfDirection,
+			})
+			return nil
+		}
+
+		if extremeSwingOverlaps {
+			debug(cfg, "CHOCH validated: extreme swing point touches liquidation zone", map[string]any{
+				"swing_type":       chochResult.SwingType,
+				"swing_index":      chochResult.SwingIndex,
+				"swing_price":      chochResult.ProtectedSwing,
+				"swing_low":        extremeSwingCandle.Low,
+				"swing_high":       extremeSwingCandle.High,
+				"zone_low":         poiLow,
+				"zone_high":        poiHigh,
+			})
+		} else if isAlreadyAligned {
+			debug(cfg, "CHOCH validated: continuation trade allowed without swing zone touch", map[string]any{
+				"continuation_trade": true,
+				"swing_index":        chochResult.SwingIndex,
+				"prev_structure":     chochResult.PrevStructure,
+				"htf_direction":      htfDirection,
+				"zone_low":           poiLow,
+				"zone_high":          poiHigh,
+			})
+		}
+		
+		// Use the original break candle as pattern candle (for entry timing)
+		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
+	} else {
+		// Use the original break candle as pattern candle
+		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
+	}
 
 	// Convert string direction to TradeDirection
 	var tradeDir TradeDirection
