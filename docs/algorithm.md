@@ -812,8 +812,22 @@ The Fair Value Gap (FVG) algorithm identifies imbalances in price action that re
 
 1. **Institutional Flow Tracking**: FVGs mark areas where smart money moved aggressively
 2. **Timing Precision**: Only FVGs within specific momentum windows are considered
-3. **Entry Optimization**: Newest FVG provides better entry proximity to current price
+3. **Entry Optimization**: Configurable FVG selection (newest vs oldest) for strategy optimization
 4. **Gap Validity**: Only unfilled gaps remain valid for trading
+
+### FVG Selection Strategy (Configurable)
+
+The algorithm supports two FVG selection strategies:
+
+- **`"last"` (Default)**: Selects the **newest** (most recent) FVG
+  - **Advantage**: Better entry proximity to current price action
+  - **Use Case**: When you want entries closer to market momentum
+  
+- **`"first"`**: Selects the **oldest** (first detected) FVG  
+  - **Advantage**: More established institutional zones
+  - **Use Case**: When you prefer well-tested liquidity areas
+
+**Configuration**: Set `fvg_selection_strategy: "first"` or `"last"` in `service_c.yaml`
 
 ---
 
@@ -1012,7 +1026,7 @@ if entryPrice < poiLow {
 
 1. **CHOCH Confirmation**: Provides timing window for FVG analysis
 2. **Liquidation Zones**: FVGs must overlap with institutional zones
-3. **Entry Calculation**: 10% into newest valid FVG for better proximity
+3. **Entry Calculation**: 10% into selected valid FVG (strategy: newest by default for better proximity)
 4. **Risk Management**: SL at extreme swing point from CHOCH
 
 ---
@@ -1027,6 +1041,7 @@ strategy:
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: true  # Non-negotiable requirement
     fvg_entry_level_pct: 0.10                 # 10% mitigation into FVG
+    fvg_selection_strategy: "last"             # "first" for oldest, "last" for newest FVG
     
     # CHOCH Integration
     choch_enabled: true

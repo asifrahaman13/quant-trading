@@ -194,6 +194,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.FVGEnabled = smc.FVGEnabled
 	patternCfg.FVGRequireLiquidationZoneTouch = smc.FVGRequireLiquidationZoneTouch
 	patternCfg.FVGEntryLevelPct = smc.FVGEntryLevelPct
+	patternCfg.FVGSelectionStrategy = smc.FVGSelectionStrategy
 
 	// SMC Touch and Go configuration
 	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled
@@ -985,7 +986,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// FVG Entry - PRIMARY entry tool (configurable % mitigation of gap)
 		if pcfg.FVGEnabled && pattern == nil {
-			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
+			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol)
 			if pattern != nil {
 				log.Info().
 					Int("zone", zoneIdx+1).

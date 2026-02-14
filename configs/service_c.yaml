@@ -71,6 +71,7 @@ strategy:
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: false  # FVG does NOT need to be in liquidation zone
     fvg_entry_level_pct: 0.60  # 60% entry level for higher fill rate (instead of 50%)
+    fvg_selection_strategy: "first"  # "first" for oldest FVG, "last" for newest FVG
 
     # ============================================
     # SMC Execution Settings

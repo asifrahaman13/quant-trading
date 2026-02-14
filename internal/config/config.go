@@ -226,7 +226,8 @@ type SmartMoneyExecutionConfig struct {
 	// SMC Fair Value Gap Entry Configuration
 	FVGEnabled                     bool    `yaml:"fvg_enabled"`
 	FVGRequireLiquidationZoneTouch bool    `yaml:"fvg_require_liquidation_zone_touch"`
-	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
+	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"`    // Entry level within FVG (0.1 = 10% from gap bottom)
+	FVGSelectionStrategy           string  `yaml:"fvg_selection_strategy"` // "first" for oldest FVG, "last" for newest FVG
 
 	TouchAndGoEnabled         bool    `yaml:"touch_and_go_enabled"`
 	TouchAndGoLookback        int     `yaml:"touch_and_go_lookback"`

@@ -95,6 +95,7 @@ type PatternConfig struct {
 	FVGEnabled                     bool    // Enable FVG pattern detection
 	FVGRequireLiquidationZoneTouch bool    // FVG MUST be within liquidation zone - non negotiable
 	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
+	FVGSelectionStrategy           string  // "first" for oldest FVG, "last" for newest FVG
 
 	// SMC Touch and Go Entry - TAP PATTERN
 	TouchAndGoEnabled         bool    // Enable Touch and Go pattern detection
@@ -145,9 +146,10 @@ func DefaultPatternConfig() PatternConfig {
 		OrderBlockMinStrength:                 0.3,   // Minimum strength requirement
 
 		// SMC FVG defaults (Pure SMC - Alternative Entry Tool)
-		FVGEnabled:                     false, // Disabled by default (choose OB or FVG)
-		FVGRequireLiquidationZoneTouch: false, // Will be overridden from config
-		FVGEntryLevelPct:               0.10,  // 10% entry level for higher fill rate (was 50% hardcoded)
+		FVGEnabled:                     false,  // Disabled by default (choose OB or FVG)
+		FVGRequireLiquidationZoneTouch: false,  // Will be overridden from config
+		FVGEntryLevelPct:               0.10,   // 10% entry level for higher fill rate (was 50% hardcoded)
+		FVGSelectionStrategy:           "last", // Default to newest FVG selection
 
 		// SMC Touch and Go defaults (Pure SMC - Tap Pattern)
 		TouchAndGoEnabled:         false, // Disabled by default
@@ -1348,7 +1350,7 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 }
 
 // DetectFVGPattern detects Fair Value Gap entry patterns for SMC
-func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig, chochResult *CHOCHResult) *PatternResult {
+func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig, chochResult *CHOCHResult, symbol string) *PatternResult {
 	debug(cfg, "FVG pattern detection started", map[string]any{
 		"direction": direction,
 		"candles":   len(candles),
@@ -1446,8 +1448,29 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 		}
 	}
 
-	// Find the NEWEST FVG that overlaps with liquidation zone (better entry closer to current price)
-	for i := len(fvgZones) - 1; i >= 0; i-- {
+	// Find FVG based on selection strategy (configurable: "first" for oldest, "last" for newest)
+	var iterateDirection string
+	var startIdx, endIdx int
+
+	if cfg.FVGSelectionStrategy == "first" {
+		// Iterate from oldest to newest (original logic)
+		iterateDirection = "first_to_last"
+		startIdx = 0
+		endIdx = len(fvgZones)
+	} else {
+		// Default: iterate from newest to oldest (better entry closer to current price)
+		iterateDirection = "last_to_first"
+		startIdx = len(fvgZones) - 1
+		endIdx = -1
+	}
+
+	debug(cfg, fmt.Sprintf("FVG selection strategy: %s (%s)", cfg.FVGSelectionStrategy, iterateDirection), map[string]any{
+		"total_fvg_zones": len(fvgZones),
+		"direction":       direction,
+		"symbol":          symbol,
+	})
+
+	for i := startIdx; (cfg.FVGSelectionStrategy == "first" && i < endIdx) || (cfg.FVGSelectionStrategy != "first" && i > endIdx); {
 		fvg := fvgZones[i]
 
 		// Check if FVG aligns with direction
@@ -1540,6 +1563,13 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 				StructureHigh: fvg.GapTop,
 				StructureLow:  fvg.GapBottom,
 			}
+		}
+
+		// Update loop counter based on selection strategy
+		if cfg.FVGSelectionStrategy == "first" {
+			i++
+		} else {
+			i--
 		}
 	}
 
