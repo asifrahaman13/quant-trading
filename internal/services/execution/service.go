@@ -169,6 +169,11 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHRespectLookbackCandles = smc.CHOCHRespectLookbackCandles
 	patternCfg.CHOCHMaxAgeCandles = smc.CHOCHMaxAgeCandles
 
+	// CHOCH Break Confirmation configuration
+	patternCfg.CHOCHConfirmationEnabled = smc.CHOCHConfirmationEnabled
+	patternCfg.CHOCHConfirmationLookback = smc.CHOCHConfirmationLookback
+	patternCfg.CHOCHConfirmationRequiredCount = smc.CHOCHConfirmationRequiredCount
+
 	// Debug log the CHOCH respect validation settings
 	log.Info().
 		Bool("choch_respect_enabled", patternCfg.CHOCHRespectValidationEnabled).
@@ -195,6 +200,9 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.TouchAndGoLookback = smc.TouchAndGoLookback
 	patternCfg.TouchAndGoMinWickPct = smc.TouchAndGoMinWickPct
 	patternCfg.TouchAndGoRespectLookback = smc.TouchAndGoRespectLookback
+
+	// Risk Management configuration
+	patternCfg.SLBufferPercent = smc.SLBufferPercent
 
 	// Liquidity zone invalidation
 	patternCfg.LiquidityInvalidation = core.LiquidityInvalidationConfig{
@@ -543,7 +551,7 @@ func candleToCandleData(c *core.Candle) *repository.CandleData {
 	}
 }
 
-func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult, zoneLow, zoneHigh, marketPrice float64) (float64, bool) {
+func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
 	// Pure SMC: Use the entry price calculated by pattern detection
 	// This ensures we use the actual structure range (Order Block or FVG) not the entire zone
 	if pattern.EntryPrice > 0 {
@@ -560,16 +568,16 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 
 		// Get extreme swing point (highest/lowest swing)
 		extremeSwingPoint := pattern.PatternSLPrice // This contains the extreme swing point
-		breakCandle := pattern.PatternCandle         // The candle that broke the previous swing
+		breakCandle := pattern.PatternCandle        // The candle that broke the previous swing
 
 		var entryPrice float64
-		
+
 		if direction == "long" {
 			// Bullish CHOCH: Entry between lowest swing LOW and break candle HIGH
-			lowestSwingLow := extremeSwingPoint  // This should be the low of the lowest swing candle
+			lowestSwingLow := extremeSwingPoint // This should be the low of the lowest swing candle
 			breakCandleHigh := breakCandle.High
 			entryPrice = (lowestSwingLow + breakCandleHigh) / 2
-			
+
 			s.logger.Debug().
 				Str("direction", direction).
 				Float64("lowest_swing_low", lowestSwingLow).
@@ -581,7 +589,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 			highestSwingHigh := extremeSwingPoint // This should be the high of the highest swing candle
 			breakCandleLow := breakCandle.Low
 			entryPrice = (highestSwingHigh + breakCandleLow) / 2
-			
+
 			s.logger.Debug().
 				Str("direction", direction).
 				Float64("highest_swing_high", highestSwingHigh).
@@ -626,7 +634,7 @@ func (s *Service) determineEntryPrice(symbol string, direction string, pattern *
 		return marketPrice, OrderTypeMarket
 	}
 
-	limitPrice, ok := s.calculateLimitEntryPrice(direction, pattern, zoneLow, zoneHigh, marketPrice)
+	limitPrice, ok := s.calculateLimitEntryPrice(direction, pattern, zoneLow, zoneHigh)
 	if ok && limitPrice > 0 {
 		s.logger.WithSymbol(symbol).Info().
 			Float64("limit", limitPrice).
@@ -1669,7 +1677,7 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 
 	// Convert symbol to CoinDCX pair format for comparison
 	targetPair := s.api.ConvertSymbolToPair(symbol)
-	
+
 	s.logger.Debug().
 		Str("symbol", symbol).
 		Str("direction", direction).
@@ -1682,7 +1690,7 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 		s.logger.Debug().
 			Str("side", side).
 			Msg("🔍 DEBUG: Checking orders for side")
-			
+
 		// Check first page only (most recent orders)
 		orders, err := s.api.GetFuturesOrders(ctx, "open", side, 1, 50)
 		if err != nil {
@@ -1710,7 +1718,7 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 				Bool("pair_matches", order.Pair == targetPair).
 				Bool("is_limit", strings.ToLower(order.OrderType) == "limit").
 				Msg("🔍 DEBUG: Examining order")
-				
+
 			// Check if it's the same symbol and it's a limit order
 			if order.Pair == targetPair && strings.ToLower(order.OrderType) == "limit" {
 				s.logger.Info().
@@ -1739,9 +1747,9 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 // debugListAllOpenOrders is a helper function to list all open orders for debugging
 func (s *Service) debugListAllOpenOrders(ctx context.Context) {
 	sides := []string{"buy", "sell"}
-	
+
 	s.logger.Info().Msg("🔍 DEBUG: Listing ALL open orders for debugging...")
-	
+
 	for _, side := range sides {
 		orders, err := s.api.GetFuturesOrders(ctx, "open", side, 1, 100) // Get more orders
 		if err != nil {

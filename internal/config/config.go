@@ -206,7 +206,13 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHRespectValidationEnabled bool `yaml:"choch_respect_validation_enabled"`
 	CHOCHRespectLookbackCandles   int  `yaml:"choch_respect_lookback_candles"`
 	CHOCHMaxAgeCandles            int  `yaml:"choch_max_age_candles"`
-	CHOCHAsDirectEntry            bool `yaml:"choch_as_direct_entry"`
+
+	// **CHOCH Break Confirmation Settings**
+	CHOCHConfirmationEnabled       bool `yaml:"choch_confirmation_enabled"`
+	CHOCHConfirmationLookback      int  `yaml:"choch_confirmation_lookback"`
+	CHOCHConfirmationRequiredCount int  `yaml:"choch_confirmation_required_count"`
+
+	CHOCHAsDirectEntry bool `yaml:"choch_as_direct_entry"`
 
 	// SMC Order Block Entry Configuration
 	OrderBlockEnabled                     bool    `yaml:"order_block_enabled"`

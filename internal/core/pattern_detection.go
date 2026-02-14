@@ -73,6 +73,12 @@ type PatternConfig struct {
 	CHOCHRespectValidationEnabled bool // Enable validation that price respected structure before break
 	CHOCHRespectLookbackCandles   int  // N candles before break must respect the extreme
 	CHOCHMaxAgeCandles            int  // Maximum age of CHOCH break in candles (default: 5)
+
+	// **CHOCH Break Confirmation Settings**
+	CHOCHConfirmationEnabled       bool // Enable additional confirmation after break candle
+	CHOCHConfirmationLookback      int  // Check confirmation in next N candles after break
+	CHOCHConfirmationRequiredCount int  // Minimum number of candles that must respect the broken level
+
 	// If enabled, use CHOCH break candle as direct entry (no need for OB/FVG)
 	CHOCHAsDirectEntry bool
 
@@ -99,6 +105,9 @@ type PatternConfig struct {
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig
 
+	// Risk Management Settings
+	SLBufferPercent float64 // Stop Loss buffer percentage (e.g., 0.002 = 0.2%)
+
 	// Optional debug hook (for detailed Service C logs).
 	// When set, core pattern detection can emit reason-level debug info
 	// (e.g., why a breakout candle was invalidated).
@@ -121,6 +130,11 @@ func DefaultPatternConfig() PatternConfig {
 		CHOCHRespectLookbackCandles:   10,    // Default 10 candles lookback - will be overridden from config
 		CHOCHMaxAgeCandles:            5,     // Default 5 candles max age - fresh setups only
 
+		// CHOCH Break Confirmation defaults
+		CHOCHConfirmationEnabled:       true, // Enable additional confirmation after break candle
+		CHOCHConfirmationLookback:      5,    // Check confirmation in next 5 candles after break
+		CHOCHConfirmationRequiredCount: 3,    // At least 3 candles must respect the broken level
+
 		// SMC Order Block defaults (Pure SMC - Entry Tool)
 		OrderBlockEnabled:                     true,
 		OrderBlockRequireLiquidationZoneTouch: false, // Will be overridden from config
@@ -142,7 +156,11 @@ func DefaultPatternConfig() PatternConfig {
 		TouchAndGoRespectLookback: 10,    // 10 candles before tap must respect zone
 
 		LiquidityInvalidation: DefaultLiquidityInvalidationConfig(),
-		DebugLog:              nil,
+
+		// Risk Management defaults
+		SLBufferPercent: 0.002, // 0.2% buffer - will be overridden from config
+
+		DebugLog: nil,
 	}
 }
 
@@ -172,21 +190,6 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-// validateAnyBreakCandleInZone checks if any of the CHOCH break candles overlap with the liquidation zone
-func validateAnyBreakCandleInZone(breakCandleIdxs []int, candles CandleSlice, zoneLow, zoneHigh float64) (bool, int, *Candle) {
-	for _, candleIdx := range breakCandleIdxs {
-		if candleIdx >= len(candles) {
-			continue // Skip invalid indices
-		}
-		candle := &candles[candleIdx]
-		// Check if candle overlaps with zone: candle.Low <= zone.High AND candle.High >= zone.Low
-		if candle.Low <= zoneHigh && candle.High >= zoneLow {
-			return true, candleIdx, candle // Return first valid candle found
-		}
-	}
-	return false, -1, nil // No break candles overlap with zone
 }
 
 // MarketStructure represents current market structure state for CHOCH analysis
@@ -260,7 +263,7 @@ func DetectCHOCHPattern(
 	if cfg.CHOCHRequireLiquidationZoneTouch && poiHigh > poiLow {
 		// Get the extreme swing candle (highest/lowest swing point)
 		extremeSwingCandle := &closedCandles[chochResult.SwingIndex]
-		
+
 		// Check if extreme swing candle overlaps with the liquidation zone
 		// For resistance: swing high must at least touch the zone (high >= zoneLow)
 		// For support: swing low must at least touch the zone (low <= zoneHigh)
@@ -272,30 +275,30 @@ func DetectCHOCHPattern(
 
 		if !extremeSwingOverlaps && !isAlreadyAligned {
 			debug(cfg, "CHOCH rejected: extreme swing point does not touch liquidation zone", map[string]any{
-				"swing_type":       chochResult.SwingType,
-				"swing_index":      chochResult.SwingIndex,
-				"swing_price":      chochResult.ProtectedSwing,
-				"swing_low":        extremeSwingCandle.Low,
-				"swing_high":       extremeSwingCandle.High,
-				"zone_low":         poiLow,
-				"zone_high":        poiHigh,
-				"swing_overlaps":   extremeSwingOverlaps,
-				"is_continuation":  isAlreadyAligned,
-				"prev_structure":   chochResult.PrevStructure,
-				"htf_direction":    htfDirection,
+				"swing_type":      chochResult.SwingType,
+				"swing_index":     chochResult.SwingIndex,
+				"swing_price":     chochResult.ProtectedSwing,
+				"swing_low":       extremeSwingCandle.Low,
+				"swing_high":      extremeSwingCandle.High,
+				"zone_low":        poiLow,
+				"zone_high":       poiHigh,
+				"swing_overlaps":  extremeSwingOverlaps,
+				"is_continuation": isAlreadyAligned,
+				"prev_structure":  chochResult.PrevStructure,
+				"htf_direction":   htfDirection,
 			})
 			return nil
 		}
 
 		if extremeSwingOverlaps {
 			debug(cfg, "CHOCH validated: extreme swing point touches liquidation zone", map[string]any{
-				"swing_type":       chochResult.SwingType,
-				"swing_index":      chochResult.SwingIndex,
-				"swing_price":      chochResult.ProtectedSwing,
-				"swing_low":        extremeSwingCandle.Low,
-				"swing_high":       extremeSwingCandle.High,
-				"zone_low":         poiLow,
-				"zone_high":        poiHigh,
+				"swing_type":  chochResult.SwingType,
+				"swing_index": chochResult.SwingIndex,
+				"swing_price": chochResult.ProtectedSwing,
+				"swing_low":   extremeSwingCandle.Low,
+				"swing_high":  extremeSwingCandle.High,
+				"zone_low":    poiLow,
+				"zone_high":   poiHigh,
 			})
 		} else if isAlreadyAligned {
 			debug(cfg, "CHOCH validated: continuation trade allowed without swing zone touch", map[string]any{
@@ -307,7 +310,7 @@ func DetectCHOCHPattern(
 				"zone_high":          poiHigh,
 			})
 		}
-		
+
 		// Use the original break candle as pattern candle (for entry timing)
 		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
 	} else {
@@ -366,6 +369,67 @@ func DetectCHOCHPattern(
 // DetectCHOCHRaw exposes the raw CHOCH detection algorithm for timing validation
 func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg PatternConfig, symbol string) CHOCHResult {
 	return detectCHOCH(candles, htfDirection, cfg, symbol)
+}
+
+// validateCHOCHConfirmation checks if subsequent candles after the break respect the broken level
+// This provides additional confirmation that the CHOCH is valid and not a false break
+func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, brokenLevel float64, htfDirection string, cfg PatternConfig, symbol string) bool {
+	// Check if we have enough candles after the break for confirmation
+	candlesAfterBreak := len(candles) - breakIdx - 1
+	if candlesAfterBreak < 1 {
+		debug(cfg, "No candles available after break for confirmation", map[string]any{
+			"symbol":              symbol,
+			"break_idx":           breakIdx,
+			"total_candles":       len(candles),
+			"candles_after_break": candlesAfterBreak,
+		})
+		return true // If no candles to check, pass by default
+	}
+
+	// Determine the range of candles to check for confirmation
+	maxLookback := min(cfg.CHOCHConfirmationLookback, candlesAfterBreak)
+	confirmationStartIdx := breakIdx + 1
+	confirmationEndIdx := min(confirmationStartIdx+maxLookback, len(candles))
+
+	var respectingCount = 0
+	var violatingCandles []int
+
+	// Check each candle after the break
+	for i := confirmationStartIdx; i < confirmationEndIdx; i++ {
+		candle := candles[i]
+		var respectsLevel bool
+
+		if htfDirection == "bullish" {
+			// For bullish CHOCH (break above), subsequent candles should NOT close below the broken level
+			respectsLevel = candle.Close >= brokenLevel
+		} else {
+			// For bearish CHOCH (break below), subsequent candles should NOT close above the broken level
+			respectsLevel = candle.Close <= brokenLevel
+		}
+
+		if respectsLevel {
+			respectingCount++
+		} else {
+			violatingCandles = append(violatingCandles, i)
+		}
+	}
+
+	candlesChecked := confirmationEndIdx - confirmationStartIdx
+	confirmationPassed := respectingCount >= cfg.CHOCHConfirmationRequiredCount
+
+	debug(cfg, "CHOCH Confirmation Analysis", map[string]any{
+		"symbol":              symbol,
+		"htf_direction":       htfDirection,
+		"break_idx":           breakIdx,
+		"broken_level":        brokenLevel,
+		"candles_checked":     candlesChecked,
+		"respecting_count":    respectingCount,
+		"required_count":      cfg.CHOCHConfirmationRequiredCount,
+		"violating_candles":   violatingCandles,
+		"confirmation_passed": confirmationPassed,
+	})
+
+	return confirmationPassed
 }
 
 // detectCHOCH implements the CORRECT CHOCH detection algorithm as specified
@@ -533,7 +597,30 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		}
 
 		if candlesAgo <= cfg.CHOCHMaxAgeCandles {
-			// The FIRST break is recent enough - CHOCH confirmed
+			// The FIRST break is recent enough - now check for confirmation if enabled
+			var confirmationPassed = true
+
+			if cfg.CHOCHConfirmationEnabled {
+				// Check confirmation: analyze candles after the break to ensure they respect the broken level
+				confirmationPassed = validateCHOCHConfirmation(candles, firstBreakIdx, targetSwingPoint.Price, htfDirection, cfg, symbol)
+			}
+
+			if !confirmationPassed {
+				debug(cfg, "⏰ FIRST BREAK confirmed but failed confirmation validation", map[string]any{
+					"symbol":             symbol,
+					"htf_direction":      htfDirection,
+					"first_break_idx":    firstBreakIdx,
+					"first_break_time":   candle.Timestamp.Format("15:04:05"),
+					"first_break_price":  candle.Close,
+					"target_swing_price": targetSwingPoint.Price,
+					"candles_ago":        candlesAgo,
+					"max_age":            cfg.CHOCHMaxAgeCandles,
+				})
+				// Return without CHOCH - no confirmation
+				return result
+			}
+
+			// The FIRST break is recent enough AND confirmed - CHOCH valid
 			debug(cfg, "🎯 FIRST BREAK is recent - CHOCH VALID", map[string]any{
 				"symbol":             symbol,
 				"htf_direction":      htfDirection,
@@ -544,6 +631,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 				"break_amount":       breakAmount,
 				"candles_ago":        candlesAgo,
 				"max_age":            cfg.CHOCHMaxAgeCandles,
+				"confirmation":       cfg.CHOCHConfirmationEnabled,
 			})
 
 			// Determine CHOCH type based on break direction
@@ -1202,7 +1290,7 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 			var slPrice float64
 			if chochResult != nil && chochResult.HasCHOCH && chochResult.ProtectedSwing > 0 {
 				// Use CHOCH extreme swing point for SL (SMC principle)
-				buffer := 0.002 // 0.2% buffer (same as execution service default)
+				buffer := cfg.SLBufferPercent // Use configurable buffer instead of hardcoded
 				if direction == "bullish" {
 					slPrice = chochResult.ProtectedSwing * (1 - buffer)
 				} else {
@@ -1323,7 +1411,7 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 					"choch_break_idx":   chochBreakIdx,
 					"fvg_top":           fvg.GapTop,
 					"fvg_bottom":        fvg.GapBottom,
-					"smc_principle":     "FVG in momentum window - valid for entry",
+					"smc_principle":     "FVG in momentum window - newer FVGs preferred for better entry",
 				})
 			} else {
 				var reason string
@@ -1352,14 +1440,14 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 				"direction":         direction,
 				"extreme_swing_idx": extremeSwingIdx,
 				"choch_break_idx":   chochBreakIdx,
-				"smc_rule":          "FVGs must be between extreme swing and CHOCH break",
+				"smc_rule":          "FVGs must be between extreme swing and CHOCH break (newest preferred)",
 			})
 			return nil
 		}
 	}
 
-	// Find the OLDEST FVG that overlaps with liquidation zone (best SMC entry)
-	for i := 0; i < len(fvgZones); i++ {
+	// Find the NEWEST FVG that overlaps with liquidation zone (better entry closer to current price)
+	for i := len(fvgZones) - 1; i >= 0; i-- {
 		fvg := fvgZones[i]
 
 		// Check if FVG aligns with direction
@@ -1380,6 +1468,7 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 				"poi_low":      poiLow,
 				"poi_high":     poiHigh,
 				"fvg_overlaps": fvgOverlaps,
+				"selection":    "checking newest FVGs first",
 			})
 			continue
 		}
@@ -1395,27 +1484,28 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 				entryPrice = poiHigh
 			}
 
-			debug(cfg, "FVG pattern detected", map[string]any{
-				"direction":    direction,
-				"fvg_type":     fvg.FVGType,
-				"fvg_top":      fvg.GapTop,
-				"fvg_bottom":   fvg.GapBottom,
-				"gap_size":     fvg.GapSize,
-				"entry_price":  entryPrice,
-				"entry_pct":    cfg.FVGEntryLevelPct,
-				"candle_idx":   fvg.FVGCandleIdx,
-				"poi_low":      poiLow,
-				"poi_high":     poiHigh,
-				"fvg_overlaps": true,
-				"swing_low":    fvg.SwingLow,
-				"swing_high":   fvg.SwingHigh,
+			debug(cfg, "FVG pattern detected (NEWEST/LATEST)", map[string]any{
+				"direction":     direction,
+				"fvg_type":      fvg.FVGType,
+				"fvg_top":       fvg.GapTop,
+				"fvg_bottom":    fvg.GapBottom,
+				"gap_size":      fvg.GapSize,
+				"entry_price":   entryPrice,
+				"entry_pct":     cfg.FVGEntryLevelPct,
+				"candle_idx":    fvg.FVGCandleIdx,
+				"poi_low":       poiLow,
+				"poi_high":      poiHigh,
+				"fvg_overlaps":  true,
+				"swing_low":     fvg.SwingLow,
+				"swing_high":    fvg.SwingHigh,
+				"smc_principle": "Using NEWEST FVG for better entry closer to current price",
 			})
 
 			// Calculate stop loss: use CHOCH extreme swing point if available, otherwise FVG range
 			var slPrice float64
 			if chochResult != nil && chochResult.HasCHOCH && chochResult.ProtectedSwing > 0 {
 				// Use CHOCH extreme swing point for SL (SMC principle)
-				buffer := 0.002 // 0.2% buffer (same as execution service default)
+				buffer := cfg.SLBufferPercent // Use configurable buffer instead of hardcoded
 				if direction == "bullish" {
 					slPrice = chochResult.ProtectedSwing * (1 - buffer)
 				} else {

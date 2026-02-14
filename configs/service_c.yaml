@@ -48,7 +48,12 @@ strategy:
     # **CHOCH Validation - Respect of Extremes**
     choch_respect_validation_enabled: false  # Enable validation that price respected the structure before break
     choch_respect_lookback_candles: 15       # N candles before break must respect the extreme
-    choch_max_age_candles: 10                # Maximum age of CHOCH break in candles (default: 5)
+    choch_max_age_candles: 50                # Maximum age of CHOCH break in candles (default: 5)
+    
+    # **CHOCH Break Confirmation Settings**
+    choch_confirmation_enabled: true         # Enable additional confirmation after break candle
+    choch_confirmation_lookback: 5           # Check confirmation in next N candles after break
+    choch_confirmation_required_count: 3     # Minimum number of candles that must respect the broken level
 
     # ============================================
     # ENTRY TOOL: Order Block (Choose ONE)
@@ -65,7 +70,7 @@ strategy:
     # Alternative: Fair Value Gap (ENABLED for additional entry opportunities)
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: false  # FVG does NOT need to be in liquidation zone
-    fvg_entry_level_pct: 0.10  # 10% entry level for higher fill rate (instead of 50%)
+    fvg_entry_level_pct: 0.60  # 60% entry level for higher fill rate (instead of 50%)
 
     # ============================================
     # SMC Execution Settings
@@ -75,7 +80,7 @@ strategy:
     
     # Stop Loss beyond liquidity zone (SMC principle)
     sl_type: "behind_candle" # behind_candle for tighter stops, liquidity_zone for safer stops
-    sl_buffer_percent: 0.002
+    sl_buffer_percent: 0.002  # 0.2% buffer beyond swing point (configurable for all patterns)
 
     # Position sizing and cooldown
     trade_amount_usdt: 15.0

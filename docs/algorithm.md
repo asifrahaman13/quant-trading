@@ -1,5 +1,5 @@
-# Complete Smart Money Concepts Trading Algorithm (v3.2)
-## CHOCH Detection + FVG Integration + Full SMC System
+# Complete Smart Money Concepts Trading Algorithm (v3.3)
+## CHOCH Detection + FVG Integration + Enhanced Confirmations
 
 **Complete SMC trading system with microservices architecture, implementing institutional-grade CHOCH detection, Fair Value Gap analysis, and precise SMC entry execution.**
 
@@ -11,8 +11,8 @@
 2. [Service A: Market Direction](#service-a-market-direction-4h-timeframe)  
 3. [Service B: Liquidity Zones](#service-b-liquidity-zone-detection-4h-timeframe)
 4. [Service C: CHOCH + FVG Execution](#service-c-smc-pattern-execution-1m-timeframe)
-5. [CHOCH Algorithm (v3.1)](#choch-algorithm-complete-rewrite-v31)
-6. [FVG Algorithm (v3.2)](#fair-value-gap-fvg-algorithm-integration-v32)
+5. [CHOCH Algorithm (v3.3)](#choch-algorithm-complete-rewrite-v31)
+6. [FVG Algorithm (v3.3)](#fair-value-gap-fvg-algorithm-integration-v32)
 7. [Risk Management](#risk-management--position-sizing)
 8. [Configuration Guide](#configuration-reference)
 9. [Trade Execution Flow](#trade-execution-flow)
@@ -199,10 +199,17 @@ Step 3: Find FIRST break after the extreme swing point
 
 Step 4: Validate timing of the first break
         - Check if first break occurred within choch_max_age_candles from current candle
-        - If within age limit → CHOCH confirmed
+        - If within age limit → Continue to confirmation validation
         - If too old → Swing point invalid, reject signal
 
-Step 5: Set correct SL reference  
+Step 5: CHOCH Break Confirmation (NEW in v3.3)
+        - If choch_confirmation_enabled = true, validate subsequent candles
+        - Check next choch_confirmation_lookback candles (e.g., 5 candles) after break
+        - Count how many candles respect the broken level (don't close above broken level)
+        - Require minimum choch_confirmation_required_count (e.g., 3/5) to respect level
+        - If confirmation passes → CHOCH confirmed, else → reject signal
+
+Step 6: Set correct SL reference  
         - SL placed behind HIGHEST swing point (extreme swing)
         - NOT behind the target swing being broken
 ```
@@ -219,9 +226,19 @@ Step 2: Find FIRST swing HIGH prior to that lowest swing point
 Step 3: Find FIRST break after the extreme swing point  
         - Look for first candle that closes ABOVE the target swing high price
 
-Step 4: Validate timing (same as bearish)
+Step 4: Validate timing of the first break
+        - Check if first break occurred within choch_max_age_candles from current candle
+        - If within age limit → Continue to confirmation validation
+        - If too old → Swing point invalid, reject signal
 
-Step 5: Set SL behind LOWEST swing point (extreme swing)
+Step 5: CHOCH Break Confirmation (NEW in v3.3)
+        - If choch_confirmation_enabled = true, validate subsequent candles
+        - Check next choch_confirmation_lookback candles (e.g., 5 candles) after break
+        - Count how many candles respect the broken level (don't close below broken level)  
+        - Require minimum choch_confirmation_required_count (e.g., 3/5) to respect level
+        - If confirmation passes → CHOCH confirmed, else → reject signal
+
+Step 6: Set SL behind LOWEST swing point (extreme swing)
 ```
 
 ---
@@ -689,6 +706,97 @@ This completes the comprehensive documentation of the CHOCH algorithm rewrite (v
 
 ---
 
+## 🛡️ CHOCH Confirmation Validation (v3.3)
+## Enhanced Structure Break Validation
+
+**New feature in v3.3 that adds an additional layer of confirmation to CHOCH detection, significantly reducing false signals by validating that subsequent market action respects the broken structure.**
+
+### Confirmation Logic
+
+#### Problem Addressed:
+```
+❌ Previous: Single candle break = immediate CHOCH confirmation
+🎯 New: Multiple candle validation = confirmed structure change
+```
+
+#### Algorithm Flow:
+
+```go
+1. CHOCH Break Detected (Initial validation passes)
+   ├── Age validation: candlesAgo <= choch_max_age_candles ✅
+   └── Break detection: price closes beyond target swing ✅
+
+2. Confirmation Validation (NEW)
+   ├── Check next choch_confirmation_lookback candles (5 candles)
+   ├── For Bearish CHOCH: Count candles that DON'T close above broken level
+   ├── For Bullish CHOCH: Count candles that DON'T close below broken level
+   └── Require choch_confirmation_required_count (3/5) respecting candles
+
+3. Final Decision
+   ├── Both age AND confirmation validation pass → CHOCH CONFIRMED ✅
+   └── Either validation fails → CHOCH REJECTED ❌
+```
+
+### Configuration Parameters
+
+```yaml
+# service_c.yaml - CHOCH Confirmation Settings
+strategy:
+  smart_money_execution:
+    # CHOCH Break Confirmation Settings
+    choch_confirmation_enabled: true         # Enable/disable confirmation validation
+    choch_confirmation_lookback: 5           # Check next 5 candles after break
+    choch_confirmation_required_count: 3     # Min 3/5 candles must respect broken level
+```
+
+### Practical Examples
+
+#### Example 1: Bearish CHOCH with Confirmation
+```
+Target Swing Low: 1.2500
+Break Candle: Close at 1.2495 (✅ breaks below target)
+
+Next 5 candles confirmation check:
+- Candle 1: Close 1.2498 (✅ stays below 1.2500)
+- Candle 2: Close 1.2505 (❌ violates - closes above 1.2500) 
+- Candle 3: Close 1.2493 (✅ stays below 1.2500)
+- Candle 4: Close 1.2497 (✅ stays below 1.2500)  
+- Candle 5: Close 1.2491 (✅ stays below 1.2500)
+
+Result: 4/5 candles respect broken level → 4 >= 3 required → CHOCH CONFIRMED ✅
+```
+
+#### Example 2: Bullish CHOCH with Failed Confirmation
+```
+Target Swing High: 1.2600  
+Break Candle: Close at 1.2605 (✅ breaks above target)
+
+Next 5 candles confirmation check:
+- Candle 1: Close 1.2603 (✅ stays above 1.2600)
+- Candle 2: Close 1.2597 (❌ violates - closes below 1.2600)
+- Candle 3: Close 1.2595 (❌ violates - closes below 1.2600) 
+- Candle 4: Close 1.2598 (❌ violates - closes below 1.2600)
+- Candle 5: Close 1.2601 (✅ stays above 1.2600)
+
+Result: 2/5 candles respect broken level → 2 < 3 required → CHOCH REJECTED ❌
+```
+
+### Benefits
+
+1. **False Signal Reduction**: Eliminates weak breaks that get immediately reversed
+2. **Structure Validation**: Confirms market truly respects the new structure
+3. **Risk Management**: Reduces entries on failed structure breaks
+4. **Configurable Strictness**: Adjust confirmation requirements based on market conditions
+
+### Impact on Trading
+
+- **More Conservative**: Higher-quality CHOCH signals but potentially fewer opportunities
+- **Better Win Rate**: Improved signal accuracy leads to better trade outcomes  
+- **Risk Alignment**: Only enters when market structure genuinely changes
+- **SMC Compliance**: Better adherence to institutional structure change principles
+
+---
+
 # Fair Value Gap (FVG) Algorithm Integration (v3.2)
 ## Complete SMC FVG Implementation
 
@@ -704,7 +812,7 @@ The Fair Value Gap (FVG) algorithm identifies imbalances in price action that re
 
 1. **Institutional Flow Tracking**: FVGs mark areas where smart money moved aggressively
 2. **Timing Precision**: Only FVGs within specific momentum windows are considered
-3. **Entry Optimization**: Oldest/first FVG provides best risk-reward ratio
+3. **Entry Optimization**: Newest FVG provides better entry proximity to current price
 4. **Gap Validity**: Only unfilled gaps remain valid for trading
 
 ---
@@ -904,7 +1012,7 @@ if entryPrice < poiLow {
 
 1. **CHOCH Confirmation**: Provides timing window for FVG analysis
 2. **Liquidation Zones**: FVGs must overlap with institutional zones
-3. **Entry Calculation**: 10% into oldest valid FVG
+3. **Entry Calculation**: 10% into newest valid FVG for better proximity
 4. **Risk Management**: SL at extreme swing point from CHOCH
 
 ---
@@ -973,9 +1081,9 @@ DefaultFVGConfig() FVGConfig {
 - **Changed**: FVG timing from "before CHOCH only" to "extreme swing ↔ CHOCH break"
 - **Impact**: Proper momentum window filtering, better SMC compliance
 
-#### ✅ FVG Selection - Oldest First (Optimal Entry)
-- **Changed**: Selection from "newest FVG" to "oldest FVG"  
-- **Impact**: Better entry prices closer to institutional move origin
+#### ✅ FVG Selection - Newest First (Better Entry Proximity)  
+- **Changed**: Selection from "oldest FVG" to "newest FVG" (v3.3 update)
+- **Impact**: Better entry opportunities closer to current price action
 
 #### 🔧 Enhanced Debugging
 - **Added**: Comprehensive FVG detection and rejection logging
@@ -1084,7 +1192,47 @@ order_type: "limit"                  # Precise SMC entries
 
 ## Algorithm Version History
 
-### v3.2 (Current) - FVG Algorithm Integration
+### v3.3 (Current) - CHOCH Confirmation Enhancement & FVG Selection Improvement
+- **Release**: 2026-02-14
+- **Focus**: Enhanced CHOCH validation and improved FVG entry opportunities
+- **Changes**:
+
+#### 🔄 CHOCH Break Confirmation System
+- **New Feature**: Additional confirmation validation after CHOCH break
+- **Purpose**: Reduce false CHOCH signals by validating market respects broken structure
+- **Configuration**:
+  ```yaml
+  choch_confirmation_enabled: true         # Enable/disable confirmation validation
+  choch_confirmation_lookback: 5           # Check next 5 candles after break
+  choch_confirmation_required_count: 3     # Min 3/5 candles must respect broken level
+  ```
+- **Algorithm Logic**:
+  - **For Bullish CHOCH**: After break above, subsequent candles should NOT close below broken level
+  - **For Bearish CHOCH**: After break below, subsequent candles should NOT close above broken level
+  - **Validation**: At least 3 out of 5 candles must respect the broken structure
+  - **Result**: CHOCH only confirmed if both age validation AND confirmation validation pass
+
+#### 🎯 FVG Selection Strategy Reversal
+- **Previous**: Used OLDEST FVG in valid time window (between extreme swing → CHOCH break)
+- **New**: Uses NEWEST FVG in valid time window  
+- **Rationale**: 
+  - Better entry proximity to current price action
+  - Higher probability of immediate fills
+  - Reduced risk (less distance to travel back)
+  - More aligned with current market conditions
+- **Implementation**: Reversed loop from `i := 0` to `i := len(fvgZones) - 1; i >= 0`
+
+#### 🔧 Configuration Cleanup
+- **Removed**: Unused parameter `choch_confirmation_candles` (was not implemented in code)
+- **Optimized**: Configuration now only contains parameters actually used by the algorithm
+- **Validation**: All configuration parameters verified against actual implementation
+
+#### 📊 Enhanced Debug Logging
+- **CHOCH Confirmation**: Added detailed logging for confirmation analysis
+- **FVG Selection**: Updated messages to reflect "NEWEST/LATEST" selection strategy  
+- **SMC Principles**: Enhanced debug context with updated SMC rationale
+
+### v3.2 - FVG Algorithm Integration
 - **Release**: 2026-02-13
 - **Focus**: Fair Value Gap precision and SMC timing
 - **Changes**:
