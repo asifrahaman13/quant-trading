@@ -28,7 +28,7 @@ strategy:
     breakout_candle_enabled: false
     displacement_entry_enabled: false
     smc_blind_limit_enabled: false
-    touch_and_go_enabled: true
+    touch_and_go_enabled: false
     touch_and_go_lookback: 4         # Number of candles to look back for tap pattern
     touch_and_go_min_wick_pct: 0.3  # Minimum wick percentage for valid tap (30%)
     touch_and_go_respect_lookback: 0  # N candles before tap must respect zone
@@ -48,7 +48,7 @@ strategy:
     # **CHOCH Validation - Respect of Extremes**
     choch_respect_validation_enabled: false  # Enable validation that price respected the structure before break
     choch_respect_lookback_candles: 10       # N candles before break must respect the extreme
-    choch_max_age_candles: 60                # Maximum age of CHOCH break in candles (default: 5)
+    choch_max_age_candles: 30                # Maximum age of CHOCH break in candles (default: 5)
 
     # ============================================
     # ENTRY TOOL: Order Block (Choose ONE)
