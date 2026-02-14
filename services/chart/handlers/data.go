@@ -483,7 +483,7 @@ func (h *DataHandler) GetSignals(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opts := options.Find()
-	opts.SetSort(bson.D{{"timestamp", -1}})
+	opts.SetSort(bson.D{bson.E{Key: "timestamp", Value: -1}})
 	opts.SetSkip(int64(offset))
 	opts.SetLimit(int64(limit))
 

@@ -1,7 +1,8 @@
 // API client for backend analytics endpoints
 // Replaces direct MongoDB calls with efficient backend aggregation
 
-const BACKEND_API_URL = process.env.NEXT_PUBLIC_BACKEND_API_URL || 'http://localhost:4000/api';
+const BACKEND_API_URL =
+  process.env.NEXT_PUBLIC_BACKEND_API_URL || "http://localhost:4000/api";
 
 export interface TradeStats {
   total_trades: number;
@@ -41,12 +42,12 @@ export interface TradeRecord {
   position_status?: string;
   comment?: string;
   risk_reward_ratio?: number;
-  
+
   // CHOCH Swing Point Information
   choch_swing_point?: {
     swing_price: number;
     swing_index: number;
-    swing_type: 'higher_low' | 'lower_high';
+    swing_type: "higher_low" | "lower_high";
     swing_timestamp: string;
     break_index: number;
     break_price: number;
@@ -100,22 +101,24 @@ export async function getTrades(params: {
   pattern_type?: string;
   position_status?: string;
   sort_by?: string;
-  sort_order?: 'asc' | 'desc';
+  sort_order?: "asc" | "desc";
 }): Promise<TradesResponse> {
   const searchParams = new URLSearchParams();
-  
+
   Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== '') {
+    if (value !== undefined && value !== "") {
       searchParams.append(key, value.toString());
     }
   });
 
-  const response = await fetch(`${BACKEND_API_URL}/analytics/trades?${searchParams}`);
-  
+  const response = await fetch(
+    `${BACKEND_API_URL}/analytics/trades?${searchParams}`
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to fetch trades: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
@@ -125,21 +128,23 @@ export async function getTradeStats(params?: {
   direction?: string;
 }): Promise<TradeStats> {
   const searchParams = new URLSearchParams();
-  
+
   if (params) {
     Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== '') {
+      if (value !== undefined && value !== "") {
         searchParams.append(key, value.toString());
       }
     });
   }
 
-  const response = await fetch(`${BACKEND_API_URL}/analytics/stats?${searchParams}`);
-  
+  const response = await fetch(
+    `${BACKEND_API_URL}/analytics/stats?${searchParams}`
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to fetch trade stats: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
@@ -148,61 +153,65 @@ export async function getEntryTypeStats(params?: {
   symbol?: string;
 }): Promise<EntryTypeStats[]> {
   const searchParams = new URLSearchParams();
-  
+
   if (params) {
     Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== '') {
+      if (value !== undefined && value !== "") {
         searchParams.append(key, value.toString());
       }
     });
   }
 
-  const response = await fetch(`${BACKEND_API_URL}/analytics/entry-types?${searchParams}`);
-  
+  const response = await fetch(
+    `${BACKEND_API_URL}/analytics/entry-types?${searchParams}`
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to fetch entry type stats: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 // Performance Data API
 export async function getPerformanceData(params?: {
-  timeframe?: 'daily' | 'weekly' | 'monthly';
+  timeframe?: "daily" | "weekly" | "monthly";
   symbol?: string;
 }): Promise<PerformanceData[]> {
   const searchParams = new URLSearchParams();
-  
+
   if (params) {
     Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== '') {
+      if (value !== undefined && value !== "") {
         searchParams.append(key, value.toString());
       }
     });
   }
 
-  const response = await fetch(`${BACKEND_API_URL}/analytics/performance?${searchParams}`);
-  
+  const response = await fetch(
+    `${BACKEND_API_URL}/analytics/performance?${searchParams}`
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to fetch performance data: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 // Balance API
 export async function getBalance(): Promise<BalanceData[]> {
   const response = await fetch(`${BACKEND_API_URL}/balance`);
-  
+
   if (!response.ok) {
     throw new Error(`Failed to fetch balance: ${response.statusText}`);
   }
-  
+
   const wallets = await response.json();
-  
+
   // Transform CoinDCX wallet format to our BalanceData format
   return wallets.map((wallet: any) => ({
-    symbol: wallet.currency_short_name || 'UNKNOWN',
+    symbol: wallet.currency_short_name || "UNKNOWN",
     balance: parseFloat(wallet.balance || 0),
     available_balance: parseFloat(wallet.available_balance || 0),
     locked_balance: parseFloat(wallet.locked_balance || 0),
@@ -214,74 +223,82 @@ export async function getBalance(): Promise<BalanceData[]> {
 // Chart-specific APIs for optimized data
 export async function getTradeSequenceData(symbol?: string): Promise<any> {
   const searchParams = new URLSearchParams();
-  if (symbol) searchParams.append('symbol', symbol);
-  
-  const response = await fetch(`${BACKEND_API_URL}/analytics/trade-sequence?${searchParams}`);
-  
+  if (symbol) searchParams.append("symbol", symbol);
+
+  const response = await fetch(
+    `${BACKEND_API_URL}/analytics/trade-sequence?${searchParams}`
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to fetch trade sequence: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 export async function getStreakData(symbol?: string): Promise<any> {
   const searchParams = new URLSearchParams();
-  if (symbol) searchParams.append('symbol', symbol);
-  
-  const response = await fetch(`${BACKEND_API_URL}/analytics/streaks?${searchParams}`);
-  
+  if (symbol) searchParams.append("symbol", symbol);
+
+  const response = await fetch(
+    `${BACKEND_API_URL}/analytics/streaks?${searchParams}`
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to fetch streak data: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 export async function getSessionData(symbol?: string): Promise<any> {
   const searchParams = new URLSearchParams();
-  if (symbol) searchParams.append('symbol', symbol);
-  
-  const response = await fetch(`${BACKEND_API_URL}/analytics/sessions?${searchParams}`);
-  
+  if (symbol) searchParams.append("symbol", symbol);
+
+  const response = await fetch(
+    `${BACKEND_API_URL}/analytics/sessions?${searchParams}`
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to fetch session data: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 export async function getSummaryData(symbol?: string): Promise<any> {
   const searchParams = new URLSearchParams();
-  if (symbol) searchParams.append('symbol', symbol);
-  
-  const response = await fetch(`${BACKEND_API_URL}/analytics/summary?${searchParams}`);
-  
+  if (symbol) searchParams.append("symbol", symbol);
+
+  const response = await fetch(
+    `${BACKEND_API_URL}/analytics/summary?${searchParams}`
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to fetch summary data: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 // Page-specific data APIs
 export async function getDirections(): Promise<any> {
   const response = await fetch(`${BACKEND_API_URL}/directions`);
-  
+
   if (!response.ok) {
     throw new Error(`Failed to fetch directions: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 export async function getLiquidationData(): Promise<any> {
   const response = await fetch(`${BACKEND_API_URL}/liquidation`);
-  
+
   if (!response.ok) {
     throw new Error(`Failed to fetch liquidation data: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
@@ -294,72 +311,77 @@ export async function getTradesData(params?: {
   position_status?: string;
 }): Promise<any> {
   const searchParams = new URLSearchParams();
-  
+
   if (params) {
     Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== '') {
+      if (value !== undefined && value !== "") {
         searchParams.append(key, value.toString());
       }
     });
   }
 
   const response = await fetch(`${BACKEND_API_URL}/trades?${searchParams}`);
-  
+
   if (!response.ok) {
     throw new Error(`Failed to fetch trades data: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 // Service control APIs
 export async function getExecutionStatus(): Promise<any> {
   const response = await fetch(`${BACKEND_API_URL}/services/execution/control`);
-  
+
   if (!response.ok) {
     throw new Error(`Failed to get execution status: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
-export async function controlExecution(action: 'start' | 'stop'): Promise<any> {
-  const response = await fetch(`${BACKEND_API_URL}/services/execution/control`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action })
-  });
-  
+export async function controlExecution(action: "start" | "stop"): Promise<any> {
+  const response = await fetch(
+    `${BACKEND_API_URL}/services/execution/control`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    }
+  );
+
   if (!response.ok) {
     throw new Error(`Failed to ${action} execution: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 export async function runDirectionAnalysis(): Promise<any> {
   const response = await fetch(`${BACKEND_API_URL}/services/direction/run`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' }
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
   });
-  
+
   if (!response.ok) {
     throw new Error(`Failed to run direction analysis: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 export async function runLiquidationAnalysis(): Promise<any> {
   const response = await fetch(`${BACKEND_API_URL}/services/liquidation/run`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' }
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
   });
-  
+
   if (!response.ok) {
-    throw new Error(`Failed to run liquidation analysis: ${response.statusText}`);
+    throw new Error(
+      `Failed to run liquidation analysis: ${response.statusText}`
+    );
   }
-  
+
   return response.json();
 }
 
@@ -373,46 +395,46 @@ export async function getSignals(params?: {
   status?: string;
 }): Promise<any> {
   const searchParams = new URLSearchParams();
-  
+
   if (params) {
     Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== '') {
+      if (value !== undefined && value !== "") {
         searchParams.append(key, value.toString());
       }
     });
   }
 
   const response = await fetch(`${BACKEND_API_URL}/signals?${searchParams}`);
-  
+
   if (!response.ok) {
     throw new Error(`Failed to fetch signals: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 export async function deleteSignal(signalId: string): Promise<any> {
   const response = await fetch(`${BACKEND_API_URL}/signals/${signalId}`, {
-    method: 'DELETE'
+    method: "DELETE",
   });
-  
+
   if (!response.ok) {
     throw new Error(`Failed to delete signal: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
 // Trade sync API
 export async function syncTrades(): Promise<any> {
   const response = await fetch(`${BACKEND_API_URL}/trades/sync`, {
-    method: 'POST'
+    method: "POST",
   });
-  
+
   if (!response.ok) {
     throw new Error(`Failed to sync trades: ${response.statusText}`);
   }
-  
+
   return response.json();
 }
 
@@ -424,34 +446,6 @@ export class APIError extends Error {
     public response?: Response
   ) {
     super(message);
-    this.name = 'APIError';
-  }
-}
-
-// Generic API call with error handling
-async function apiCall<T>(url: string, options?: RequestInit): Promise<T> {
-  try {
-    const response = await fetch(url, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...options?.headers,
-      },
-    });
-
-    if (!response.ok) {
-      throw new APIError(
-        `API call failed: ${response.statusText}`,
-        response.status,
-        response
-      );
-    }
-
-    return response.json();
-  } catch (error) {
-    if (error instanceof APIError) {
-      throw error;
-    }
-    throw new APIError(`Network error: ${error}`);
+    this.name = "APIError";
   }
 }

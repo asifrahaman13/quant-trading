@@ -1,10 +1,13 @@
-'use client';
+"use client";
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import ChartModalLiquidation from '../components/ChartModalLiquidation';
-import { ToastContainer, useToast } from '../components/Toast';
-import { formatPriceWithPrecision, formatPercentage } from '../utils/precision';
-import { getLiquidationData, runLiquidationAnalysis as apiRunLiquidationAnalysis } from '../lib/api';
+import { Fragment, useEffect, useMemo, useState } from "react";
+import ChartModalLiquidation from "../components/ChartModalLiquidation";
+import { ToastContainer, useToast } from "../components/Toast";
+import { formatPriceWithPrecision, formatPercentage } from "../utils/precision";
+import {
+  getLiquidationData,
+  runLiquidationAnalysis as apiRunLiquidationAnalysis,
+} from "../lib/api";
 
 interface LiquidationZone {
   low: number;
@@ -43,9 +46,9 @@ interface LiquidationData {
 }
 
 interface ZoneDistance {
-  type: string;           // support | resistance
-  distance: number;       // absolute price distance
-  distance_pct: number;   // percentage distance
+  type: string; // support | resistance
+  distance: number; // absolute price distance
+  distance_pct: number; // percentage distance
   zone_low: number;
   zone_high: number;
 }
@@ -55,9 +58,9 @@ export default function LiquidationPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
-  
+
   // Service control states
   const [runningLiquidation, setRunningLiquidation] = useState(false);
 
@@ -71,7 +74,7 @@ export default function LiquidationPage() {
       setItems(data.liquidations || []);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unknown error');
+      setError(e instanceof Error ? e.message : "Unknown error");
     } finally {
       setLoading(false);
     }
@@ -86,26 +89,33 @@ export default function LiquidationPage() {
   const filtered = useMemo(() => {
     const q = query.trim().toUpperCase();
     if (!q) return items;
-    return items.filter((x) => x.symbol.toUpperCase().includes(q));
+    return items.filter(x => x.symbol.toUpperCase().includes(q));
   }, [items, query]);
 
   const totals = useMemo(() => {
     const totalSymbols = filtered.length;
-    const totalZones = filtered.reduce((acc, x) => acc + (x.liquidation_zones?.length || 0), 0);
+    const totalZones = filtered.reduce(
+      (acc, x) => acc + (x.liquidation_zones?.length || 0),
+      0
+    );
     const supportZones = filtered.reduce(
-      (acc, x) => acc + (x.liquidation_zones || []).filter((z) => z.type === 'support').length,
+      (acc, x) =>
+        acc +
+        (x.liquidation_zones || []).filter(z => z.type === "support").length,
       0
     );
     const resistanceZones = filtered.reduce(
-      (acc, x) => acc + (x.liquidation_zones || []).filter((z) => z.type === 'resistance').length,
+      (acc, x) =>
+        acc +
+        (x.liquidation_zones || []).filter(z => z.type === "resistance").length,
       0
     );
-    
+
     // Calculate average distance to nearest zones
-    const symbolsWithDistances = filtered.filter(x => 
-      x.current_price && (x.nearest_support || x.nearest_resistance)
+    const symbolsWithDistances = filtered.filter(
+      x => x.current_price && (x.nearest_support || x.nearest_resistance)
     );
-    
+
     let avgDistance = 0;
     if (symbolsWithDistances.length > 0) {
       const totalDistance = symbolsWithDistances.reduce((acc, x) => {
@@ -117,14 +127,14 @@ export default function LiquidationPage() {
       }, 0);
       avgDistance = totalDistance / symbolsWithDistances.length;
     }
-    
-    return { 
-      totalSymbols, 
-      totalZones, 
-      supportZones, 
-      resistanceZones, 
+
+    return {
+      totalSymbols,
+      totalZones,
+      supportZones,
+      resistanceZones,
       avgDistance: avgDistance > 0 ? avgDistance : null,
-      symbolsWithPrice: symbolsWithDistances.length 
+      symbolsWithPrice: symbolsWithDistances.length,
     };
   }, [filtered]);
 
@@ -146,57 +156,69 @@ export default function LiquidationPage() {
       if (days > 0) return `${days}d ago`;
       if (hrs > 0) return `${hrs}h ago`;
       if (mins > 0) return `${mins}m ago`;
-      return 'just now';
+      return "just now";
     } catch {
-      return '';
+      return "";
     }
   };
 
   const zoneBadge = (type: string) => {
-    const t = (type || '').toLowerCase();
-    if (t === 'support') return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
-    if (t === 'resistance') return 'text-red-400 bg-red-500/10 border-red-500/30';
-    return 'text-slate-400 bg-slate-500/10 border-slate-500/30';
+    const t = (type || "").toLowerCase();
+    if (t === "support")
+      return "text-emerald-400 bg-emerald-500/10 border-emerald-500/30";
+    if (t === "resistance")
+      return "text-red-400 bg-red-500/10 border-red-500/30";
+    return "text-slate-400 bg-slate-500/10 border-slate-500/30";
   };
 
-  const getDirectionString = (direction: DirectionInfo | string | null | undefined): string => {
-    if (typeof direction === 'string') {
+  const getDirectionString = (
+    direction: DirectionInfo | string | null | undefined
+  ): string => {
+    if (typeof direction === "string") {
       return direction;
-    } else if (direction && typeof direction === 'object' && direction.direction) {
+    } else if (
+      direction &&
+      typeof direction === "object" &&
+      direction.direction
+    ) {
       return direction.direction;
     }
-    return 'unknown';
+    return "unknown";
   };
 
-  const getDirectionIcon = (direction: DirectionInfo | string | null | undefined): string => {
+  const getDirectionIcon = (
+    direction: DirectionInfo | string | null | undefined
+  ): string => {
     const directionStr = getDirectionString(direction);
-    
+
     switch (directionStr.toLowerCase()) {
-      case 'bullish':
-        return '↑';
-      case 'bearish':
-        return '↓';
-      case 'ranged':
-        return '↔';
+      case "bullish":
+        return "↑";
+      case "bearish":
+        return "↓";
+      case "ranged":
+        return "↔";
       default:
-        return '?';
+        return "?";
     }
   };
 
-  const getDirectionColor = (direction: DirectionInfo | string | null | undefined) => {
+  const getDirectionColor = (
+    direction: DirectionInfo | string | null | undefined
+  ) => {
     const directionStr = getDirectionString(direction);
-    
+
     switch (directionStr.toLowerCase()) {
-      case 'bullish':
-        return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
-      case 'bearish':
-        return 'text-red-400 bg-red-500/10 border-red-500/30';
-      case 'ranged':
-        return 'text-amber-400 bg-amber-500/10 border-amber-500/30';
-      case 'unknown':
-        return 'text-purple-400 bg-purple-500/10 border-purple-500/30';
+      case "bullish":
+        return "text-emerald-400 bg-emerald-500/10 border-emerald-500/30";
+      case "bearish":
+        return "text-red-400 bg-red-500/10 border-red-500/30";
+      case "ranged":
+        return "text-amber-400 bg-amber-500/10 border-amber-500/30";
+      case "unknown":
+        return "text-purple-400 bg-purple-500/10 border-purple-500/30";
       default:
-        return 'text-slate-400 bg-slate-500/10 border-slate-500/30';
+        return "text-slate-400 bg-slate-500/10 border-slate-500/30";
     }
   };
 
@@ -205,17 +227,17 @@ export default function LiquidationPage() {
     try {
       setRunningLiquidation(true);
       const result = await apiRunLiquidationAnalysis();
-      
+
       if (result.success) {
         // Refresh liquidations after analysis
         await fetchLiquidations();
-        showSuccess('Liquidation analysis completed successfully! 💧');
+        showSuccess("Liquidation analysis completed successfully! 💧");
       } else {
         showError(`Liquidation analysis failed: ${result.message}`);
       }
     } catch (error) {
-      console.error('Liquidation analysis error:', error);
-      showError('Failed to run liquidation analysis');
+      console.error("Liquidation analysis error:", error);
+      showError("Failed to run liquidation analysis");
     } finally {
       setRunningLiquidation(false);
     }
@@ -223,120 +245,129 @@ export default function LiquidationPage() {
 
   return (
     <div className="min-h-screen bg-slate-950">
-      <div className="fixed inset-0 bg-gradient-to-br from-blue-600/5 via-transparent to-purple-600/5 pointer-events-none" />
+      <div className="pointer-events-none fixed inset-0 bg-gradient-to-br from-blue-600/5 via-transparent to-purple-600/5" />
 
       <div className="relative w-full px-6 py-6">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent mb-2">
+          <h1 className="mb-2 bg-gradient-to-r from-white to-slate-400 bg-clip-text text-3xl font-bold text-transparent">
             Liquidation Zones
           </h1>
           <p className="text-slate-500">
-            Zones published by Service B (support/resistance POIs). Auto-refreshes every 30s.
+            Zones published by Service B (support/resistance POIs).
+            Auto-refreshes every 30s.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
-          <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-4">
-            <div className="text-slate-400 text-sm mb-1">Symbols</div>
-            <div className="text-2xl font-bold text-white">{totals.totalSymbols}</div>
-          </div>
-          <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-4">
-            <div className="text-slate-400 text-sm mb-1">Total Zones</div>
-            <div className="text-2xl font-bold text-white">{totals.totalZones}</div>
-          </div>
-          <div className="bg-slate-900/50 border border-emerald-800/30 rounded-xl p-4">
-            <div className="text-emerald-400 text-sm mb-1">Support</div>
-            <div className="text-2xl font-bold text-emerald-400">{totals.supportZones}</div>
-          </div>
-          <div className="bg-slate-900/50 border border-red-800/30 rounded-xl p-4">
-            <div className="text-red-400 text-sm mb-1">Resistance</div>
-            <div className="text-2xl font-bold text-red-400">{totals.resistanceZones}</div>
-          </div>
-          <div className="bg-slate-900/50 border border-blue-800/30 rounded-xl p-4">
-            <div className="text-blue-400 text-sm mb-1">Avg Distance</div>
-            <div className="text-lg font-bold text-blue-400">
-              {totals.avgDistance ? `${totals.avgDistance.toFixed(2)}%` : '—'}
+        <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-5">
+          <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+            <div className="mb-1 text-sm text-slate-400">Symbols</div>
+            <div className="text-2xl font-bold text-white">
+              {totals.totalSymbols}
             </div>
-            <div className="text-xs text-slate-500 mt-1">
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+            <div className="mb-1 text-sm text-slate-400">Total Zones</div>
+            <div className="text-2xl font-bold text-white">
+              {totals.totalZones}
+            </div>
+          </div>
+          <div className="rounded-xl border border-emerald-800/30 bg-slate-900/50 p-4">
+            <div className="mb-1 text-sm text-emerald-400">Support</div>
+            <div className="text-2xl font-bold text-emerald-400">
+              {totals.supportZones}
+            </div>
+          </div>
+          <div className="rounded-xl border border-red-800/30 bg-slate-900/50 p-4">
+            <div className="mb-1 text-sm text-red-400">Resistance</div>
+            <div className="text-2xl font-bold text-red-400">
+              {totals.resistanceZones}
+            </div>
+          </div>
+          <div className="rounded-xl border border-blue-800/30 bg-slate-900/50 p-4">
+            <div className="mb-1 text-sm text-blue-400">Avg Distance</div>
+            <div className="text-lg font-bold text-blue-400">
+              {totals.avgDistance ? `${totals.avgDistance.toFixed(2)}%` : "—"}
+            </div>
+            <div className="mt-1 text-xs text-slate-500">
               {totals.symbolsWithPrice || 0} symbols
             </div>
           </div>
         </div>
 
-        <div className="mb-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex flex-wrap gap-3 items-center">
+        <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={fetchLiquidations}
               disabled={loading}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-700"
             >
-              {loading ? 'Loading...' : 'Refresh'}
+              {loading ? "Loading..." : "Refresh"}
             </button>
 
             <button
               onClick={runLiquidationAnalysis}
               disabled={runningLiquidation}
-              className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-slate-700 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center gap-2"
+              className="flex cursor-pointer items-center gap-2 rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-purple-700 disabled:cursor-not-allowed disabled:bg-slate-700"
             >
               {runningLiquidation ? (
                 <>
-                  <div className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full"></div>
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
                   Running Analysis...
                 </>
               ) : (
-                <>
-                  🔄 Run Liquidation Analysis
-                </>
+                <>🔄 Run Liquidation Analysis</>
               )}
             </button>
 
-            <div className="text-slate-500 text-sm">Auto-refreshes every 30s</div>
+            <div className="text-sm text-slate-500">
+              Auto-refreshes every 30s
+            </div>
           </div>
 
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={e => setQuery(e.target.value)}
             placeholder="Filter by symbol (e.g. BTC)"
-            className="w-full md:w-80 px-3 py-2 bg-slate-900/60 border border-slate-800 rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600/40"
+            className="w-full rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600/40 md:w-80"
           />
         </div>
 
         {error && (
-          <div className="mb-4 p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400">
+          <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-400">
             {error}
           </div>
         )}
 
-        <div className="bg-slate-900/50 border border-slate-800 rounded-xl overflow-hidden">
+        <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/50">
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="border-b border-slate-800">
-                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-44">
+                  <th className="w-44 px-4 py-3 text-left text-sm font-medium text-slate-400">
                     Symbol
                   </th>
-                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-28">
+                  <th className="w-28 px-4 py-3 text-left text-sm font-medium text-slate-400">
                     Direction
                   </th>
-                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-24">
+                  <th className="w-24 px-4 py-3 text-left text-sm font-medium text-slate-400">
                     TF
                   </th>
-                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-24">
+                  <th className="w-24 px-4 py-3 text-left text-sm font-medium text-slate-400">
                     Zones
                   </th>
-                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-28">
+                  <th className="w-28 px-4 py-3 text-left text-sm font-medium text-slate-400">
                     Status
                   </th>
-                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-32">
+                  <th className="w-32 px-4 py-3 text-left text-sm font-medium text-slate-400">
                     Distance
                   </th>
-                  <th className="text-left px-4 py-3 text-slate-400 font-medium text-sm w-48">
+                  <th className="w-48 px-4 py-3 text-left text-sm font-medium text-slate-400">
                     Last Updated
                   </th>
-                  <th className="text-center px-4 py-3 text-slate-400 font-medium text-sm w-20">
+                  <th className="w-20 px-4 py-3 text-center text-sm font-medium text-slate-400">
                     Chart
                   </th>
-                  <th className="text-right px-4 py-3 text-slate-400 font-medium text-sm w-24">
+                  <th className="w-24 px-4 py-3 text-right text-sm font-medium text-slate-400">
                     Details
                   </th>
                 </tr>
@@ -344,46 +375,56 @@ export default function LiquidationPage() {
               <tbody>
                 {loading && filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                    <td
+                      colSpan={9}
+                      className="px-4 py-8 text-center text-slate-500"
+                    >
                       Loading zones...
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
-                      No liquidation zones found. Make sure Service B is running and publishing zones.
+                    <td
+                      colSpan={9}
+                      className="px-4 py-8 text-center text-slate-500"
+                    >
+                      No liquidation zones found. Make sure Service B is running
+                      and publishing zones.
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((x) => {
+                  filtered.map(x => {
                     const zones = x.liquidation_zones || [];
                     const isOpen = !!expanded[x.symbol];
                     return (
                       <Fragment key={x.symbol}>
-                        <tr
-                          className="border-b border-slate-800/50 hover:bg-slate-800/30 transition-colors"
-                        >
+                        <tr className="border-b border-slate-800/50 transition-colors hover:bg-slate-800/30">
                           <td className="px-4 py-3">
-                            <span className="font-mono text-white font-medium">{x.symbol}</span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span 
-                              className={`px-3 py-1 rounded-lg text-xs font-medium border whitespace-nowrap ${getDirectionColor(x.direction)}`}
-                            >
-                              {getDirectionIcon(x.direction)} {getDirectionString(x.direction).toLowerCase()}
+                            <span className="font-mono font-medium text-white">
+                              {x.symbol}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-slate-400">{x.timeframe}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`whitespace-nowrap rounded-lg border px-3 py-1 text-xs font-medium ${getDirectionColor(x.direction)}`}
+                            >
+                              {getDirectionIcon(x.direction)}{" "}
+                              {getDirectionString(x.direction).toLowerCase()}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-400">
+                            {x.timeframe}
+                          </td>
                           <td className="px-4 py-3 text-slate-400">
                             <div className="flex items-center gap-2">
                               <span>{zones.length}</span>
                               {(x as any).manual_override && (
-                                <span className="px-1 py-0.5 bg-blue-600/20 border border-blue-500/30 text-blue-400 rounded text-xs font-medium">
+                                <span className="rounded border border-blue-500/30 bg-blue-600/20 px-1 py-0.5 text-xs font-medium text-blue-400">
                                   Manual
                                 </span>
                               )}
                               {(x as any).service_version === "Manual_Edit" && (
-                                <span className="px-1 py-0.5 bg-green-600/20 border border-green-500/30 text-green-400 rounded text-xs font-medium">
+                                <span className="rounded border border-green-500/30 bg-green-600/20 px-1 py-0.5 text-xs font-medium text-green-400">
                                   Edited
                                 </span>
                               )}
@@ -392,11 +433,11 @@ export default function LiquidationPage() {
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
                               {(x as any).locked ? (
-                                <span className="px-2 py-1 bg-green-600/20 border border-green-500/30 text-green-400 rounded text-xs font-medium flex items-center gap-1">
+                                <span className="flex items-center gap-1 rounded border border-green-500/30 bg-green-600/20 px-2 py-1 text-xs font-medium text-green-400">
                                   🔒 Verified
                                 </span>
                               ) : (
-                                <span className="px-2 py-1 bg-yellow-600/20 border border-yellow-500/30 text-yellow-400 rounded text-xs font-medium flex items-center gap-1">
+                                <span className="flex items-center gap-1 rounded border border-yellow-500/30 bg-yellow-600/20 px-2 py-1 text-xs font-medium text-yellow-400">
                                   🔓 Unverified
                                 </span>
                               )}
@@ -407,47 +448,74 @@ export default function LiquidationPage() {
                               {/* Current Price */}
                               {x.current_price && (
                                 <div className="text-xs text-slate-400">
-                                  Current: {formatPriceWithPrecision(x.current_price, x.symbol)}
+                                  Current:{" "}
+                                  {formatPriceWithPrecision(
+                                    x.current_price,
+                                    x.symbol
+                                  )}
                                 </div>
                               )}
                               {/* Nearest Support Distance */}
                               {x.nearest_support && (
                                 <div className="flex items-center gap-1">
-                                  <span className="text-xs text-emerald-400">S:</span>
+                                  <span className="text-xs text-emerald-400">
+                                    S:
+                                  </span>
                                   <span className="text-xs text-slate-300">
                                     {x.nearest_support.distance_pct.toFixed(2)}%
                                   </span>
                                   <span className="text-xs text-slate-500">
-                                    ({formatPriceWithPrecision(x.nearest_support.distance, x.symbol)})
+                                    (
+                                    {formatPriceWithPrecision(
+                                      x.nearest_support.distance,
+                                      x.symbol
+                                    )}
+                                    )
                                   </span>
                                 </div>
                               )}
                               {/* Nearest Resistance Distance */}
                               {x.nearest_resistance && (
                                 <div className="flex items-center gap-1">
-                                  <span className="text-xs text-red-400">R:</span>
+                                  <span className="text-xs text-red-400">
+                                    R:
+                                  </span>
                                   <span className="text-xs text-slate-300">
-                                    {x.nearest_resistance.distance_pct.toFixed(2)}%
+                                    {x.nearest_resistance.distance_pct.toFixed(
+                                      2
+                                    )}
+                                    %
                                   </span>
                                   <span className="text-xs text-slate-500">
-                                    ({formatPriceWithPrecision(x.nearest_resistance.distance, x.symbol)})
+                                    (
+                                    {formatPriceWithPrecision(
+                                      x.nearest_resistance.distance,
+                                      x.symbol
+                                    )}
+                                    )
                                   </span>
                                 </div>
                               )}
                               {/* No distances available */}
                               {!x.nearest_support && !x.nearest_resistance && (
-                                <div className="text-xs text-slate-500">No zones</div>
+                                <div className="text-xs text-slate-500">
+                                  No zones
+                                </div>
                               )}
                             </div>
                           </td>
                           <td className="px-4 py-3">
-                            <div className="text-slate-400 text-sm">{timeSince(x.timestamp)}</div>
-                            <div className="text-slate-600 text-xs">{formatTimestamp(x.timestamp)}</div>
+                            <div className="text-sm text-slate-400">
+                              {timeSince(x.timestamp)}
+                            </div>
+                            <div className="text-xs text-slate-600">
+                              {formatTimestamp(x.timestamp)}
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-center">
                             <button
                               onClick={() => setSelectedSymbol(x.symbol)}
-                              className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                              className="cursor-pointer rounded-lg bg-blue-600 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-700"
                             >
                               Chart
                             </button>
@@ -455,78 +523,109 @@ export default function LiquidationPage() {
                           <td className="px-4 py-3 text-right">
                             <button
                               onClick={() =>
-                                setExpanded((p) => ({ ...p, [x.symbol]: !p[x.symbol] }))
+                                setExpanded(p => ({
+                                  ...p,
+                                  [x.symbol]: !p[x.symbol],
+                                }))
                               }
-                              className="px-3 py-1 rounded-lg text-xs font-medium border border-slate-700/50 text-slate-300 hover:border-slate-500 hover:text-white transition-colors cursor-pointer"
+                              className="cursor-pointer rounded-lg border border-slate-700/50 px-3 py-1 text-xs font-medium text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
                             >
-                              {isOpen ? 'Hide' : 'Show'}
+                              {isOpen ? "Hide" : "Show"}
                             </button>
                           </td>
                         </tr>
 
                         {isOpen && (
                           <tr className="border-b border-slate-800/50">
-                            <td colSpan={9} className="px-4 py-4 bg-slate-950/20">
-                              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                            <td
+                              colSpan={9}
+                              className="bg-slate-950/20 px-4 py-4"
+                            >
+                              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                                 {zones.length === 0 ? (
-                                  <div className="text-slate-500 text-sm">No zones for this symbol.</div>
+                                  <div className="text-sm text-slate-500">
+                                    No zones for this symbol.
+                                  </div>
                                 ) : (
                                   zones.map((z, idx) => (
                                     <div
                                       key={`${x.symbol}-${idx}`}
-                                      className="bg-slate-900/60 border border-slate-800 rounded-xl p-4"
+                                      className="rounded-xl border border-slate-800 bg-slate-900/60 p-4"
                                     >
-                                      <div className="flex items-center justify-between mb-3">
+                                      <div className="mb-3 flex items-center justify-between">
                                         <span
-                                          className={`px-2 py-1 rounded-lg text-xs font-medium border ${zoneBadge(
+                                          className={`rounded-lg border px-2 py-1 text-xs font-medium ${zoneBadge(
                                             z.type
                                           )}`}
                                         >
-                                          {z.type?.toUpperCase() || 'ZONE'}
+                                          {z.type?.toUpperCase() || "ZONE"}
                                         </span>
-                                        <span className="text-slate-500 text-xs">
-                                          {z.origin_candle?.timestamp ? `origin: ${z.origin_candle.timestamp}` : ''}
+                                        <span className="text-xs text-slate-500">
+                                          {z.origin_candle?.timestamp
+                                            ? `origin: ${z.origin_candle.timestamp}`
+                                            : ""}
                                         </span>
                                       </div>
 
                                       <div className="grid grid-cols-2 gap-3">
                                         <div>
-                                          <div className="text-slate-500 text-xs mb-1">Low</div>
+                                          <div className="mb-1 text-xs text-slate-500">
+                                            Low
+                                          </div>
                                           <div className="font-mono text-white">
-                                            {formatPriceWithPrecision(z.low, x.symbol)}
+                                            {formatPriceWithPrecision(
+                                              z.low,
+                                              x.symbol
+                                            )}
                                           </div>
                                         </div>
                                         <div>
-                                          <div className="text-slate-500 text-xs mb-1">High</div>
+                                          <div className="mb-1 text-xs text-slate-500">
+                                            High
+                                          </div>
                                           <div className="font-mono text-white">
-                                            {formatPriceWithPrecision(z.high, x.symbol)}
+                                            {formatPriceWithPrecision(
+                                              z.high,
+                                              x.symbol
+                                            )}
                                           </div>
                                         </div>
                                         <div>
-                                          <div className="text-slate-500 text-xs mb-1">Size %</div>
+                                          <div className="mb-1 text-xs text-slate-500">
+                                            Size %
+                                          </div>
                                           <div className="text-slate-300">
-                                            {typeof z.size_percent === 'number' ? formatPercentage(z.size_percent) : '—'}
+                                            {typeof z.size_percent === "number"
+                                              ? formatPercentage(z.size_percent)
+                                              : "—"}
                                           </div>
                                         </div>
                                         <div>
-                                          <div className="text-slate-500 text-xs mb-1">Confidence</div>
+                                          <div className="mb-1 text-xs text-slate-500">
+                                            Confidence
+                                          </div>
                                           <div className="text-slate-300">
-                                            {typeof z.confidence === 'number' ? z.confidence.toFixed(2) : '—'}
+                                            {typeof z.confidence === "number"
+                                              ? z.confidence.toFixed(2)
+                                              : "—"}
                                           </div>
                                         </div>
                                       </div>
 
                                       {/* Zone Status - Show if symbol has locked status info */}
-                                      {typeof (x as any).locked === 'boolean' && (
-                                        <div className="mt-3 pt-3 border-t border-slate-700">
+                                      {typeof (x as any).locked ===
+                                        "boolean" && (
+                                        <div className="mt-3 border-t border-slate-700 pt-3">
                                           <div className="flex items-center gap-2">
-                                            <div className="text-slate-500 text-xs">Status:</div>
+                                            <div className="text-xs text-slate-500">
+                                              Status:
+                                            </div>
                                             {(x as any).locked ? (
-                                              <span className="px-2 py-1 bg-green-600/20 border border-green-500/30 text-green-400 rounded text-xs font-medium flex items-center gap-1">
+                                              <span className="flex items-center gap-1 rounded border border-green-500/30 bg-green-600/20 px-2 py-1 text-xs font-medium text-green-400">
                                                 🔒 Verified (Locked)
                                               </span>
                                             ) : (
-                                              <span className="px-2 py-1 bg-yellow-600/20 border border-yellow-500/30 text-yellow-400 rounded text-xs font-medium flex items-center gap-1">
+                                              <span className="flex items-center gap-1 rounded border border-yellow-500/30 bg-yellow-600/20 px-2 py-1 text-xs font-medium text-yellow-400">
                                                 🔓 Unverified (Unlocked)
                                               </span>
                                             )}
@@ -537,60 +636,109 @@ export default function LiquidationPage() {
                                   ))
                                 )}
                               </div>
-                              
+
                               {/* Distance Summary - Show current price and nearest zones */}
-                              {(x.current_price || x.nearest_support || x.nearest_resistance) && (
-                                <div className="mt-4 p-4 bg-slate-900/40 border border-slate-700 rounded-xl">
-                                  <h4 className="text-sm font-medium text-slate-300 mb-3">Distance Analysis</h4>
-                                  
-                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                              {(x.current_price ||
+                                x.nearest_support ||
+                                x.nearest_resistance) && (
+                                <div className="mt-4 rounded-xl border border-slate-700 bg-slate-900/40 p-4">
+                                  <h4 className="mb-3 text-sm font-medium text-slate-300">
+                                    Distance Analysis
+                                  </h4>
+
+                                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                                     {/* Current Price */}
                                     {x.current_price && (
                                       <div>
-                                        <div className="text-slate-500 text-xs mb-1">Current Price</div>
-                                        <div className="font-mono text-white text-lg">
-                                          {formatPriceWithPrecision(x.current_price, x.symbol)}
+                                        <div className="mb-1 text-xs text-slate-500">
+                                          Current Price
+                                        </div>
+                                        <div className="font-mono text-lg text-white">
+                                          {formatPriceWithPrecision(
+                                            x.current_price,
+                                            x.symbol
+                                          )}
                                         </div>
                                       </div>
                                     )}
-                                    
+
                                     {/* Nearest Support */}
                                     {x.nearest_support && (
                                       <div>
-                                        <div className="text-emerald-400 text-xs mb-1">Nearest Support</div>
+                                        <div className="mb-1 text-xs text-emerald-400">
+                                          Nearest Support
+                                        </div>
                                         <div className="space-y-1">
                                           <div className="flex items-center gap-2">
-                                            <span className="text-emerald-400 font-medium">
-                                              {x.nearest_support.distance_pct.toFixed(2)}%
+                                            <span className="font-medium text-emerald-400">
+                                              {x.nearest_support.distance_pct.toFixed(
+                                                2
+                                              )}
+                                              %
                                             </span>
-                                            <span className="text-slate-500 text-xs">away</span>
+                                            <span className="text-xs text-slate-500">
+                                              away
+                                            </span>
                                           </div>
-                                          <div className="text-slate-400 text-xs">
-                                            Zone: {formatPriceWithPrecision(x.nearest_support.zone_low, x.symbol)} - {formatPriceWithPrecision(x.nearest_support.zone_high, x.symbol)}
+                                          <div className="text-xs text-slate-400">
+                                            Zone:{" "}
+                                            {formatPriceWithPrecision(
+                                              x.nearest_support.zone_low,
+                                              x.symbol
+                                            )}{" "}
+                                            -{" "}
+                                            {formatPriceWithPrecision(
+                                              x.nearest_support.zone_high,
+                                              x.symbol
+                                            )}
                                           </div>
-                                          <div className="text-slate-500 text-xs">
-                                            Distance: {formatPriceWithPrecision(x.nearest_support.distance, x.symbol)}
+                                          <div className="text-xs text-slate-500">
+                                            Distance:{" "}
+                                            {formatPriceWithPrecision(
+                                              x.nearest_support.distance,
+                                              x.symbol
+                                            )}
                                           </div>
                                         </div>
                                       </div>
                                     )}
-                                    
+
                                     {/* Nearest Resistance */}
                                     {x.nearest_resistance && (
                                       <div>
-                                        <div className="text-red-400 text-xs mb-1">Nearest Resistance</div>
+                                        <div className="mb-1 text-xs text-red-400">
+                                          Nearest Resistance
+                                        </div>
                                         <div className="space-y-1">
                                           <div className="flex items-center gap-2">
-                                            <span className="text-red-400 font-medium">
-                                              {x.nearest_resistance.distance_pct.toFixed(2)}%
+                                            <span className="font-medium text-red-400">
+                                              {x.nearest_resistance.distance_pct.toFixed(
+                                                2
+                                              )}
+                                              %
                                             </span>
-                                            <span className="text-slate-500 text-xs">away</span>
+                                            <span className="text-xs text-slate-500">
+                                              away
+                                            </span>
                                           </div>
-                                          <div className="text-slate-400 text-xs">
-                                            Zone: {formatPriceWithPrecision(x.nearest_resistance.zone_low, x.symbol)} - {formatPriceWithPrecision(x.nearest_resistance.zone_high, x.symbol)}
+                                          <div className="text-xs text-slate-400">
+                                            Zone:{" "}
+                                            {formatPriceWithPrecision(
+                                              x.nearest_resistance.zone_low,
+                                              x.symbol
+                                            )}{" "}
+                                            -{" "}
+                                            {formatPriceWithPrecision(
+                                              x.nearest_resistance.zone_high,
+                                              x.symbol
+                                            )}
                                           </div>
-                                          <div className="text-slate-500 text-xs">
-                                            Distance: {formatPriceWithPrecision(x.nearest_resistance.distance, x.symbol)}
+                                          <div className="text-xs text-slate-500">
+                                            Distance:{" "}
+                                            {formatPriceWithPrecision(
+                                              x.nearest_resistance.distance,
+                                              x.symbol
+                                            )}
                                           </div>
                                         </div>
                                       </div>
@@ -629,4 +777,3 @@ export default function LiquidationPage() {
     </div>
   );
 }
-

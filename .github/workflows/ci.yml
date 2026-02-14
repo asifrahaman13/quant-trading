@@ -42,7 +42,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: src/ui/package.json
 
@@ -51,6 +51,21 @@ jobs:
           cd src/ui
           npm install
 
+      - name: Audit and fix security issues
+        run: |
+          cd src/ui
+          npm audit fix --force || true
+
+      - name: Type check
+        run: |
+          cd src/ui
+          npm run type-check
+          
+      - name: Format check
+        run: |
+          cd src/ui
+          npm run format:check
+          
       - name: Lint
         run: |
           cd src/ui
