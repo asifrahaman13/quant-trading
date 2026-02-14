@@ -69,9 +69,7 @@ type PatternConfig struct {
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
 
-	// **CHOCH Validation - Respect of Extremes**
-	CHOCHRespectValidationEnabled bool // Enable validation that price respected structure before break
-	CHOCHRespectLookbackCandles   int  // N candles before break must respect the extreme
+	// **CHOCH Validation - Age Limit**
 	CHOCHMaxAgeCandles            int  // Maximum age of CHOCH break in candles (default: 5)
 
 	// **CHOCH Break Confirmation Settings**
@@ -126,9 +124,7 @@ func DefaultPatternConfig() PatternConfig {
 		CHOCHSwingLookback:               2,
 		CHOCHRequireLiquidationZoneTouch: true,
 
-		// CHOCH Respect Validation defaults
-		CHOCHRespectValidationEnabled: false, // Disabled by default - will be overridden from config
-		CHOCHRespectLookbackCandles:   10,    // Default 10 candles lookback - will be overridden from config
+		// CHOCH Age Validation default
 		CHOCHMaxAgeCandles:            5,     // Default 5 candles max age - fresh setups only
 
 		// CHOCH Break Confirmation defaults
@@ -710,7 +706,7 @@ func findLowestSwingPoint(candles CandleSlice, startIdx, endIdx int, lookback in
 			if j == i || j < 0 || j >= len(candles) {
 				continue
 			}
-			if current.Low >= candles[j].Low {
+			if current.Low > candles[j].Low {
 				isSwingLow = false
 				break
 			}
@@ -741,7 +737,7 @@ func findHighestSwingPoint(candles CandleSlice, startIdx, endIdx int, lookback i
 			if j == i || j < 0 || j >= len(candles) {
 				continue
 			}
-			if current.High <= candles[j].High {
+			if current.High < candles[j].High {
 				isSwingHigh = false
 				break
 			}
@@ -949,13 +945,13 @@ func findSwingPointsForCHOCH(candles CandleSlice, isHigh bool, lookback int) []S
 
 			if isHigh {
 				// For swing high: current should be highest
-				if current.High <= candles[j].High {
+				if current.High < candles[j].High {
 					isSwing = false
 					break
 				}
 			} else {
 				// For swing low: current should be lowest
-				if current.Low >= candles[j].Low {
+				if current.Low > candles[j].Low {
 					isSwing = false
 					break
 				}
@@ -1675,7 +1671,7 @@ func findSwingHighs(candles CandleSlice, lookback int) []SwingPoint {
 
 		// Check if this is highest point in the lookback window
 		for j := i - lookback; j <= i+lookback; j++ {
-			if j != i && candles[j].High >= currentHigh {
+			if j != i && candles[j].High > currentHigh {
 				isSwingHigh = false
 				break
 			}
@@ -1702,7 +1698,7 @@ func findSwingLows(candles CandleSlice, lookback int) []SwingPoint {
 
 		// Check if this is lowest point in the lookback window
 		for j := i - lookback; j <= i+lookback; j++ {
-			if j != i && candles[j].Low <= currentLow {
+			if j != i && candles[j].Low < currentLow {
 				isSwingLow = false
 				break
 			}

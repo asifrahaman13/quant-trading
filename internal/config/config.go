@@ -202,9 +202,7 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHSwingLookback                      int     `yaml:"choch_swing_lookback"`
 	CHOCHRequireLiquidationZoneTouch        bool    `yaml:"choch_require_liquidation_zone_touch"`
 
-	// **CHOCH Validation - Respect of Extremes**
-	CHOCHRespectValidationEnabled bool `yaml:"choch_respect_validation_enabled"`
-	CHOCHRespectLookbackCandles   int  `yaml:"choch_respect_lookback_candles"`
+	// **CHOCH Validation - Age Limit**
 	CHOCHMaxAgeCandles            int  `yaml:"choch_max_age_candles"`
 
 	// **CHOCH Break Confirmation Settings**
@@ -523,16 +521,6 @@ func (c *Config) setDefaults() {
 		c.Strategy.SmartMoneyExecution.CHOCHSwingLookback = 2
 	}
 	// CHOCHRequireLiquidationZoneTouch defaults to true (recommended for better signals)
-
-	// CHOCH Respect Validation - Use value from YAML config (defaults handled in pattern_detection.go)
-	fmt.Printf("DEBUG: CHOCHRespectValidationEnabled loaded from config: %v\n", c.Strategy.SmartMoneyExecution.CHOCHRespectValidationEnabled)
-	// CHOCH Respect Lookback Candles - Use value from YAML or set reasonable default if zero
-	if c.Strategy.SmartMoneyExecution.CHOCHRespectLookbackCandles == 0 {
-		fmt.Printf("DEBUG: Setting default CHOCHRespectLookbackCandles=10\n")
-		c.Strategy.SmartMoneyExecution.CHOCHRespectLookbackCandles = 10 // Default 10 candles lookback (less strict than 50)
-	} else {
-		fmt.Printf("DEBUG: CHOCHRespectLookbackCandles loaded from config: %d\n", c.Strategy.SmartMoneyExecution.CHOCHRespectLookbackCandles)
-	}
 
 	// CHOCH Max Age Candles - Use value from YAML or set reasonable default if zero
 	if c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles == 0 {

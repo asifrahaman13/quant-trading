@@ -45,9 +45,7 @@ strategy:
     choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
     
-    # **CHOCH Validation - Respect of Extremes**
-    choch_respect_validation_enabled: false  # Enable validation that price respected the structure before break
-    choch_respect_lookback_candles: 15       # N candles before break must respect the extreme
+    # **CHOCH Validation - Age Limit**
     choch_max_age_candles: 50                # Maximum age of CHOCH break in candles (default: 5)
     
     # **CHOCH Break Confirmation Settings**

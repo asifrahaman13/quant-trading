@@ -59,7 +59,7 @@ redis:
   # Each entry is: [validation_candles, swing_point_lookback]
   # Service A tries each row until it finds a conclusive direction.
   direction_detection_cascade:
-    # - [120, 7]
+    - [120, 5]
     - [70, 5]
     - [50, 5]
     - [30, 5]

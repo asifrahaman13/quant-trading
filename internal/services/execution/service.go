@@ -164,9 +164,7 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
 	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
 
-	// CHOCH Respect Validation configuration
-	patternCfg.CHOCHRespectValidationEnabled = smc.CHOCHRespectValidationEnabled
-	patternCfg.CHOCHRespectLookbackCandles = smc.CHOCHRespectLookbackCandles
+	// CHOCH Age Validation configuration
 	patternCfg.CHOCHMaxAgeCandles = smc.CHOCHMaxAgeCandles
 
 	// CHOCH Break Confirmation configuration
@@ -174,12 +172,10 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHConfirmationLookback = smc.CHOCHConfirmationLookback
 	patternCfg.CHOCHConfirmationRequiredCount = smc.CHOCHConfirmationRequiredCount
 
-	// Debug log the CHOCH respect validation settings
+	// Debug log the CHOCH age validation settings
 	log.Info().
-		Bool("choch_respect_enabled", patternCfg.CHOCHRespectValidationEnabled).
-		Int("choch_respect_lookback", patternCfg.CHOCHRespectLookbackCandles).
 		Int("choch_max_age", patternCfg.CHOCHMaxAgeCandles).
-		Msg("CHOCH Respect Validation Configuration Loaded")
+		Msg("CHOCH Age Validation Configuration Loaded")
 
 	// SMC Order Block configuration
 	patternCfg.OrderBlockEnabled = smc.OrderBlockEnabled
