@@ -39,7 +39,7 @@ strategy:
     choch_enabled: true
     choch_as_direct_entry: false  # If true, use CHOCH break candle as entry (pure structure trading)
                                   # If false, use CHOCH as confirmation + Order Block/FVG for entry
-    choch_timeframe: "1m"  # 5m for precision within 1H zones
+    choch_timeframe: "5m"  # 5m for precision within 1H zones
     choch_candles: 500
     choch_analysis_candles: 480
     choch_swing_lookback: 10
@@ -70,7 +70,7 @@ strategy:
     # ============================================
     # SMC Execution Settings
     # ============================================
-    execution_timeframe: "1m"  # 5m for CHOCH and entry patterns
+    execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
     order_type: "limit"  # Always limit orders for SMC precision
     
     # Stop Loss beyond liquidity zone (SMC principle)

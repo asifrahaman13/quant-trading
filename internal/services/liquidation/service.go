@@ -237,13 +237,162 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
 
-	// Publish to Redis
-	if err := s.publishLiquidationData(ctx, symbol, directionData, zones); err != nil {
+	// Get current price for context-aware zone selection
+	currentPrice := closedCandles[len(closedCandles)-1].Close
+
+	// Select the most relevant zone based on price context
+	selectedZone := s.selectRelevantZone(zones, direction, currentPrice, symbol)
+	if selectedZone == nil {
+		log.Debug().Msg("No relevant zone found after price-context filtering")
+		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
+	}
+
+	// Publish only the selected relevant zone to Redis
+	if err := s.publishLiquidationData(ctx, symbol, directionData, []LiquidationZone{*selectedZone}); err != nil {
 		log.Error().Err(err).Msg("Failed to publish liquidation data")
 		return LiquidationResult{Symbol: symbol, Direction: direction, Zones: zones, Success: false}
 	}
 
-	return LiquidationResult{Symbol: symbol, Direction: direction, Zones: zones, Success: true}
+	return LiquidationResult{Symbol: symbol, Direction: direction, Zones: []LiquidationZone{*selectedZone}, Success: true}
+}
+
+// selectRelevantZone selects the most relevant zone based on price context:
+// - Bearish market: resistance zone where zone.High >= current price (zone above/at current price)
+// - Bullish market: support zone where zone.Low <= current price (zone below/at current price)
+// - Ranged market: both resistance (above) and support (below) zones are valid, select closest
+// Returns the closest valid zone, or nil if no valid zones exist.
+func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, currentPrice float64, symbol string) *LiquidationZone {
+	log := s.logger.WithSymbol(symbol)
+
+	log.Debug().
+		Str("direction", direction).
+		Float64("current_price", currentPrice).
+		Int("total_zones", len(zones)).
+		Msg("🎯 Selecting relevant zone based on price context")
+
+	// First, log all zones for debugging
+	for i, zone := range zones {
+		log.Debug().
+			Int("zone_index", i).
+			Str("zone_type", zone.ZoneType).
+			Float64("zone_low", zone.Low).
+			Float64("zone_high", zone.High).
+			Float64("size_pct", zone.SizePercent).
+			Msg("📊 Available zone")
+	}
+
+	var validZones []LiquidationZone
+
+	if direction == "bearish" {
+		// For bearish markets: select resistance zones where zone.High >= current price
+		// This ensures the resistance is above or at current price level
+		for _, zone := range zones {
+			if zone.ZoneType == "resistance" && zone.High >= currentPrice {
+				validZones = append(validZones, zone)
+				log.Debug().
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Float64("distance", zone.High-currentPrice).
+					Msg("✅ Valid resistance zone (above current price)")
+			} else {
+				log.Debug().
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Str("zone_type", zone.ZoneType).
+					Bool("high_ge_current", zone.High >= currentPrice).
+					Msg("❌ Invalid resistance zone (below current price)")
+			}
+		}
+	} else if direction == "bullish" {
+		// For bullish markets: select support zones where zone.Low <= current price
+		// This ensures the support is below or at current price level
+		for _, zone := range zones {
+			if zone.ZoneType == "support" && zone.Low <= currentPrice {
+				validZones = append(validZones, zone)
+				log.Debug().
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Float64("distance", currentPrice-zone.Low).
+					Msg("✅ Valid support zone (below current price)")
+			} else {
+				log.Debug().
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Str("zone_type", zone.ZoneType).
+					Bool("low_le_current", zone.Low <= currentPrice).
+					Msg("❌ Invalid support zone (above current price)")
+			}
+		}
+	} else if direction == "ranged" {
+		// For ranged markets: accept both valid resistance (above) and support (below) zones
+		for _, zone := range zones {
+			isValid := false
+			if zone.ZoneType == "resistance" && zone.High >= currentPrice {
+				isValid = true
+				log.Debug().
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Float64("distance", zone.Low-currentPrice).
+					Msg("✅ Valid resistance zone (above current price)")
+			} else if zone.ZoneType == "support" && zone.Low <= currentPrice {
+				isValid = true
+				log.Debug().
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Float64("distance", currentPrice-zone.High).
+					Msg("✅ Valid support zone (below current price)")
+			} else {
+				log.Debug().
+					Float64("zone_low", zone.Low).
+					Float64("zone_high", zone.High).
+					Str("zone_type", zone.ZoneType).
+					Bool("resistance_valid", zone.ZoneType == "resistance" && zone.High >= currentPrice).
+					Bool("support_valid", zone.ZoneType == "support" && zone.Low <= currentPrice).
+					Msg("❌ Invalid zone (wrong position relative to current price)")
+			}
+
+			if isValid {
+				validZones = append(validZones, zone)
+			}
+		}
+	}
+
+	if len(validZones) == 0 {
+		log.Warn().Msg("🚨 No valid zones found after price-context filtering")
+		return nil
+	}
+
+	// Select the closest valid zone to current price
+	var selectedZone *LiquidationZone
+	minDistance := math.MaxFloat64
+
+	for i, zone := range validZones {
+		var distance float64
+		if zone.ZoneType == "resistance" {
+			// Distance from current price to zone (resistance above)
+			distance = zone.Low - currentPrice // Distance to zone entry
+		} else { // support
+			// Distance from zone to current price (support below)
+			distance = currentPrice - zone.High // Distance to zone entry
+		}
+
+		if distance < minDistance {
+			minDistance = distance
+			selectedZone = &validZones[i]
+		}
+	}
+
+	if selectedZone != nil {
+		log.Info().
+			Str("selected_zone_type", selectedZone.ZoneType).
+			Float64("selected_zone_low", selectedZone.Low).
+			Float64("selected_zone_high", selectedZone.High).
+			Float64("distance_to_zone", minDistance).
+			Float64("distance_pct", (minDistance/currentPrice)*100).
+			Msg("🎯 Selected most relevant zone based on price context")
+	}
+
+	return selectedZone
 }
 
 // findLiquidationZones finds all liquidation zones for a symbol with structure awareness.

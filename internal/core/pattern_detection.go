@@ -254,58 +254,59 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
+	// DISABLED: Break candle zone validation - allow CHOCH breaks anywhere
 	// Validate that at least one break candle is within the liquidation zone (if enabled)
 	var patternCandle *Candle
-	if cfg.CHOCHRequireLiquidationZoneTouch && poiHigh > poiLow {
-		// Check if ANY of the break candles overlap with the liquidation zone
-		isValid, validCandleIdx, validBreakCandle := validateAnyBreakCandleInZone(
-			chochResult.BreakCandleIdxs, closedCandles, poiLow, poiHigh)
-
-		// For already aligned structures, allow continuation trades even without zone overlap
-		// This is identified by checking if the previous structure was already aligned with HTF
-		isAlreadyAligned := chochResult.HasCHOCH && chochResult.PrevStructure == htfDirection
-
-		if !isValid && !isAlreadyAligned {
-			debug(cfg, "CHOCH rejected: no break candles within liquidation zone", map[string]any{
-				"break_candle_count": len(chochResult.BreakCandleIdxs),
-				"break_candle_idxs":  chochResult.BreakCandleIdxs,
-				"zone_low":           poiLow,
-				"zone_high":          poiHigh,
-				"is_continuation":    isAlreadyAligned,
-				"prev_structure":     chochResult.PrevStructure,
-				"htf_direction":      htfDirection,
-			})
-			return nil
-		}
-
-		if isValid {
-			// Use the valid break candle that overlaps with zone
-			debug(cfg, "CHOCH validated: break candle within liquidation zone", map[string]any{
-				"valid_break_candle_idx":  validCandleIdx,
-				"valid_break_candle_low":  validBreakCandle.Low,
-				"valid_break_candle_high": validBreakCandle.High,
-				"zone_low":                poiLow,
-				"zone_high":               poiHigh,
-				"break_ts":                validBreakCandle.Timestamp.Format(time.RFC3339),
-			})
-			// Update the pattern candle to use the valid break candle
-			patternCandle = validBreakCandle
-		} else if isAlreadyAligned {
-			// For continuation trades, use first break candle even without zone overlap
-			debug(cfg, "CHOCH validated: continuation trade allowed without zone touch", map[string]any{
-				"continuation_trade": true,
-				"break_candle_idx":   chochResult.BreakCandleIdx,
-				"prev_structure":     chochResult.PrevStructure,
-				"htf_direction":      htfDirection,
-				"zone_low":           poiLow,
-				"zone_high":          poiHigh,
-			})
-			patternCandle = &closedCandles[chochResult.BreakCandleIdx]
-		}
-	} else {
-		// Use the original break candle as pattern candle
-		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
-	}
+	// if cfg.CHOCHRequireLiquidationZoneTouch && poiHigh > poiLow {
+	//	// Check if ANY of the break candles overlap with the liquidation zone
+	//	isValid, validCandleIdx, validBreakCandle := validateAnyBreakCandleInZone(
+	//		chochResult.BreakCandleIdxs, closedCandles, poiLow, poiHigh)
+	//
+	//	// For already aligned structures, allow continuation trades even without zone overlap
+	//	// This is identified by checking if the previous structure was already aligned with HTF
+	//	isAlreadyAligned := chochResult.HasCHOCH && chochResult.PrevStructure == htfDirection
+	//
+	//	if !isValid && !isAlreadyAligned {
+	//		debug(cfg, "CHOCH rejected: no break candles within liquidation zone", map[string]any{
+	//			"break_candle_count": len(chochResult.BreakCandleIdxs),
+	//			"break_candle_idxs":  chochResult.BreakCandleIdxs,
+	//			"zone_low":           poiLow,
+	//			"zone_high":          poiHigh,
+	//			"is_continuation":    isAlreadyAligned,
+	//			"prev_structure":     chochResult.PrevStructure,
+	//			"htf_direction":      htfDirection,
+	//		})
+	//		return nil
+	//	}
+	//
+	//	if isValid {
+	//		// Use the valid break candle that overlaps with zone
+	//		debug(cfg, "CHOCH validated: break candle within liquidation zone", map[string]any{
+	//			"valid_break_candle_idx":  validCandleIdx,
+	//			"valid_break_candle_low":  validBreakCandle.Low,
+	//			"valid_break_candle_high": validBreakCandle.High,
+	//			"zone_low":                poiLow,
+	//			"zone_high":               poiHigh,
+	//			"break_ts":                validBreakCandle.Timestamp.Format(time.RFC3339),
+	//		})
+	//		// Update the pattern candle to use the valid break candle
+	//		patternCandle = validBreakCandle
+	//	} else if isAlreadyAligned {
+	//		// For continuation trades, use first break candle even without zone overlap
+	//		debug(cfg, "CHOCH validated: continuation trade allowed without zone touch", map[string]any{
+	//			"continuation_trade": true,
+	//			"break_candle_idx":   chochResult.BreakCandleIdx,
+	//			"prev_structure":     chochResult.PrevStructure,
+	//			"htf_direction":      htfDirection,
+	//			"zone_low":           poiLow,
+	//			"zone_high":          poiHigh,
+	//		})
+	//		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
+	//	}
+	// } else {
+	// Use the original break candle as pattern candle - ALWAYS use this now
+	patternCandle = &closedCandles[chochResult.BreakCandleIdx]
+	// }
 
 	// Convert string direction to TradeDirection
 	var tradeDir TradeDirection
@@ -663,8 +664,10 @@ func findHighestSwingPoint(candles CandleSlice, startIdx, endIdx int, lookback i
 // findFirstSwingHighPriorTo finds the FIRST swing high PRIOR to the given index
 func findFirstSwingHighPriorTo(candles CandleSlice, beforeIdx int, lookback int) (SwingPoint, bool) {
 	// Look backwards from beforeIdx to find the first swing high
+	// We need at least 'lookback' candles on both sides for proper swing validation
 	for i := beforeIdx - 1; i >= lookback; i-- {
-		if i+lookback >= len(candles) {
+		// Skip if we don't have enough candles on both sides for validation
+		if i-lookback < 0 || i+lookback >= len(candles) {
 			continue
 		}
 
@@ -673,10 +676,10 @@ func findFirstSwingHighPriorTo(candles CandleSlice, beforeIdx int, lookback int)
 
 		// Check if current candle is higher than surrounding candles
 		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i || j < 0 || j >= len(candles) {
+			if j == i {
 				continue
 			}
-			if current.High <= candles[j].High {
+			if current.High < candles[j].High {
 				isSwingHigh = false
 				break
 			}
@@ -693,8 +696,10 @@ func findFirstSwingHighPriorTo(candles CandleSlice, beforeIdx int, lookback int)
 // findFirstSwingLowPriorTo finds the FIRST swing low PRIOR to the given index
 func findFirstSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) (SwingPoint, bool) {
 	// Look backwards from beforeIdx to find the first swing low
+	// We need at least 'lookback' candles on both sides for proper swing validation
 	for i := beforeIdx - 1; i >= lookback; i-- {
-		if i+lookback >= len(candles) {
+		// Skip if we don't have enough candles on both sides for validation
+		if i-lookback < 0 || i+lookback >= len(candles) {
 			continue
 		}
 
@@ -703,10 +708,10 @@ func findFirstSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) 
 
 		// Check if current candle is lower than surrounding candles
 		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i || j < 0 || j >= len(candles) {
+			if j == i {
 				continue
 			}
-			if current.Low >= candles[j].Low {
+			if current.Low > candles[j].Low {
 				isSwingLow = false
 				break
 			}
@@ -1197,20 +1202,20 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 					slPrice = chochResult.ProtectedSwing * (1 + buffer)
 				}
 				debug(cfg, "Order Block SL: using CHOCH extreme swing point", map[string]any{
-					"direction":            direction,
-					"choch_extreme_swing":  chochResult.ProtectedSwing,
-					"sl_price":             slPrice,
-					"buffer":               buffer,
-					"smc_principle":        "SL behind extreme swing, not Order Block range",
+					"direction":           direction,
+					"choch_extreme_swing": chochResult.ProtectedSwing,
+					"sl_price":            slPrice,
+					"buffer":              buffer,
+					"smc_principle":       "SL behind extreme swing, not Order Block range",
 				})
 			} else {
 				// Fallback to Order Block range SL
 				slPrice = calculateOrderBlockStopLoss(ob, direction)
 				debug(cfg, "Order Block SL: using Order Block range (no CHOCH)", map[string]any{
-					"direction":   direction,
-					"ob_high":     ob.High,
-					"ob_low":      ob.Low,
-					"sl_price":    slPrice,
+					"direction": direction,
+					"ob_high":   ob.High,
+					"ob_low":    ob.Low,
+					"sl_price":  slPrice,
 				})
 			}
 
@@ -1410,20 +1415,20 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 					slPrice = chochResult.ProtectedSwing * (1 + buffer)
 				}
 				debug(cfg, "FVG SL: using CHOCH extreme swing point", map[string]any{
-					"direction":            direction,
-					"choch_extreme_swing":  chochResult.ProtectedSwing,
-					"sl_price":             slPrice,
-					"buffer":               buffer,
-					"smc_principle":        "SL behind extreme swing, not FVG range",
+					"direction":           direction,
+					"choch_extreme_swing": chochResult.ProtectedSwing,
+					"sl_price":            slPrice,
+					"buffer":              buffer,
+					"smc_principle":       "SL behind extreme swing, not FVG range",
 				})
 			} else {
 				// Fallback to FVG range SL
 				slPrice = calculateFVGStopLoss(fvg, direction)
 				debug(cfg, "FVG SL: using FVG range (no CHOCH)", map[string]any{
-					"direction":    direction,
-					"fvg_top":      fvg.GapTop,
-					"fvg_bottom":   fvg.GapBottom,
-					"sl_price":     slPrice,
+					"direction":  direction,
+					"fvg_top":    fvg.GapTop,
+					"fvg_bottom": fvg.GapBottom,
+					"sl_price":   slPrice,
 				})
 			}
 

@@ -657,3 +657,126 @@ func (h *DataHandler) SyncTrades(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 	}
 }
+
+// UpdateZones handles PUT requests to update liquidation zones for a symbol
+func (h *DataHandler) UpdateZones(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	vars := mux.Vars(r)
+	symbol := vars["symbol"]
+
+	if symbol == "" {
+		http.Error(w, "Symbol is required", http.StatusBadRequest)
+		return
+	}
+
+	h.logger.Info().Str("symbol", symbol).Msg("UpdateZones endpoint called")
+
+	// Parse the request body
+	var updateRequest struct {
+		Zones []struct {
+			Type        string  `json:"type"`
+			High        float64 `json:"high"`
+			Low         float64 `json:"low"`
+			Strength    float64 `json:"strength,omitempty"`
+			SizePercent float64 `json:"size_percent,omitempty"`
+		} `json:"zones"`
+		Locked         bool `json:"locked,omitempty"`
+		ManualOverride bool `json:"manual_override,omitempty"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&updateRequest); err != nil {
+		h.logger.Error().Err(err).Msg("Failed to decode update request")
+		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+		return
+	}
+
+	// Get the current liquidation data from Redis to preserve other fields
+	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol)
+	existingData, err := h.redisClient.Get(ctx, liquidationKey).Result()
+
+	var liquidationData map[string]interface{}
+	if err == nil {
+		// Parse existing data
+		if json.Unmarshal([]byte(existingData), &liquidationData) != nil {
+			// If we can't parse existing data, create new structure
+			liquidationData = make(map[string]interface{})
+		}
+	} else {
+		// No existing data, create new structure
+		liquidationData = make(map[string]interface{})
+	}
+
+	// Update the liquidation zones with new data
+	zones := make([]map[string]interface{}, len(updateRequest.Zones))
+	for i, zone := range updateRequest.Zones {
+		zones[i] = map[string]interface{}{
+			"type":         zone.Type,
+			"high":         zone.High,
+			"low":          zone.Low,
+			"strength":     zone.Strength,
+			"size_percent": zone.SizePercent,
+			"confidence":   1.0, // Default confidence for manually edited zones
+		}
+	}
+
+	// Preserve existing fields and update zones
+	liquidationData["symbol"] = symbol
+	liquidationData["liquidation_zones"] = zones
+	liquidationData["timestamp"] = time.Now().Format("2006-01-02T15:04:05.999999999")
+	liquidationData["service_version"] = "manual_override_v1.0"
+	liquidationData["locked"] = updateRequest.Locked
+	liquidationData["manual_override"] = updateRequest.ManualOverride
+
+	// If direction is not set, try to infer it from zone types
+	if _, hasDirection := liquidationData["direction"]; !hasDirection {
+		// Simple heuristic: if we have resistance zones, likely bearish; if support zones, likely bullish
+		direction := "unknown"
+		if len(zones) > 0 {
+			if zones[0]["type"] == "resistance" {
+				direction = "bearish"
+			} else if zones[0]["type"] == "support" {
+				direction = "bullish"
+			}
+		}
+		liquidationData["direction"] = direction
+	}
+
+	// Serialize and save to Redis
+	updatedDataJSON, err := json.Marshal(liquidationData)
+	if err != nil {
+		h.logger.Error().Err(err).Msg("Failed to marshal updated liquidation data")
+		http.Error(w, "Failed to save zones", http.StatusInternalServerError)
+		return
+	}
+
+	// Save to Redis with appropriate TTL (24 hours for manual overrides)
+	ttl := 24 * time.Hour
+	if err := h.redisClient.Set(ctx, liquidationKey, updatedDataJSON, ttl).Err(); err != nil {
+		h.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to save updated zones to Redis")
+		http.Error(w, "Failed to save zones", http.StatusInternalServerError)
+		return
+	}
+
+	h.logger.Info().
+		Str("symbol", symbol).
+		Int("zones_count", len(zones)).
+		Bool("locked", updateRequest.Locked).
+		Bool("manual_override", updateRequest.ManualOverride).
+		Msg("Successfully updated liquidation zones")
+
+	// Return success response
+	response := map[string]interface{}{
+		"success":         true,
+		"message":         fmt.Sprintf("Successfully updated %d zones for %s", len(zones), symbol),
+		"symbol":          symbol,
+		"zones":           zones,
+		"locked":          updateRequest.Locked,
+		"manual_override": updateRequest.ManualOverride,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		h.logger.Error().Err(err).Msg("Failed to encode response")
+	}
+}

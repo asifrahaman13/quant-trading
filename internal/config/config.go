@@ -404,7 +404,7 @@ func (c *Config) setDefaults() {
 		c.Redis.AnalysisIntervalSeconds = 600
 	}
 	if c.Redis.AnalysisTimeframe == "" {
-		c.Redis.AnalysisTimeframe = "1h"
+		c.Redis.AnalysisTimeframe = "4h"
 	}
 	if len(c.Redis.DirectionDetectionCascade) == 0 {
 		c.Redis.DirectionDetectionCascade = [][]int{{120, 5}, {70, 3}, {30, 3}}
