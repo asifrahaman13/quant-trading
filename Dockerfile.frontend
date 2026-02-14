@@ -2,7 +2,7 @@
 #
 # Uses the Next.js app under src/ui.
 
-FROM node:22-alpine
+FROM node:25-alpine
 
 WORKDIR /app
 
