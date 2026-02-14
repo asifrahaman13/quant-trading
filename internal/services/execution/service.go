@@ -553,43 +553,41 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 	// Fallback for legacy patterns (should not be used in pure SMC)
 	switch pattern.PatternType {
 	case core.PatternCHOCH:
-		// CHOCH: Entry at 50% between protected swing and break candle close
+		// CHOCH: Entry between extreme swing point and break candle extreme
 		if pattern.PatternCandle == nil {
 			return 0, false
 		}
 
-		// Get swing point from pattern (for new SL/entry strategy)
-		swingPoint := pattern.PatternSLPrice // This contains the swing point for SL
-		currentPrice := marketPrice          // Current market price from CoinDCX API
+		// Get extreme swing point (highest/lowest swing)
+		extremeSwingPoint := pattern.PatternSLPrice // This contains the extreme swing point
+		breakCandle := pattern.PatternCandle         // The candle that broke the previous swing
 
-		// Entry price: current price + half distance toward swing point
-		// This creates a limit order between current price and swing point
-		entryPrice := currentPrice + (swingPoint-currentPrice)/2
-
-		s.logger.Debug().
-			Str("direction", direction).
-			Float64("swing_point", swingPoint).
-			Float64("current_price", currentPrice).
-			Float64("entry_price", entryPrice).
-			Float64("distance_to_swing", math.Abs(swingPoint-currentPrice)).
-			Float64("entry_distance", math.Abs(entryPrice-currentPrice)).
-			Msg("🎯 NEW CHOCH Strategy: Entry price calculation")
-
-		// Validate entry price makes sense for the trade direction
-		if direction == "long" && entryPrice <= currentPrice {
+		var entryPrice float64
+		
+		if direction == "long" {
+			// Bullish CHOCH: Entry between lowest swing LOW and break candle HIGH
+			lowestSwingLow := extremeSwingPoint  // This should be the low of the lowest swing candle
+			breakCandleHigh := breakCandle.High
+			entryPrice = (lowestSwingLow + breakCandleHigh) / 2
+			
 			s.logger.Debug().
 				Str("direction", direction).
-				Float64("entry", entryPrice).
-				Float64("current", currentPrice).
-				Msg("⚠️ Long entry below current price - using current price")
-			return currentPrice, true
-		} else if direction == "short" && entryPrice >= currentPrice {
+				Float64("lowest_swing_low", lowestSwingLow).
+				Float64("break_candle_high", breakCandleHigh).
+				Float64("entry_price", entryPrice).
+				Msg("🎯 BULLISH CHOCH: Entry between lowest swing LOW and break candle HIGH")
+		} else {
+			// Bearish CHOCH: Entry between highest swing HIGH and break candle LOW
+			highestSwingHigh := extremeSwingPoint // This should be the high of the highest swing candle
+			breakCandleLow := breakCandle.Low
+			entryPrice = (highestSwingHigh + breakCandleLow) / 2
+			
 			s.logger.Debug().
 				Str("direction", direction).
-				Float64("entry", entryPrice).
-				Float64("current", currentPrice).
-				Msg("⚠️ Short entry above current price - using current price")
-			return currentPrice, true
+				Float64("highest_swing_high", highestSwingHigh).
+				Float64("break_candle_low", breakCandleLow).
+				Float64("entry_price", entryPrice).
+				Msg("🎯 BEARISH CHOCH: Entry between highest swing HIGH and break candle LOW")
 		}
 
 		return entryPrice, true
@@ -1306,10 +1304,10 @@ func (s *Service) executeTrade(
 	}
 
 	// Check for existing pending limit orders for this symbol
-	log.Debug().Str("symbol", symbol).Str("direction", direction).Msg("Checking for existing pending limit orders")
+	log.Debug().Str("symbol", symbol).Str("direction", direction).Msg("🔍 DEBUG: About to check for existing pending limit orders")
 	hasPendingOrder, pendingOrderErr := s.hasPendingLimitOrder(ctx, symbol, direction)
 	if pendingOrderErr != nil {
-		log.Warn().Err(pendingOrderErr).Msg("Failed to check pending orders (continuing)")
+		log.Error().Err(pendingOrderErr).Msg("🔍 DEBUG: Failed to check pending orders (continuing anyway)")
 	} else if hasPendingOrder {
 		log.Info().
 			Str("symbol", symbol).
@@ -1632,6 +1630,9 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	s.logger.Info().Int("interval_seconds", intervalSeconds).Msg("   Interval")
 	s.logger.Info().Msg("================================================================================")
 
+	// Debug: List all current open orders at startup
+	s.debugListAllOpenOrders(ctx)
+
 	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
 	defer ticker.Stop()
 
@@ -1668,29 +1669,103 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 
 	// Convert symbol to CoinDCX pair format for comparison
 	targetPair := s.api.ConvertSymbolToPair(symbol)
+	
+	s.logger.Debug().
+		Str("symbol", symbol).
+		Str("direction", direction).
+		Str("target_pair", targetPair).
+		Interface("sides_to_check", sides).
+		Msg("🔍 DEBUG: Starting pending order check")
 
 	// Check for open orders on relevant sides
 	for _, side := range sides {
+		s.logger.Debug().
+			Str("side", side).
+			Msg("🔍 DEBUG: Checking orders for side")
+			
 		// Check first page only (most recent orders)
 		orders, err := s.api.GetFuturesOrders(ctx, "open", side, 1, 50)
 		if err != nil {
+			s.logger.Error().
+				Str("side", side).
+				Err(err).
+				Msg("🔍 DEBUG: Failed to fetch open orders")
 			return false, fmt.Errorf("failed to fetch open orders for side %s: %w", side, err)
 		}
 
-		for _, order := range orders {
+		s.logger.Debug().
+			Str("side", side).
+			Int("orders_count", len(orders)).
+			Msg("🔍 DEBUG: Retrieved orders from API")
+
+		for i, order := range orders {
+			s.logger.Debug().
+				Int("order_index", i).
+				Str("order_id", order.ID).
+				Str("order_pair", order.Pair).
+				Str("order_side", order.Side).
+				Str("order_type", order.OrderType).
+				Str("order_status", order.Status).
+				Str("target_pair", targetPair).
+				Bool("pair_matches", order.Pair == targetPair).
+				Bool("is_limit", strings.ToLower(order.OrderType) == "limit").
+				Msg("🔍 DEBUG: Examining order")
+				
 			// Check if it's the same symbol and it's a limit order
 			if order.Pair == targetPair && strings.ToLower(order.OrderType) == "limit" {
-				s.logger.Debug().
+				s.logger.Info().
 					Str("existing_order_id", order.ID).
 					Str("existing_pair", order.Pair).
 					Str("existing_side", order.Side).
 					Str("existing_type", order.OrderType).
 					Str("existing_status", order.Status).
-					Msg("Found existing pending limit order")
+					Str("symbol", symbol).
+					Str("direction", direction).
+					Msg("🚨 Found existing pending limit order - DUPLICATE PREVENTION TRIGGERED")
 				return true, nil
 			}
 		}
 	}
 
+	s.logger.Debug().
+		Str("symbol", symbol).
+		Str("direction", direction).
+		Str("target_pair", targetPair).
+		Msg("🔍 DEBUG: No existing pending limit orders found")
+
 	return false, nil
+}
+
+// debugListAllOpenOrders is a helper function to list all open orders for debugging
+func (s *Service) debugListAllOpenOrders(ctx context.Context) {
+	sides := []string{"buy", "sell"}
+	
+	s.logger.Info().Msg("🔍 DEBUG: Listing ALL open orders for debugging...")
+	
+	for _, side := range sides {
+		orders, err := s.api.GetFuturesOrders(ctx, "open", side, 1, 100) // Get more orders
+		if err != nil {
+			s.logger.Error().
+				Str("side", side).
+				Err(err).
+				Msg("🔍 DEBUG: Failed to fetch open orders")
+			continue
+		}
+
+		s.logger.Info().
+			Str("side", side).
+			Int("total_orders", len(orders)).
+			Msg("🔍 DEBUG: Open orders count")
+
+		for i, order := range orders {
+			s.logger.Info().
+				Int("index", i).
+				Str("id", order.ID).
+				Str("pair", order.Pair).
+				Str("side", order.Side).
+				Str("type", order.OrderType).
+				Str("status", order.Status).
+				Msg("🔍 DEBUG: Open order details")
+		}
+	}
 }
