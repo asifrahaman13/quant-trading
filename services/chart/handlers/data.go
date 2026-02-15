@@ -20,18 +20,20 @@ import (
 )
 
 type DataHandler struct {
-	redisClient *redis.Client
-	mongoDB     *mongo.Database
-	exchangeAPI interfaces.ExchangeAPI
-	logger      zerolog.Logger
+	redisClient    *redis.Client
+	mongoDB        *mongo.Database
+	exchangeAPI    interfaces.ExchangeAPI
+	logger         zerolog.Logger
+	redisKeyPrefix string // Redis key prefix (e.g., "scalping:coindcx")
 }
 
-func NewDataHandler(redisClient *redis.Client, mongoDB *mongo.Database, exchangeAPI interfaces.ExchangeAPI, logger zerolog.Logger) *DataHandler {
+func NewDataHandler(redisClient *redis.Client, mongoDB *mongo.Database, exchangeAPI interfaces.ExchangeAPI, logger zerolog.Logger, redisKeyPrefix string) *DataHandler {
 	return &DataHandler{
-		redisClient: redisClient,
-		mongoDB:     mongoDB,
-		exchangeAPI: exchangeAPI,
-		logger:      logger.With().Str("handler", "data").Logger(),
+		redisClient:    redisClient,
+		mongoDB:        mongoDB,
+		exchangeAPI:    exchangeAPI,
+		logger:         logger.With().Str("handler", "data").Logger(),
+		redisKeyPrefix: redisKeyPrefix,
 	}
 }
 
@@ -39,7 +41,7 @@ func (h *DataHandler) GetDirections(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	// Get all direction keys from Redis
-	keys, err := h.redisClient.Keys(ctx, "smc_go:direction:*").Result()
+	keys, err := h.redisClient.Keys(ctx, fmt.Sprintf("%s:direction:*", h.redisKeyPrefix)).Result()
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to get direction keys from Redis")
 		http.Error(w, "Failed to fetch directions", http.StatusInternalServerError)
@@ -79,7 +81,7 @@ func (h *DataHandler) GetLiquidation(w http.ResponseWriter, r *http.Request) {
 	h.logger.Info().Msg("GetLiquidation endpoint called")
 
 	// Get all liquidation keys from Redis
-	keys, err := h.redisClient.Keys(ctx, "smc_go:liquidation:*").Result()
+	keys, err := h.redisClient.Keys(ctx, fmt.Sprintf("%s:liquidation:*", h.redisKeyPrefix)).Result()
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to get liquidation keys from Redis")
 		http.Error(w, "Failed to fetch liquidation data", http.StatusInternalServerError)
@@ -176,7 +178,7 @@ func (h *DataHandler) GetLiquidation(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Add fields from Redis if they exist
-		val, err := h.redisClient.Get(ctx, fmt.Sprintf("smc_go:liquidation:%s", liquidation.Symbol)).Result()
+		val, err := h.redisClient.Get(ctx, fmt.Sprintf("%s:liquidation:%s", h.redisKeyPrefix, liquidation.Symbol)).Result()
 		if err == nil {
 			var redisData map[string]interface{}
 			if json.Unmarshal([]byte(val), &redisData) == nil {
@@ -258,7 +260,7 @@ func (h *DataHandler) GetCandles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Fetch zones for this symbol from liquidation data
-	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol)
+	liquidationKey := fmt.Sprintf("%s:liquidation:%s", h.redisKeyPrefix, symbol)
 	val, err := h.redisClient.Get(ctx, liquidationKey).Result()
 	var zones []map[string]interface{}
 
@@ -691,7 +693,7 @@ func (h *DataHandler) UpdateZones(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get the current liquidation data from Redis to preserve other fields
-	liquidationKey := fmt.Sprintf("smc_go:liquidation:%s", symbol)
+	liquidationKey := fmt.Sprintf("%s:liquidation:%s", h.redisKeyPrefix, symbol)
 	existingData, err := h.redisClient.Get(ctx, liquidationKey).Result()
 
 	var liquidationData map[string]interface{}
@@ -732,10 +734,14 @@ func (h *DataHandler) UpdateZones(w http.ResponseWriter, r *http.Request) {
 		// Simple heuristic: if we have resistance zones, likely bearish; if support zones, likely bullish
 		direction := "unknown"
 		if len(zones) > 0 {
-			if zones[0]["type"] == "resistance" {
+			zoneType := zones[0]["type"].(string)
+			switch zoneType {
+			case "resistance":
 				direction = "bearish"
-			} else if zones[0]["type"] == "support" {
+			case "support":
 				direction = "bullish"
+			default:
+				direction = "unknown"
 			}
 		}
 		liquidationData["direction"] = direction

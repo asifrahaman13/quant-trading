@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 
@@ -119,14 +120,26 @@ func main() {
 		appLogger.Info().Str("service", serviceName).Msg("MongoDB indexes created")
 	}
 
+	// Build Redis key prefix with exchange name
+	redisKeyPrefix := cfg.Redis.KeyPrefix
+	if *exchangeName != "" {
+		redisKeyPrefix = fmt.Sprintf("%s:%s", cfg.Redis.KeyPrefix, *exchangeName)
+	}
+
 	// Initialize chart server with the exchange API
 	serverConfig := server.Config{
-		Port:        ":4000",
-		RedisClient: redisClient,
-		MongoDB:     mongoDB,
-		CoinDCXAPI:  ex.API,
-		Logger:      appLogger.Logger, // Use the underlying zerolog.Logger
+		Port:           ":4000",
+		RedisClient:    redisClient,
+		MongoDB:        mongoDB,
+		CoinDCXAPI:     ex.API,
+		Logger:         appLogger.Logger, // Use the underlying zerolog.Logger
+		RedisKeyPrefix: redisKeyPrefix,
 	}
+
+	appLogger.Info().
+		Str("exchange", *exchangeName).
+		Str("redis_prefix", redisKeyPrefix).
+		Msg("Chart server configured for exchange")
 
 	chartServer := server.New(serverConfig)
 
@@ -166,15 +179,10 @@ func createIndexes(ctx context.Context, db *mongo.Database, log logger.Logger) e
 	// Index on symbol and timestamp for efficient queries
 	_, err := tradesCollection.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{
-			Keys: map[string]interface{}{
-				"symbol":    1,
-				"timestamp": -1,
-			},
+			Keys: bson.D{{Key: "symbol", Value: 1}, {Key: "timestamp", Value: -1}},
 		},
 		{
-			Keys: map[string]interface{}{
-				"trade_id": 1,
-			},
+			Keys: bson.D{{Key: "trade_id", Value: 1}},
 		},
 	})
 	if err != nil {

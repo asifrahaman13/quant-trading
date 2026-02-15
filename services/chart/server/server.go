@@ -30,11 +30,12 @@ type ChartServer struct {
 }
 
 type Config struct {
-	Port        string
-	RedisClient *redis.Client
-	MongoDB     *mongo.Database
-	CoinDCXAPI  interfaces.ExchangeAPI
-	Logger      zerolog.Logger
+	Port           string
+	RedisClient    *redis.Client
+	MongoDB        *mongo.Database
+	CoinDCXAPI     interfaces.ExchangeAPI
+	Logger         zerolog.Logger
+	RedisKeyPrefix string // Redis key prefix (e.g., "scalping:coindcx")
 }
 
 func New(config Config) *ChartServer {
@@ -43,7 +44,7 @@ func New(config Config) *ChartServer {
 
 	// Initialize handlers
 	analyticsHandler := handlers.NewAnalyticsHandler(analyticsRepo, config.Logger)
-	dataHandler := handlers.NewDataHandler(config.RedisClient, config.MongoDB, config.CoinDCXAPI, config.Logger)
+	dataHandler := handlers.NewDataHandler(config.RedisClient, config.MongoDB, config.CoinDCXAPI, config.Logger, config.RedisKeyPrefix)
 	servicesHandler := handlers.NewServicesHandler(config.Logger)
 
 	server := &ChartServer{

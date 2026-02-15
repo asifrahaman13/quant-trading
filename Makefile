@@ -75,11 +75,11 @@ dev-full: ## 🚀 Start full development stack (backend + frontend)
 	@echo "🚀 Starting full development stack..."
 	@echo "This will start Service A, Service B, Chart Server, Control Server, and UI"
 	@echo "Make sure Redis and MongoDB are running first!"
-	@$(MAKE) -j5 service-a service-b chart-server control-server ui
+	@$(MAKE) -j5 service-a service-b server control-server ui
 
 dev-backend: ## 🔧 Start all backend services
 	@echo "🔧 Starting all backend services..."
-	@$(MAKE) -j4 service-a service-b chart-server control-server
+	@$(MAKE) -j4 service-a service-b server control-server
 
 dev-setup: ## ⚙️ Initial setup for development (install all deps)
 	@echo "⚙️ Setting up development environment..."
@@ -150,7 +150,7 @@ monitor: ## 📺 Monitor running services (Use system tools)
 	@echo "   ps aux | grep 'go run.*service_'"
 	@echo "   make status"
 
-chart-server: ## 📈 Start chart visualization server
+server: ## 📈 Start chart visualization server
 	@echo "📈 Starting chart server..."
 	go run ./services/chart
 

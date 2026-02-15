@@ -191,7 +191,7 @@ make check-config
 make monitor
 
 # Start chart visualization server
-make chart-server
+make server
 
 # Check market precision settings
 make market-precision
