@@ -18,7 +18,7 @@ import (
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/exchange"
 	"github.com/asifr/go-scalping/pkg/logger"
-	"github.com/asifr/go-scalping/services/server/server"
+	"github.com/asifr/go-scalping/server/server"
 )
 
 const serviceName = "chart_server"

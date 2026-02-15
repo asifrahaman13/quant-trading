@@ -18,7 +18,7 @@ updates:
 
   # Node.js dependencies (Next.js UI)
   - package-ecosystem: "npm"
-    directory: "/src/ui"
+    directory: "/ui"
     schedule:
       interval: "weekly"
       day: "monday"

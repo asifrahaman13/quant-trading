@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/asifr/go-scalping/services/server/models"
-	"github.com/asifr/go-scalping/services/server/repository"
+	"github.com/asifr/go-scalping/server/models"
+	"github.com/asifr/go-scalping/server/repository"
 )
 
 type AnalyticsHandler struct {

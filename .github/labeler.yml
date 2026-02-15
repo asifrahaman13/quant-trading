@@ -27,7 +27,7 @@
 'frontend':
   - changed-files:
     - any-glob-to-any-file:
-      - 'src/ui/**/*'
+      - 'ui/**/*'
       - 'Dockerfile.frontend'
 
 'docker':

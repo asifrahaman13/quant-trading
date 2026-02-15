@@ -16,7 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 
 	"github.com/asifr/go-scalping/internal/interfaces"
-	"github.com/asifr/go-scalping/services/server/models"
+	"github.com/asifr/go-scalping/server/models"
 )
 
 type DataHandler struct {

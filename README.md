@@ -152,8 +152,11 @@ go-scalping/
 │   ├── validate_step1_direction/    # Direction validation tool
 │   ├── validate_step2_liquidation/  # Zone validation tool
 │   └── validate_step3_execution/    # Pattern validation tool
-├── services/
-│   └── server/                      # API Server (charts & data)
+├── server/                          # API Server (charts & data)
+│   ├── handlers/                    # HTTP handlers
+│   ├── repository/                  # Data access layer
+│   ├── server/                      # Server setup
+│   └── models/                      # Data models
 ├── internal/                        # Core business logic
 │   ├── config/                      # Configuration loading & merging
 │   ├── core/                        # SMC algorithms (CHOCH, OB, FVG, swings)
@@ -166,7 +169,7 @@ go-scalping/
 │       ├── liquidation/             # Liquidation Service implementation  
 │       ├── execution/               # Execution Service implementation
 │       └── order_manager/           # Order Manager implementation
-├── src/ui/                          # Next.js dashboard (App Router)
+├── ui/                              # Next.js dashboard (App Router)
 │   ├── app/
 │   │   ├── directions/              # Market direction monitoring
 │   │   ├── liquidation/             # Liquidity zone visualization

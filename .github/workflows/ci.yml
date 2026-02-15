@@ -44,36 +44,36 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: src/ui/package.json
+          cache-dependency-path: ui/package.json
 
       - name: Install dependencies
         run: |
-          cd src/ui
+          cd ui
           npm install
 
       - name: Audit and fix security issues
         run: |
-          cd src/ui
+          cd ui
           npm audit fix --force || true
 
       - name: Type check
         run: |
-          cd src/ui
+          cd ui
           npm run type-check
           
       - name: Format check
         run: |
-          cd src/ui
+          cd ui
           npm run format:check
           
       - name: Lint
         run: |
-          cd src/ui
+          cd ui
           npm run lint
 
       - name: Build
         run: |
-          cd src/ui
+          cd ui
           npm run build
 
   docker-build:

@@ -98,7 +98,7 @@ mkdir -p bin
 go build -o bin/service_direction ./cmd/service_direction
 go build -o bin/service_liquidation ./cmd/service_liquidation
 go build -o bin/service_execution ./cmd/service_execution
-go build -o bin/server ./services/server
+go build -o bin/server ./server
 ```
 
 ## Makefile Commands (Recommended)
@@ -336,13 +336,13 @@ go run ./cmd/service_execution --config ./configs/service_execution.yaml --inter
 The API server provides candle data API for the frontend chart interface:
 
 ```bash
-go run ./services/server
+go run ./server
 ```
 
 Or using the binary:
 
 ```bash
-go build -o bin/server ./services/server
+go build -o bin/server ./server
 ./bin/server
 ```
 
@@ -358,7 +358,7 @@ The API server runs on port `:4000` and provides:
 
 ### Frontend (Next.js UI)
 
-The project includes a Next.js web frontend located in `src/ui/` that provides:
+The project includes a Next.js web frontend located in `ui/` that provides:
 - Market direction visualization (`/directions`)
 - Liquidation zones analysis (`/liquidation`) 
 - Trading analytics dashboard (`/analytics`)
@@ -398,13 +398,13 @@ make dev-setup
 
 #### Frontend Configuration
 
-The UI requires a `.env.local` file in `src/ui/`:
+The UI requires a `.env.local` file in `ui/`:
 
 ```bash
 # Automatically create with defaults
 make ui-env
 
-# Or manually create src/ui/.env.local with:
+# Or manually create ui/.env.local with:
 REDIS_HOST=localhost
 REDIS_PORT=6379
 REDIS_DB=0

@@ -461,12 +461,12 @@ strategy:
 - **`/trades`**: Live trade execution monitoring
 - **`/analytics`**: Performance analytics and win/loss statistics
 
-### API Architecture (`src/ui/app/api/`)
+### API Architecture (`server/handlers/`)
 - **Redis Integration**: Real-time data from services via Redis keys
 - **MongoDB Queries**: Historical data and trade analytics
 - **REST Endpoints**: Clean API for frontend consumption
 
-### Component Architecture (`src/ui/components/`)
+### Component Architecture (`ui/components/`)
 - **TradingView Integration**: Interactive charts with zone overlays
 - **Real-Time Updates**: WebSocket-like updates via polling  
 - **Responsive Design**: Mobile-friendly Tailwind CSS styling

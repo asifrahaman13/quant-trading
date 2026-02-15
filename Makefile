@@ -1,7 +1,7 @@
 # Go Scalping Trading System Makefile
 # Makes development and running services much easier!
 
-.PHONY: help build test clean run-* stop kill logs
+.PHONY: help build test clean run-* stop kill logs server ui
 
 # Default target
 help: ## Show this help message
@@ -32,7 +32,7 @@ order-manager: ## 📋 Run Order Manager Service (order management)
 
 server: ## 📈 Start API server (charts and data)
 	@echo "📈 Starting API server..."
-	go run ./services/server
+	go run ./server
 
 # ============================================================================
 # 🖥️ FRONTEND SERVICES
@@ -40,36 +40,36 @@ server: ## 📈 Start API server (charts and data)
 
 ui: ## 🎨 Start Next.js UI development server
 	@echo "🎨 Starting Next.js UI (development mode)..."
-	@cd src/ui && npm run dev
+	@cd ui && npm run dev
 
 ui-build: ## 🏗️ Build Next.js UI for production
 	@echo "🏗️ Building Next.js UI for production..."
-	@cd src/ui && npm run build
+	@cd ui && npm run build
 
 ui-start: ## 🚀 Start Next.js UI production server
 	@echo "🚀 Starting Next.js UI (production mode)..."
-	@cd src/ui && npm start
+	@cd ui && npm start
 
 ui-install: ## 📦 Install UI dependencies
 	@echo "📦 Installing UI dependencies..."
-	@cd src/ui && npm install
+	@cd ui && npm install
 
 ui-lint: ## 🔍 Lint UI code
 	@echo "🔍 Linting UI code..."
-	@cd src/ui && npm run lint
+	@cd ui && npm run lint
 
 ui-clean: ## 🧹 Clean UI build artifacts
 	@echo "🧹 Cleaning UI build artifacts..."
-	@cd src/ui && rm -rf .next node_modules package-lock.json
+	@cd ui && rm -rf .next node_modules package-lock.json
 
 # Alternative commands using bun (if preferred)
 ui-bun: ## 🎨 Start UI with Bun (alternative to ui)
 	@echo "🎨 Starting UI with Bun..."
-	@cd src/ui && bun run dev
+	@cd ui && bun run dev
 
 ui-bun-install: ## 📦 Install UI dependencies with Bun
 	@echo "📦 Installing UI dependencies with Bun..."
-	@cd src/ui && bun install
+	@cd ui && bun install
 
 # ============================================================================
 # 🚀 FULL-STACK DEVELOPMENT
@@ -101,17 +101,17 @@ dev-clean: ## 🧹 Clean all development artifacts
 
 ui-env: ## ⚙️ Create .env.local for UI (with default values)
 	@echo "⚙️ Creating .env.local for UI..."
-	@mkdir -p src/ui
-	@echo "# Redis Configuration (must match configs/shared.yaml)" > src/ui/.env.local
-	@echo "REDIS_HOST=localhost" >> src/ui/.env.local
-	@echo "REDIS_PORT=6379" >> src/ui/.env.local
-	@echo "REDIS_DB=0" >> src/ui/.env.local
-	@echo "REDIS_KEY_PREFIX=smc_go" >> src/ui/.env.local
-	@echo "" >> src/ui/.env.local
-	@echo "# MongoDB Configuration" >> src/ui/.env.local
-	@echo "MONGODB_URI=mongodb://localhost:27017" >> src/ui/.env.local
-	@echo "MONGODB_DB=smart_money_trading" >> src/ui/.env.local
-	@echo "✅ Created src/ui/.env.local with default configuration"
+	@mkdir -p ui
+	@echo "# Redis Configuration (must match configs/shared.yaml)" > ui/.env.local
+	@echo "REDIS_HOST=localhost" >> ui/.env.local
+	@echo "REDIS_PORT=6379" >> ui/.env.local
+	@echo "REDIS_DB=0" >> ui/.env.local
+	@echo "REDIS_KEY_PREFIX=smc_go" >> ui/.env.local
+	@echo "" >> ui/.env.local
+	@echo "# MongoDB Configuration" >> ui/.env.local
+	@echo "MONGODB_URI=mongodb://localhost:27017" >> ui/.env.local
+	@echo "MONGODB_DB=smart_money_trading" >> ui/.env.local
+	@echo "✅ Created ui/.env.local with default configuration"
 	@echo "📝 Edit the file if you need different settings"
 
 # ============================================================================
@@ -125,7 +125,7 @@ build: ## 🔨 Build all services
 		go build -o bin/$$service ./cmd/$$service; \
 	done
 	@echo "Building server..."
-	@go build -o bin/server ./services/server
+	@go build -o bin/server ./server
 	@echo "✅ All services built successfully!"
 
 test: ## 🧪 Run all tests
@@ -338,8 +338,8 @@ fmt: ## 🎨 Format Go and frontend code
 	@echo "🎨 Formatting Go code..."
 	go fmt ./...
 	@echo "🎨 Formatting frontend code..."
-	@if [ -d "src/ui" ]; then \
-		cd src/ui && npm run format 2>/dev/null || echo "⚠️  Frontend formatting skipped (run 'npm install' in src/ui first)"; \
+	@if [ -d "ui" ]; then \
+		cd ui && npm run format 2>/dev/null || echo "⚠️  Frontend formatting skipped (run 'npm install' in ui first)"; \
 	fi
 
 fmt-go: ## 🎨 Format Go code only
@@ -348,7 +348,7 @@ fmt-go: ## 🎨 Format Go code only
 
 fmt-ui: ## 🎨 Format frontend code only
 	@echo "🎨 Formatting frontend code..."
-	@cd src/ui && npm run format
+	@cd ui && npm run format
 
 lint: ## 🔍 Run linter (if available)
 	@echo "🔍 Running linter..."

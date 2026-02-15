@@ -143,7 +143,7 @@ services:
   server:
     build:
       context: .
-      dockerfile: services/server/Dockerfile
+      dockerfile: server/Dockerfile
       target: production
     container_name: scalping-server
     ports:
@@ -160,11 +160,14 @@ services:
       - MONGODB_HOST=mongodb
     volumes:
       - ./configs:/app/configs:ro
+      - ./docs:/app/docs:ro
+      - ./README.md:/app/README.md:ro
+      - ./CONTRIBUTING.md:/app/CONTRIBUTING.md:ro
     restart: unless-stopped
 
   ui:
     build:
-      context: ./src/ui
+      context: ./ui
       dockerfile: Dockerfile
       target: production
     container_name: scalping-ui
@@ -265,7 +268,7 @@ services:
   server_dev:
     build:
       context: .
-      dockerfile: services/server/Dockerfile
+      dockerfile: server/Dockerfile
       target: development
     container_name: scalping-server-dev
     profiles: ["dev"]
@@ -288,7 +291,7 @@ services:
 
   ui_dev:
     build:
-      context: ./src/ui
+      context: ./ui
       dockerfile: Dockerfile
       target: development
     container_name: scalping-ui-dev
@@ -298,7 +301,7 @@ services:
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:4000
     volumes:
-      - ./src/ui:/app
+      - ./ui:/app
       - /app/node_modules
       - /app/.next
     restart: unless-stopped
