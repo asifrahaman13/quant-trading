@@ -56,10 +56,10 @@ func main() {
 
 	// Service control endpoints
 	router.HandleFunc("/api/services/direction/run", func(w http.ResponseWriter, r *http.Request) {
-		runDirectionAnalysis(w, r, projectRoot)
+		runDirectionAnalysis(w, projectRoot)
 	}).Methods("POST")
 	router.HandleFunc("/api/services/liquidation/run", func(w http.ResponseWriter, r *http.Request) {
-		runLiquidationAnalysis(w, r, projectRoot)
+		runLiquidationAnalysis(w, projectRoot)
 	}).Methods("POST")
 	router.HandleFunc("/api/services/execution/control", func(w http.ResponseWriter, r *http.Request) {
 		handleExecutionControl(w, r, projectRoot)
@@ -126,7 +126,7 @@ func healthCheck(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func runDirectionAnalysis(w http.ResponseWriter, r *http.Request, projectRoot string) {
+func runDirectionAnalysis(w http.ResponseWriter, projectRoot string) {
 	log.Printf("🎯 Starting direction analysis...")
 
 	cmd := exec.Command("go", "run", "./cmd/service_a", "-once")
@@ -152,7 +152,7 @@ func runDirectionAnalysis(w http.ResponseWriter, r *http.Request, projectRoot st
 	json.NewEncoder(w).Encode(response)
 }
 
-func runLiquidationAnalysis(w http.ResponseWriter, r *http.Request, projectRoot string) {
+func runLiquidationAnalysis(w http.ResponseWriter, projectRoot string) {
 	log.Printf("💧 Starting liquidation analysis...")
 
 	cmd := exec.Command("go", "run", "./cmd/service_b", "-once")
