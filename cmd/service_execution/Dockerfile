@@ -1,5 +1,5 @@
-# Service C: Execution Service
-# ==============================
+# Service Execution: Trade Execution Service
+# ==========================================
 
 # ---- Production Build ----
 FROM golang:1.24-alpine AS builder
@@ -12,7 +12,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_c ./cmd/service_c
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_execution ./cmd/service_execution
 
 # ---- Production Image ----
 FROM alpine:3.19 AS production
@@ -21,13 +21,13 @@ RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 
-COPY --from=builder /bin/service_c /app/service_c
+COPY --from=builder /bin/service_execution /app/service_execution
 COPY configs/ /app/configs/
 
 ENV TZ=UTC
 
-ENTRYPOINT ["/app/service_c"]
-CMD ["--config", "/app/configs/service_c.yaml"]
+ENTRYPOINT ["/app/service_execution"]
+CMD ["--config", "/app/configs/service_execution.yaml"]
 
 # ---- Development Image ----
 FROM golang:1.24-alpine AS development
@@ -43,6 +43,6 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Source code will be mounted as volume
-COPY docker/.air.service_c.toml /app/.air.toml
+COPY docker/.air.service_execution.toml /app/.air.toml
 
 CMD ["air", "-c", ".air.toml"]

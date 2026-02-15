@@ -123,16 +123,25 @@ The main service binaries automatically handle multi-exchange operation:
 
 ```bash
 # Run direction service for all enabled exchanges
-./bin/service_a
+./bin/service_direction
 
 # Run liquidation service for all enabled exchanges
-./bin/service_b
+./bin/service_liquidation
 
 # Run execution service for all enabled exchanges
-./bin/service_c
+./bin/service_execution
 
 # Run order manager for all enabled exchanges
-./bin/service_d
+./bin/service_order_manager
+```
+
+Or using make commands:
+
+```bash
+make direction      # Direction Service
+make liquidation    # Liquidation Service
+make execution      # Execution Service
+make order-manager  # Order Manager Service
 ```
 
 ### Programmatic Usage
@@ -307,7 +316,7 @@ KRAKEN_API_SECRET=your_kraken_api_secret
 
 ```bash
 make build
-./bin/service_a  # Will now run for CoinDCX and Kraken
+./bin/service_direction  # Will now run for CoinDCX and Kraken
 ```
 
 ## Interface Requirements

@@ -6,18 +6,18 @@ This guide explains how to set up your environment, run the Go services (A/B/C),
 
 - **Go 1.21+**
 - **Redis** (required)
-- **MongoDB** (optional; used for trade persistence by Service C when enabled)
+- **MongoDB** (optional; used for trade persistence by Execution Service when enabled)
 - **CoinDCX API credentials** in a `.env` file (required for live API calls)
 
 ## Repo layout (Go)
 
 - `configs/shared.yaml`: shared config (redis, exchange base url, logging, market symbols, risk, mongodb, etc.)
-- `configs/service_a.yaml`: Service A overrides
-- `configs/service_b.yaml`: Service B overrides
-- `configs/service_c.yaml`: Service C overrides
-- `cmd/service_a`: Go Service A binary entry
-- `cmd/service_b`: Go Service B binary entry
-- `cmd/service_c`: Go Service C binary entry
+- `configs/service_direction.yaml`: Direction Service overrides
+- `configs/service_liquidation.yaml`: Liquidation Service overrides
+- `configs/service_execution.yaml`: Execution Service overrides
+- `cmd/service_direction`: Go Direction Service binary entry
+- `cmd/service_liquidation`: Go Liquidation Service binary entry
+- `cmd/service_execution`: Go Execution Service binary entry
 - `cmd/*`: Go CLI tools (the “scripts”)
 
 ### Config merging behavior
@@ -95,10 +95,10 @@ To build binaries:
 
 ```bash
 mkdir -p bin
-go build -o bin/service_a ./cmd/service_a
-go build -o bin/service_b ./cmd/service_b
-go build -o bin/service_c ./cmd/service_c
-go build -o bin/chart_server ./services/chart
+go build -o bin/service_direction ./cmd/service_direction
+go build -o bin/service_liquidation ./cmd/service_liquidation
+go build -o bin/service_execution ./cmd/service_execution
+go build -o bin/server ./services/server
 ```
 
 ## Makefile Commands (Recommended)
@@ -110,15 +110,18 @@ go build -o bin/chart_server ./services/chart
 The most commonly used commands for development:
 
 ```bash
-# Start your main SMC trading service (Service C)
-make service-c
-# or use the shortcut:
-make c
+# Start services
+make direction      # Direction Service (market direction analysis)
+make liquidation    # Liquidation Service (liquidation zone detection)
+make execution      # Execution Service (trade execution)
+make order-manager  # Order Manager Service
+make server         # API Server
 
-# Start other services
-make service-a    # or: make a (Market Analysis)
-make service-b    # or: make b (Alternative Strategy) 
-make service-d    # or: make d (Experimental)
+# Quick shortcuts
+make dir   # Direction Service
+make liq   # Liquidation Service
+make exec  # Execution Service
+make om    # Order Manager
 
 # Stop all running services
 make stop
@@ -251,10 +254,10 @@ make kill
 
 | Command | Description | Equivalent Long Command |
 |---------|-------------|------------------------|
-| `make c` | Start Service C (SMC Trading) | `go run ./cmd/service_c --config ./configs/service_c.yaml` |
-| `make a` | Start Service A (Market Analysis) | `go run ./cmd/service_a --config ./configs/service_a.yaml` |
-| `make b` | Start Service B | `go run ./cmd/service_b --config ./configs/service_b.yaml` |
-| `make d` | Start Service D | `go run ./cmd/service_d --config ./configs/service_d.yaml` |
+| `make execution` | Start Execution Service (SMC Trading) | `go run ./cmd/service_execution --config ./configs/service_execution.yaml` |
+| `make direction` | Start Direction Service (Market Analysis) | `go run ./cmd/service_direction --config ./configs/service_direction.yaml` |
+| `make liquidation` | Start Liquidation Service | `go run ./cmd/service_liquidation --config ./configs/service_liquidation.yaml` |
+| `make order-manager` | Start Order Manager | `go run ./cmd/service_order_manager --config ./configs/service_order_manager.yaml` |
 | `make build` | Build all services | Individual `go build` commands for each service |
 | `make test` | Run all tests | `go test ./...` |
 | `make help` | Show all commands | Lists all available Makefile targets |
@@ -263,8 +266,8 @@ make kill
 
 **Starting development:**
 ```bash
-# Start Service C for SMC trading development
-make c
+# Start Execution Service for SMC trading development
+make execution
 
 # In another terminal, monitor the service
 make monitor
@@ -293,7 +296,7 @@ make status
 
 # Stop everything and restart
 make stop
-make c
+make execution
 ```
 
 The Makefile is designed to make development much faster and reduce typing. All commands include helpful emojis and descriptions to make them easy to remember!
@@ -302,48 +305,48 @@ The Makefile is designed to make development much faster and reduce typing. All 
 
 Run them in order (A → B → C), because B depends on A’s Redis output, and C depends on B’s Redis output.
 
-### Service A (Direction)
+### Direction Service (Direction)
 
 ```bash
-go run ./cmd/service_a --config ./configs/service_a.yaml
+go run ./cmd/service_direction --config ./configs/service_direction.yaml
 ```
 
-### Service B (Liquidation / POI zones)
+### Liquidation Service (Liquidation / POI zones)
 
 ```bash
-go run ./cmd/service_b --config ./configs/service_b.yaml
+go run ./cmd/service_liquidation --config ./configs/service_liquidation.yaml
 ```
 
-### Service C (Execution)
+### Execution Service (Execution)
 
-**Warning:** Service C can place orders if configured to do so.
+**Warning:** Execution Service can place orders if configured to do so.
 
 ```bash
-go run ./cmd/service_c --config ./configs/service_c.yaml
+go run ./cmd/service_execution --config ./configs/service_execution.yaml
 ```
 
-Service C also supports:
+Execution Service also supports:
 
 ```bash
-go run ./cmd/service_c --config ./configs/service_c.yaml --interval 60
+go run ./cmd/service_execution --config ./configs/service_execution.yaml --interval 60
 ```
 
-### Chart Server (Frontend API)
+### API Server (Charts and Data)
 
-The chart server provides candle data API for the frontend chart interface:
+The API server provides candle data API for the frontend chart interface:
 
 ```bash
-go run ./services/chart
+go run ./services/server
 ```
 
 Or using the binary:
 
 ```bash
-go build -o bin/chart_server ./services/chart
-./bin/chart_server
+go build -o bin/server ./services/server
+./bin/server
 ```
 
-The chart server runs on port `:4000` and provides:
+The API server runs on port `:4000` and provides:
 - `GET /api/candles/{symbol}?limit=70&timeframe=4h` - Fetch candle data with optional liquidation zones
 - `PUT /api/zones/{symbol}` - Save/update liquidation zones for interactive chart editing
 - Supports timeframes: `1h`, `4h`, `1d`
@@ -351,7 +354,7 @@ The chart server runs on port `:4000` and provides:
 - CORS enabled for frontend access
 - Redis integration for zone persistence (24-hour TTL)
 
-**Note:** The chart server is required for the frontend chart functionality in both the directions and liquidation pages.
+**Note:** The API server is required for the frontend chart functionality in both the directions and liquidation pages.
 
 ### Frontend (Next.js UI)
 
@@ -413,18 +416,18 @@ MONGODB_DB=smart_money_trading
 #### Available URLs
 
 - Frontend: http://localhost:3000
-- Chart Server API: http://localhost:4000  
-- Service Control API: http://localhost:8080
+- API Server: http://localhost:4000  
+- Execution Service Control API: http://localhost:8080
 
-**Prerequisites:** Ensure Redis and MongoDB are running, and that backend services (Service A, Service B) are generating data.
+**Prerequisites:** Ensure Redis and MongoDB are running, and that backend services (Direction Service, Liquidation Service) are generating data.
 
 ## Logs
 
 By default logs go into:
 
-- `logs/service_a_direction.log`
-- `logs/service_b_liquidation.log`
-- `logs/service_c_execution.log`
+- `logs/service_direction_direction.log`
+- `logs/service_liquidation_liquidation.log`
+- `logs/service_execution_execution.log`
 
 ## Go “scripts” (CLI tools under `cmd/`)
 
@@ -439,14 +442,14 @@ go run ./cmd/check_service_config --config ./configs/shared.yaml
 ### Direction utility
 
 ```bash
-go run ./cmd/get_symbol_direction --symbol BTCUSDT --config ./configs/service_a.yaml
-go run ./cmd/get_symbol_direction --symbol BTCUSDT --config ./configs/service_a.yaml --no-redis
+go run ./cmd/get_symbol_direction --symbol BTCUSDT --config ./configs/service_direction.yaml
+go run ./cmd/get_symbol_direction --symbol BTCUSDT --config ./configs/service_direction.yaml --no-redis
 ```
 
 ### Show SL/TP levels (no orders)
 
 ```bash
-go run ./cmd/show_sl_tp_levels --symbol BTCUSDT --direction long --config ./configs/service_c.yaml
+go run ./cmd/show_sl_tp_levels --symbol BTCUSDT --direction long --config ./configs/service_execution.yaml
 ```
 
 ### Monitor services (Redis keys/status)
@@ -460,9 +463,9 @@ go run ./cmd/monitor_services --config ./configs/shared.yaml --symbol BTCUSDT
 ### Validation tools (Step 1/2/3)
 
 ```bash
-go run ./cmd/validate_step1_direction --symbol BTCUSDT --config ./configs/service_a.yaml
-go run ./cmd/validate_step2_liquidation --symbol BTCUSDT --config ./configs/service_b.yaml
-go run ./cmd/validate_step3_execution --config ./configs/service_c.yaml
+go run ./cmd/validate_step1_direction --symbol BTCUSDT --config ./configs/service_direction.yaml
+go run ./cmd/validate_step2_liquidation --symbol BTCUSDT --config ./configs/service_liquidation.yaml
+go run ./cmd/validate_step3_execution --config ./configs/service_execution.yaml
 ```
 
 `validate_step3_execution` is a **safe validator**: it reads zones from Redis and checks patterns, but **does not place orders**.
@@ -470,7 +473,7 @@ go run ./cmd/validate_step3_execution --config ./configs/service_c.yaml
 ### Test direction across symbols
 
 ```bash
-go run ./cmd/test_direction_poi_system --config ./configs/service_a.yaml --quick
+go run ./cmd/test_direction_poi_system --config ./configs/service_direction.yaml --quick
 ```
 
 ### Market precision dump
@@ -491,10 +494,10 @@ go run ./cmd/parity_check --config ./configs/shared.yaml
 
 ### Backtest-style scanner (safe)
 
-This tool reuses Service A/B logic and checks if a pattern is detectable on recent candles. It **does not place orders**.
+This tool reuses Direction Service/B logic and checks if a pattern is detectable on recent candles. It **does not place orders**.
 
 ```bash
-go run ./cmd/backtest_simple --config ./configs/service_c.yaml --exec-tf 15m
+go run ./cmd/backtest_simple --config ./configs/service_execution.yaml --exec-tf 15m
 ```
 
 ## Code style / quality
@@ -557,7 +560,7 @@ Most Go IDEs can be configured to automatically run `go fmt` on file save. This 
 Always run with an explicit config:
 
 ```bash
-go run ./cmd/service_a --config ./configs/service_a.yaml
+go run ./cmd/service_direction --config ./configs/service_direction.yaml
 ```
 
 ### “API credentials not found”
@@ -606,9 +609,11 @@ docker compose down -v
 docker compose logs -f
 
 # Specific service
-docker compose logs -f service_a
-docker compose logs -f service_b
-docker compose logs -f chart_server
+docker compose logs -f direction
+docker compose logs -f liquidation
+docker compose logs -f execution
+docker compose logs -f order-manager
+docker compose logs -f server
 docker compose logs -f ui
 ```
 
@@ -620,26 +625,26 @@ Start only the services you need:
 # Infrastructure only (Redis + MongoDB)
 docker compose up -d redis mongodb
 
-# Service A (Direction) with dependencies
-docker compose up -d redis service_a
+# Direction Service with dependencies
+docker compose up -d redis direction
 
-# Service B (Liquidation) with dependencies
-docker compose up -d redis service_b
+# Liquidation Service with dependencies
+docker compose up -d redis liquidation
 
-# Service C (Execution) with dependencies
-docker compose up -d redis mongodb service_c
+# Execution Service with dependencies
+docker compose up -d redis mongodb execution
 
-# Service D (Order Manager) with dependencies
-docker compose up -d redis service_d
+# Order Manager with dependencies
+docker compose up -d redis order-manager
 
-# Chart Server with dependencies
-docker compose up -d redis mongodb chart_server
+# API Server with dependencies
+docker compose up -d redis mongodb server
 
 # UI only
 docker compose up -d ui
 
 # All backend services (no UI)
-docker compose up -d redis mongodb service_a service_b service_c service_d chart_server
+docker compose up -d redis mongodb direction liquidation execution order-manager server
 ```
 
 ### Development Mode (Hot Reload)
@@ -664,10 +669,10 @@ docker compose ps
 docker compose restart
 
 # Restart specific service
-docker compose restart service_a
+docker compose restart direction
 
 # Open shell in container
-docker compose exec service_a sh
+docker compose exec direction sh
 docker compose exec redis redis-cli
 
 # Build images without starting
@@ -692,18 +697,18 @@ make docker-logs        # View logs
 make docker-ps          # Show containers
 
 # Individual services
-make docker-service-a   # Start Service A
-make docker-service-b   # Start Service B
-make docker-service-c   # Start Service C
-make docker-service-d   # Start Service D
-make docker-chart       # Start Chart Server
+make docker-direction   # Start Direction Service
+make docker-liquidation # Start Liquidation Service
+make docker-execution   # Start Execution Service
+make docker-order-manager # Start Order Manager
+make docker-server      # Start API Server
 make docker-ui          # Start UI
 make docker-infra       # Start Redis + MongoDB
 make docker-backend     # Start all backend (no UI)
 
 # Utilities
-make docker-shell SERVICE=service_a  # Shell into container
-make docker-logs-service SERVICE=service_a  # Logs for specific service
+make docker-shell SERVICE=direction  # Shell into container
+make docker-logs-service SERVICE=direction  # Logs for specific service
 ```
 
 ### Environment Variables
@@ -726,12 +731,12 @@ The services have the following dependencies:
 
 | Service | Depends On |
 |---------|------------|
-| service_a | redis |
-| service_b | redis, service_a (for data) |
-| service_c | redis, mongodb, service_b (for data) |
-| service_d | redis |
-| chart_server | redis, mongodb |
-| ui | chart_server |
+| direction | redis |
+| liquidation | redis, direction (for data) |
+| execution | redis, mongodb, liquidation (for data) |
+| order-manager | redis |
+| server | redis, mongodb |
+| ui | server |
 
 ### Ports
 

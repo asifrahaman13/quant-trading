@@ -36,7 +36,7 @@ func main() {
 	cfgPath := *configPath
 	if cfgPath == "" {
 		cwd, _ := os.Getwd()
-		candidate := filepath.Join(cwd, "configs", "service_b.yaml")
+		candidate := filepath.Join(cwd, "configs", "service_liquidation.yaml")
 		if _, err := os.Stat(candidate); err == nil {
 			cfgPath = candidate
 		} else {

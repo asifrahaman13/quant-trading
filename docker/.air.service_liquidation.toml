@@ -1,19 +1,19 @@
-# Air configuration for Service D (Order Manager)
+# Air configuration for Liquidation Service
 # Hot reload for development
 
 root = "."
 tmp_dir = "tmp"
 
 [build]
-  bin = "./tmp/service_d"
-  cmd = "go build -o ./tmp/service_d ./cmd/service_d"
+  bin = "./tmp/service_liquidation"
+  cmd = "go build -o ./tmp/service_liquidation ./cmd/service_liquidation"
   delay = 1000
   exclude_dir = ["assets", "tmp", "vendor", "src/ui", "logs", "docker"]
   exclude_file = []
   exclude_regex = ["_test.go"]
   exclude_unchanged = false
   follow_symlink = false
-  full_bin = "./tmp/service_d --config ./configs/shared.yaml"
+  full_bin = "./tmp/service_liquidation --config ./configs/service_liquidation.yaml"
   include_dir = []
   include_ext = ["go", "yaml", "yml"]
   kill_delay = "2s"

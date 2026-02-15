@@ -1,5 +1,5 @@
-# Service B: Liquidation Zone Service
-# =====================================
+# Service Order Manager: Order Management Service
+# ================================================
 
 # ---- Production Build ----
 FROM golang:1.24-alpine AS builder
@@ -12,7 +12,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_b ./cmd/service_b
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_order_manager ./cmd/service_order_manager
 
 # ---- Production Image ----
 FROM alpine:3.19 AS production
@@ -21,13 +21,13 @@ RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 
-COPY --from=builder /bin/service_b /app/service_b
+COPY --from=builder /bin/service_order_manager /app/service_order_manager
 COPY configs/ /app/configs/
 
 ENV TZ=UTC
 
-ENTRYPOINT ["/app/service_b"]
-CMD ["--config", "/app/configs/service_b.yaml"]
+ENTRYPOINT ["/app/service_order_manager"]
+CMD ["--config", "/app/configs/service_order_manager.yaml"]
 
 # ---- Development Image ----
 FROM golang:1.24-alpine AS development
@@ -43,6 +43,6 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Source code will be mounted as volume
-COPY docker/.air.service_b.toml /app/.air.toml
+COPY docker/.air.service_order_manager.toml /app/.air.toml
 
 CMD ["air", "-c", ".air.toml"]

@@ -1,19 +1,19 @@
-# Air configuration for Service A (Direction Determination)
+# Air configuration for Direction Service
 # Hot reload for development
 
 root = "."
 tmp_dir = "tmp"
 
 [build]
-  bin = "./tmp/service_a"
-  cmd = "go build -o ./tmp/service_a ./cmd/service_a"
+  bin = "./tmp/service_direction"
+  cmd = "go build -o ./tmp/service_direction ./cmd/service_direction"
   delay = 1000
   exclude_dir = ["assets", "tmp", "vendor", "src/ui", "logs", "docker"]
   exclude_file = []
   exclude_regex = ["_test.go"]
   exclude_unchanged = false
   follow_symlink = false
-  full_bin = "./tmp/service_a --config ./configs/shared.yaml"
+  full_bin = "./tmp/service_direction --config ./configs/service_direction.yaml"
   include_dir = []
   include_ext = ["go", "yaml", "yml"]
   kill_delay = "2s"

@@ -1,4 +1,4 @@
-// Command service_c runs the Execution Service for all configured exchanges.
+// Command service_direction runs the Direction Determination Service for all configured exchanges.
 package main
 
 import (
@@ -13,7 +13,7 @@ import (
 	"github.com/asifr/go-scalping/internal/exchange"
 	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/internal/multiexchange"
-	"github.com/asifr/go-scalping/internal/services/execution"
+	"github.com/asifr/go-scalping/internal/services/direction"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
 
@@ -21,16 +21,17 @@ func main() {
 	// Parse flags
 	configPath := flag.String("config", "", "Path to service config YAML (merged with configs/shared.yaml if present)")
 	envPath := flag.String("env", "", "Path to .env file")
-	interval := flag.Int("interval", 60, "Analysis interval in seconds")
+	once := flag.Bool("once", false, "Run one analysis cycle and exit (for API calls)")
 	flag.Parse()
 
 	// Find config file
 	cfgPath := *configPath
 	if cfgPath == "" {
+		// Default to configs/service_direction.yaml near executable or CWD
 		exePath, err := os.Executable()
 		if err == nil {
 			exeDir := filepath.Dir(exePath)
-			candidate := filepath.Join(exeDir, "configs", "service_c.yaml")
+			candidate := filepath.Join(exeDir, "configs", "service_direction.yaml")
 			if _, err := os.Stat(candidate); err == nil {
 				cfgPath = candidate
 			} else {
@@ -38,8 +39,9 @@ func main() {
 			}
 		}
 		if cfgPath == "" || cfgPath == "config.yaml" {
+			// Try current directory
 			cwd, _ := os.Getwd()
-			candidate := filepath.Join(cwd, "configs", "service_c.yaml")
+			candidate := filepath.Join(cwd, "configs", "service_direction.yaml")
 			if _, err := os.Stat(candidate); err == nil {
 				cfgPath = candidate
 			} else {
@@ -63,9 +65,9 @@ func main() {
 
 	// Setup logger
 	log := logger.New(logger.Config{
-		Name:        "service_c_execution",
+		Name:        "service_a_direction",
 		Level:       cfg.Logging.Level,
-		LogFile:     "logs/service_c_execution.log",
+		LogFile:     "logs/service_a_direction.log",
 		Console:     true,
 		MaxBytes:    cfg.Logging.MaxBytes,
 		BackupCount: cfg.Logging.BackupCount,
@@ -95,30 +97,48 @@ func main() {
 		cancel()
 	}()
 
-	// Create runner for multi-exchange operation
-	runner := multiexchange.NewRunner(registry, cfg)
+	if *once {
+		// Run single analysis cycle for each exchange
+		log.Info().Msg("Running single direction analysis cycle for all exchanges")
+		for _, ex := range registry.GetAll() {
+			exLog := log.WithField("exchange", ex.Name)
+			svc, err := direction.NewServiceForExchange(cfg, ex.API, ex.Symbols, ex.Name, exLog)
+			if err != nil {
+				exLog.Error().Err(err).Msg("Failed to create service")
+				continue
+			}
+			if err := svc.RunAnalysisCycle(ctx); err != nil {
+				exLog.Error().Err(err).Msg("Analysis cycle failed")
+			}
+			svc.Close()
+		}
+		log.Info().Msg("Single analysis cycle completed for all exchanges")
+	} else {
+		// Create runner for multi-exchange operation
+		runner := multiexchange.NewRunner(registry, cfg)
 
-	// Register execution service factory
-	err = runner.RegisterService("execution", func(
-		ctx context.Context,
-		api interfaces.ExchangeAPI,
-		exchangeName string,
-		symbols []string,
-		cfg *config.Config,
-	) (multiexchange.Runnable, error) {
-		exLog := log.WithField("exchange", exchangeName)
-		return execution.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
-	})
-	if err != nil {
-		log.Fatal().Err(err).Msg("Failed to register execution service")
-	}
+		// Register direction service factory
+		err := runner.RegisterService("direction", func(
+			ctx context.Context,
+			api interfaces.ExchangeAPI,
+			exchangeName string,
+			symbols []string,
+			cfg *config.Config,
+		) (multiexchange.Runnable, error) {
+			exLog := log.WithField("exchange", exchangeName)
+			return direction.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+		})
+		if err != nil {
+			log.Fatal().Err(err).Msg("Failed to register direction service")
+		}
 
-	// Run all services with the specified interval
-	if err := runner.RunWithInterval(ctx, *interval); err != nil {
-		if err == context.Canceled {
-			log.Info().Msg("Service shut down gracefully")
-		} else {
-			log.Fatal().Err(err).Msg("Service failed")
+		// Run all services
+		if err := runner.Run(ctx); err != nil {
+			if err == context.Canceled {
+				log.Info().Msg("Service shut down gracefully")
+			} else {
+				log.Fatal().Err(err).Msg("Service failed")
+			}
 		}
 	}
 }

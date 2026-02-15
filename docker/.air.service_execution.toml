@@ -1,19 +1,19 @@
-# Air configuration for Chart Server
+# Air configuration for Execution Service
 # Hot reload for development
 
 root = "."
 tmp_dir = "tmp"
 
 [build]
-  bin = "./tmp/chart_server"
-  cmd = "go build -o ./tmp/chart_server ./services/chart"
+  bin = "./tmp/service_execution"
+  cmd = "go build -o ./tmp/service_execution ./cmd/service_execution"
   delay = 1000
   exclude_dir = ["assets", "tmp", "vendor", "src/ui", "logs", "docker"]
   exclude_file = []
   exclude_regex = ["_test.go"]
   exclude_unchanged = false
   follow_symlink = false
-  full_bin = "./tmp/chart_server --config ./configs/shared.yaml --exchange coindcx"
+  full_bin = "./tmp/service_execution --config ./configs/service_execution.yaml"
   include_dir = []
   include_ext = ["go", "yaml", "yml"]
   kill_delay = "2s"

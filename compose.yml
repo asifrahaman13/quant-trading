@@ -10,11 +10,11 @@
 # Services:
 #   - redis: Redis database
 #   - mongodb: MongoDB database
-#   - service_a: Direction Determination Service
-#   - service_b: Liquidation Zone Service
-#   - service_c: Execution Service
-#   - service_d: Order Manager Service
-#   - chart_server: Chart API Server
+#   - direction: Direction Determination Service
+#   - liquidation: Liquidation Zone Service
+#   - execution: Execution Service
+#   - order_manager: Order Manager Service
+#   - server: API Server
 #   - ui: Next.js Frontend
 
 
@@ -58,12 +58,12 @@ services:
   # Trading Services (Production)
   # ============================================================================
 
-  service_a:
+  direction:
     build:
       context: .
-      dockerfile: cmd/service_a/Dockerfile
+      dockerfile: cmd/service_direction/Dockerfile
       target: production
-    container_name: scalping-service-a
+    container_name: scalping-direction
     depends_on:
       redis:
         condition: service_healthy
@@ -77,16 +77,16 @@ services:
       - ./logs:/app/logs
     restart: unless-stopped
 
-  service_b:
+  liquidation:
     build:
       context: .
-      dockerfile: cmd/service_b/Dockerfile
+      dockerfile: cmd/service_liquidation/Dockerfile
       target: production
-    container_name: scalping-service-b
+    container_name: scalping-liquidation
     depends_on:
       redis:
         condition: service_healthy
-      service_a:
+      direction:
         condition: service_started
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
@@ -98,18 +98,18 @@ services:
       - ./logs:/app/logs
     restart: unless-stopped
 
-  service_c:
+  execution:
     build:
       context: .
-      dockerfile: cmd/service_c/Dockerfile
+      dockerfile: cmd/service_execution/Dockerfile
       target: production
-    container_name: scalping-service-c
+    container_name: scalping-execution
     depends_on:
       redis:
         condition: service_healthy
       mongodb:
         condition: service_healthy
-      service_b:
+      liquidation:
         condition: service_started
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
@@ -121,12 +121,12 @@ services:
       - ./logs:/app/logs
     restart: unless-stopped
 
-  service_d:
+  order_manager:
     build:
       context: .
-      dockerfile: cmd/service_d/Dockerfile
+      dockerfile: cmd/service_order_manager/Dockerfile
       target: production
-    container_name: scalping-service-d
+    container_name: scalping-order-manager
     depends_on:
       redis:
         condition: service_healthy
@@ -140,12 +140,12 @@ services:
       - ./logs:/app/logs
     restart: unless-stopped
 
-  chart_server:
+  server:
     build:
       context: .
-      dockerfile: services/chart/Dockerfile
+      dockerfile: services/server/Dockerfile
       target: production
-    container_name: scalping-chart-server
+    container_name: scalping-server
     ports:
       - "4000:4000"
     depends_on:
@@ -171,21 +171,21 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - chart_server
+      - server
     environment:
-      - NEXT_PUBLIC_API_URL=http://chart_server:4000
+      - NEXT_PUBLIC_API_URL=http://server:4000
     restart: unless-stopped
 
   # ============================================================================
   # Development Services (use --profile dev)
   # ============================================================================
 
-  service_a_dev:
+  direction_dev:
     build:
       context: .
-      dockerfile: cmd/service_a/Dockerfile
+      dockerfile: cmd/service_direction/Dockerfile
       target: development
-    container_name: scalping-service-a-dev
+    container_name: scalping-direction-dev
     profiles: ["dev"]
     depends_on:
       redis:
@@ -193,17 +193,19 @@ services:
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
     restart: unless-stopped
 
-  service_b_dev:
+  liquidation_dev:
     build:
       context: .
-      dockerfile: cmd/service_b/Dockerfile
+      dockerfile: cmd/service_liquidation/Dockerfile
       target: development
-    container_name: scalping-service-b-dev
+    container_name: scalping-liquidation-dev
     profiles: ["dev"]
     depends_on:
       redis:
@@ -211,17 +213,19 @@ services:
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
     restart: unless-stopped
 
-  service_c_dev:
+  execution_dev:
     build:
       context: .
-      dockerfile: cmd/service_c/Dockerfile
+      dockerfile: cmd/service_execution/Dockerfile
       target: development
-    container_name: scalping-service-c-dev
+    container_name: scalping-execution-dev
     profiles: ["dev"]
     depends_on:
       redis:
@@ -231,17 +235,19 @@ services:
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
     restart: unless-stopped
 
-  service_d_dev:
+  order_manager_dev:
     build:
       context: .
-      dockerfile: cmd/service_d/Dockerfile
+      dockerfile: cmd/service_order_manager/Dockerfile
       target: development
-    container_name: scalping-service-d-dev
+    container_name: scalping-order-manager-dev
     profiles: ["dev"]
     depends_on:
       redis:
@@ -249,17 +255,19 @@ services:
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
     restart: unless-stopped
 
-  chart_server_dev:
+  server_dev:
     build:
       context: .
-      dockerfile: services/chart/Dockerfile
+      dockerfile: services/server/Dockerfile
       target: development
-    container_name: scalping-chart-server-dev
+    container_name: scalping-server-dev
     profiles: ["dev"]
     ports:
       - "4000:4000"
@@ -271,6 +279,8 @@ services:
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod

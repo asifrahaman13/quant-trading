@@ -1,5 +1,5 @@
-# Chart Server Service
-# =====================
+# Server: API Server for Charts and Data
+# =======================================
 
 # ---- Production Build ----
 FROM golang:1.24-alpine AS builder
@@ -12,7 +12,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/chart_server ./services/chart
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/server ./services/server
 
 # ---- Production Image ----
 FROM alpine:3.19 AS production
@@ -21,14 +21,14 @@ RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 
-COPY --from=builder /bin/chart_server /app/chart_server
+COPY --from=builder /bin/server /app/server
 COPY configs/ /app/configs/
 
 ENV TZ=UTC
 
 EXPOSE 4000
 
-ENTRYPOINT ["/app/chart_server"]
+ENTRYPOINT ["/app/server"]
 CMD ["--config", "/app/configs/shared.yaml", "--exchange", "coindcx"]
 
 # ---- Development Image ----
@@ -45,7 +45,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Source code will be mounted as volume
-COPY docker/.air.chart_server.toml /app/.air.toml
+COPY docker/.air.server.toml /app/.air.toml
 
 EXPOSE 4000
 

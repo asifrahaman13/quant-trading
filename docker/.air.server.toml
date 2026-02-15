@@ -1,19 +1,19 @@
-# Air configuration for Service C (Execution)
+# Air configuration for API Server
 # Hot reload for development
 
 root = "."
 tmp_dir = "tmp"
 
 [build]
-  bin = "./tmp/service_c"
-  cmd = "go build -o ./tmp/service_c ./cmd/service_c"
+  bin = "./tmp/server"
+  cmd = "go build -o ./tmp/server ./services/server"
   delay = 1000
   exclude_dir = ["assets", "tmp", "vendor", "src/ui", "logs", "docker"]
   exclude_file = []
   exclude_regex = ["_test.go"]
   exclude_unchanged = false
   follow_symlink = false
-  full_bin = "./tmp/service_c --config ./configs/shared.yaml"
+  full_bin = "./tmp/server --config ./configs/shared.yaml --exchange coindcx"
   include_dir = []
   include_ext = ["go", "yaml", "yml"]
   kill_delay = "2s"

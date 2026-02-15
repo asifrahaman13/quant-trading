@@ -1,4 +1,4 @@
-// Command service_a runs the Direction Determination Service for all configured exchanges.
+// Command service_liquidation runs the Liquidation Zone Service for all configured exchanges.
 package main
 
 import (
@@ -13,7 +13,7 @@ import (
 	"github.com/asifr/go-scalping/internal/exchange"
 	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/internal/multiexchange"
-	"github.com/asifr/go-scalping/internal/services/direction"
+	"github.com/asifr/go-scalping/internal/services/liquidation"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
 
@@ -27,11 +27,10 @@ func main() {
 	// Find config file
 	cfgPath := *configPath
 	if cfgPath == "" {
-		// Default to configs/service_a.yaml near executable or CWD
 		exePath, err := os.Executable()
 		if err == nil {
 			exeDir := filepath.Dir(exePath)
-			candidate := filepath.Join(exeDir, "configs", "service_a.yaml")
+			candidate := filepath.Join(exeDir, "configs", "service_liquidation.yaml")
 			if _, err := os.Stat(candidate); err == nil {
 				cfgPath = candidate
 			} else {
@@ -39,9 +38,8 @@ func main() {
 			}
 		}
 		if cfgPath == "" || cfgPath == "config.yaml" {
-			// Try current directory
 			cwd, _ := os.Getwd()
-			candidate := filepath.Join(cwd, "configs", "service_a.yaml")
+			candidate := filepath.Join(cwd, "configs", "service_liquidation.yaml")
 			if _, err := os.Stat(candidate); err == nil {
 				cfgPath = candidate
 			} else {
@@ -65,9 +63,9 @@ func main() {
 
 	// Setup logger
 	log := logger.New(logger.Config{
-		Name:        "service_a_direction",
+		Name:        "service_b_liquidation",
 		Level:       cfg.Logging.Level,
-		LogFile:     "logs/service_a_direction.log",
+		LogFile:     "logs/service_b_liquidation.log",
 		Console:     true,
 		MaxBytes:    cfg.Logging.MaxBytes,
 		BackupCount: cfg.Logging.BackupCount,
@@ -99,10 +97,10 @@ func main() {
 
 	if *once {
 		// Run single analysis cycle for each exchange
-		log.Info().Msg("Running single direction analysis cycle for all exchanges")
+		log.Info().Msg("Running single liquidation analysis cycle for all exchanges")
 		for _, ex := range registry.GetAll() {
 			exLog := log.WithField("exchange", ex.Name)
-			svc, err := direction.NewServiceForExchange(cfg, ex.API, ex.Symbols, ex.Name, exLog)
+			svc, err := liquidation.NewServiceForExchange(cfg, ex.API, ex.Symbols, ex.Name, exLog)
 			if err != nil {
 				exLog.Error().Err(err).Msg("Failed to create service")
 				continue
@@ -117,8 +115,8 @@ func main() {
 		// Create runner for multi-exchange operation
 		runner := multiexchange.NewRunner(registry, cfg)
 
-		// Register direction service factory
-		err := runner.RegisterService("direction", func(
+		// Register liquidation service factory
+		err := runner.RegisterService("liquidation", func(
 			ctx context.Context,
 			api interfaces.ExchangeAPI,
 			exchangeName string,
@@ -126,10 +124,10 @@ func main() {
 			cfg *config.Config,
 		) (multiexchange.Runnable, error) {
 			exLog := log.WithField("exchange", exchangeName)
-			return direction.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+			return liquidation.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
 		})
 		if err != nil {
-			log.Fatal().Err(err).Msg("Failed to register direction service")
+			log.Fatal().Err(err).Msg("Failed to register liquidation service")
 		}
 
 		// Run all services

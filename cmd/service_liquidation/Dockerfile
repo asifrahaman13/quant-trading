@@ -1,5 +1,5 @@
-# Service D: Order Manager Service
-# ==================================
+# Service Liquidation: Liquidation Zone Service
+# ==============================================
 
 # ---- Production Build ----
 FROM golang:1.24-alpine AS builder
@@ -12,7 +12,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_d ./cmd/service_d
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_liquidation ./cmd/service_liquidation
 
 # ---- Production Image ----
 FROM alpine:3.19 AS production
@@ -21,13 +21,13 @@ RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 
-COPY --from=builder /bin/service_d /app/service_d
+COPY --from=builder /bin/service_liquidation /app/service_liquidation
 COPY configs/ /app/configs/
 
 ENV TZ=UTC
 
-ENTRYPOINT ["/app/service_d"]
-CMD ["--config", "/app/configs/service_d.yaml"]
+ENTRYPOINT ["/app/service_liquidation"]
+CMD ["--config", "/app/configs/service_liquidation.yaml"]
 
 # ---- Development Image ----
 FROM golang:1.24-alpine AS development
@@ -43,6 +43,6 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Source code will be mounted as volume
-COPY docker/.air.service_d.toml /app/.air.toml
+COPY docker/.air.service_liquidation.toml /app/.air.toml
 
 CMD ["air", "-c", ".air.toml"]

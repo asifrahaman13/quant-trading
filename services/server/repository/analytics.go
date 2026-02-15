@@ -7,7 +7,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 
-	"github.com/asifr/go-scalping/services/chart/models"
+	"github.com/asifr/go-scalping/services/server/models"
 )
 
 type AnalyticsRepository struct {

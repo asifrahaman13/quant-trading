@@ -1,5 +1,5 @@
-# Service A: Direction Determination Service
-# ===========================================
+# Service Direction: Direction Determination Service
+# ===================================================
 
 # ---- Production Build ----
 FROM golang:1.24-alpine AS builder
@@ -12,7 +12,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_a ./cmd/service_a
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_direction ./cmd/service_direction
 
 # ---- Production Image ----
 FROM alpine:3.19 AS production
@@ -21,13 +21,13 @@ RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 
-COPY --from=builder /bin/service_a /app/service_a
+COPY --from=builder /bin/service_direction /app/service_direction
 COPY configs/ /app/configs/
 
 ENV TZ=UTC
 
-ENTRYPOINT ["/app/service_a"]
-CMD ["--config", "/app/configs/service_a.yaml"]
+ENTRYPOINT ["/app/service_direction"]
+CMD ["--config", "/app/configs/service_direction.yaml"]
 
 # ---- Development Image ----
 FROM golang:1.24-alpine AS development
@@ -44,6 +44,6 @@ RUN go mod download
 
 # Source code will be mounted as volume
 # Air config for hot reload
-COPY docker/.air.service_a.toml /app/.air.toml
+COPY docker/.air.service_direction.toml /app/.air.toml
 
 CMD ["air", "-c", ".air.toml"]

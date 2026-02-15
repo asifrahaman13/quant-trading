@@ -18,7 +18,7 @@ import (
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/exchange"
 	"github.com/asifr/go-scalping/pkg/logger"
-	"github.com/asifr/go-scalping/services/chart/server"
+	"github.com/asifr/go-scalping/services/server/server"
 )
 
 const serviceName = "chart_server"
@@ -176,6 +176,7 @@ func main() {
 func createIndexes(ctx context.Context, db *mongo.Database, log logger.Logger) error {
 	// Create indexes for trades collection
 	tradesCollection := db.Collection("trades")
+	log.Info().Msg("Creating trades indexes")
 
 	// Index on symbol and timestamp for efficient queries
 	_, err := tradesCollection.Indexes().CreateMany(ctx, []mongo.IndexModel{

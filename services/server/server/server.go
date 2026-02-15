@@ -14,8 +14,8 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 
 	"github.com/asifr/go-scalping/internal/interfaces"
-	"github.com/asifr/go-scalping/services/chart/handlers"
-	"github.com/asifr/go-scalping/services/chart/repository"
+	"github.com/asifr/go-scalping/services/server/handlers"
+	"github.com/asifr/go-scalping/services/server/repository"
 )
 
 type ChartServer struct {
