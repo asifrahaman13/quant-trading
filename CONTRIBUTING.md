@@ -47,13 +47,35 @@ Most commands accept:
 
 ## Start dependencies
 
-### Redis
+### Option 1: Docker (Recommended)
+
+The easiest way to run all services is using Docker Compose:
+
+```bash
+# Start all services (Redis, MongoDB, and all trading services)
+docker compose up -d
+
+# Or build and start
+docker compose up -d --build
+
+# View logs
+docker compose logs -f
+
+# Stop all services
+docker compose down
+```
+
+See the [Docker Commands](#docker-commands) section below for more details.
+
+### Option 2: Manual Setup
+
+#### Redis
 
 ```bash
 redis-cli ping
 ```
 
-### MongoDB (optional)
+#### MongoDB (optional)
 
 If enabled in `configs/shared.yaml`:
 
@@ -556,3 +578,166 @@ redis-cli KEYS "smc:direction:*"
 redis-cli KEYS "smc:liquidation:*"
 redis-cli KEYS "smc:execution:*"
 ```
+
+## Docker Commands
+
+Docker Compose provides the easiest way to run all services. All commands use the modern `docker compose` syntax (with space, not hyphen).
+
+### Quick Start
+
+```bash
+# Start all services (Redis, MongoDB, and all trading services)
+docker compose up -d
+
+# Build and start (use after code changes)
+docker compose up -d --build
+
+# Stop all services
+docker compose down
+
+# Stop and remove volumes (clean slate)
+docker compose down -v
+```
+
+### View Logs
+
+```bash
+# All services
+docker compose logs -f
+
+# Specific service
+docker compose logs -f service_a
+docker compose logs -f service_b
+docker compose logs -f chart_server
+docker compose logs -f ui
+```
+
+### Individual Services
+
+Start only the services you need:
+
+```bash
+# Infrastructure only (Redis + MongoDB)
+docker compose up -d redis mongodb
+
+# Service A (Direction) with dependencies
+docker compose up -d redis service_a
+
+# Service B (Liquidation) with dependencies
+docker compose up -d redis service_b
+
+# Service C (Execution) with dependencies
+docker compose up -d redis mongodb service_c
+
+# Service D (Order Manager) with dependencies
+docker compose up -d redis service_d
+
+# Chart Server with dependencies
+docker compose up -d redis mongodb chart_server
+
+# UI only
+docker compose up -d ui
+
+# All backend services (no UI)
+docker compose up -d redis mongodb service_a service_b service_c service_d chart_server
+```
+
+### Development Mode (Hot Reload)
+
+Development mode uses Air for hot-reloading Go services:
+
+```bash
+# Start development environment
+docker compose --profile dev up -d
+
+# Build and start development environment
+docker compose --profile dev up -d --build
+```
+
+### Container Management
+
+```bash
+# Show running containers
+docker compose ps
+
+# Restart all services
+docker compose restart
+
+# Restart specific service
+docker compose restart service_a
+
+# Open shell in container
+docker compose exec service_a sh
+docker compose exec redis redis-cli
+
+# Build images without starting
+docker compose build
+
+# Pull latest base images
+docker compose pull
+
+# Remove all containers and images
+docker compose down -v --rmi all
+```
+
+### Makefile Shortcuts
+
+For convenience, the Makefile provides shortcuts:
+
+```bash
+make docker-up          # Start all services
+make docker-up-build    # Build and start
+make docker-down        # Stop all services
+make docker-logs        # View logs
+make docker-ps          # Show containers
+
+# Individual services
+make docker-service-a   # Start Service A
+make docker-service-b   # Start Service B
+make docker-service-c   # Start Service C
+make docker-service-d   # Start Service D
+make docker-chart       # Start Chart Server
+make docker-ui          # Start UI
+make docker-infra       # Start Redis + MongoDB
+make docker-backend     # Start all backend (no UI)
+
+# Utilities
+make docker-shell SERVICE=service_a  # Shell into container
+make docker-logs-service SERVICE=service_a  # Logs for specific service
+```
+
+### Environment Variables
+
+Create a `.env` file in the project root:
+
+```bash
+# Required for CoinDCX
+COINDCX_API_KEY=your_api_key
+COINDCX_API_SECRET=your_api_secret
+
+# Optional: Add more exchanges
+BINANCE_API_KEY=your_binance_key
+BINANCE_API_SECRET=your_binance_secret
+```
+
+### Service Dependencies
+
+The services have the following dependencies:
+
+| Service | Depends On |
+|---------|------------|
+| service_a | redis |
+| service_b | redis, service_a (for data) |
+| service_c | redis, mongodb, service_b (for data) |
+| service_d | redis |
+| chart_server | redis, mongodb |
+| ui | chart_server |
+
+### Ports
+
+| Service | Port |
+|---------|------|
+| Redis | 6379 |
+| MongoDB | 27017 |
+| Chart Server | 4000 |
+| UI | 3000 |

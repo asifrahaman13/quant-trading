@@ -407,9 +407,12 @@ func deepMerge(base map[string]any, override map[string]any) map[string]any {
 }
 
 // setDefaults sets default values for configuration fields.
+// Environment variables take precedence over config file values.
 func (c *Config) setDefaults() {
-	// Redis defaults
-	if c.Redis.Host == "" {
+	// Redis defaults - environment variables override config
+	if envHost := os.Getenv("REDIS_HOST"); envHost != "" {
+		c.Redis.Host = envHost
+	} else if c.Redis.Host == "" {
 		c.Redis.Host = "localhost"
 	}
 	if c.Redis.Port == 0 {
@@ -420,6 +423,9 @@ func (c *Config) setDefaults() {
 	}
 	if c.Redis.DirectionTTL == 0 {
 		c.Redis.DirectionTTL = 30000
+	}
+	if c.Redis.LiquidationTTL == 0 {
+		c.Redis.LiquidationTTL = 30000 // 30000 seconds default
 	}
 	if c.Redis.AnalysisIntervalSeconds == 0 {
 		c.Redis.AnalysisIntervalSeconds = 600
@@ -488,6 +494,19 @@ func (c *Config) setDefaults() {
 	// Logging defaults
 	if c.Logging.Level == "" {
 		c.Logging.Level = "INFO"
+	}
+
+	// MongoDB defaults - environment variables override config
+	if envHost := os.Getenv("MONGODB_HOST"); envHost != "" {
+		c.MongoDB.Host = envHost
+	} else if c.MongoDB.Host == "" {
+		c.MongoDB.Host = "localhost"
+	}
+	if c.MongoDB.Port == 0 {
+		c.MongoDB.Port = 27017
+	}
+	if c.MongoDB.Database == "" {
+		c.MongoDB.Database = "smart_money_trading"
 	}
 
 	// Order manager defaults

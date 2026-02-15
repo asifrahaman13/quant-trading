@@ -25,12 +25,13 @@ const serviceName = "chart_server"
 
 func main() {
 	// Parse command-line arguments
+	configPath := flag.String("config", "./configs/shared.yaml", "Path to config file")
 	envPath := flag.String("env", "", "Path to .env file")
 	exchangeName := flag.String("exchange", "coindcx", "Exchange to use (default: coindcx)")
 	flag.Parse()
 
-	// Initialize configuration - using shared.yaml like other services
-	cfg, err := config.Load("./configs/shared.yaml")
+	// Initialize configuration
+	cfg, err := config.Load(*configPath)
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
 	}

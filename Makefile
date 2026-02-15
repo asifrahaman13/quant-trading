@@ -393,3 +393,118 @@ status: ## 📊 Show running services status
 	@echo ""
 	@echo "📋 Recent terminal outputs:"
 	@find ~/.cursor/projects -name "*.txt" -path "*/terminals/*" -newer ~/.cursor/projects -exec basename {} \; 2>/dev/null | head -3 || echo "No recent terminal outputs"
+
+# ============================================================================
+# 🐳 DOCKER COMMANDS
+# ============================================================================
+
+docker-up: ## 🐳 Start all services with Docker Compose (production)
+	@echo "🐳 Starting all services with Docker Compose..."
+	docker compose up -d
+
+docker-up-build: ## 🐳 Build and start all services with Docker Compose
+	@echo "🐳 Building and starting all services..."
+	docker compose up -d --build
+
+docker-dev: ## 🐳 Start development environment with Docker Compose
+	@echo "🐳 Starting development environment..."
+	docker compose --profile dev up -d
+
+docker-dev-build: ## 🐳 Build and start development environment
+	@echo "🐳 Building and starting development environment..."
+	docker compose --profile dev up -d --build
+
+docker-down: ## 🐳 Stop all Docker services
+	@echo "🐳 Stopping all Docker services..."
+	docker compose down
+
+docker-down-v: ## 🐳 Stop all Docker services and remove volumes
+	@echo "🐳 Stopping all Docker services and removing volumes..."
+	docker compose down -v
+
+docker-logs: ## 🐳 Show logs from all Docker services
+	@echo "🐳 Showing Docker logs..."
+	docker compose logs -f
+
+docker-logs-service: ## 🐳 Show logs for specific service (SERVICE=service_a)
+	@if [ -z "$(SERVICE)" ]; then \
+		echo "❌ Error: Please specify SERVICE. Example: make docker-logs-service SERVICE=service_a"; \
+		exit 1; \
+	fi
+	docker compose logs -f $(SERVICE)
+
+docker-ps: ## 🐳 Show running Docker containers
+	@echo "🐳 Running Docker containers:"
+	docker compose ps
+
+docker-restart: ## 🐳 Restart all Docker services
+	@echo "🐳 Restarting all Docker services..."
+	docker compose restart
+
+docker-restart-service: ## 🐳 Restart specific service (SERVICE=service_a)
+	@if [ -z "$(SERVICE)" ]; then \
+		echo "❌ Error: Please specify SERVICE. Example: make docker-restart-service SERVICE=service_a"; \
+		exit 1; \
+	fi
+	docker compose restart $(SERVICE)
+
+docker-build: ## 🐳 Build all Docker images
+	@echo "🐳 Building all Docker images..."
+	docker compose build
+
+docker-pull: ## 🐳 Pull latest base images
+	@echo "🐳 Pulling latest base images..."
+	docker compose pull
+
+docker-clean: ## 🐳 Remove all Docker images and containers for this project
+	@echo "🐳 Cleaning Docker resources..."
+	docker compose down -v --rmi all
+
+docker-shell: ## 🐳 Open shell in service container (SERVICE=service_a)
+	@if [ -z "$(SERVICE)" ]; then \
+		echo "❌ Error: Please specify SERVICE. Example: make docker-shell SERVICE=service_a"; \
+		exit 1; \
+	fi
+	docker compose exec $(SERVICE) sh
+
+# ============================================================================
+# 🐳 DOCKER INDIVIDUAL SERVICES
+# ============================================================================
+
+docker-service-a: ## 🐳 Start only Service A (Direction) in Docker
+	@echo "🐳 Starting Service A..."
+	docker compose up -d redis service_a
+
+docker-service-b: ## 🐳 Start only Service B (Liquidation) in Docker
+	@echo "🐳 Starting Service B..."
+	docker compose up -d redis service_b
+
+docker-service-c: ## 🐳 Start only Service C (Execution) in Docker
+	@echo "🐳 Starting Service C..."
+	docker compose up -d redis mongodb service_c
+
+docker-service-d: ## 🐳 Start only Service D (Order Manager) in Docker
+	@echo "🐳 Starting Service D..."
+	docker compose up -d redis service_d
+
+docker-chart: ## 🐳 Start only Chart Server in Docker
+	@echo "🐳 Starting Chart Server..."
+	docker compose up -d redis mongodb chart_server
+
+docker-ui: ## 🐳 Start only UI in Docker
+	@echo "🐳 Starting UI..."
+	docker compose up -d ui
+
+docker-infra: ## 🐳 Start only infrastructure (Redis + MongoDB)
+	@echo "🐳 Starting infrastructure services..."
+	docker compose up -d redis mongodb
+
+docker-backend: ## 🐳 Start all backend services (no UI)
+	@echo "🐳 Starting all backend services..."
+	docker compose up -d redis mongodb service_a service_b service_c service_d chart_server
+
+# Quick Docker shortcuts
+dc-up: docker-up ## 🔥 Quick shortcut for docker-up
+dc-down: docker-down ## 🔥 Quick shortcut for docker-down
+dc-logs: docker-logs ## 🔥 Quick shortcut for docker-logs
+dc-ps: docker-ps ## 🔥 Quick shortcut for docker-ps

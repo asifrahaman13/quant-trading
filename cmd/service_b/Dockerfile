@@ -1,0 +1,48 @@
+# Service B: Liquidation Zone Service
+# =====================================
+
+# ---- Production Build ----
+FROM golang:1.24-alpine AS builder
+
+RUN apk add --no-cache git make gcc musl-dev
+
+WORKDIR /app
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/service_b ./cmd/service_b
+
+# ---- Production Image ----
+FROM alpine:3.19 AS production
+
+RUN apk add --no-cache ca-certificates tzdata
+
+WORKDIR /app
+
+COPY --from=builder /bin/service_b /app/service_b
+COPY configs/ /app/configs/
+
+ENV TZ=UTC
+
+ENTRYPOINT ["/app/service_b"]
+CMD ["--config", "/app/configs/service_b.yaml"]
+
+# ---- Development Image ----
+FROM golang:1.24-alpine AS development
+
+RUN apk add --no-cache git make gcc musl-dev
+
+# Install air for hot reload
+RUN go install github.com/air-verse/air@latest
+
+WORKDIR /app
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Source code will be mounted as volume
+COPY docker/.air.service_b.toml /app/.air.toml
+
+CMD ["air", "-c", ".air.toml"]
