@@ -53,6 +53,7 @@ type RawPOIZone struct {
 	ZoneType  string
 	POICandle *Candle
 }
+
 // StructureBreak represents a significant market structure break
 type StructureBreak struct {
 	SwingPrice   float64 // The structure level that was broken

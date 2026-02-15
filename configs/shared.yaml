@@ -174,12 +174,34 @@ risk_management:
         - max_sl_distance_pct: 0.50
           tp_multiplier: 3.0
 
-exchange:
-  # =========================
-  # Exchange API (shared)
-  # =========================
-  # Base URL for CoinDCX REST API.
-  base_url: "https://api.coindcx.com"
+# =========================
+# Multi-Exchange Configuration
+# =========================
+# Configure multiple exchanges to run in parallel.
+# Each exchange runs its own instance of all services with isolated Redis keys.
+# Environment variables: {EXCHANGE}_API_KEY and {EXCHANGE}_API_SECRET
+# Example: COINDCX_API_KEY, BINANCE_API_KEY, BYBIT_API_KEY
+exchanges:
+  exchanges:
+    - name: coindcx
+      enabled: true
+      base_url: "https://api.coindcx.com"
+      use_futures: true
+      symbols: []  # Empty = use global market.symbols below
+    
+    # Uncomment and configure when you implement Binance support:
+    # - name: binance
+    #   enabled: true
+    #   base_url: "https://fapi.binance.com"
+    #   use_futures: true
+    #   symbols: []  # Empty = use global market.symbols
+    
+    # Uncomment and configure when you implement Bybit support:
+    # - name: bybit
+    #   enabled: true
+    #   base_url: "https://api.bybit.com"
+    #   use_futures: true
+    #   symbols: []
 
 logging:
   # =========================

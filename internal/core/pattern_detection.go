@@ -48,7 +48,7 @@ func DefaultPatternConfig() PatternConfig {
 		CHOCHRequireLiquidationZoneTouch: true,
 
 		// CHOCH Age Validation default
-		CHOCHMaxAgeCandles:            5,     // Default 5 candles max age - fresh setups only
+		CHOCHMaxAgeCandles: 5, // Default 5 candles max age - fresh setups only
 
 		// CHOCH Break Confirmation defaults
 		CHOCHConfirmationEnabled:       true, // Enable additional confirmation after break candle

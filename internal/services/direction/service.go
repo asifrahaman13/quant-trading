@@ -12,7 +12,7 @@ import (
 
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/core"
-	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/internal/models"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
@@ -44,28 +44,44 @@ type AnalysisResult = models.AnalysisResult
 // StructureMonitor tracks structure changes for symbols
 type StructureMonitor struct {
 	mutex             sync.RWMutex
-	symbolDirections  map[string]string                       // symbol -> last direction
+	symbolDirections  map[string]string                      // symbol -> last direction
 	symbolTransitions map[string]*models.StructureTransition // symbol -> active transition
 }
 
 // Service is the Direction Determination Service (Service A).
 type Service struct {
 	config           DirectionConfig
+	exchangeName     string // Name of the exchange this service is running for
 	symbols          []string
 	redis            *repository.RedisRepository
-	api              *exchange.CoinDCXAPI
+	api              interfaces.MarketDataProvider // Use centralized interface
 	logger           *logger.Logger
 	structureMonitor *StructureMonitor
 }
 
-// NewService creates a new Direction Service.
-func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Logger) (*Service, error) {
-	// Setup Redis
+// Compile-time interface verification
+var _ interfaces.DirectionService = (*Service)(nil)
+
+// NewServiceForExchange creates a new Direction Service for a specific exchange.
+// This is the primary constructor for creating direction services.
+func NewServiceForExchange(
+	cfg *config.Config,
+	api interfaces.MarketDataProvider,
+	symbols []string,
+	exchangeName string,
+	log *logger.Logger,
+) (*Service, error) {
+	// Setup Redis with exchange-specific key prefix
+	keyPrefix := cfg.Redis.KeyPrefix
+	if exchangeName != "" {
+		keyPrefix = fmt.Sprintf("%s:%s", cfg.Redis.KeyPrefix, strings.ToLower(exchangeName))
+	}
+
 	redisCfg := repository.RedisConfig{
 		Host:      cfg.Redis.Host,
 		Port:      cfg.Redis.Port,
 		DB:        cfg.Redis.DB,
-		KeyPrefix: cfg.Redis.KeyPrefix,
+		KeyPrefix: keyPrefix,
 	}
 	if cfg.Redis.Password != nil {
 		redisCfg.Password = *cfg.Redis.Password
@@ -76,15 +92,18 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
 	}
 
-	// Setup API
-	api := exchange.NewCoinDCXAPI(
-		creds.APIKey,
-		creds.APISecret,
-		cfg.Exchange.BaseURL,
-		log,
-		true, // useFutures
-	)
+	return NewServiceWithDepsAndSymbols(cfg, api, redis, symbols, exchangeName, log)
+}
 
+// NewServiceWithDepsAndSymbols creates a Direction Service with custom symbols.
+func NewServiceWithDepsAndSymbols(
+	cfg *config.Config,
+	api interfaces.MarketDataProvider,
+	redis *repository.RedisRepository,
+	symbols []string,
+	exchangeName string,
+	log *logger.Logger,
+) (*Service, error) {
 	// Parse direction config
 	dirCfg := DirectionConfig{
 		Timeframe:                   cfg.Redis.AnalysisTimeframe,
@@ -101,28 +120,34 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		StructureChangeDetection:    cfg.Redis.StructureChangeDetection,
 	}
 
-	log.Info().
-		Str("timeframe", dirCfg.Timeframe).
-		Int("symbols", len(cfg.Market.Symbols)).
-		Int("direction_ttl", dirCfg.DirectionTTL).
-		Int("interval", dirCfg.AnalysisIntervalSeconds).
-		Bool("structure_detection_enabled", dirCfg.StructureChangeDetection.Enabled).
-		Int("structure_lookback", dirCfg.StructureChangeDetection.SignificantSwingLookback).
-		Float64("break_significance_pct", dirCfg.StructureChangeDetection.BreakSignificancePct).
-		Bool("transition_mode_enabled", dirCfg.StructureChangeDetection.TransitionMode.Enabled).
-		Msg("🚀 Direction Service (Service A) initialized")
+	// Use provided symbols or fall back to config
+	if len(symbols) == 0 {
+		symbols = cfg.Market.Symbols
+	}
+
+	// Add exchange name to logger context
+	serviceLog := log
+	if exchangeName != "" {
+		serviceLog = log.WithField("exchange", exchangeName)
+	}
 
 	return &Service{
 		config:  dirCfg,
-		symbols: cfg.Market.Symbols,
+		symbols: symbols,
 		redis:   redis,
 		api:     api,
-		logger:  log,
+		logger:  serviceLog,
 		structureMonitor: &StructureMonitor{
 			symbolDirections:  make(map[string]string),
-			symbolTransitions: make(map[string]*StructureTransition),
+			symbolTransitions: make(map[string]*models.StructureTransition),
 		},
 	}, nil
+}
+
+// NewServiceWithDeps creates a new Direction Service with injected dependencies.
+// This constructor enables testing and swapping exchange implementations.
+func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, redis *repository.RedisRepository, log *logger.Logger) (*Service, error) {
+	return NewServiceWithDepsAndSymbols(cfg, api, redis, cfg.Market.Symbols, "", log)
 }
 
 // Close closes all connections.

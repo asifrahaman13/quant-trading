@@ -1,4 +1,4 @@
-// Command service_d runs the Order Manager Service.
+// Command service_d runs the Order Manager Service for all configured exchanges.
 package main
 
 import (
@@ -10,6 +10,9 @@ import (
 	"syscall"
 
 	"github.com/asifr/go-scalping/internal/config"
+	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
+	"github.com/asifr/go-scalping/internal/multiexchange"
 	"github.com/asifr/go-scalping/internal/services/order_manager"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
@@ -36,7 +39,9 @@ func main() {
 		panic("Failed to load config: " + err.Error())
 	}
 
-	creds, err := config.LoadAPICredentials(*envPath)
+	// Load multi-exchange credentials
+	exchangeNames := cfg.GetEnabledExchangeNames()
+	creds, err := config.LoadMultiExchangeCredentials(*envPath, exchangeNames)
 	if err != nil {
 		panic("Failed to load API credentials: " + err.Error())
 	}
@@ -49,13 +54,15 @@ func main() {
 		MaxBytes:    cfg.Logging.MaxBytes,
 		BackupCount: cfg.Logging.BackupCount,
 	})
-	log.Info().Str("config", cfgPath).Msg("Configuration loaded")
+	log.Info().Str("config", cfgPath).Int("exchanges", len(exchangeNames)).Msg("Configuration loaded")
 
-	svc, err := order_manager.NewService(cfg, creds, log)
+	// Create exchange registry
+	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
 	if err != nil {
-		log.Fatal().Err(err).Msg("Failed to create service")
+		log.Fatal().Err(err).Msg("Failed to create exchange registry")
 	}
-	defer svc.Close()
+
+	log.Info().Int("exchanges", registry.Count()).Strs("names", registry.Names()).Msg("Exchange registry created")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -68,7 +75,31 @@ func main() {
 		cancel()
 	}()
 
-	if err := svc.Run(ctx); err != nil {
+	// Create runner for multi-exchange operation
+	runner := multiexchange.NewRunner(registry, cfg)
+
+	// Register order manager service factory
+	// Order manager uses SimpleRunnable (no interval parameter)
+	err = runner.RegisterService("order_manager", func(
+		ctx context.Context,
+		api interfaces.ExchangeAPI,
+		exchangeName string,
+		symbols []string,
+		cfg *config.Config,
+	) (multiexchange.Runnable, error) {
+		exLog := log.WithField("exchange", exchangeName)
+		svc, err := order_manager.NewServiceForExchange(cfg, api, exchangeName, exLog)
+		if err != nil {
+			return nil, err
+		}
+		return multiexchange.WrapSimpleRunnable(svc), nil
+	})
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to register order_manager service")
+	}
+
+	// Run all services (interval is ignored for order_manager as it manages its own timing)
+	if err := runner.Run(ctx); err != nil {
 		if err == context.Canceled {
 			log.Info().Msg("Service shut down gracefully")
 		} else {

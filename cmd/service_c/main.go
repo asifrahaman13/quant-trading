@@ -1,4 +1,4 @@
-// Command service_c runs the Execution Service.
+// Command service_c runs the Execution Service for all configured exchanges.
 package main
 
 import (
@@ -10,6 +10,9 @@ import (
 	"syscall"
 
 	"github.com/asifr/go-scalping/internal/config"
+	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
+	"github.com/asifr/go-scalping/internal/multiexchange"
 	"github.com/asifr/go-scalping/internal/services/execution"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
@@ -51,8 +54,9 @@ func main() {
 		panic("Failed to load config: " + err.Error())
 	}
 
-	// Load API credentials
-	creds, err := config.LoadAPICredentials(*envPath)
+	// Load multi-exchange credentials
+	exchangeNames := cfg.GetEnabledExchangeNames()
+	creds, err := config.LoadMultiExchangeCredentials(*envPath, exchangeNames)
 	if err != nil {
 		panic("Failed to load API credentials: " + err.Error())
 	}
@@ -67,14 +71,15 @@ func main() {
 		BackupCount: cfg.Logging.BackupCount,
 	})
 
-	log.Info().Str("config", cfgPath).Msg("Configuration loaded")
+	log.Info().Str("config", cfgPath).Int("exchanges", len(exchangeNames)).Msg("Configuration loaded")
 
-	// Create service
-	svc, err := execution.NewService(cfg, creds, log)
+	// Create exchange registry
+	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
 	if err != nil {
-		log.Fatal().Err(err).Msg("Failed to create service")
+		log.Fatal().Err(err).Msg("Failed to create exchange registry")
 	}
-	defer svc.Close()
+
+	log.Info().Int("exchanges", registry.Count()).Strs("names", registry.Names()).Msg("Exchange registry created")
 
 	// Setup context with cancellation
 	ctx, cancel := context.WithCancel(context.Background())
@@ -90,8 +95,26 @@ func main() {
 		cancel()
 	}()
 
-	// Run service
-	if err := svc.Run(ctx, *interval); err != nil {
+	// Create runner for multi-exchange operation
+	runner := multiexchange.NewRunner(registry, cfg)
+
+	// Register execution service factory
+	err = runner.RegisterService("execution", func(
+		ctx context.Context,
+		api interfaces.ExchangeAPI,
+		exchangeName string,
+		symbols []string,
+		cfg *config.Config,
+	) (multiexchange.Runnable, error) {
+		exLog := log.WithField("exchange", exchangeName)
+		return execution.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+	})
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to register execution service")
+	}
+
+	// Run all services with the specified interval
+	if err := runner.RunWithInterval(ctx, *interval); err != nil {
 		if err == context.Canceled {
 			log.Info().Msg("Service shut down gracefully")
 		} else {

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/asifr/go-scalping/internal/config"
-	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/internal/models"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
@@ -15,41 +15,69 @@ import (
 
 // Service implements Service D: Order Manager (cancel stale open orders).
 type Service struct {
-	cfg   config.OrderManagerConfig
-	redis *repository.RedisRepository
-	api   *exchange.CoinDCXAPI
-	log   *logger.Logger
+	cfg          config.OrderManagerConfig
+	exchangeName string // Name of the exchange this service is running for
+	redis        *repository.RedisRepository
+	api          interfaces.TradingOperations // Use centralized interface
+	log          *logger.Logger
 }
 
-func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Logger) (*Service, error) {
+// Compile-time interface verification
+var _ interfaces.OrderManagerService = (*Service)(nil)
+
+// NewServiceForExchange creates a new Order Manager Service for a specific exchange.
+// This is the primary constructor for creating order manager services.
+func NewServiceForExchange(
+	cfg *config.Config,
+	api interfaces.TradingOperations,
+	exchangeName string,
+	log *logger.Logger,
+) (*Service, error) {
+	// Setup Redis with exchange-specific key prefix
+	keyPrefix := cfg.Redis.KeyPrefix
+	if exchangeName != "" {
+		keyPrefix = fmt.Sprintf("%s:%s", cfg.Redis.KeyPrefix, strings.ToLower(exchangeName))
+	}
+
 	redisCfg := repository.RedisConfig{
 		Host:      cfg.Redis.Host,
 		Port:      cfg.Redis.Port,
 		DB:        cfg.Redis.DB,
-		KeyPrefix: cfg.Redis.KeyPrefix,
+		KeyPrefix: keyPrefix,
 	}
 	if cfg.Redis.Password != nil {
 		redisCfg.Password = *cfg.Redis.Password
 	}
+
 	redis, err := repository.NewRedisRepository(redisCfg, log)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
 	}
 
-	api := exchange.NewCoinDCXAPI(
-		creds.APIKey,
-		creds.APISecret,
-		cfg.Exchange.BaseURL,
-		log,
-		true, // futures
-	)
+	// Add exchange name to logger context
+	serviceLog := log
+	if exchangeName != "" {
+		serviceLog = log.WithField("exchange", exchangeName)
+	}
 
 	return &Service{
-		cfg:   cfg.OrderManager,
+		cfg:          cfg.OrderManager,
+		exchangeName: exchangeName,
+		redis:        redis,
+		api:          api,
+		log:          serviceLog,
+	}, nil
+}
+
+// NewServiceWithDeps creates a new Order Manager Service with injected dependencies.
+// This constructor enables testing and swapping exchange implementations.
+func NewServiceWithDeps(cfg config.OrderManagerConfig, api interfaces.TradingOperations, redis *repository.RedisRepository, log *logger.Logger) *Service {
+	return &Service{
+		cfg:   cfg,
 		redis: redis,
 		api:   api,
 		log:   log,
-	}, nil
+	}
 }
 
 func (s *Service) Close() error {
@@ -124,34 +152,40 @@ func (s *Service) runOnce(ctx context.Context) {
 			now := time.Now().UTC()
 			for _, o := range orders {
 				checked++
-				if o.ID == "" {
+				orderID := o.GetID()
+				if orderID == "" {
 					continue
 				}
 				// Only cancel if the exchange still reports it as open.
-				if strings.ToLower(o.Status) != "open" {
+				if strings.ToLower(o.GetStatus()) != "open" {
 					continue
 				}
-				age := now.Sub(o.CreatedAt)
+				// Get created time - interface returns interface{} so we need type assertion
+				createdAt, ok := o.GetCreatedAt().(time.Time)
+				if !ok {
+					continue
+				}
+				age := now.Sub(createdAt)
 				if age < cancelAfter {
 					continue
 				}
-				if err := s.api.CancelFuturesOrder(ctx, o.ID); err != nil {
+				if err := s.api.CancelFuturesOrder(ctx, orderID); err != nil {
 					s.log.Warn().
 						Err(err).
-						Str("id", o.ID).
-						Str("pair", o.Pair).
-						Str("side", o.Side).
-						Str("order_type", o.OrderType).
+						Str("id", orderID).
+						Str("pair", o.GetPair()).
+						Str("side", o.GetSide()).
+						Str("order_type", o.GetOrderType()).
 						Dur("age", age).
 						Msg("Failed to cancel stale order")
 					continue
 				}
 				cancelled++
 				s.log.Info().
-					Str("id", o.ID).
-					Str("pair", o.Pair).
-					Str("side", o.Side).
-					Str("order_type", o.OrderType).
+					Str("id", orderID).
+					Str("pair", o.GetPair()).
+					Str("side", o.GetSide()).
+					Str("order_type", o.GetOrderType()).
 					Dur("age", age).
 					Msg("🧹 Cancelled stale open order")
 			}

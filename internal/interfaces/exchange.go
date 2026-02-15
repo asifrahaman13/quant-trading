@@ -1,0 +1,113 @@
+// Package interfaces defines contracts for exchange APIs, repositories, and services.
+// This enables dependency injection, testability, and support for multiple exchanges.
+package interfaces
+
+import (
+	"context"
+
+	"github.com/asifr/go-scalping/internal/models"
+)
+
+// ExchangeAPI defines the contract for exchange API implementations.
+// Any exchange (CoinDCX, Binance, Bybit, etc.) must implement this interface
+// to be used with the core trading algorithms.
+type ExchangeAPI interface {
+	// Market Data
+	MarketDataProvider
+
+	// Trading Operations
+	TradingOperations
+
+	// Account Operations
+	AccountOperations
+
+	// Symbol Conversion
+	SymbolConverter
+}
+
+// MarketDataProvider defines methods for fetching market data.
+type MarketDataProvider interface {
+	// GetKlines fetches historical kline/candlestick data.
+	// symbol: Trading pair symbol (e.g., "BTCUSDT")
+	// interval: Timeframe (e.g., "1m", "5m", "1h", "4h", "1d")
+	// limit: Number of candles to fetch
+	GetKlines(ctx context.Context, symbol, interval string, limit int) (models.CandleSlice, error)
+
+	// GetTicker fetches the current ticker price for a symbol.
+	GetTicker(ctx context.Context, symbol string) (TickerResult, error)
+}
+
+// TradingOperations defines methods for order management.
+type TradingOperations interface {
+	// PlaceOrder places a new order on the exchange.
+	// Returns OrderResult with order details on success.
+	PlaceOrder(
+		ctx context.Context,
+		symbol string,
+		price float64,
+		side string, // "buy" or "sell"
+		orderType string, // "limit" or "market"
+		quantity float64,
+		stopLoss float64,
+		takeProfit float64,
+		leverage int,
+	) (OrderResult, error)
+
+	// GetFuturesOrders fetches futures orders for a given status/side.
+	// status: Order status filter (e.g., "open", "filled", "cancelled")
+	// side: Order side filter ("buy" or "sell")
+	// page: Page number for pagination
+	// size: Number of orders per page
+	GetFuturesOrders(ctx context.Context, status, side string, page, size int) ([]FuturesOrder, error)
+
+	// CancelFuturesOrder cancels a futures order by ID.
+	CancelFuturesOrder(ctx context.Context, orderID string) error
+}
+
+// AccountOperations defines methods for account management.
+type AccountOperations interface {
+	// GetOpenPositions returns all open positions.
+	GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error)
+
+	// GetFuturesWallets retrieves futures wallet balances.
+	GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error)
+}
+
+// SymbolConverter defines methods for symbol format conversion.
+// Different exchanges use different symbol formats (e.g., "BTCUSDT" vs "BTC_USDT" vs "B-BTC_USDT").
+type SymbolConverter interface {
+	// ConvertSymbolToPair converts standard symbol format to exchange-specific pair format.
+	// e.g., "BTCUSDT" -> "B-BTC_USDT" (CoinDCX futures)
+	ConvertSymbolToPair(symbol string) string
+
+	// ConvertPairToSymbol converts exchange-specific pair format back to standard symbol format.
+	// e.g., "B-BTC_USDT" -> "BTCUSDT"
+	ConvertPairToSymbol(pair string) string
+}
+
+// TickerResult defines the interface for ticker data.
+type TickerResult interface {
+	GetLastPrice() float64
+}
+
+// OrderResult defines the interface for order placement results.
+type OrderResult interface {
+	GetOrderID() string
+	GetSymbol() string
+	GetPrice() float64
+	GetQuantity() float64
+	GetSide() string
+	GetStatus() string
+	GetRaw() interface{}
+}
+
+// FuturesOrder defines the interface for futures order data.
+type FuturesOrder interface {
+	GetID() string
+	GetPair() string
+	GetSide() string
+	GetStatus() string
+	GetOrderType() string
+	GetCreatedAt() interface{}
+	GetUpdatedAt() interface{}
+}

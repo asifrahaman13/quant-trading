@@ -12,7 +12,7 @@ import (
 
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/core"
-	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/internal/models"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
@@ -83,23 +83,39 @@ type ExecutionConfig struct {
 
 // Service is the Execution Service (Service C).
 type Service struct {
-	config      ExecutionConfig
-	symbols     []string
-	redis       *repository.RedisRepository
-	api         *exchange.CoinDCXAPI
-	logger      *logger.Logger
-	mongo       *repository.MongoDBStorage
-	rateLimiter *rate.Limiter // API rate limiter shared across all goroutines
+	config       ExecutionConfig
+	exchangeName string // Name of the exchange this service is running for
+	symbols      []string
+	redis        *repository.RedisRepository
+	api          interfaces.ExchangeAPI // Use centralized interface
+	logger       *logger.Logger
+	mongo        *repository.MongoDBStorage
+	rateLimiter  *rate.Limiter // API rate limiter shared across all goroutines
 }
 
-// NewService creates a new Execution Service.
-func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Logger) (*Service, error) {
-	// Setup Redis
+// Compile-time interface verification
+var _ interfaces.ExecutionService = (*Service)(nil)
+
+// NewServiceForExchange creates a new Execution Service for a specific exchange.
+// This is the primary constructor for creating execution services.
+func NewServiceForExchange(
+	cfg *config.Config,
+	api interfaces.ExchangeAPI,
+	symbols []string,
+	exchangeName string,
+	log *logger.Logger,
+) (*Service, error) {
+	// Setup Redis with exchange-specific key prefix
+	keyPrefix := cfg.Redis.KeyPrefix
+	if exchangeName != "" {
+		keyPrefix = fmt.Sprintf("%s:%s", cfg.Redis.KeyPrefix, strings.ToLower(exchangeName))
+	}
+
 	redisCfg := repository.RedisConfig{
 		Host:      cfg.Redis.Host,
 		Port:      cfg.Redis.Port,
 		DB:        cfg.Redis.DB,
-		KeyPrefix: cfg.Redis.KeyPrefix,
+		KeyPrefix: keyPrefix,
 	}
 	if cfg.Redis.Password != nil {
 		redisCfg.Password = *cfg.Redis.Password
@@ -109,15 +125,6 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
 	}
-
-	// Setup API
-	api := exchange.NewCoinDCXAPI(
-		creds.APIKey,
-		creds.APISecret,
-		cfg.Exchange.BaseURL,
-		log,
-		true,
-	)
 
 	smc := cfg.Strategy.SmartMoneyExecution
 	risk := cfg.RiskManagement
@@ -142,21 +149,10 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
 	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
-
-	// CHOCH Age Validation configuration
 	patternCfg.CHOCHMaxAgeCandles = smc.CHOCHMaxAgeCandles
-
-	// CHOCH Break Confirmation configuration
 	patternCfg.CHOCHConfirmationEnabled = smc.CHOCHConfirmationEnabled
 	patternCfg.CHOCHConfirmationLookback = smc.CHOCHConfirmationLookback
 	patternCfg.CHOCHConfirmationRequiredCount = smc.CHOCHConfirmationRequiredCount
-
-	// Debug log the CHOCH age validation settings
-	log.Info().
-		Int("choch_max_age", patternCfg.CHOCHMaxAgeCandles).
-		Msg("CHOCH Age Validation Configuration Loaded")
-
-	// SMC Order Block configuration
 	patternCfg.OrderBlockEnabled = smc.OrderBlockEnabled
 	patternCfg.OrderBlockRequireLiquidationZoneTouch = smc.OrderBlockRequireLiquidationZoneTouch
 	patternCfg.OrderBlockMinCandles = smc.OrderBlockMinCandles
@@ -164,30 +160,21 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	patternCfg.OrderBlockValidation = smc.OrderBlockValidationRequired
 	patternCfg.OrderBlockMinStrength = smc.OrderBlockMinStrength
 	patternCfg.OrderBlockEntryLevelPct = smc.OrderBlockEntryLevelPct
-
-	// SMC FVG configuration
 	patternCfg.FVGEnabled = smc.FVGEnabled
 	patternCfg.FVGRequireLiquidationZoneTouch = smc.FVGRequireLiquidationZoneTouch
 	patternCfg.FVGEntryLevelPct = smc.FVGEntryLevelPct
 	patternCfg.FVGSelectionStrategy = smc.FVGSelectionStrategy
-
-	// SMC Touch and Go configuration
 	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled
 	patternCfg.TouchAndGoLookback = smc.TouchAndGoLookback
 	patternCfg.TouchAndGoMinWickPct = smc.TouchAndGoMinWickPct
 	patternCfg.TouchAndGoRespectLookback = smc.TouchAndGoRespectLookback
-
-	// Risk Management configuration
 	patternCfg.SLBufferPercent = smc.SLBufferPercent
-
-	// Liquidity zone invalidation
 	patternCfg.LiquidityInvalidation = core.LiquidityInvalidationConfig{
 		Enabled:                 smc.LiquidityInvalidationEnabled,
 		CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
 		SwingRetracementEnabled: smc.LiquiditySwingRetracementEnabled,
 		SwingRetracementPct:     smc.LiquiditySwingRetracementPct,
 	}
-
 	patternCfg.DebugLog = debugLogFunc
 
 	// Parse SL type
@@ -1054,13 +1041,13 @@ func (s *Service) executeTrade(
 	zone repository.LiquidationZoneData,
 	zoneIdx int,
 	marketStructure string,
-	marketPrice *exchange.TickerData,
+	marketPrice interfaces.TickerResult,
 ) bool {
 	log := s.logger.WithSymbol(symbol)
 
 	direction := string(pattern.Direction)
 
-	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.LastPrice, zone.Low, zone.High)
+	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
 	if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
 		log.Info().
 			Int("zone", zoneIdx).
@@ -1113,14 +1100,14 @@ func (s *Service) executeTrade(
 				Str("pattern", string(pattern.PatternType)).
 				Str("direction", direction).
 				Float64("limit_entry", entryPrice).
-				Float64("market_entry", marketPrice.LastPrice).
+				Float64("market_entry", marketPrice.GetLastPrice()).
 				Float64("sl", slPrice).
 				Float64("tp", tpPrice).
 				Float64("qty", quantity).
 				Err(err).
 				Msg("LIMIT order params invalid; falling back to MARKET")
 
-			entryPrice = marketPrice.LastPrice
+			entryPrice = marketPrice.GetLastPrice()
 			orderType = OrderTypeMarket
 
 			// Re-check entry vs zone for the new (market) entry
@@ -1183,11 +1170,11 @@ func (s *Service) executeTrade(
 				Str("pattern", string(pattern.PatternType)).
 				Str("direction", direction).
 				Float64("limit_entry", entryPrice).
-				Float64("market_entry", marketPrice.LastPrice).
+				Float64("market_entry", marketPrice.GetLastPrice()).
 				Float64("qty", quantity).
 				Msg("LIMIT qty exceeds CoinDCX cap (9500); falling back to MARKET")
 
-			entryPrice = marketPrice.LastPrice
+			entryPrice = marketPrice.GetLastPrice()
 			orderType = OrderTypeMarket
 
 			if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
@@ -1402,7 +1389,7 @@ func (s *Service) executeTrade(
 
 	// Signal generated and order placed successfully
 	signal.OrderStatus = "placed"
-	signal.OrderID = orderResult.OrderID
+	signal.OrderID = orderResult.GetOrderID()
 
 	// Save the successful signal
 	if signalErr := s.mongo.SaveSignal(ctx, signal); signalErr != nil {
@@ -1413,15 +1400,15 @@ func (s *Service) executeTrade(
 		Int("zone", zoneIdx).
 		Str("zone_type", zone.Type).
 		Str("pattern", string(pattern.PatternType)).
-		Str("order_id", orderResult.OrderID).
-		Str("status", orderResult.Status).
+		Str("order_id", orderResult.GetOrderID()).
+		Str("status", orderResult.GetStatus()).
 		Msg("✅ Order placed")
 
 	// Save execution data
 	execData := &repository.ExecutionData{
 		Symbol:           symbol,
 		Direction:        direction,
-		OrderID:          orderResult.OrderID,
+		OrderID:          orderResult.GetOrderID(),
 		OrderType:        string(orderType),
 		EntryPrice:       entryPrice,
 		SLPrice:          slPrice,
@@ -1433,7 +1420,7 @@ func (s *Service) executeTrade(
 		SLDistancePct:    finalDistPct,
 		TPMultiplierUsed: tpMultiplier,
 		TPMultiplierSrc:  tpSource,
-		OrderResult:      orderResult.Raw,
+		OrderResult:      orderResult.GetRaw(),
 	}
 
 	if err := s.redis.SetExecution(ctx, symbol, execData, s.config.ExecutionTTL); err != nil {
@@ -1685,24 +1672,24 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 		for i, order := range orders {
 			s.logger.Debug().
 				Int("order_index", i).
-				Str("order_id", order.ID).
-				Str("order_pair", order.Pair).
-				Str("order_side", order.Side).
-				Str("order_type", order.OrderType).
-				Str("order_status", order.Status).
+				Str("order_id", order.GetID()).
+				Str("order_pair", order.GetPair()).
+				Str("order_side", order.GetSide()).
+				Str("order_type", order.GetOrderType()).
+				Str("order_status", order.GetStatus()).
 				Str("target_pair", targetPair).
-				Bool("pair_matches", order.Pair == targetPair).
-				Bool("is_limit", strings.ToLower(order.OrderType) == "limit").
+				Bool("pair_matches", order.GetPair() == targetPair).
+				Bool("is_limit", strings.ToLower(order.GetOrderType()) == "limit").
 				Msg("🔍 DEBUG: Examining order")
 
 			// Check if it's the same symbol and it's a limit order
-			if order.Pair == targetPair && strings.ToLower(order.OrderType) == "limit" {
+			if order.GetPair() == targetPair && strings.ToLower(order.GetOrderType()) == "limit" {
 				s.logger.Info().
-					Str("existing_order_id", order.ID).
-					Str("existing_pair", order.Pair).
-					Str("existing_side", order.Side).
-					Str("existing_type", order.OrderType).
-					Str("existing_status", order.Status).
+					Str("existing_order_id", order.GetID()).
+					Str("existing_pair", order.GetPair()).
+					Str("existing_side", order.GetSide()).
+					Str("existing_type", order.GetOrderType()).
+					Str("existing_status", order.GetStatus()).
 					Str("symbol", symbol).
 					Str("direction", direction).
 					Msg("🚨 Found existing pending limit order - DUPLICATE PREVENTION TRIGGERED")
@@ -1744,11 +1731,11 @@ func (s *Service) debugListAllOpenOrders(ctx context.Context) {
 		for i, order := range orders {
 			s.logger.Info().
 				Int("index", i).
-				Str("id", order.ID).
-				Str("pair", order.Pair).
-				Str("side", order.Side).
-				Str("type", order.OrderType).
-				Str("status", order.Status).
+				Str("id", order.GetID()).
+				Str("pair", order.GetPair()).
+				Str("side", order.GetSide()).
+				Str("type", order.GetOrderType()).
+				Str("status", order.GetStatus()).
 				Msg("🔍 DEBUG: Open order details")
 		}
 	}

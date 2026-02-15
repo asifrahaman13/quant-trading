@@ -12,7 +12,7 @@ import (
 
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/core"
-	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/internal/models"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
@@ -53,28 +53,44 @@ type RawPOIZone = models.RawPOIZone
 // ZoneManager tracks zone invalidation and regeneration
 type ZoneManager struct {
 	mutex            sync.RWMutex
-	symbolDirections map[string]string                    // symbol -> last direction
+	symbolDirections map[string]string                   // symbol -> last direction
 	invalidatedZones map[string][]models.InvalidatedZone // symbol -> invalidated zones
 }
 
 // Service is the Liquidation Zone Service (Service B).
 type Service struct {
-	config      LiquidationConfig
-	symbols     []string
-	redis       *repository.RedisRepository
-	api         *exchange.CoinDCXAPI
-	logger      *logger.Logger
-	zoneManager *ZoneManager
+	config       LiquidationConfig
+	exchangeName string // Name of the exchange this service is running for
+	symbols      []string
+	redis        *repository.RedisRepository
+	api          interfaces.MarketDataProvider // Use centralized interface
+	logger       *logger.Logger
+	zoneManager  *ZoneManager
 }
 
-// NewService creates a new Liquidation Service.
-func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Logger) (*Service, error) {
-	// Setup Redis
+// Compile-time interface verification
+var _ interfaces.LiquidationService = (*Service)(nil)
+
+// NewServiceForExchange creates a new Liquidation Service for a specific exchange.
+// This is the primary constructor for creating liquidation services.
+func NewServiceForExchange(
+	cfg *config.Config,
+	api interfaces.MarketDataProvider,
+	symbols []string,
+	exchangeName string,
+	log *logger.Logger,
+) (*Service, error) {
+	// Setup Redis with exchange-specific key prefix
+	keyPrefix := cfg.Redis.KeyPrefix
+	if exchangeName != "" {
+		keyPrefix = fmt.Sprintf("%s:%s", cfg.Redis.KeyPrefix, strings.ToLower(exchangeName))
+	}
+
 	redisCfg := repository.RedisConfig{
 		Host:      cfg.Redis.Host,
 		Port:      cfg.Redis.Port,
 		DB:        cfg.Redis.DB,
-		KeyPrefix: cfg.Redis.KeyPrefix,
+		KeyPrefix: keyPrefix,
 	}
 	if cfg.Redis.Password != nil {
 		redisCfg.Password = *cfg.Redis.Password
@@ -85,15 +101,25 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
 	}
 
-	// Setup API
-	api := exchange.NewCoinDCXAPI(
-		creds.APIKey,
-		creds.APISecret,
-		cfg.Exchange.BaseURL,
-		log,
-		true,
-	)
+	return NewServiceWithExchange(cfg, api, redis, log, exchangeName, symbols)
+}
 
+// NewServiceWithDeps creates a new Liquidation Service with injected dependencies.
+// This constructor enables testing and swapping exchange implementations.
+func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, redis *repository.RedisRepository, log *logger.Logger) (*Service, error) {
+	return NewServiceWithExchange(cfg, api, redis, log, "", cfg.Market.Symbols)
+}
+
+// NewServiceWithExchange creates a new Liquidation Service for a specific exchange.
+// This is the preferred constructor for multi-exchange setups.
+func NewServiceWithExchange(
+	cfg *config.Config,
+	api interfaces.MarketDataProvider,
+	redis *repository.RedisRepository,
+	log *logger.Logger,
+	exchangeName string,
+	symbols []string,
+) (*Service, error) {
 	// Get cascade config for lookback and max candles
 	directionCascade := cfg.Redis.DirectionDetectionCascade
 	swingPointLookback := 5
@@ -140,19 +166,21 @@ func NewService(cfg *config.Config, creds *config.APICredentials, log *logger.Lo
 	}
 
 	log.Info().
+		Str("exchange", exchangeName).
 		Str("timeframe", liqCfg.Timeframe).
-		Int("symbols", len(cfg.Market.Symbols)).
+		Int("symbols", len(symbols)).
 		Int("liquidation_ttl", liqCfg.LiquidationTTL).
 		Int("max_candles", liqCfg.MaxCandles).
 		Str("fvg_zones", fvgStatus).
 		Msg("🚀 Liquidation Service (Service B) initialized")
 
 	return &Service{
-		config:  liqCfg,
-		symbols: cfg.Market.Symbols,
-		redis:   redis,
-		api:     api,
-		logger:  log,
+		config:       liqCfg,
+		exchangeName: exchangeName,
+		symbols:      symbols,
+		redis:        redis,
+		api:          api,
+		logger:       log,
 		zoneManager: &ZoneManager{
 			symbolDirections: make(map[string]string),
 			invalidatedZones: make(map[string][]InvalidatedZone),

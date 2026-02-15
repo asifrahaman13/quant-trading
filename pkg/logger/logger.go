@@ -107,6 +107,11 @@ func (l *Logger) WithSymbol(symbol string) *Logger {
 	return &Logger{Logger: l.With().Str("symbol", symbol).Logger()}
 }
 
+// WithField returns a logger with an additional string field.
+func (l *Logger) WithField(key, value string) *Logger {
+	return &Logger{Logger: l.With().Str(key, value).Logger()}
+}
+
 // WithCascade returns a logger with cascade level context.
 func (l *Logger) WithCascade(level int, candles int, lookback int) *Logger {
 	return &Logger{

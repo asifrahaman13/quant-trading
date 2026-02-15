@@ -13,7 +13,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.mongodb.org/mongo-driver/mongo"
 
-	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/services/chart/handlers"
 	"github.com/asifr/go-scalping/services/chart/repository"
 )
@@ -33,7 +33,7 @@ type Config struct {
 	Port        string
 	RedisClient *redis.Client
 	MongoDB     *mongo.Database
-	CoinDCXAPI  *exchange.CoinDCXAPI
+	CoinDCXAPI  interfaces.ExchangeAPI
 	Logger      zerolog.Logger
 }
 

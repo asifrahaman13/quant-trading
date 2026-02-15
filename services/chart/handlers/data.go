@@ -15,22 +15,22 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 
-	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/services/chart/models"
 )
 
 type DataHandler struct {
 	redisClient *redis.Client
 	mongoDB     *mongo.Database
-	coinDCXAPI  *exchange.CoinDCXAPI
+	exchangeAPI interfaces.ExchangeAPI
 	logger      zerolog.Logger
 }
 
-func NewDataHandler(redisClient *redis.Client, mongoDB *mongo.Database, coinDCXAPI *exchange.CoinDCXAPI, logger zerolog.Logger) *DataHandler {
+func NewDataHandler(redisClient *redis.Client, mongoDB *mongo.Database, exchangeAPI interfaces.ExchangeAPI, logger zerolog.Logger) *DataHandler {
 	return &DataHandler{
 		redisClient: redisClient,
 		mongoDB:     mongoDB,
-		coinDCXAPI:  coinDCXAPI,
+		exchangeAPI: exchangeAPI,
 		logger:      logger.With().Str("handler", "data").Logger(),
 	}
 }
@@ -236,7 +236,7 @@ func (h *DataHandler) GetCandles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Fetch candles from exchange
-	candlesData, err := h.coinDCXAPI.GetKlines(ctx, symbol, timeframe, limit)
+	candlesData, err := h.exchangeAPI.GetKlines(ctx, symbol, timeframe, limit)
 	if err != nil {
 		h.logger.Error().Err(err).Str("symbol", symbol).Str("timeframe", timeframe).Int("limit", limit).Msg("Failed to fetch candles")
 		http.Error(w, "Failed to fetch candles", http.StatusInternalServerError)
@@ -566,7 +566,7 @@ func (h *DataHandler) GetBalance(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	// Call CoinDCX API to get actual account balance
-	wallets, err := h.coinDCXAPI.GetFuturesWallets(ctx)
+	wallets, err := h.exchangeAPI.GetFuturesWallets(ctx)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to fetch wallets from CoinDCX")
 		http.Error(w, "Failed to fetch balance", http.StatusInternalServerError)

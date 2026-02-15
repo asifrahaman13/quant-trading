@@ -350,9 +350,21 @@ docs: ## 📖 Show available documentation
 # 🎨 DEVELOPMENT HELPERS
 # ============================================================================
 
-fmt: ## 🎨 Format Go code
+fmt: ## 🎨 Format Go and frontend code
 	@echo "🎨 Formatting Go code..."
 	go fmt ./...
+	@echo "🎨 Formatting frontend code..."
+	@if [ -d "src/ui" ]; then \
+		cd src/ui && npm run format 2>/dev/null || echo "⚠️  Frontend formatting skipped (run 'npm install' in src/ui first)"; \
+	fi
+
+fmt-go: ## 🎨 Format Go code only
+	@echo "🎨 Formatting Go code..."
+	go fmt ./...
+
+fmt-ui: ## 🎨 Format frontend code only
+	@echo "🎨 Formatting frontend code..."
+	@cd src/ui && npm run format
 
 lint: ## 🔍 Run linter (if available)
 	@echo "🔍 Running linter..."
