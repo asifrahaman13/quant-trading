@@ -44,37 +44,30 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: ui/package-lock.json
 
       - name: Install dependencies
-        run: |
-          cd ui
-          npm install
+        working-directory: ui
+        run: npm ci
 
       - name: Audit and fix security issues
-        run: |
-          cd ui
-          npm audit fix --force || true
+        working-directory: ui
+        run: npm audit fix --force || true
 
       - name: Type check
-        run: |
-          cd ui
-          npm run type-check
-          
+        working-directory: ui
+        run: npm run type-check
+
       - name: Format check
-        run: |
-          cd ui
-          npm run format:check
-          
+        working-directory: ui
+        run: npm run format:check
+
       - name: Lint
-        run: |
-          cd ui
-          npm run lint
+        working-directory: ui
+        run: npm run lint
 
       - name: Build
-        run: |
-          cd ui
-          npm run build
+        working-directory: ui
+        run: npm run build
 
   docker-build:
     runs-on: ubuntu-latest
