@@ -127,6 +127,13 @@ func main() {
 		redisKeyPrefix = fmt.Sprintf("%s:%s", cfg.Redis.KeyPrefix, *exchangeName)
 	}
 
+	// Determine project root path for serving documentation
+	// Default to current working directory, but can be overridden
+	rootPath, err := os.Getwd()
+	if err != nil {
+		rootPath = "."
+	}
+
 	// Initialize chart server with the exchange API
 	serverConfig := server.Config{
 		Port:           ":4000",
@@ -135,6 +142,7 @@ func main() {
 		CoinDCXAPI:     ex.API,
 		Logger:         appLogger.Logger, // Use the underlying zerolog.Logger
 		RedisKeyPrefix: redisKeyPrefix,
+		RootPath:       rootPath,
 	}
 
 	appLogger.Info().

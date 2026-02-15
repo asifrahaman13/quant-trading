@@ -26,6 +26,7 @@ type ChartServer struct {
 	analyticsHandler *handlers.AnalyticsHandler
 	dataHandler      *handlers.DataHandler
 	servicesHandler  *handlers.ServicesHandler
+	docsHandler      *handlers.DocsHandler
 	router           http.Handler
 }
 
@@ -36,6 +37,7 @@ type Config struct {
 	CoinDCXAPI     interfaces.ExchangeAPI
 	Logger         zerolog.Logger
 	RedisKeyPrefix string // Redis key prefix (e.g., "scalping:coindcx")
+	RootPath       string // Path to project root for serving docs
 }
 
 func New(config Config) *ChartServer {
@@ -46,6 +48,7 @@ func New(config Config) *ChartServer {
 	analyticsHandler := handlers.NewAnalyticsHandler(analyticsRepo, config.Logger)
 	dataHandler := handlers.NewDataHandler(config.RedisClient, config.MongoDB, config.CoinDCXAPI, config.Logger, config.RedisKeyPrefix)
 	servicesHandler := handlers.NewServicesHandler(config.Logger)
+	docsHandler := handlers.NewDocsHandler(config.RootPath, config.Logger)
 
 	server := &ChartServer{
 		logger:           config.Logger.With().Str("service", "chart_server").Logger(),
@@ -55,6 +58,7 @@ func New(config Config) *ChartServer {
 		analyticsHandler: analyticsHandler,
 		dataHandler:      dataHandler,
 		servicesHandler:  servicesHandler,
+		docsHandler:      docsHandler,
 	}
 
 	server.setupRoutes()
@@ -92,6 +96,11 @@ func (s *ChartServer) setupRoutes() {
 	api.HandleFunc("/services/execution/control", s.servicesHandler.ExecutionControl).Methods("GET", "POST")
 	api.HandleFunc("/services/direction/run", s.servicesHandler.RunDirectionAnalysis).Methods("POST")
 	api.HandleFunc("/services/liquidation/run", s.servicesHandler.RunLiquidationAnalysis).Methods("POST")
+
+	// Documentation endpoints
+	api.HandleFunc("/docs", s.docsHandler.DocsIndex).Methods("GET")
+	api.HandleFunc("/docs.json", s.docsHandler.ListDocs).Methods("GET")
+	api.HandleFunc("/docs/{name}", s.docsHandler.GetDoc).Methods("GET")
 
 	// Health check
 	api.HandleFunc("/health", s.healthCheck).Methods("GET")

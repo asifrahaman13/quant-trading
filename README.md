@@ -327,6 +327,18 @@ Access the Next.js dashboard:
 
 API Server: http://localhost:4000
 
+### API Documentation
+
+The server exposes documentation at:
+
+- **Documentation Index**: http://localhost:4000/api/docs
+- **README**: http://localhost:4000/api/docs/readme
+- **Contributing Guide**: http://localhost:4000/api/docs/contributing
+- **Multi-Exchange Guide**: http://localhost:4000/api/docs/multi-exchange
+- **JSON List**: http://localhost:4000/api/docs.json
+
+Add `?format=raw` to get raw markdown instead of HTML.
+
 ---
 
 ## Documentation
