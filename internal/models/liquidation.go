@@ -1,0 +1,63 @@
+package models
+
+import (
+	"time"
+)
+
+// InvalidatedZone represents a zone that was invalidated due to structure change
+type InvalidatedZone struct {
+	Reason        string    `json:"reason"` // "structure_change", "breakout"
+	InvalidatedAt time.Time `json:"invalidated_at"`
+}
+
+// CandleData represents OHLCV candle data for storage/serialization.
+type CandleData struct {
+	Timestamp string  `json:"timestamp"`
+	Open      float64 `json:"open"`
+	High      float64 `json:"high"`
+	Low       float64 `json:"low"`
+	Close     float64 `json:"close"`
+	Volume    float64 `json:"volume"`
+}
+
+// LiquidationZone represents a POI zone with full metadata.
+type LiquidationZone struct {
+	Low             float64
+	High            float64
+	RawLow          float64
+	RawHigh         float64
+	ZoneType        string // "normal_support", "breakout_support", etc.
+	Direction       string
+	Confidence      float64
+	CandlesAnalyzed int
+	LastPrice       float64
+	SizePercent     float64
+	OriginCandle    *CandleData
+	// New fields for structure change context
+	Origin    string    `json:"origin"` // "normal_generation", "structure_change_breakout", etc.
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// LiquidationResult holds the result of liquidation zone analysis.
+type LiquidationResult struct {
+	Symbol    string
+	Direction string
+	Zones     []LiquidationZone
+	Success   bool
+}
+
+// RawPOIZone represents a raw POI zone before processing.
+type RawPOIZone struct {
+	ZoneLow   float64
+	ZoneHigh  float64
+	ZoneType  string
+	POICandle *Candle
+}
+
+// StructureBreak represents a significant market structure break
+type StructureBreak struct {
+	SwingPrice   float64 // The structure level that was broken
+	SwingIndex   int     // Index of the swing point
+	BreakIndex   int     // Index where the break occurred
+	ExtremePoint float64 // The most extreme point reached after the break
+}

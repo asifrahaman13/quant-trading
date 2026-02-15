@@ -1,4 +1,4 @@
-// Command service_b runs the Liquidation Zone Service.
+// Command service_b runs the Liquidation Zone Service for all configured exchanges.
 package main
 
 import (
@@ -10,6 +10,9 @@ import (
 	"syscall"
 
 	"github.com/asifr/go-scalping/internal/config"
+	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/interfaces"
+	"github.com/asifr/go-scalping/internal/multiexchange"
 	"github.com/asifr/go-scalping/internal/services/liquidation"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
@@ -51,8 +54,9 @@ func main() {
 		panic("Failed to load config: " + err.Error())
 	}
 
-	// Load API credentials
-	creds, err := config.LoadAPICredentials(*envPath)
+	// Load multi-exchange credentials
+	exchangeNames := cfg.GetEnabledExchangeNames()
+	creds, err := config.LoadMultiExchangeCredentials(*envPath, exchangeNames)
 	if err != nil {
 		panic("Failed to load API credentials: " + err.Error())
 	}
@@ -67,14 +71,15 @@ func main() {
 		BackupCount: cfg.Logging.BackupCount,
 	})
 
-	log.Info().Str("config", cfgPath).Msg("Configuration loaded")
+	log.Info().Str("config", cfgPath).Int("exchanges", len(exchangeNames)).Msg("Configuration loaded")
 
-	// Create service
-	svc, err := liquidation.NewService(cfg, creds, log)
+	// Create exchange registry
+	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
 	if err != nil {
-		log.Fatal().Err(err).Msg("Failed to create service")
+		log.Fatal().Err(err).Msg("Failed to create exchange registry")
 	}
-	defer svc.Close()
+
+	log.Info().Int("exchanges", registry.Count()).Strs("names", registry.Names()).Msg("Exchange registry created")
 
 	// Setup context with cancellation
 	ctx, cancel := context.WithCancel(context.Background())
@@ -90,17 +95,43 @@ func main() {
 		cancel()
 	}()
 
-	// Run service
 	if *once {
-		// Run single analysis cycle for API calls
-		log.Info().Msg("🎯 Running single liquidation analysis cycle")
-		if err := svc.RunAnalysisCycle(ctx); err != nil {
-			log.Fatal().Err(err).Msg("Analysis cycle failed")
+		// Run single analysis cycle for each exchange
+		log.Info().Msg("Running single liquidation analysis cycle for all exchanges")
+		for _, ex := range registry.GetAll() {
+			exLog := log.WithField("exchange", ex.Name)
+			svc, err := liquidation.NewServiceForExchange(cfg, ex.API, ex.Symbols, ex.Name, exLog)
+			if err != nil {
+				exLog.Error().Err(err).Msg("Failed to create service")
+				continue
+			}
+			if err := svc.RunAnalysisCycle(ctx); err != nil {
+				exLog.Error().Err(err).Msg("Analysis cycle failed")
+			}
+			svc.Close()
 		}
-		log.Info().Msg("✅ Single analysis cycle completed")
+		log.Info().Msg("Single analysis cycle completed for all exchanges")
 	} else {
-		// Run continuously (default behavior)
-		if err := svc.Run(ctx, 0); err != nil {
+		// Create runner for multi-exchange operation
+		runner := multiexchange.NewRunner(registry, cfg)
+
+		// Register liquidation service factory
+		err := runner.RegisterService("liquidation", func(
+			ctx context.Context,
+			api interfaces.ExchangeAPI,
+			exchangeName string,
+			symbols []string,
+			cfg *config.Config,
+		) (multiexchange.Runnable, error) {
+			exLog := log.WithField("exchange", exchangeName)
+			return liquidation.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+		})
+		if err != nil {
+			log.Fatal().Err(err).Msg("Failed to register liquidation service")
+		}
+
+		// Run all services
+		if err := runner.Run(ctx); err != nil {
 			if err == context.Canceled {
 				log.Info().Msg("Service shut down gracefully")
 			} else {

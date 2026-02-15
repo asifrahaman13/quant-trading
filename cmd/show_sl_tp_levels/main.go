@@ -23,6 +23,7 @@ func main() {
 	envPath := flag.String("env", "", "Path to .env file")
 	entry := flag.Float64("entry", 0, "Entry price (0 = use ticker)")
 	patternSL := flag.Float64("pattern-sl", 0, "Pattern SL level (0 = use last closed candle high/low)")
+	exchangeName := flag.String("exchange", "coindcx", "Exchange to use (default: coindcx)")
 	flag.Parse()
 
 	if *symbol == "" {
@@ -54,7 +55,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	creds, err := config.LoadAPICredentials(*envPath)
+	// Load credentials for the specified exchange
+	creds, err := config.LoadMultiExchangeCredentials(*envPath, []string{*exchangeName})
 	if err != nil {
 		fmt.Println("❌ Failed to load API credentials:", err)
 		os.Exit(1)
@@ -66,10 +68,21 @@ func main() {
 		Console: true,
 	})
 
+	// Create exchange registry and get the specified exchange
+	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to create exchange registry")
+	}
+
+	ex, ok := registry.Get(*exchangeName)
+	if !ok {
+		log.Fatal().Str("exchange", *exchangeName).Msg("Exchange not found in registry")
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	api := exchange.NewCoinDCXAPI(creds.APIKey, creds.APISecret, cfg.Exchange.BaseURL, log, true)
+	api := ex.API
 
 	// Fetch candles for ATR display (use adaptive ATR period if set; else 14)
 	atrPeriod := cfg.RiskManagement.AdaptiveTPMultiplier.ATRPeriod
@@ -93,8 +106,8 @@ func main() {
 	entryPrice := *entry
 	if entryPrice <= 0 {
 		t, err := api.GetTicker(ctx, sym)
-		if err == nil && t != nil && t.LastPrice > 0 {
-			entryPrice = t.LastPrice
+		if err == nil && t != nil && t.GetLastPrice() > 0 {
+			entryPrice = t.GetLastPrice()
 		} else {
 			entryPrice = candles[len(candles)-1].Close
 		}

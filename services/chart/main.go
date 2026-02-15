@@ -25,6 +25,7 @@ const serviceName = "chart_server"
 func main() {
 	// Parse command-line arguments
 	envPath := flag.String("env", "", "Path to .env file")
+	exchangeName := flag.String("exchange", "coindcx", "Exchange to use (default: coindcx)")
 	flag.Parse()
 
 	// Initialize configuration - using shared.yaml like other services
@@ -33,8 +34,8 @@ func main() {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
-	// Load API credentials for CoinDCX
-	creds, err := config.LoadAPICredentials(*envPath)
+	// Load credentials for the specified exchange
+	creds, err := config.LoadMultiExchangeCredentials(*envPath, []string{*exchangeName})
 	if err != nil {
 		log.Fatalf("Failed to load API credentials: %v", err)
 	}
@@ -48,6 +49,17 @@ func main() {
 		MaxBytes:    cfg.Logging.MaxBytes,
 		BackupCount: cfg.Logging.BackupCount,
 	})
+
+	// Create exchange registry and get the specified exchange
+	registry, err := exchange.CreateExchangeRegistry(cfg, creds, appLogger)
+	if err != nil {
+		appLogger.Fatal().Err(err).Msg("Failed to create exchange registry")
+	}
+
+	ex, ok := registry.Get(*exchangeName)
+	if !ok {
+		appLogger.Fatal().Str("exchange", *exchangeName).Msg("Exchange not found in registry")
+	}
 
 	// Initialize Redis client
 	redisClient := redis.NewClient(&redis.Options{
@@ -72,7 +84,7 @@ func main() {
 		Int("port", cfg.Redis.Port).
 		Int("db", cfg.Redis.DB).
 		Str("service", serviceName).
-		Msg("✅ Redis connected")
+		Msg("Redis connected")
 
 	// Initialize MongoDB
 	mongoURI := fmt.Sprintf("mongodb://%s:%d", cfg.MongoDB.Host, cfg.MongoDB.Port)
@@ -98,24 +110,21 @@ func main() {
 		Int("port", cfg.MongoDB.Port).
 		Str("database", cfg.MongoDB.Database).
 		Str("service", serviceName).
-		Msg("✅ Connected to MongoDB")
+		Msg("Connected to MongoDB")
 
 	// Create indexes (if needed)
 	if err := createIndexes(ctx, mongoDB, *appLogger); err != nil {
 		appLogger.Warn().Err(err).Msg("Failed to create some indexes")
 	} else {
-		appLogger.Info().Str("service", serviceName).Msg("✅ MongoDB indexes created")
+		appLogger.Info().Str("service", serviceName).Msg("MongoDB indexes created")
 	}
 
-	// Initialize CoinDCX API
-	coinDCXAPI := exchange.NewCoinDCXAPI(creds.APIKey, creds.APISecret, cfg.Exchange.BaseURL, appLogger, true)
-
-	// Initialize chart server
+	// Initialize chart server with the exchange API
 	serverConfig := server.Config{
 		Port:        ":4000",
 		RedisClient: redisClient,
 		MongoDB:     mongoDB,
-		CoinDCXAPI:  coinDCXAPI,
+		CoinDCXAPI:  ex.API,
 		Logger:      appLogger.Logger, // Use the underlying zerolog.Logger
 	}
 
@@ -150,50 +159,26 @@ func main() {
 	appLogger.Info().Msg("Chart Server shutdown complete")
 }
 
-func createIndexes(ctx context.Context, db *mongo.Database, logger logger.Logger) error {
-	// Create indexes for orders collection (this is where trades are stored)
-	ordersCollection := db.Collection("orders")
+func createIndexes(ctx context.Context, db *mongo.Database, log logger.Logger) error {
+	// Create indexes for trades collection
+	tradesCollection := db.Collection("trades")
 
-	indexes := []mongo.IndexModel{
+	// Index on symbol and timestamp for efficient queries
+	_, err := tradesCollection.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{
-			Keys: map[string]interface{}{"symbol": 1},
+			Keys: map[string]interface{}{
+				"symbol":    1,
+				"timestamp": -1,
+			},
 		},
 		{
-			Keys: map[string]interface{}{"timestamp": -1},
+			Keys: map[string]interface{}{
+				"trade_id": 1,
+			},
 		},
-		{
-			Keys: map[string]interface{}{"position_status": 1},
-		},
-		{
-			Keys: map[string]interface{}{"pattern_type": 1},
-		},
-		{
-			Keys: map[string]interface{}{"direction": 1},
-		},
-	}
-
-	_, err := ordersCollection.Indexes().CreateMany(ctx, indexes)
+	})
 	if err != nil {
-		return fmt.Errorf("failed to create orders indexes: %w", err)
-	}
-
-	// Create indexes for signals collection
-	signalsCollection := db.Collection("signals")
-	signalIndexes := []mongo.IndexModel{
-		{
-			Keys: map[string]interface{}{"timestamp": -1},
-		},
-		{
-			Keys: map[string]interface{}{"symbol": 1},
-		},
-		{
-			Keys: map[string]interface{}{"status": 1},
-		},
-	}
-
-	_, err = signalsCollection.Indexes().CreateMany(ctx, signalIndexes)
-	if err != nil {
-		return fmt.Errorf("failed to create signals indexes: %w", err)
+		return fmt.Errorf("failed to create trades indexes: %w", err)
 	}
 
 	return nil

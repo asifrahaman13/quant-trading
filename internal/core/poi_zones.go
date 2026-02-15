@@ -1,21 +1,13 @@
 package core
 
-import "sort"
+import (
+	"sort"
 
-// POIZone represents a Point of Interest zone.
-type POIZone struct {
-	SwingIdx    int
-	SwingPrice  float64
-	POICandle   *Candle
-	ZoneType    string // "support" or "resistance"
-	ZoneLow     float64
-	ZoneHigh    float64
-	RawLow      float64
-	RawHigh     float64
-	Direction   string
-	Confidence  float64
-	SizePercent float64
-}
+	"github.com/asifr/go-scalping/internal/models"
+)
+
+// Type alias for backward compatibility - struct is now in models package
+type POIZone = models.POIZone
 
 // CreatePOIZonesFromSwings creates POI zones from swing candles.
 //
@@ -31,7 +23,7 @@ func CreatePOIZonesFromSwings(
 	direction string,
 ) []POIZone {
 	var poiZones []POIZone
-	useWickZones := direction == "ranged"
+	useWickZones := direction == models.DirectionRanged
 
 	// Select top N swing highs (highest prices) for resistance zones
 	if len(swingHighs) > 0 {
@@ -70,7 +62,7 @@ func CreatePOIZonesFromSwings(
 				SwingIdx:   sh.Index,
 				SwingPrice: sh.Price,
 				POICandle:  swingCandle,
-				ZoneType:   "resistance",
+				ZoneType:   models.ZoneTypeResistance,
 				ZoneLow:    zoneLow,
 				ZoneHigh:   zoneHigh,
 				RawLow:     zoneLow,
@@ -117,7 +109,7 @@ func CreatePOIZonesFromSwings(
 				SwingIdx:   sl.Index,
 				SwingPrice: sl.Price,
 				POICandle:  swingCandle,
-				ZoneType:   "support",
+				ZoneType:   models.ZoneTypeSupport,
 				ZoneLow:    zoneLow,
 				ZoneHigh:   zoneHigh,
 				RawLow:     zoneLow,

@@ -25,6 +25,7 @@ func main() {
 	printJSON := flag.Bool("json", true, "Print full direction payload as pretty JSON (when available)")
 	configPath := flag.String("config", "", "Path to service config YAML (merged with configs/shared.yaml if present)")
 	envPath := flag.String("env", "", "Path to .env file")
+	exchangeName := flag.String("exchange", "coindcx", "Exchange to use (default: coindcx)")
 	flag.Parse()
 
 	if *symbol == "" {
@@ -53,7 +54,8 @@ func main() {
 		cfg.Redis.AnalysisTimeframe = *timeframe
 	}
 
-	creds, err := config.LoadAPICredentials(*envPath)
+	// Load credentials for the specified exchange
+	creds, err := config.LoadMultiExchangeCredentials(*envPath, []string{*exchangeName})
 	if err != nil {
 		fmt.Println("❌ Failed to load API credentials:", err)
 		os.Exit(3)
@@ -64,6 +66,17 @@ func main() {
 		Level:   cfg.Logging.Level,
 		Console: true,
 	})
+
+	// Create exchange registry and get the specified exchange
+	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to create exchange registry")
+	}
+
+	ex, ok := registry.Get(*exchangeName)
+	if !ok {
+		log.Fatal().Str("exchange", *exchangeName).Msg("Exchange not found in registry")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -92,13 +105,7 @@ func main() {
 	}
 
 	// Analyze from scratch using the same core logic as Service A.
-	api := exchange.NewCoinDCXAPI(
-		creds.APIKey,
-		creds.APISecret,
-		cfg.Exchange.BaseURL,
-		log,
-		true,
-	)
+	api := ex.API
 
 	// Fetch max candles from cascade
 	maxCandles := 120

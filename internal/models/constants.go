@@ -1,0 +1,62 @@
+package models
+
+// Direction constants for market structure
+const (
+	DirectionBullish = "bullish"
+	DirectionBearish = "bearish"
+	DirectionRanged  = "ranged"
+	DirectionUnknown = "unknown"
+)
+
+// TradeSide constants for trade direction
+const (
+	TradeSideLong  = "long"
+	TradeSideShort = "short"
+)
+
+// OrderSide constants for order side
+const (
+	OrderSideBuy  = "buy"
+	OrderSideSell = "sell"
+)
+
+// ZoneType constants for support/resistance zones
+const (
+	ZoneTypeSupport    = "support"
+	ZoneTypeResistance = "resistance"
+	ZoneTypeDemand     = "demand"
+	ZoneTypeSupply     = "supply"
+)
+
+// FVGType constants for Fair Value Gap types
+const (
+	FVGTypeBullish = "bullish"
+	FVGTypeBearish = "bearish"
+)
+
+// BreakType constants for structure breaks
+const (
+	BreakTypeHigherHighBreak = "higher_high_break"
+	BreakTypeLowerLowBreak   = "lower_low_break"
+)
+
+// IsValidDirection checks if a direction string is valid
+func IsValidDirection(direction string) bool {
+	return direction == DirectionBullish || direction == DirectionBearish || direction == DirectionRanged
+}
+
+// IsValidZoneType checks if a zone type string is valid
+func IsValidZoneType(zoneType string) bool {
+	return zoneType == ZoneTypeSupport || zoneType == ZoneTypeResistance ||
+		zoneType == ZoneTypeDemand || zoneType == ZoneTypeSupply
+}
+
+// IsBullishZone checks if a zone type is bullish (support/demand)
+func IsBullishZone(zoneType string) bool {
+	return zoneType == ZoneTypeSupport || zoneType == ZoneTypeDemand
+}
+
+// IsBearishZone checks if a zone type is bearish (resistance/supply)
+func IsBearishZone(zoneType string) bool {
+	return zoneType == ZoneTypeResistance || zoneType == ZoneTypeSupply
+}

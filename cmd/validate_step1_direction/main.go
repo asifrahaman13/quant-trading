@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/asifr/go-scalping/internal/config"
+	"github.com/asifr/go-scalping/internal/exchange"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/internal/services/direction"
 	"github.com/asifr/go-scalping/pkg/logger"
@@ -23,6 +24,7 @@ func main() {
 	configPath := flag.String("config", "", "Path to service config YAML (merged with configs/shared.yaml if present)")
 	envPath := flag.String("env", "", "Path to .env file")
 	quiet := flag.Bool("quiet", false, "Disable verbose output")
+	exchangeName := flag.String("exchange", "coindcx", "Exchange to use (default: coindcx)")
 	flag.Var(&symbols, "symbol", "Symbol to validate (repeatable)")
 	flag.Var(&symbols, "s", "Alias for --symbol")
 	flag.Parse()
@@ -51,7 +53,8 @@ func main() {
 		cfg.Redis.AnalysisTimeframe = *timeframe
 	}
 
-	creds, err := config.LoadAPICredentials(*envPath)
+	// Load credentials for the specified exchange
+	creds, err := config.LoadMultiExchangeCredentials(*envPath, []string{*exchangeName})
 	if err != nil {
 		fmt.Println("❌ Failed to load API credentials:", err)
 		os.Exit(1)
@@ -63,7 +66,18 @@ func main() {
 		Console: true,
 	})
 
-	svc, err := direction.NewService(cfg, creds, log)
+	// Create exchange registry and get the specified exchange
+	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to create exchange registry")
+	}
+
+	ex, ok := registry.Get(*exchangeName)
+	if !ok {
+		log.Fatal().Str("exchange", *exchangeName).Msg("Exchange not found in registry")
+	}
+
+	svc, err := direction.NewServiceForExchange(cfg, ex.API, symbols, ex.Name, log)
 	if err != nil {
 		log.Fatal().Err(err).Msg("Failed to create Service A")
 	}
@@ -101,7 +115,7 @@ func main() {
 	for _, s := range symbols {
 		sym := strings.ToUpper(strings.TrimSpace(s))
 		fmt.Println("============================================================")
-		fmt.Println("🔍 Validating direction for", sym)
+		fmt.Printf("🔍 Validating direction for %s on %s\n", sym, *exchangeName)
 		fmt.Println("============================================================")
 
 		if verbose {

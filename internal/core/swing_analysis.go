@@ -2,22 +2,21 @@ package core
 
 import (
 	"math"
+
+	"github.com/asifr/go-scalping/internal/models"
 )
 
-// SwingPoint represents a detected swing point with its index and price.
-type SwingPoint struct {
-	Index int
-	Price float64
-	Type  string // "high" or "low" - added for SMC Order Block detection
-}
+// SwingPoint is an alias for models.SwingPoint for backward compatibility.
+type SwingPoint = models.SwingPoint
 
-// SwingConfig holds configuration for swing point detection.
-type SwingConfig struct {
-	Lookback                  int
-	FilterManipulation        bool
-	ManipulationWickThreshold float64
-	ManipulationATRMultiplier float64
-}
+// SwingConfig is an alias for models.SwingConfig for backward compatibility.
+type SwingConfig = models.SwingConfig
+
+// MarketStructureResult is an alias for models.MarketStructureResult for backward compatibility.
+type MarketStructureResult = models.MarketStructureResult
+
+// MarketStructureConfig is an alias for models.MarketStructureConfig for backward compatibility.
+type MarketStructureConfig = models.MarketStructureConfig
 
 // DefaultSwingConfig returns the default swing detection configuration.
 func DefaultSwingConfig() SwingConfig {
@@ -172,9 +171,9 @@ func ApplyBearishCriteria(candles CandleSlice, swingHighs, swingLows []SwingPoin
 // FilterSwingsByDirection filters swings based on market direction.
 func FilterSwingsByDirection(candles CandleSlice, swingHighs, swingLows []SwingPoint, direction string) (filteredHighs, filteredLows []SwingPoint) {
 	switch direction {
-	case "bullish":
+	case models.DirectionBullish:
 		return ApplyBullishCriteria(candles, swingHighs, swingLows)
-	case "bearish":
+	case models.DirectionBearish:
 		return ApplyBearishCriteria(candles, swingHighs, swingLows)
 	default:
 		// For ranged, return raw swings
@@ -284,39 +283,6 @@ func FindLongestDecreasingSubsequence(values []float64) []int {
 	return result
 }
 
-// MarketStructureResult holds the result of market structure analysis.
-type MarketStructureResult struct {
-	Direction              string
-	SwingHighs             []SwingPoint
-	SwingLows              []SwingPoint
-	LISHighsLength         int
-	LDSHighsLength         int
-	LISLowsLength          int
-	LDSLowsLength          int
-	LISHighsIndices        []int
-	LDSHighsIndices        []int
-	LISLowsIndices         []int
-	LDSLowsIndices         []int
-	HighsThreshold         int
-	LowsThreshold          int
-	DeltaHighs             float64
-	DeltaLows              float64
-	UsedTiebreaker         bool
-	TiebreakerInconclusive bool
-	Reason                 string
-}
-
-// MarketStructureConfig holds configuration for market structure analysis.
-type MarketStructureConfig struct {
-	Lookback                    int
-	SubsequenceThresholdPct     float64
-	MinSwingsRequired           int
-	TiebreakerDeltaThresholdPct float64
-	FilterManipulation          bool
-	ManipulationWickThreshold   float64
-	ManipulationATRMultiplier   float64
-}
-
 // DefaultMarketStructureConfig returns the default configuration.
 func DefaultMarketStructureConfig() MarketStructureConfig {
 	return MarketStructureConfig{
@@ -333,7 +299,7 @@ func DefaultMarketStructureConfig() MarketStructureConfig {
 // AnalyzeMarketStructure analyzes market structure using the Swing Subsequence algorithm.
 func AnalyzeMarketStructure(candles CandleSlice, cfg MarketStructureConfig) MarketStructureResult {
 	result := MarketStructureResult{
-		Direction: "ranged",
+		Direction: models.DirectionRanged,
 	}
 
 	// Step 1: Detect raw swing points
@@ -413,11 +379,11 @@ func AnalyzeMarketStructure(candles CandleSlice, cfg MarketStructureConfig) Mark
 	// Step 6: Determine direction with tiebreaker for conflicts
 	switch {
 	case isBullish && !isBearish:
-		result.Direction = "bullish"
+		result.Direction = models.DirectionBullish
 		result.Reason = "LIS pattern detected in both highs and lows"
 
 	case isBearish && !isBullish:
-		result.Direction = "bearish"
+		result.Direction = models.DirectionBearish
 		result.Reason = "LDS pattern detected in both highs and lows"
 
 	case isBullish && isBearish:
@@ -430,7 +396,7 @@ func AnalyzeMarketStructure(candles CandleSlice, cfg MarketStructureConfig) Mark
 		if !highsMeetsThreshold || !lowsMeetsThreshold {
 			// Tiebreaker inconclusive
 			result.TiebreakerInconclusive = true
-			result.Direction = "ranged"
+			result.Direction = models.DirectionRanged
 			result.Reason = "Tiebreaker inconclusive: deltas below threshold"
 		} else {
 			// Both deltas meet threshold - check direction
@@ -440,19 +406,19 @@ func AnalyzeMarketStructure(candles CandleSlice, cfg MarketStructureConfig) Mark
 			lowsDecreasing := deltaLows < 0
 
 			if highsIncreasing && lowsIncreasing {
-				result.Direction = "bullish"
+				result.Direction = models.DirectionBullish
 				result.Reason = "Tiebreaker: both deltas positive"
 			} else if highsDecreasing && lowsDecreasing {
-				result.Direction = "bearish"
+				result.Direction = models.DirectionBearish
 				result.Reason = "Tiebreaker: both deltas negative"
 			} else {
-				result.Direction = "ranged"
+				result.Direction = models.DirectionRanged
 				result.Reason = "Tiebreaker: conflicting deltas"
 			}
 		}
 
 	default:
-		result.Direction = "ranged"
+		result.Direction = models.DirectionRanged
 		result.Reason = "No clear trend pattern detected"
 	}
 

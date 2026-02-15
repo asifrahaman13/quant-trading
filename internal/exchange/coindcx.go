@@ -13,8 +13,13 @@ import (
 	"time"
 
 	"github.com/asifr/go-scalping/internal/core"
+	"github.com/asifr/go-scalping/internal/interfaces"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
+
+// Compile-time interface verification.
+// This ensures CoinDCXAPI implements the ExchangeAPI interface.
+var _ interfaces.ExchangeAPI = (*CoinDCXAPIAdapter)(nil)
 
 // CoinDCXAPI is the CoinDCX API client.
 type CoinDCXAPI struct {
@@ -219,6 +224,11 @@ type TickerData struct {
 	LastPrice float64 `json:"last_price"`
 }
 
+// GetLastPrice implements interfaces.TickerResult.
+func (t *TickerData) GetLastPrice() float64 {
+	return t.LastPrice
+}
+
 // GetTicker fetches the current ticker price for a symbol.
 func (api *CoinDCXAPI) GetTicker(ctx context.Context, symbol string) (*TickerData, error) {
 	// Match Python behavior:
@@ -290,6 +300,27 @@ type OrderResult struct {
 	Raw      interface{} `json:"-"`
 }
 
+// GetOrderID implements interfaces.OrderResult.
+func (o *OrderResult) GetOrderID() string { return o.OrderID }
+
+// GetSymbol implements interfaces.OrderResult.
+func (o *OrderResult) GetSymbol() string { return o.Symbol }
+
+// GetPrice implements interfaces.OrderResult.
+func (o *OrderResult) GetPrice() float64 { return o.Price }
+
+// GetQuantity implements interfaces.OrderResult.
+func (o *OrderResult) GetQuantity() float64 { return o.Quantity }
+
+// GetSide implements interfaces.OrderResult.
+func (o *OrderResult) GetSide() string { return o.Side }
+
+// GetStatus implements interfaces.OrderResult.
+func (o *OrderResult) GetStatus() string { return o.Status }
+
+// GetRaw implements interfaces.OrderResult.
+func (o *OrderResult) GetRaw() interface{} { return o.Raw }
+
 // FuturesOrder represents a futures order returned by CoinDCX.
 type FuturesOrder struct {
 	ID        string                 `json:"id"`
@@ -301,6 +332,27 @@ type FuturesOrder struct {
 	UpdatedAt time.Time              `json:"-"`
 	Raw       map[string]interface{} `json:"-"`
 }
+
+// GetID implements interfaces.FuturesOrder.
+func (o FuturesOrder) GetID() string { return o.ID }
+
+// GetPair implements interfaces.FuturesOrder.
+func (o FuturesOrder) GetPair() string { return o.Pair }
+
+// GetSide implements interfaces.FuturesOrder.
+func (o FuturesOrder) GetSide() string { return o.Side }
+
+// GetStatus implements interfaces.FuturesOrder.
+func (o FuturesOrder) GetStatus() string { return o.Status }
+
+// GetOrderType implements interfaces.FuturesOrder.
+func (o FuturesOrder) GetOrderType() string { return o.OrderType }
+
+// GetCreatedAt implements interfaces.FuturesOrder.
+func (o FuturesOrder) GetCreatedAt() interface{} { return o.CreatedAt }
+
+// GetUpdatedAt implements interfaces.FuturesOrder.
+func (o FuturesOrder) GetUpdatedAt() interface{} { return o.UpdatedAt }
 
 func parseMillisField(v interface{}) (time.Time, bool) {
 	switch x := v.(type) {
@@ -613,4 +665,50 @@ func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]map[string]inte
 		return nil, fmt.Errorf("parse wallets response: %w", err)
 	}
 	return out, nil
+}
+
+// CoinDCXAPIAdapter wraps CoinDCXAPI to implement interfaces.ExchangeAPI.
+// This adapter converts concrete types to interface types for abstraction.
+type CoinDCXAPIAdapter struct {
+	*CoinDCXAPI
+}
+
+// NewCoinDCXAPIAdapter creates a new adapter that implements interfaces.ExchangeAPI.
+func NewCoinDCXAPIAdapter(api *CoinDCXAPI) *CoinDCXAPIAdapter {
+	return &CoinDCXAPIAdapter{CoinDCXAPI: api}
+}
+
+// GetTicker implements interfaces.MarketDataProvider.
+func (a *CoinDCXAPIAdapter) GetTicker(ctx context.Context, symbol string) (interfaces.TickerResult, error) {
+	return a.CoinDCXAPI.GetTicker(ctx, symbol)
+}
+
+// PlaceOrder implements interfaces.TradingOperations.
+func (a *CoinDCXAPIAdapter) PlaceOrder(
+	ctx context.Context,
+	symbol string,
+	price float64,
+	side string,
+	orderType string,
+	quantity float64,
+	stopLoss float64,
+	takeProfit float64,
+	leverage int,
+) (interfaces.OrderResult, error) {
+	return a.CoinDCXAPI.PlaceOrder(ctx, symbol, price, side, orderType, quantity, stopLoss, takeProfit, leverage)
+}
+
+// GetFuturesOrders implements interfaces.TradingOperations.
+func (a *CoinDCXAPIAdapter) GetFuturesOrders(ctx context.Context, status, side string, page, size int) ([]interfaces.FuturesOrder, error) {
+	orders, err := a.CoinDCXAPI.GetFuturesOrders(ctx, status, side, page, size)
+	if err != nil {
+		return nil, err
+	}
+
+	// Convert to interface slice
+	result := make([]interfaces.FuturesOrder, len(orders))
+	for i, o := range orders {
+		result[i] = o
+	}
+	return result, nil
 }

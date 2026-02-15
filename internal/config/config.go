@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/joho/godotenv"
 	"gopkg.in/yaml.v3"
@@ -17,7 +18,7 @@ type Config struct {
 	RiskManagement RiskManagementConfig `yaml:"risk_management"`
 	Strategy       StrategyConfig       `yaml:"strategy"`
 	OrderManager   OrderManagerConfig   `yaml:"order_manager"`
-	Exchange       ExchangeConfig       `yaml:"exchange"`
+	Exchanges      MultiExchangeConfig  `yaml:"exchanges"`
 	Logging        LoggingConfig        `yaml:"logging"`
 	TrailingStop   TrailingStopConfig   `yaml:"trailing_stop"`
 	Market         MarketConfig         `yaml:"market"`
@@ -203,7 +204,7 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHRequireLiquidationZoneTouch        bool    `yaml:"choch_require_liquidation_zone_touch"`
 
 	// **CHOCH Validation - Age Limit**
-	CHOCHMaxAgeCandles            int  `yaml:"choch_max_age_candles"`
+	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"`
 
 	// **CHOCH Break Confirmation Settings**
 	CHOCHConfirmationEnabled       bool `yaml:"choch_confirmation_enabled"`
@@ -258,9 +259,18 @@ type APIRateLimitingConfig struct {
 	BurstCapacity     int  `yaml:"burst_capacity"`
 }
 
-// ExchangeConfig holds exchange API settings.
-type ExchangeConfig struct {
-	BaseURL string `yaml:"base_url"`
+// MultiExchangeConfig holds configuration for multiple exchanges.
+type MultiExchangeConfig struct {
+	Exchanges []ExchangeInstanceConfig `yaml:"exchanges"`
+}
+
+// ExchangeInstanceConfig holds configuration for a single exchange instance.
+type ExchangeInstanceConfig struct {
+	Name       string   `yaml:"name"`        // Exchange identifier: "coindcx", "binance", "bybit", etc.
+	Enabled    bool     `yaml:"enabled"`     // Whether this exchange is active
+	BaseURL    string   `yaml:"base_url"`    // API base URL
+	UseFutures bool     `yaml:"use_futures"` // Whether to use futures API
+	Symbols    []string `yaml:"symbols"`     // Symbols to trade on this exchange (overrides global if set)
 }
 
 // LoggingConfig holds logging settings.
@@ -302,10 +312,16 @@ type MarketConfig struct {
 	MinTradeSize float64  `yaml:"min_trade_size"`
 }
 
-// APICredentials holds API credentials loaded from environment.
-type APICredentials struct {
+// ExchangeCredentials holds API credentials for a specific exchange.
+type ExchangeCredentials struct {
+	Name      string // Exchange name (matches ExchangeInstanceConfig.Name)
 	APIKey    string
 	APISecret string
+}
+
+// MultiExchangeCredentials holds credentials for multiple exchanges.
+type MultiExchangeCredentials struct {
+	Credentials []ExchangeCredentials
 }
 
 // Load loads configuration from a YAML file.
@@ -469,11 +485,6 @@ func (c *Config) setDefaults() {
 		}
 	}
 
-	// Exchange defaults
-	if c.Exchange.BaseURL == "" {
-		c.Exchange.BaseURL = "https://api.coindcx.com"
-	}
-
 	// Logging defaults
 	if c.Logging.Level == "" {
 		c.Logging.Level = "INFO"
@@ -563,8 +574,11 @@ func (c *Config) setDefaults() {
 	}
 }
 
-// LoadAPICredentials loads API credentials from environment variables.
-func LoadAPICredentials(envPath string) (*APICredentials, error) {
+// LoadMultiExchangeCredentials loads credentials for multiple exchanges from environment variables.
+// Environment variable naming convention:
+//   - {EXCHANGE}_API_KEY (e.g., COINDCX_API_KEY, BINANCE_API_KEY, BYBIT_API_KEY)
+//   - {EXCHANGE}_API_SECRET (e.g., COINDCX_API_SECRET, BINANCE_API_SECRET, BYBIT_API_SECRET)
+func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*MultiExchangeCredentials, error) {
 	// Try to load .env file if it exists
 	if envPath != "" {
 		_ = godotenv.Load(envPath)
@@ -578,17 +592,61 @@ func LoadAPICredentials(envPath string) (*APICredentials, error) {
 		}
 	}
 
-	apiKey := os.Getenv("COINDCX_API_KEY")
-	apiSecret := os.Getenv("COINDCX_API_SECRET")
-
-	if apiKey == "" || apiSecret == "" {
-		return nil, fmt.Errorf("COINDCX_API_KEY and COINDCX_API_SECRET must be set")
+	creds := &MultiExchangeCredentials{
+		Credentials: make([]ExchangeCredentials, 0, len(exchangeNames)),
 	}
 
-	return &APICredentials{
-		APIKey:    apiKey,
-		APISecret: apiSecret,
-	}, nil
+	for _, name := range exchangeNames {
+		// Convert exchange name to uppercase for env var lookup
+		envPrefix := strings.ToUpper(name)
+		apiKey := os.Getenv(envPrefix + "_API_KEY")
+		apiSecret := os.Getenv(envPrefix + "_API_SECRET")
+
+		if apiKey == "" || apiSecret == "" {
+			return nil, fmt.Errorf("%s_API_KEY and %s_API_SECRET must be set for exchange %s",
+				envPrefix, envPrefix, name)
+		}
+
+		creds.Credentials = append(creds.Credentials, ExchangeCredentials{
+			Name:      name,
+			APIKey:    apiKey,
+			APISecret: apiSecret,
+		})
+	}
+
+	return creds, nil
+}
+
+// GetCredentialsForExchange returns credentials for a specific exchange.
+func (m *MultiExchangeCredentials) GetCredentialsForExchange(name string) (*ExchangeCredentials, error) {
+	for i := range m.Credentials {
+		if strings.EqualFold(m.Credentials[i].Name, name) {
+			return &m.Credentials[i], nil
+		}
+	}
+	return nil, fmt.Errorf("credentials not found for exchange: %s", name)
+}
+
+// GetEnabledExchanges returns a list of enabled exchange configurations.
+func (c *Config) GetEnabledExchanges() []ExchangeInstanceConfig {
+	enabled := make([]ExchangeInstanceConfig, 0)
+	for _, ex := range c.Exchanges.Exchanges {
+		if ex.Enabled {
+			enabled = append(enabled, ex)
+		}
+	}
+	return enabled
+}
+
+// GetEnabledExchangeNames returns names of all enabled exchanges.
+func (c *Config) GetEnabledExchangeNames() []string {
+	names := make([]string, 0)
+	for _, ex := range c.Exchanges.Exchanges {
+		if ex.Enabled {
+			names = append(names, ex.Name)
+		}
+	}
+	return names
 }
 
 // FindConfigPath attempts to find the config file in common locations.

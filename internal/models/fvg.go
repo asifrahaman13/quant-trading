@@ -1,0 +1,23 @@
+package models
+
+// FVGZone represents a Fair Value Gap zone.
+type FVGZone struct {
+	FVGType       string  // "bullish" or "bearish"
+	FVGCandleIdx  int     // Index of C3 (confirmation candle)
+	GapSize       float64 // Absolute size of the gap
+	GapTop        float64 // Upper boundary of gap
+	GapBottom     float64 // Lower boundary of gap
+	POICandle     *Candle // The confirmation candle (C3)
+	ZoneType      string  // "support" or "resistance"
+	ATR           float64 // ATR value used
+	ATRMultiplier float64 // Multiplier used
+	// SMC swing point for stop loss calculation
+	SwingLow  float64 // Lowest swing point that initiated the bullish move
+	SwingHigh float64 // Highest swing point that initiated the bearish move
+}
+
+// FVGConfig holds configuration for FVG detection.
+type FVGConfig struct {
+	ATRMultiplier float64 // α multiplier for ATR-based gap validation (default: 0.15)
+	ATRPeriod     int     // ATR period (default: 20)
+}
