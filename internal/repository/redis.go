@@ -10,6 +10,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/asifr/go-scalping/internal/models"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
 
@@ -366,7 +367,7 @@ type LiquidationDataFull struct {
 // GetDirection returns the direction as a string.
 func (l *LiquidationDataFull) GetDirection() string {
 	if l.Direction == nil {
-		return "ranged"
+		return models.DirectionRanged
 	}
 
 	// If it's a string, return it directly
@@ -383,7 +384,7 @@ func (l *LiquidationDataFull) GetDirection() string {
 		}
 	}
 
-	return "ranged"
+	return models.DirectionRanged
 }
 
 // GetLiquidationFull retrieves liquidation data with zones fully parsed.
@@ -481,7 +482,8 @@ func CalculateZoneDistances(currentPrice float64, zones []LiquidationZoneData) (
 		var distance float64
 		var distancePct float64
 
-		if zone.Type == "support" {
+		switch zone.Type {
+		case models.ZoneTypeSupport:
 			// For support zones, calculate distance to the high of the zone (closest boundary to price)
 			if currentPrice >= zone.High {
 				// Price is above support zone
@@ -495,14 +497,14 @@ func CalculateZoneDistances(currentPrice float64, zones []LiquidationZoneData) (
 			if distance < minSupportDistance {
 				minSupportDistance = distance
 				nearestSupport = &ZoneDistance{
-					Type:            "support",
+					Type:            models.ZoneTypeSupport,
 					Distance:        distance,
 					DistancePercent: distancePct,
 					ZoneLow:         zone.Low,
 					ZoneHigh:        zone.High,
 				}
 			}
-		} else if zone.Type == "resistance" {
+		case models.ZoneTypeResistance:
 			// For resistance zones, calculate distance to the low of the zone (closest boundary to price)
 			if currentPrice <= zone.Low {
 				// Price is below resistance zone
@@ -516,7 +518,7 @@ func CalculateZoneDistances(currentPrice float64, zones []LiquidationZoneData) (
 			if distance < minResistanceDistance {
 				minResistanceDistance = distance
 				nearestResistance = &ZoneDistance{
-					Type:            "resistance",
+					Type:            models.ZoneTypeResistance,
 					Distance:        distance,
 					DistancePercent: distancePct,
 					ZoneLow:         zone.Low,

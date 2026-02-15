@@ -8,6 +8,7 @@ import (
 
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/models"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
@@ -109,7 +110,7 @@ func (s *Service) runOnce(ctx context.Context) {
 	cancelled := 0
 	checked := 0
 
-	for _, side := range []string{"buy", "sell"} {
+	for _, side := range []string{models.OrderSideBuy, models.OrderSideSell} {
 		for page := 1; page <= maxPages; page++ {
 			orders, err := s.api.GetFuturesOrders(ctx, "open", side, page, pageSize)
 			if err != nil {

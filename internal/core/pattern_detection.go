@@ -4,114 +4,37 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/asifr/go-scalping/internal/models"
 )
 
-// PatternType represents the type of trading pattern.
-type PatternType string
+// Type aliases for backward compatibility - structs are now in models package
+type PatternType = models.PatternType
+type TradeDirection = models.TradeDirection
+type PatternResult = models.PatternResult
+type CHOCHSwingPointInfo = models.CHOCHSwingPointInfo
+type PatternConfig = models.PatternConfig
+type MarketStructure = models.MarketStructure
+type CHOCHResult = models.CHOCHResult
+type OrderBlock = models.OrderBlock
 
+// Pattern type constants - re-exported from models for backward compatibility
 const (
-	// Pure SMC Patterns Only
-	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
-	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
-	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
-
-	// Legacy patterns - ALL DISABLED for pure SMC
-	PatternSwingPoint     PatternType = "swing_point"     // DISABLED
-	PatternBreakoutCandle PatternType = "breakout_candle" // DISABLED
-	PatternDisplacement   PatternType = "displacement"    // DISABLED
-	PatternSMCBlindLimit  PatternType = "smc_blind_limit" // DISABLED
-	PatternTouchAndGo     PatternType = "touch_and_go"    // SMC Tap and Go
+	PatternCHOCH          = models.PatternCHOCH
+	PatternOrderBlock     = models.PatternOrderBlock
+	PatternFVG            = models.PatternFVG
+	PatternSwingPoint     = models.PatternSwingPoint
+	PatternBreakoutCandle = models.PatternBreakoutCandle
+	PatternDisplacement   = models.PatternDisplacement
+	PatternSMCBlindLimit  = models.PatternSMCBlindLimit
+	PatternTouchAndGo     = models.PatternTouchAndGo
 )
 
-// TradeDirection represents trade direction.
-type TradeDirection string
-
+// Trade direction constants - re-exported from models for backward compatibility
 const (
-	DirectionLong  TradeDirection = "long"
-	DirectionShort TradeDirection = "short"
+	DirectionLong  = models.DirectionLong
+	DirectionShort = models.DirectionShort
 )
-
-// PatternResult holds the result of pattern detection.
-type PatternResult struct {
-	Direction      TradeDirection
-	PatternType    PatternType
-	PatternSLPrice float64
-	PatternCandle  *Candle
-	SwingCandle    *Candle
-	// SMC Entry Price - calculated from actual structure (Order Block or FVG range)
-	EntryPrice    float64
-	StructureHigh float64 // High of the detected structure (Order Block or FVG)
-	StructureLow  float64 // Low of the detected structure (Order Block or FVG)
-
-	// CHOCH Swing Point Information (for database analytics)
-	CHOCHSwingPoint *CHOCHSwingPointInfo
-}
-
-// CHOCHSwingPointInfo contains information about the swing point that caused CHOCH
-type CHOCHSwingPointInfo struct {
-	SwingPrice     float64 `json:"swing_price"`     // Price level of the protected swing
-	SwingIndex     int     `json:"swing_index"`     // Candle index where swing was formed
-	SwingType      string  `json:"swing_type"`      // "higher_low" or "lower_high"
-	SwingTimestamp string  `json:"swing_timestamp"` // When the swing point was formed
-	BreakIndex     int     `json:"break_index"`     // Candle index where CHOCH break occurred
-	BreakPrice     float64 `json:"break_price"`     // Price at which structure was broken
-	BreakTimestamp string  `json:"break_timestamp"` // When the structure break occurred
-}
-
-// PatternConfig holds configuration for pattern detection.
-type PatternConfig struct {
-	// CHOCH (Change of Character) Entry - ENABLED
-	CHOCHEnabled         bool
-	CHOCHTimeframe       string
-	CHOCHCandles         int
-	CHOCHAnalysisCandles int
-	CHOCHSwingLookback   int
-	// If enabled, require the break candle to touch (overlap) the liquidation zone
-	CHOCHRequireLiquidationZoneTouch bool
-
-	// **CHOCH Validation - Age Limit**
-	CHOCHMaxAgeCandles            int  // Maximum age of CHOCH break in candles (default: 5)
-
-	// **CHOCH Break Confirmation Settings**
-	CHOCHConfirmationEnabled       bool // Enable additional confirmation after break candle
-	CHOCHConfirmationLookback      int  // Check confirmation in next N candles after break
-	CHOCHConfirmationRequiredCount int  // Minimum number of candles that must respect the broken level
-
-	// If enabled, use CHOCH break candle as direct entry (no need for OB/FVG)
-	CHOCHAsDirectEntry bool
-
-	// SMC Order Block Entry - ENABLED
-	OrderBlockEnabled                     bool
-	OrderBlockRequireLiquidationZoneTouch bool    // Order Block MUST be within liquidation zone
-	OrderBlockMinCandles                  int     // Minimum candles for valid order block (3+ candles)
-	OrderBlockMaxAgeCandles               int     // Maximum age of order block in candles
-	OrderBlockValidation                  bool    // Enable order block quality validation
-	OrderBlockEntryLevelPct               float64 // Entry level within order block (0.5 = 50% mitigation)
-	OrderBlockMinStrength                 float64 // Minimum strength score for valid order block
-
-	// SMC Fair Value Gap Entry - ALTERNATIVE
-	FVGEnabled                     bool    // Enable FVG pattern detection
-	FVGRequireLiquidationZoneTouch bool    // FVG MUST be within liquidation zone - non negotiable
-	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
-	FVGSelectionStrategy           string  // "first" for oldest FVG, "last" for newest FVG
-
-	// SMC Touch and Go Entry - TAP PATTERN
-	TouchAndGoEnabled         bool    // Enable Touch and Go pattern detection
-	TouchAndGoLookback        int     // Number of candles to look back for tap pattern
-	TouchAndGoMinWickPct      float64 // Minimum wick percentage for valid tap
-	TouchAndGoRespectLookback int     // N candles before tap must respect zone
-
-	// Liquidity Zone Invalidation Settings
-	LiquidityInvalidation LiquidityInvalidationConfig
-
-	// Risk Management Settings
-	SLBufferPercent float64 // Stop Loss buffer percentage (e.g., 0.002 = 0.2%)
-
-	// Optional debug hook (for detailed Service C logs).
-	// When set, core pattern detection can emit reason-level debug info
-	// (e.g., why a breakout candle was invalidated).
-	DebugLog func(msg string, fields map[string]any)
-}
 
 // DefaultPatternConfig returns the default pattern configuration.
 func DefaultPatternConfig() PatternConfig {
@@ -188,26 +111,6 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-// MarketStructure represents current market structure state for CHOCH analysis
-type MarketStructure struct {
-	Direction      string  // "bullish", "bearish", "ranged"
-	ProtectedSwing float64 // The swing that needs to be broken for CHOCH
-	SwingIndex     int     // Index of the protected swing candle
-}
-
-// CHOCHResult represents the result of CHOCH detection
-type CHOCHResult struct {
-	HasCHOCH        bool
-	PrevStructure   string
-	NewStructure    string
-	ProtectedSwing  float64
-	SwingIndex      int    // Index of the protected swing candle
-	SwingType       string // "higher_low" or "lower_high"
-	BreakPrice      float64
-	BreakCandleIdx  int
-	BreakCandleIdxs []int // All break candle indices for zone validation
 }
 
 // DetectCHOCHPattern detects Change of Character (CHOCH) pattern.
@@ -318,7 +221,7 @@ func DetectCHOCHPattern(
 
 	// Convert string direction to TradeDirection
 	var tradeDir TradeDirection
-	if chochResult.NewStructure == "bullish" {
+	if chochResult.NewStructure == models.DirectionBullish {
 		tradeDir = DirectionLong
 	} else {
 		tradeDir = DirectionShort
@@ -397,7 +300,7 @@ func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, brokenLevel fl
 		candle := candles[i]
 		var respectsLevel bool
 
-		if htfDirection == "bullish" {
+		if htfDirection == models.DirectionBullish {
 			// For bullish CHOCH (break above), subsequent candles should NOT close below the broken level
 			respectsLevel = candle.Close >= brokenLevel
 		} else {
@@ -434,8 +337,8 @@ func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, brokenLevel fl
 func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, symbol string) CHOCHResult {
 	result := CHOCHResult{
 		HasCHOCH:       false,
-		PrevStructure:  "ranged",
-		NewStructure:   "ranged",
+		PrevStructure:  models.DirectionRanged,
+		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
 		SwingType:      "",
 		BreakPrice:     0,
@@ -470,7 +373,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 	var found bool
 
 	switch htfDirection {
-	case "bullish":
+	case models.DirectionBullish:
 		// BULLISH HTF: Find LOWEST swing point among those N candles
 		extremeSwingPoint, found = findLowestSwingPoint(candles, startIdx, len(candles), cfg.CHOCHSwingLookback)
 		if !found {
@@ -505,7 +408,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 			"target_swing_time":  candles[targetSwingPoint.Index].Timestamp.Format("15:04:05"),
 		})
 
-	case "bearish":
+	case models.DirectionBearish:
 		// BEARISH HTF: Find HIGHEST swing point among those N candles
 		extremeSwingPoint, found = findHighestSwingPoint(candles, startIdx, len(candles), cfg.CHOCHSwingLookback)
 		if !found {
@@ -558,7 +461,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		candle := candles[i]
 		var breakCondition bool
 
-		if htfDirection == "bullish" {
+		if htfDirection == models.DirectionBullish {
 			// Check if candle breaks ABOVE the HIGH swing point (target)
 			breakCondition = candle.Close > targetSwingPoint.Price
 		} else {
@@ -588,7 +491,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 		candlesAgo := currentCandleIdx - firstBreakIdx
 		var breakAmount float64
 
-		if htfDirection == "bullish" {
+		if htfDirection == models.DirectionBullish {
 			breakAmount = candle.Close - targetSwingPoint.Price
 		} else {
 			breakAmount = targetSwingPoint.Price - candle.Close
@@ -634,10 +537,10 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 
 			// Determine CHOCH type based on break direction
 			var chochType string
-			if htfDirection == "bullish" {
-				chochType = "bullish" // Breaking above previous high in bullish HTF
+			if htfDirection == models.DirectionBullish {
+				chochType = models.DirectionBullish // Breaking above previous high in bullish HTF
 			} else {
-				chochType = "bearish" // Breaking below previous low in bearish HTF
+				chochType = models.DirectionBearish // Breaking below previous low in bearish HTF
 			}
 
 			result.HasCHOCH = true
@@ -645,7 +548,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 			result.ProtectedSwing = extremeSwingPoint.Price // SL should be behind the EXTREME swing point (highest/lowest)
 			result.SwingIndex = extremeSwingPoint.Index     // Index of the extreme swing point
 			result.SwingType = func() string {
-				if htfDirection == "bullish" {
+				if htfDirection == models.DirectionBullish {
 					return "swing_low" // For bullish, we found the lowest swing
 				}
 				return "swing_high" // For bearish, we found the highest swing
@@ -855,7 +758,7 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 
 	if len(swingHighs) < 3 || len(swingLows) < 3 {
 		debugLog("  ❌ Insufficient swings for structure (need 3+ of each type)")
-		return MarketStructure{Direction: "ranged"}
+		return MarketStructure{Direction: models.DirectionRanged}
 	}
 
 	// Get the most recent swings (focus on last 4 swings of each type)
@@ -890,7 +793,7 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 				debugLog(fmt.Sprintf("  ✅ BULLISH STRUCTURE DETECTED! Protected HL=%.6f @candle[%d]",
 					lastHL.Price, lastHL.Index))
 				return MarketStructure{
-					Direction:      "bullish",
+					Direction:      models.DirectionBullish,
 					ProtectedSwing: lastHL.Price,
 					SwingIndex:     lastHL.Index,
 				}
@@ -912,7 +815,7 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 				debugLog(fmt.Sprintf("  ✅ BEARISH STRUCTURE DETECTED! Protected LH=%.6f @candle[%d]",
 					lastLH.Price, lastLH.Index))
 				return MarketStructure{
-					Direction:      "bearish",
+					Direction:      models.DirectionBearish,
 					ProtectedSwing: lastLH.Price,
 					SwingIndex:     lastLH.Index,
 				}
@@ -921,7 +824,7 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 	}
 
 	debugLog("  ⚪ RANGED STRUCTURE (no clear HH/HL or LL/LH pattern)")
-	return MarketStructure{Direction: "ranged"}
+	return MarketStructure{Direction: models.DirectionRanged}
 }
 
 // findSwingPointsForCHOCH finds swing points optimized for CHOCH analysis
@@ -1156,18 +1059,6 @@ func DetectTouchAndGoPattern(
 	return nil
 }
 
-// OrderBlock represents an Order Block structure for SMC
-type OrderBlock struct {
-	StartIdx  int     // Start index of the order block
-	EndIdx    int     // End index of the order block
-	High      float64 // High of the order block
-	Low       float64 // Low of the order block
-	Direction string  // "bullish" or "bearish"
-	Age       int     // Age in candles
-	Strength  float64 // Strength score (0.0 to 1.0)
-	IsValid   bool    // Is the order block still valid
-}
-
 // DetectOrderBlockPattern detects pure SMC Order Block entry patterns
 func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig, chochResult *CHOCHResult) *PatternResult {
 	debug(cfg, "Order Block pattern detection started", map[string]any{
@@ -1187,10 +1078,10 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 	// Convert trade direction to internal direction for order block detection
 	internalDirection := direction
 	switch direction {
-	case "long":
-		internalDirection = "bullish"
-	case "short":
-		internalDirection = "bearish"
+	case models.TradeSideLong:
+		internalDirection = models.DirectionBullish
+	case models.TradeSideShort:
+		internalDirection = models.DirectionBearish
 	}
 
 	// Detect Order Blocks in the specified direction
@@ -1289,7 +1180,7 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 			if chochResult != nil && chochResult.HasCHOCH && chochResult.ProtectedSwing > 0 {
 				// Use CHOCH extreme swing point for SL (SMC principle)
 				buffer := cfg.SLBufferPercent // Use configurable buffer instead of hardcoded
-				if direction == "bullish" {
+				if direction == models.DirectionBullish {
 					slPrice = chochResult.ProtectedSwing * (1 - buffer)
 				} else {
 					slPrice = chochResult.ProtectedSwing * (1 + buffer)
@@ -1364,10 +1255,10 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 	// Convert trade direction to internal direction for FVG detection
 	internalDirection := direction
 	switch direction {
-	case "long":
-		internalDirection = "bullish"
-	case "short":
-		internalDirection = "bearish"
+	case models.TradeSideLong:
+		internalDirection = models.DirectionBullish
+	case models.TradeSideShort:
+		internalDirection = models.DirectionBearish
 	}
 
 	// Find FVGs in the specified direction
@@ -1470,8 +1361,8 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 		fvg := fvgZones[i]
 
 		// Check if FVG aligns with direction
-		if (internalDirection == "bullish" && fvg.FVGType != "bullish") ||
-			(internalDirection == "bearish" && fvg.FVGType != "bearish") {
+		if (internalDirection == models.DirectionBullish && fvg.FVGType != models.DirectionBullish) ||
+			(internalDirection == models.DirectionBearish && fvg.FVGType != models.DirectionBearish) {
 			continue
 		}
 
@@ -1525,7 +1416,7 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 			if chochResult != nil && chochResult.HasCHOCH && chochResult.ProtectedSwing > 0 {
 				// Use CHOCH extreme swing point for SL (SMC principle)
 				buffer := cfg.SLBufferPercent // Use configurable buffer instead of hardcoded
-				if direction == "bullish" {
+				if direction == models.DirectionBullish {
 					slPrice = chochResult.ProtectedSwing * (1 - buffer)
 				} else {
 					slPrice = chochResult.ProtectedSwing * (1 + buffer)
@@ -1583,7 +1474,7 @@ func calculateFVGStopLoss(fvg FVGZone, direction string) float64 {
 	// Use swing point for stop loss (SMC principle)
 	buffer := 0.001 // Small 0.1% buffer beyond swing point
 
-	if direction == "bullish" {
+	if direction == models.DirectionBullish {
 		// For bullish FVG, use swing low that initiated the move
 		if fvg.SwingLow > 0 {
 			return fvg.SwingLow * (1 - buffer)
@@ -1624,7 +1515,7 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 
 	// Scan for order blocks near swing points (SMC principle)
 	switch direction {
-	case "bullish":
+	case models.DirectionBullish:
 		// Look for Order Blocks near swing lows (where institutions accumulate)
 		for _, swingLow := range swingLows {
 			age := currentIdx - swingLow.Index
@@ -1640,7 +1531,7 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 			}
 		}
 
-	case "bearish":
+	case models.DirectionBearish:
 		// Look for Order Blocks near swing highs (where institutions distribute)
 		for _, swingHigh := range swingHighs {
 			age := currentIdx - swingHigh.Index
@@ -1851,7 +1742,7 @@ func analyzeConsolidationForBullishOB(candles CandleSlice, startIdx, size int, a
 		EndIdx:    endIdx,
 		High:      high,
 		Low:       low,
-		Direction: "bullish",
+		Direction: models.DirectionBullish,
 		Strength:  strength,
 		IsValid:   true,
 	}
@@ -1913,7 +1804,7 @@ func analyzeConsolidationForBearishOB(candles CandleSlice, startIdx, size int, a
 		EndIdx:    endIdx,
 		High:      high,
 		Low:       low,
-		Direction: "bearish",
+		Direction: models.DirectionBearish,
 		Strength:  strength,
 		IsValid:   true,
 	}
@@ -2008,7 +1899,7 @@ func calculateOrderBlockStopLoss(ob OrderBlock, direction string) float64 {
 	// Place stop loss behind the order block with small buffer
 	buffer := (ob.High - ob.Low) * 0.05 // 5% buffer
 
-	if direction == "bullish" {
+	if direction == models.DirectionBullish {
 		return ob.Low - buffer
 	} else {
 		return ob.High + buffer

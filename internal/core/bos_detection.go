@@ -1,14 +1,11 @@
 package core
 
-// BOSZone represents a Break of Structure zone.
-type BOSZone struct {
-	BOSCandleIdx int
-	SwingIdx     int
-	SwingPrice   float64
-	BOSPrice     float64
-	POICandle    *Candle
-	ZoneType     string // "support" or "resistance"
-}
+import (
+	"github.com/asifr/go-scalping/internal/models"
+)
+
+// Type alias for backward compatibility - struct is now in models package
+type BOSZone = models.BOSZone
 
 // FindBullishBOSZones finds bullish Break of Structure zones.
 // A bullish BOS occurs when a candle CLOSES ABOVE a swing high
@@ -36,7 +33,7 @@ func FindBullishBOSZones(candles CandleSlice, swingHighs []SwingPoint) []BOSZone
 						SwingPrice:   swingHighPrice,
 						BOSPrice:     candle.Close,
 						POICandle:    poiCandle,
-						ZoneType:     "support",
+						ZoneType:     models.ZoneTypeSupport,
 					})
 				}
 				break // Only first BOS for each swing
@@ -73,7 +70,7 @@ func FindBearishBOSZones(candles CandleSlice, swingLows []SwingPoint) []BOSZone 
 						SwingPrice:   swingLowPrice,
 						BOSPrice:     candle.Close,
 						POICandle:    poiCandle,
-						ZoneType:     "resistance",
+						ZoneType:     models.ZoneTypeResistance,
 					})
 				}
 				break // Only first BOS for each swing

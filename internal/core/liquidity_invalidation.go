@@ -2,34 +2,19 @@ package core
 
 import (
 	"time"
+
+	"github.com/asifr/go-scalping/internal/models"
 )
 
-// LiquidityInvalidationConfig holds invalidation settings for liquidity zones.
-type LiquidityInvalidationConfig struct {
-	// Enable liquidity zone invalidation logic
-	Enabled bool
-
-	// Rule 1: Close beyond zone threshold
-	CloseBeyondEnabled bool
-
-	// Rule 2: Swing retracement invalidation
-	SwingRetracementEnabled bool
-	SwingRetracementPct     float64 // Default: 0.60 (60%)
-}
-
-// LiquidityInvalidationResult represents the result of invalidation check.
-type LiquidityInvalidationResult struct {
-	IsInvalidated bool
-	Reason        string
-	InvalidatedBy string // candle timestamp
-	Details       map[string]interface{}
-}
+// Type aliases for backward compatibility - structs are now in models package
+type LiquidityInvalidationConfig = models.LiquidityInvalidationConfig
+type LiquidityInvalidationResult = models.LiquidityInvalidationResult
 
 // CheckLiquidityZoneInvalidation checks if a liquidity zone should be invalidated
 // based on subsequent price action after the zone was created.
 func CheckLiquidityZoneInvalidation(
 	zoneLow, zoneHigh float64,
-	zoneType string, // "support", "resistance", "demand", "supply"
+	zoneType string, // models.ZoneTypeSupport, models.ZoneTypeResistance, "demand", "supply"
 	zoneCreatedTime time.Time,
 	candles CandleSlice,
 	config LiquidityInvalidationConfig,
@@ -79,14 +64,14 @@ func checkCloseBeyondInvalidation(zoneLow, zoneHigh float64, zoneType string, ca
 		var reason string
 
 		switch zoneType {
-		case "resistance", "supply":
+		case models.ZoneTypeResistance, "supply":
 			// Zone should act as resistance - if price closes above, zone is broken
 			if candle.Close > zoneHigh {
 				invalidated = true
 				reason = "candle closed above resistance zone"
 			}
 
-		case "support", "demand":
+		case models.ZoneTypeSupport, "demand":
 			// Zone should act as support - if price closes below, zone is broken
 			if candle.Close < zoneLow {
 				invalidated = true
@@ -165,12 +150,12 @@ func checkSwingRetracementInvalidation(zoneLow, zoneHigh float64, zoneType strin
 		var checkCondition func(float64) bool
 
 		switch zoneType {
-		case "resistance", "supply":
+		case models.ZoneTypeResistance, "supply":
 			// For resistance: invalidated if price retraces up beyond X% of swing range
 			invalidationLevel = swingLow + (swingRange * retracementPct)
 			checkCondition = func(close float64) bool { return close > invalidationLevel }
 
-		case "support", "demand":
+		case models.ZoneTypeSupport, "demand":
 			// For support: invalidated if price retraces down beyond X% of swing range
 			invalidationLevel = swingHigh - (swingRange * retracementPct)
 			checkCondition = func(close float64) bool { return close < invalidationLevel }

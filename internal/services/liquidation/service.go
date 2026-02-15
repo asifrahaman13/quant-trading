@@ -13,6 +13,7 @@ import (
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/core"
 	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/models"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
 )
@@ -41,43 +42,19 @@ type LiquidationConfig struct {
 	ZoneManagement            config.ZoneManagementConfig
 }
 
-// InvalidatedZone represents a zone that was invalidated due to structure change
-type InvalidatedZone struct {
-	Reason        string    `json:"reason"` // "structure_change", "breakout"
-	InvalidatedAt time.Time `json:"invalidated_at"`
-}
+// Type aliases for backward compatibility - data structs are now in models package
+type InvalidatedZone = models.InvalidatedZone
+type LiquidationZone = models.LiquidationZone
+type LiquidationResult = models.LiquidationResult
+type StructureBreak = models.StructureBreak
+type CandleData = models.CandleData
+type RawPOIZone = models.RawPOIZone
 
 // ZoneManager tracks zone invalidation and regeneration
 type ZoneManager struct {
 	mutex            sync.RWMutex
-	symbolDirections map[string]string            // symbol -> last direction
-	invalidatedZones map[string][]InvalidatedZone // symbol -> invalidated zones
-}
-
-// LiquidationZone represents a POI zone with full metadata.
-type LiquidationZone struct {
-	Low             float64
-	High            float64
-	RawLow          float64
-	RawHigh         float64
-	ZoneType        string // "normal_support", "breakout_support", etc.
-	Direction       string
-	Confidence      float64
-	CandlesAnalyzed int
-	LastPrice       float64
-	SizePercent     float64
-	OriginCandle    *repository.CandleData
-	// New fields for structure change context
-	Origin    string    `json:"origin"` // "normal_generation", "structure_change_breakout", etc.
-	CreatedAt time.Time `json:"created_at"`
-}
-
-// LiquidationResult holds the result of liquidation zone analysis.
-type LiquidationResult struct {
-	Symbol    string
-	Direction string
-	Zones     []LiquidationZone
-	Success   bool
+	symbolDirections map[string]string                    // symbol -> last direction
+	invalidatedZones map[string][]models.InvalidatedZone // symbol -> invalidated zones
 }
 
 // Service is the Liquidation Zone Service (Service B).
@@ -273,11 +250,11 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 	var validZones []LiquidationZone
 
 	switch direction {
-	case "bearish":
+	case models.DirectionBearish:
 		// For bearish markets: select resistance zones where zone.High >= current price
 		// This ensures the resistance is above or at current price level
 		for _, zone := range zones {
-			if zone.ZoneType == "resistance" && zone.High >= currentPrice {
+			if zone.ZoneType == models.ZoneTypeResistance && zone.High >= currentPrice {
 				validZones = append(validZones, zone)
 				log.Debug().
 					Float64("zone_low", zone.Low).
@@ -293,11 +270,11 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 					Msg("❌ Invalid resistance zone (below current price)")
 			}
 		}
-	case "bullish":
+	case models.DirectionBullish:
 		// For bullish markets: select support zones where zone.Low <= current price
 		// This ensures the support is below or at current price level
 		for _, zone := range zones {
-			if zone.ZoneType == "support" && zone.Low <= currentPrice {
+			if zone.ZoneType == models.ZoneTypeSupport && zone.Low <= currentPrice {
 				validZones = append(validZones, zone)
 				log.Debug().
 					Float64("zone_low", zone.Low).
@@ -313,18 +290,18 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 					Msg("❌ Invalid support zone (above current price)")
 			}
 		}
-	case "ranged":
+	case models.DirectionRanged:
 		// For ranged markets: accept both valid resistance (above) and support (below) zones
 		for _, zone := range zones {
 			isValid := false
-			if zone.ZoneType == "resistance" && zone.High >= currentPrice {
+			if zone.ZoneType == models.ZoneTypeResistance && zone.High >= currentPrice {
 				isValid = true
 				log.Debug().
 					Float64("zone_low", zone.Low).
 					Float64("zone_high", zone.High).
 					Float64("distance", zone.Low-currentPrice).
 					Msg("✅ Valid resistance zone (above current price)")
-			} else if zone.ZoneType == "support" && zone.Low <= currentPrice {
+			} else if zone.ZoneType == models.ZoneTypeSupport && zone.Low <= currentPrice {
 				isValid = true
 				log.Debug().
 					Float64("zone_low", zone.Low).
@@ -336,8 +313,8 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 					Float64("zone_low", zone.Low).
 					Float64("zone_high", zone.High).
 					Str("zone_type", zone.ZoneType).
-					Bool("resistance_valid", zone.ZoneType == "resistance" && zone.High >= currentPrice).
-					Bool("support_valid", zone.ZoneType == "support" && zone.Low <= currentPrice).
+					Bool("resistance_valid", zone.ZoneType == models.ZoneTypeResistance && zone.High >= currentPrice).
+					Bool("support_valid", zone.ZoneType == models.ZoneTypeSupport && zone.Low <= currentPrice).
 					Msg("❌ Invalid zone (wrong position relative to current price)")
 			}
 
@@ -358,7 +335,7 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 
 	for i, zone := range validZones {
 		var distance float64
-		if zone.ZoneType == "resistance" {
+		if zone.ZoneType == models.ZoneTypeResistance {
 			// Distance from current price to zone (resistance above)
 			distance = zone.Low - currentPrice // Distance to zone entry
 		} else { // support
@@ -387,7 +364,7 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 
 // findLiquidationZones finds all liquidation zones for a symbol with structure awareness.
 func (s *Service) findLiquidationZones(
-	candles core.CandleSlice,
+	candles models.CandleSlice,
 	direction string,
 	directionData *repository.DirectionData,
 	symbol string,
@@ -411,13 +388,6 @@ func (s *Service) findLiquidationZones(
 	return zones
 }
 
-type rawPOIZone struct {
-	zoneLow   float64
-	zoneHigh  float64
-	zoneType  string
-	poiCandle *core.Candle
-}
-
 // buildFibonacciRetracementPOIZones builds fib retracement POI zones:
 // - Bullish: for each swing low, take next swing high => retracement zone [0.618, 0.786] of the move.
 // - Bearish: for each swing high, take next swing low => retracement zone [0.618, 0.786] of the move.
@@ -426,31 +396,31 @@ type rawPOIZone struct {
 // - Bullish (support): [high - range*0.786, high - range*0.618]
 // - Bearish (resistance): [low + range*0.618, low + range*0.786]
 func buildFibonacciRetracementPOIZones(
-	candles core.CandleSlice,
-	swingHighs []core.SwingPoint,
-	swingLows []core.SwingPoint,
+	candles models.CandleSlice,
+	swingHighs []models.SwingPoint,
+	swingLows []models.SwingPoint,
 	direction string,
 	fibLow float64,
 	fibHigh float64,
 	maxSupportZones int,
 	maxResistanceZones int,
-) []rawPOIZone {
-	if direction != "bullish" && direction != "bearish" {
+) []RawPOIZone {
+	if direction != models.DirectionBullish && direction != models.DirectionBearish {
 		return nil
 	}
 
 	// Ensure swings are processed chronologically.
-	highs := make([]core.SwingPoint, len(swingHighs))
+	highs := make([]models.SwingPoint, len(swingHighs))
 	copy(highs, swingHighs)
-	lows := make([]core.SwingPoint, len(swingLows))
+	lows := make([]models.SwingPoint, len(swingLows))
 	copy(lows, swingLows)
 
 	sort.Slice(highs, func(i, j int) bool { return highs[i].Index < highs[j].Index })
 	sort.Slice(lows, func(i, j int) bool { return lows[i].Index < lows[j].Index })
 
-	var zones []rawPOIZone
+	var zones []RawPOIZone
 
-	if direction == "bullish" {
+	if direction == models.DirectionBullish {
 		hi := 0
 		for _, lo := range lows {
 			for hi < len(highs) && highs[hi].Index <= lo.Index {
@@ -472,16 +442,16 @@ func buildFibonacciRetracementPOIZones(
 				continue
 			}
 
-			var poi *core.Candle
+			var poi *models.Candle
 			if h.Index >= 0 && h.Index < len(candles) {
 				poi = &candles[h.Index]
 			}
 
-			zones = append(zones, rawPOIZone{
-				zoneLow:   zoneLow,
-				zoneHigh:  zoneHigh,
-				zoneType:  "support",
-				poiCandle: poi,
+			zones = append(zones, RawPOIZone{
+				ZoneLow:   zoneLow,
+				ZoneHigh:  zoneHigh,
+				ZoneType:  models.ZoneTypeSupport,
+				POICandle: poi,
 			})
 		}
 
@@ -515,16 +485,16 @@ func buildFibonacciRetracementPOIZones(
 			continue
 		}
 
-		var poi *core.Candle
+		var poi *models.Candle
 		if lo.Index >= 0 && lo.Index < len(candles) {
 			poi = &candles[lo.Index]
 		}
 
-		zones = append(zones, rawPOIZone{
-			zoneLow:   zoneLow,
-			zoneHigh:  zoneHigh,
-			zoneType:  "resistance",
-			poiCandle: poi,
+		zones = append(zones, RawPOIZone{
+			ZoneLow:   zoneLow,
+			ZoneHigh:  zoneHigh,
+			ZoneType:  models.ZoneTypeResistance,
+			POICandle: poi,
 		})
 	}
 
@@ -538,20 +508,20 @@ func buildFibonacciRetracementPOIZones(
 
 // buildLiquidationZone builds a LiquidationZone from raw POI zone data.
 func (s *Service) buildLiquidationZone(
-	raw rawPOIZone,
+	raw RawPOIZone,
 	direction string,
 	candleCount int,
 	lastPrice float64,
 ) *LiquidationZone {
-	zoneLow := raw.zoneLow
-	zoneHigh := raw.zoneHigh
-	zoneType := raw.zoneType
+	zoneLow := raw.ZoneLow
+	zoneHigh := raw.ZoneHigh
+	zoneType := raw.ZoneType
 
 	if zoneType == "" {
-		if direction == "bullish" {
-			zoneType = "support"
+		if direction == models.DirectionBullish {
+			zoneType = models.ZoneTypeSupport
 		} else {
-			zoneType = "resistance"
+			zoneType = models.ZoneTypeResistance
 		}
 	}
 
@@ -570,19 +540,19 @@ func (s *Service) buildLiquidationZone(
 	zoneSize = math.Round(zoneSize*10000) / 10000
 
 	// Build origin candle if available
-	var originCandle *repository.CandleData
-	if raw.poiCandle != nil {
-		originCandle = &repository.CandleData{
-			Timestamp: raw.poiCandle.Timestamp.Format(time.RFC3339),
-			Open:      raw.poiCandle.Open,
-			High:      raw.poiCandle.High,
-			Low:       raw.poiCandle.Low,
-			Close:     raw.poiCandle.Close,
-			Volume:    raw.poiCandle.Volume,
+	var originCandle *models.CandleData
+	if raw.POICandle != nil {
+		originCandle = &models.CandleData{
+			Timestamp: raw.POICandle.Timestamp.Format(time.RFC3339),
+			Open:      raw.POICandle.Open,
+			High:      raw.POICandle.High,
+			Low:       raw.POICandle.Low,
+			Close:     raw.POICandle.Close,
+			Volume:    raw.POICandle.Volume,
 		}
 	}
 
-	return &LiquidationZone{
+	return &models.LiquidationZone{
 		Low:             zoneLowTolerated,
 		High:            zoneHighTolerated,
 		RawLow:          zoneLow,
@@ -622,7 +592,19 @@ func (s *Service) publishLiquidationData(
 
 			// Convert existing zones back to our format for distance calculation
 			for _, zone := range existingData.LiquidationZones {
-				existingZones = append(existingZones, LiquidationZone{
+				// Convert repository.CandleData to models.CandleData
+				var originCandle *models.CandleData
+				if zone.OriginCandle != nil {
+					originCandle = &models.CandleData{
+						Timestamp: zone.OriginCandle.Timestamp,
+						Open:      zone.OriginCandle.Open,
+						High:      zone.OriginCandle.High,
+						Low:       zone.OriginCandle.Low,
+						Close:     zone.OriginCandle.Close,
+						Volume:    zone.OriginCandle.Volume,
+					}
+				}
+				existingZones = append(existingZones, models.LiquidationZone{
 					Low:             zone.Low,
 					High:            zone.High,
 					RawLow:          zone.RawLow,
@@ -633,7 +615,7 @@ func (s *Service) publishLiquidationData(
 					CandlesAnalyzed: zone.CandlesAnalyzed,
 					LastPrice:       zone.LastPrice,
 					SizePercent:     zone.SizePercent,
-					OriginCandle:    zone.OriginCandle,
+					OriginCandle:    originCandle,
 				})
 			}
 			// Use existing zones instead of new ones
@@ -685,6 +667,18 @@ func (s *Service) publishLiquidationData(
 	// Convert zones to the format needed for distance calculation
 	var liquidationZones []repository.LiquidationZoneData
 	for _, zone := range zones {
+		// Convert models.CandleData to repository.CandleData
+		var originCandle *repository.CandleData
+		if zone.OriginCandle != nil {
+			originCandle = &repository.CandleData{
+				Timestamp: zone.OriginCandle.Timestamp,
+				Open:      zone.OriginCandle.Open,
+				High:      zone.OriginCandle.High,
+				Low:       zone.OriginCandle.Low,
+				Close:     zone.OriginCandle.Close,
+				Volume:    zone.OriginCandle.Volume,
+			}
+		}
 		liquidationZones = append(liquidationZones, repository.LiquidationZoneData{
 			Low:             zone.Low,
 			High:            zone.High,
@@ -696,7 +690,7 @@ func (s *Service) publishLiquidationData(
 			Confidence:      zone.Confidence,
 			CandlesAnalyzed: zone.CandlesAnalyzed,
 			LastPrice:       currentPrice,
-			OriginCandle:    zone.OriginCandle,
+			OriginCandle:    originCandle,
 		})
 	}
 
@@ -820,14 +814,14 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 }
 
 // generateStructureAwareLiquidationZones generates zones with structure change awareness
-func (s *Service) generateStructureAwareLiquidationZones(candles core.CandleSlice, direction string, symbol string) []LiquidationZone {
+func (s *Service) generateStructureAwareLiquidationZones(candles models.CandleSlice, direction string, symbol string) []LiquidationZone {
 	s.logger.Debug().Str("symbol", symbol).Str("direction", direction).Msg("🎯 Generating structure-aware liquidation zones")
 	// Use existing logic with swing validation to ensure real movement
 	return s.generateZonesFromExistingLogic(candles, direction)
 }
 
 // generateZonesFromExistingLogic uses the existing zone generation
-func (s *Service) generateZonesFromExistingLogic(candles core.CandleSlice, direction string) []LiquidationZone {
+func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, direction string) []LiquidationZone {
 	s.logger.Debug().Str("direction", direction).Msg("SWING_VALIDATION: Starting zone generation with swing validation")
 
 	swingCfg := core.SwingConfig{
@@ -848,9 +842,9 @@ func (s *Service) generateZonesFromExistingLogic(candles core.CandleSlice, direc
 	validSwingHighs := s.validateSwingHighs(swingHighs, swingLows, candles, direction)
 	validSwingLows := s.validateSwingLows(swingHighs, swingLows, candles, direction)
 
-	var rawZones []rawPOIZone
+	var rawZones []RawPOIZone
 
-	if direction == "ranged" {
+	if direction == models.DirectionRanged {
 		// For ranged markets, use validated swing-based POI zones
 		poiZones := core.CreatePOIZonesFromSwings(
 			candles, validSwingHighs, validSwingLows,
@@ -859,11 +853,11 @@ func (s *Service) generateZonesFromExistingLogic(candles core.CandleSlice, direc
 			direction,
 		)
 		for _, pz := range poiZones {
-			rawZones = append(rawZones, rawPOIZone{
-				zoneLow:   pz.ZoneLow,
-				zoneHigh:  pz.ZoneHigh,
-				zoneType:  pz.ZoneType,
-				poiCandle: pz.POICandle,
+			rawZones = append(rawZones, RawPOIZone{
+				ZoneLow:   pz.ZoneLow,
+				ZoneHigh:  pz.ZoneHigh,
+				ZoneType:  pz.ZoneType,
+				POICandle: pz.POICandle,
 			})
 		}
 	} else {
@@ -895,13 +889,13 @@ func (s *Service) generateZonesFromExistingLogic(candles core.CandleSlice, direc
 
 	for _, raw := range rawZones {
 		// Calculate zone size as percentage of current price
-		zoneSize := raw.zoneHigh - raw.zoneLow
+		zoneSize := raw.ZoneHigh - raw.ZoneLow
 		sizePercent := (zoneSize / currentPrice) * 100
 
 		zones = append(zones, LiquidationZone{
-			Low:         raw.zoneLow,
-			High:        raw.zoneHigh,
-			ZoneType:    raw.zoneType, // Just "support" or "resistance"
+			Low:         raw.ZoneLow,
+			High:        raw.ZoneHigh,
+			ZoneType:    raw.ZoneType, // Just "support" or "resistance"
 			Confidence:  0.8,
 			SizePercent: sizePercent,
 			Origin:      "normal_generation",
@@ -913,7 +907,7 @@ func (s *Service) generateZonesFromExistingLogic(candles core.CandleSlice, direc
 }
 
 // applyZoneLimits applies final zone limits to ensure only the most recent zones are kept
-func (s *Service) applyZoneLimits(rawZones []rawPOIZone, direction string) []rawPOIZone {
+func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []RawPOIZone {
 	if len(rawZones) == 0 {
 		return rawZones
 	}
@@ -924,14 +918,14 @@ func (s *Service) applyZoneLimits(rawZones []rawPOIZone, direction string) []raw
 		Msg("🔢 Applying zone limits")
 
 	// Separate zones by type
-	var supportZones []rawPOIZone
-	var resistanceZones []rawPOIZone
+	var supportZones []RawPOIZone
+	var resistanceZones []RawPOIZone
 
 	for _, zone := range rawZones {
-		switch zone.zoneType {
-		case "support":
+		switch zone.ZoneType {
+		case models.ZoneTypeSupport:
 			supportZones = append(supportZones, zone)
-		case "resistance":
+		case models.ZoneTypeResistance:
 			resistanceZones = append(resistanceZones, zone)
 		}
 	}
@@ -943,20 +937,20 @@ func (s *Service) applyZoneLimits(rawZones []rawPOIZone, direction string) []raw
 
 	// Sort zones by POI candle index to keep the most recent ones
 	// (zones with higher indices are more recent)
-	sortZonesByRecency := func(zones []rawPOIZone) {
+	sortZonesByRecency := func(zones []RawPOIZone) {
 		sort.Slice(zones, func(i, j int) bool {
 			// Handle nil poiCandle cases
-			if zones[i].poiCandle == nil && zones[j].poiCandle == nil {
+			if zones[i].POICandle == nil && zones[j].POICandle == nil {
 				return false
 			}
-			if zones[i].poiCandle == nil {
+			if zones[i].POICandle == nil {
 				return false // nil comes first (older)
 			}
-			if zones[j].poiCandle == nil {
+			if zones[j].POICandle == nil {
 				return true // non-nil comes later (newer)
 			}
 			// Sort by timestamp - newer timestamps come later
-			return zones[i].poiCandle.Timestamp.Before(zones[j].poiCandle.Timestamp)
+			return zones[i].POICandle.Timestamp.Before(zones[j].POICandle.Timestamp)
 		})
 	}
 
@@ -964,10 +958,10 @@ func (s *Service) applyZoneLimits(rawZones []rawPOIZone, direction string) []raw
 	sortZonesByRecency(resistanceZones)
 
 	// Apply limits based on market direction
-	var limitedZones []rawPOIZone
+	var limitedZones []RawPOIZone
 
 	switch direction {
-	case "bullish":
+	case models.DirectionBullish:
 		// Keep only the most recent support zones
 		originalSupportCount := len(supportZones)
 		if s.config.BullishMaxSupportZones > 0 && len(supportZones) > s.config.BullishMaxSupportZones {
@@ -983,7 +977,7 @@ func (s *Service) applyZoneLimits(rawZones []rawPOIZone, direction string) []raw
 			Int("max_support_limit", s.config.BullishMaxSupportZones).
 			Int("final_zones", len(limitedZones)).
 			Msg("🔢 Applied bullish zone limits")
-	case "bearish":
+	case models.DirectionBearish:
 		// Keep only the most recent resistance zones
 		originalResistanceCount := len(resistanceZones)
 		if s.config.BearishMaxResistanceZones > 0 && len(resistanceZones) > s.config.BearishMaxResistanceZones {
@@ -1008,16 +1002,16 @@ func (s *Service) applyZoneLimits(rawZones []rawPOIZone, direction string) []raw
 }
 
 // generateNormalLiquidationZonesFromDirectionData uses existing logic with direction data
-func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles core.CandleSlice, direction string, directionData *repository.DirectionData) []LiquidationZone {
+func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *repository.DirectionData) []LiquidationZone {
 	s.logger.Info().Msg("DIRECTIONDATA: generateNormalLiquidationZonesFromDirectionData called")
 	// Convert filtered swings from direction data
-	swingHighs := make([]core.SwingPoint, len(directionData.FilteredHighs))
+	swingHighs := make([]models.SwingPoint, len(directionData.FilteredHighs))
 	for i, h := range directionData.FilteredHighs {
-		swingHighs[i] = core.SwingPoint{Index: h.Index, Price: h.Price}
+		swingHighs[i] = models.SwingPoint{Index: h.Index, Price: h.Price}
 	}
-	swingLows := make([]core.SwingPoint, len(directionData.FilteredLows))
+	swingLows := make([]models.SwingPoint, len(directionData.FilteredLows))
 	for i, l := range directionData.FilteredLows {
-		swingLows[i] = core.SwingPoint{Index: l.Index, Price: l.Price}
+		swingLows[i] = models.SwingPoint{Index: l.Index, Price: l.Price}
 	}
 
 	if len(swingHighs) == 0 || len(swingLows) == 0 {
@@ -1047,9 +1041,9 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles core.C
 	swingLows = validSwingLows
 
 	// Find raw POI zones based on direction
-	var rawZones []rawPOIZone
+	var rawZones []RawPOIZone
 
-	if direction == "ranged" {
+	if direction == models.DirectionRanged {
 		poiZones := core.CreatePOIZonesFromSwings(
 			candles, swingHighs, swingLows,
 			s.config.RangedMaxResistanceZones,
@@ -1057,11 +1051,11 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles core.C
 			direction,
 		)
 		for _, pz := range poiZones {
-			rawZones = append(rawZones, rawPOIZone{
-				zoneLow:   pz.ZoneLow,
-				zoneHigh:  pz.ZoneHigh,
-				zoneType:  pz.ZoneType,
-				poiCandle: pz.POICandle,
+			rawZones = append(rawZones, RawPOIZone{
+				ZoneLow:   pz.ZoneLow,
+				ZoneHigh:  pz.ZoneHigh,
+				ZoneType:  pz.ZoneType,
+				POICandle: pz.POICandle,
 			})
 		}
 	} else {
@@ -1130,7 +1124,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) []LiquidationResult {
 
 // validateSwingHighs filters swing highs that lead to real downward movement (in bearish markets)
 // A swing high is valid if subsequent candles break the previous swing low
-func (s *Service) validateSwingHighs(swingHighs, swingLows []core.SwingPoint, candles core.CandleSlice, direction string) []core.SwingPoint {
+func (s *Service) validateSwingHighs(swingHighs, swingLows []models.SwingPoint, candles models.CandleSlice, direction string) []models.SwingPoint {
 	s.logger.Info().Msg("VALIDATESWING: validateSwingHighs called")
 	s.logger.Debug().Int("input_highs", len(swingHighs)).Int("input_lows", len(swingLows)).Str("direction", direction).Msg("SWING_VALIDATION: Starting swing highs validation")
 
@@ -1139,11 +1133,11 @@ func (s *Service) validateSwingHighs(swingHighs, swingLows []core.SwingPoint, ca
 		return swingHighs // No validation possible
 	}
 
-	var validHighs []core.SwingPoint
+	var validHighs []models.SwingPoint
 
 	for _, swingHigh := range swingHighs {
 		// Find the previous swing low (before this swing high)
-		var prevSwingLow *core.SwingPoint
+		var prevSwingLow *models.SwingPoint
 		for _, swingLow := range swingLows {
 			if swingLow.Index < swingHigh.Index {
 				if prevSwingLow == nil || swingLow.Index > prevSwingLow.Index {
@@ -1167,7 +1161,7 @@ func (s *Service) validateSwingHighs(swingHighs, swingLows []core.SwingPoint, ca
 			}
 		}
 
-		if hasRealMovement || direction != "bearish" {
+		if hasRealMovement || direction != models.DirectionBearish {
 			// Valid swing high - led to real downward movement OR we're not in bearish market
 			validHighs = append(validHighs, swingHigh)
 
@@ -1198,7 +1192,7 @@ func (s *Service) validateSwingHighs(swingHighs, swingLows []core.SwingPoint, ca
 
 // validateSwingLows filters swing lows that lead to real upward movement (in bullish markets)
 // A swing low is valid if subsequent candles break the previous swing high
-func (s *Service) validateSwingLows(swingHighs, swingLows []core.SwingPoint, candles core.CandleSlice, direction string) []core.SwingPoint {
+func (s *Service) validateSwingLows(swingHighs, swingLows []models.SwingPoint, candles models.CandleSlice, direction string) []models.SwingPoint {
 	s.logger.Debug().Int("input_highs", len(swingHighs)).Int("input_lows", len(swingLows)).Str("direction", direction).Msg("🔍 Starting swing lows validation")
 
 	if len(swingHighs) == 0 || len(swingLows) == 0 {
@@ -1206,11 +1200,11 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []core.SwingPoint, can
 		return swingLows // No validation possible
 	}
 
-	var validLows []core.SwingPoint
+	var validLows []models.SwingPoint
 
 	for _, swingLow := range swingLows {
 		// Find the previous swing high (before this swing low)
-		var prevSwingHigh *core.SwingPoint
+		var prevSwingHigh *models.SwingPoint
 		for _, swingHigh := range swingHighs {
 			if swingHigh.Index < swingLow.Index {
 				if prevSwingHigh == nil || swingHigh.Index > prevSwingHigh.Index {
@@ -1234,7 +1228,7 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []core.SwingPoint, can
 			}
 		}
 
-		if hasRealMovement || direction != "bullish" {
+		if hasRealMovement || direction != models.DirectionBullish {
 			// Valid swing low - led to real upward movement OR we're not in bullish market
 			validLows = append(validLows, swingLow)
 
@@ -1265,20 +1259,20 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []core.SwingPoint, can
 
 // buildOrderBlockLiquidityZones identifies order block/breaker block zones
 // These are the candles where aggressive moves started that led to structure breaks
-func (s *Service) buildOrderBlockLiquidityZones(candles core.CandleSlice, validSwingHighs, validSwingLows []core.SwingPoint, direction string) []rawPOIZone {
+func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, validSwingHighs, validSwingLows []models.SwingPoint, direction string) []RawPOIZone {
 	s.logger.Debug().
 		Str("direction", direction).
 		Int("swing_highs", len(validSwingHighs)).
 		Int("swing_lows", len(validSwingLows)).
 		Msg("🎯 Building Order Block liquidity zones")
 
-	var zones []rawPOIZone
+	var zones []RawPOIZone
 
 	switch direction {
-	case "bearish":
+	case models.DirectionBearish:
 		// For bearish market: find aggressive moves that broke structure by taking out lows
 		zones = append(zones, s.findBearishOrderBlocks(candles, validSwingLows)...)
-	case "bullish":
+	case models.DirectionBullish:
 		// For bullish market: find aggressive moves that broke structure by taking out highs
 		zones = append(zones, s.findBullishOrderBlocks(candles, validSwingHighs)...)
 	}
@@ -1293,11 +1287,11 @@ func (s *Service) buildOrderBlockLiquidityZones(candles core.CandleSlice, validS
 
 // findBearishOrderBlocks finds THE main order block for bearish markets
 // Looks for THE most significant structure break and traces back to THE order block that caused it
-func (s *Service) findBearishOrderBlocks(candles core.CandleSlice, validSwingLows []core.SwingPoint) []rawPOIZone {
-	var zones []rawPOIZone
+func (s *Service) findBearishOrderBlocks(candles models.CandleSlice, validSwingLows []models.SwingPoint) []RawPOIZone {
+	var zones []RawPOIZone
 
 	// Find THE most significant structure break (lowest point reached)
-	significantBreak := s.findMostSignificantBreak(candles, validSwingLows, "bearish")
+	significantBreak := s.findMostSignificantBreak(candles, validSwingLows, models.DirectionBearish)
 	if significantBreak == nil {
 		s.logger.Debug().Msg("❌ No significant bearish structure break found")
 		return zones
@@ -1310,22 +1304,22 @@ func (s *Service) findBearishOrderBlocks(candles core.CandleSlice, validSwingLow
 		Msg("🎯 Found significant bearish structure break")
 
 	// Trace back to find THE order block that initiated this major move
-	orderBlockCandle := s.findMainOrderBlock(candles, significantBreak, "bearish")
+	orderBlockCandle := s.findMainOrderBlock(candles, significantBreak, models.DirectionBearish)
 	if orderBlockCandle == -1 {
 		s.logger.Debug().Msg("❌ No order block candle found for significant break")
 		return zones
 	}
 
 	// Create THE order block zone
-	zone := s.createOrderBlockZone(candles, orderBlockCandle, significantBreak.ExtremePoint, "resistance")
+	zone := s.createOrderBlockZone(candles, orderBlockCandle, significantBreak.ExtremePoint, models.ZoneTypeResistance)
 	if zone != nil {
 		zones = append(zones, *zone)
 		s.logger.Debug().
 			Int("order_block_index", orderBlockCandle).
 			Float64("order_block_price", candles[orderBlockCandle].Close).
 			Float64("extreme_point", significantBreak.ExtremePoint).
-			Float64("zone_low", zone.zoneLow).
-			Float64("zone_high", zone.zoneHigh).
+			Float64("zone_low", zone.ZoneLow).
+			Float64("zone_high", zone.ZoneHigh).
 			Msg("✅ THE Bearish Order Block zone created")
 	}
 
@@ -1334,11 +1328,11 @@ func (s *Service) findBearishOrderBlocks(candles core.CandleSlice, validSwingLow
 
 // findBullishOrderBlocks finds THE main order block for bullish markets
 // Looks for THE most significant structure break and traces back to THE order block that caused it
-func (s *Service) findBullishOrderBlocks(candles core.CandleSlice, validSwingHighs []core.SwingPoint) []rawPOIZone {
-	var zones []rawPOIZone
+func (s *Service) findBullishOrderBlocks(candles models.CandleSlice, validSwingHighs []models.SwingPoint) []RawPOIZone {
+	var zones []RawPOIZone
 
 	// Find THE most significant structure break (highest point reached)
-	significantBreak := s.findMostSignificantBreak(candles, validSwingHighs, "bullish")
+	significantBreak := s.findMostSignificantBreak(candles, validSwingHighs, models.DirectionBullish)
 	if significantBreak == nil {
 		s.logger.Debug().Msg("❌ No significant bullish structure break found")
 		return zones
@@ -1351,38 +1345,30 @@ func (s *Service) findBullishOrderBlocks(candles core.CandleSlice, validSwingHig
 		Msg("🎯 Found significant bullish structure break")
 
 	// Trace back to find THE order block that initiated this major move
-	orderBlockCandle := s.findMainOrderBlock(candles, significantBreak, "bullish")
+	orderBlockCandle := s.findMainOrderBlock(candles, significantBreak, models.DirectionBullish)
 	if orderBlockCandle == -1 {
 		s.logger.Debug().Msg("❌ No order block candle found for significant break")
 		return zones
 	}
 
 	// Create THE order block zone
-	zone := s.createOrderBlockZone(candles, orderBlockCandle, significantBreak.ExtremePoint, "support")
+	zone := s.createOrderBlockZone(candles, orderBlockCandle, significantBreak.ExtremePoint, models.ZoneTypeSupport)
 	if zone != nil {
 		zones = append(zones, *zone)
 		s.logger.Debug().
 			Int("order_block_index", orderBlockCandle).
 			Float64("order_block_price", candles[orderBlockCandle].Close).
 			Float64("extreme_point", significantBreak.ExtremePoint).
-			Float64("zone_low", zone.zoneLow).
-			Float64("zone_high", zone.zoneHigh).
+			Float64("zone_low", zone.ZoneLow).
+			Float64("zone_high", zone.ZoneHigh).
 			Msg("✅ THE Bullish Order Block zone created")
 	}
 
 	return zones
 }
 
-// StructureBreak represents a significant market structure break
-type StructureBreak struct {
-	SwingPrice   float64 // The structure level that was broken
-	SwingIndex   int     // Index of the swing point
-	BreakIndex   int     // Index where the break occurred
-	ExtremePoint float64 // The most extreme point reached after the break
-}
-
 // findMostSignificantBreak finds THE most significant structure break in the given swings
-func (s *Service) findMostSignificantBreak(candles core.CandleSlice, swingPoints []core.SwingPoint, direction string) *StructureBreak {
+func (s *Service) findMostSignificantBreak(candles models.CandleSlice, swingPoints []models.SwingPoint, direction string) *StructureBreak {
 	var mostSignificant *StructureBreak
 	var maxMoveSize float64
 
@@ -1412,7 +1398,7 @@ func (s *Service) findMostSignificantBreak(candles core.CandleSlice, swingPoints
 }
 
 // findMainOrderBlock traces back from the structure break to find THE order block that initiated the move
-func (s *Service) findMainOrderBlock(candles core.CandleSlice, structureBreak *StructureBreak, direction string) int {
+func (s *Service) findMainOrderBlock(candles models.CandleSlice, structureBreak *StructureBreak, direction string) int {
 	// Start from the break point and work backwards to find the consolidation area
 	// Look for the range where price consolidated before the aggressive move
 
@@ -1422,7 +1408,7 @@ func (s *Service) findMainOrderBlock(candles core.CandleSlice, structureBreak *S
 	}
 
 	// Within the consolidation area, find THE order block candle
-	if direction == "bearish" {
+	if direction == models.DirectionBearish {
 		// Find the last significant green candle in consolidation (where buying orders were placed)
 		return s.findLastSignificantOpposingCandle(candles, consolidationStart, structureBreak.BreakIndex, "green")
 	} else {
@@ -1432,12 +1418,12 @@ func (s *Service) findMainOrderBlock(candles core.CandleSlice, structureBreak *S
 }
 
 // findConsolidationStart finds where the consolidation/accumulation phase started before the breakout
-func (s *Service) findConsolidationStart(candles core.CandleSlice, structureBreak *StructureBreak, direction string) int {
+func (s *Service) findConsolidationStart(candles models.CandleSlice, structureBreak *StructureBreak, direction string) int {
 	// Look backwards from break to find where price started consolidating
 	consolidationRange := (structureBreak.SwingPrice * 0.02) // 2% range for consolidation detection
 
 	for i := structureBreak.BreakIndex - 1; i > structureBreak.SwingIndex; i-- {
-		if direction == "bearish" {
+		if direction == models.DirectionBearish {
 			// Look for where price moved significantly above the swing low (start of consolidation)
 			if candles[i].High > (structureBreak.SwingPrice + consolidationRange) {
 				return i
@@ -1454,7 +1440,7 @@ func (s *Service) findConsolidationStart(candles core.CandleSlice, structureBrea
 }
 
 // findLastSignificantOpposingCandle finds the last significant opposing candle in the consolidation range
-func (s *Service) findLastSignificantOpposingCandle(candles core.CandleSlice, startIndex, endIndex int, candleColor string) int {
+func (s *Service) findLastSignificantOpposingCandle(candles models.CandleSlice, startIndex, endIndex int, candleColor string) int {
 	var bestCandle int = -1
 	var bestSignificance float64 = 0
 
@@ -1480,11 +1466,11 @@ func (s *Service) findLastSignificantOpposingCandle(candles core.CandleSlice, st
 }
 
 // findStructureBreakDetails finds where and how much a structure level was broken
-func (s *Service) findStructureBreakDetails(candles core.CandleSlice, swingIndex int, swingPrice float64, direction string) (breakIndex int, extremePoint float64) {
+func (s *Service) findStructureBreakDetails(candles models.CandleSlice, swingIndex int, swingPrice float64, direction string) (breakIndex int, extremePoint float64) {
 	// Look for breaks after the swing point
 	for i := swingIndex + 1; i < len(candles); i++ {
 		switch direction {
-		case "bearish":
+		case models.DirectionBearish:
 			// Look for body close below swing low
 			if candles[i].Close < swingPrice {
 				// Found the break, now find the lowest point reached
@@ -1496,7 +1482,7 @@ func (s *Service) findStructureBreakDetails(candles core.CandleSlice, swingIndex
 				}
 				return i, lowestPoint
 			}
-		case "bullish":
+		case models.DirectionBullish:
 			// Look for body close above swing high
 			if candles[i].Close > swingPrice {
 				// Found the break, now find the highest point reached
@@ -1514,7 +1500,7 @@ func (s *Service) findStructureBreakDetails(candles core.CandleSlice, swingIndex
 }
 
 // createOrderBlockZone creates fibonacci retracement zone from order block candle to extreme point
-func (s *Service) createOrderBlockZone(candles core.CandleSlice, candleIndex int, extremePoint float64, zoneType string) *rawPOIZone {
+func (s *Service) createOrderBlockZone(candles models.CandleSlice, candleIndex int, extremePoint float64, zoneType string) *RawPOIZone {
 	if candleIndex < 0 || candleIndex >= len(candles) {
 		return nil
 	}
@@ -1530,7 +1516,7 @@ func (s *Service) createOrderBlockZone(candles core.CandleSlice, candleIndex int
 
 	var zoneLow, zoneHigh float64
 
-	if zoneType == "resistance" {
+	if zoneType == models.ZoneTypeResistance {
 		// For resistance zones (bearish market order blocks)
 		// Create zone in the upper portion of the range (where price might retrace to)
 		high := math.Max(candlePrice, extremePoint)
@@ -1550,11 +1536,11 @@ func (s *Service) createOrderBlockZone(candles core.CandleSlice, candleIndex int
 		}
 	}
 
-	return &rawPOIZone{
-		zoneLow:   zoneLow,
-		zoneHigh:  zoneHigh,
-		zoneType:  zoneType,
-		poiCandle: &candle,
+	return &RawPOIZone{
+		ZoneLow:   zoneLow,
+		ZoneHigh:  zoneHigh,
+		ZoneType:  zoneType,
+		POICandle: &candle,
 	}
 }
 

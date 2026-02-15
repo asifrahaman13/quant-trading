@@ -1,28 +1,14 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
 
-// FVGZone represents a Fair Value Gap zone.
-type FVGZone struct {
-	FVGType       string  // "bullish" or "bearish"
-	FVGCandleIdx  int     // Index of C3 (confirmation candle)
-	GapSize       float64 // Absolute size of the gap
-	GapTop        float64 // Upper boundary of gap
-	GapBottom     float64 // Lower boundary of gap
-	POICandle     *Candle // The confirmation candle (C3)
-	ZoneType      string  // "support" or "resistance"
-	ATR           float64 // ATR value used
-	ATRMultiplier float64 // Multiplier used
-	// SMC swing point for stop loss calculation
-	SwingLow  float64 // Lowest swing point that initiated the bullish move
-	SwingHigh float64 // Highest swing point that initiated the bearish move
-}
+	"github.com/asifr/go-scalping/internal/models"
+)
 
-// FVGConfig holds configuration for FVG detection.
-type FVGConfig struct {
-	ATRMultiplier float64 // α multiplier for ATR-based gap validation (default: 0.15)
-	ATRPeriod     int     // ATR period (default: 20)
-}
+// Type aliases for backward compatibility - structs are now in models package
+type FVGZone = models.FVGZone
+type FVGConfig = models.FVGConfig
 
 // DefaultFVGConfig returns the default FVG configuration.
 func DefaultFVGConfig() FVGConfig {
@@ -54,8 +40,8 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 	var fvgZones []FVGZone
 
 	// Determine which FVG types to find based on direction
-	findBullish := direction == "bullish" || direction == "ranged"
-	findBearish := direction == "bearish" || direction == "ranged"
+	findBullish := direction == models.DirectionBullish || direction == models.DirectionRanged
+	findBearish := direction == models.DirectionBearish || direction == models.DirectionRanged
 
 	for i := 2; i < len(candles); i++ {
 		c1 := &candles[i-2] // Reference candle
@@ -107,13 +93,13 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 						}
 
 						fvgZones = append(fvgZones, FVGZone{
-							FVGType:       "bullish",
+							FVGType:       models.DirectionBullish,
 							FVGCandleIdx:  i,
 							GapSize:       gapSize,
 							GapTop:        gapTop,
 							GapBottom:     gapBottom,
 							POICandle:     c3,
-							ZoneType:      "support",
+							ZoneType:      models.ZoneTypeSupport,
 							ATR:           atr,
 							ATRMultiplier: cfg.ATRMultiplier,
 							SwingLow:      swingLow, // Store swing low for stop loss
@@ -160,13 +146,13 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 						}
 
 						fvgZones = append(fvgZones, FVGZone{
-							FVGType:       "bearish",
+							FVGType:       models.DirectionBearish,
 							FVGCandleIdx:  i,
 							GapSize:       gapSize,
 							GapTop:        gapTop,
 							GapBottom:     gapBottom,
 							POICandle:     c3,
-							ZoneType:      "resistance",
+							ZoneType:      models.ZoneTypeResistance,
 							ATR:           atr,
 							ATRMultiplier: cfg.ATRMultiplier,
 							SwingLow:      0,         // Not used for bearish FVG
@@ -226,9 +212,9 @@ func CalculateATRSingle(candles CandleSlice, period int) float64 {
 func FilterFVGByDirection(fvgZones []FVGZone, direction string) []FVGZone {
 	var relevant []FVGZone
 	for _, fvg := range fvgZones {
-		if direction == "bullish" && fvg.ZoneType == "support" {
+		if direction == models.DirectionBullish && fvg.ZoneType == models.ZoneTypeSupport {
 			relevant = append(relevant, fvg)
-		} else if direction == "bearish" && fvg.ZoneType == "resistance" {
+		} else if direction == models.DirectionBearish && fvg.ZoneType == models.ZoneTypeResistance {
 			relevant = append(relevant, fvg)
 		}
 	}

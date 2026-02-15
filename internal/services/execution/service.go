@@ -13,26 +13,26 @@ import (
 	"github.com/asifr/go-scalping/internal/config"
 	"github.com/asifr/go-scalping/internal/core"
 	"github.com/asifr/go-scalping/internal/exchange"
+	"github.com/asifr/go-scalping/internal/models"
 	"github.com/asifr/go-scalping/internal/repository"
 	"github.com/asifr/go-scalping/pkg/logger"
 	"github.com/google/uuid"
 	"golang.org/x/time/rate"
 )
 
-// SLType represents stop loss calculation type.
-type SLType string
+// Type aliases for backward compatibility - data structs are now in models package
+type SLType = models.SLType
+type OrderType = models.OrderType
+type TPBracket = models.TPBracket
+type PatternTPConfig = models.PatternTPConfig
+type TradeResult = models.TradeResult
 
+// Re-export constants for backward compatibility
 const (
-	SLTypeBehindCandle  SLType = "behind_candle"
-	SLTypeLiquidityZone SLType = "liquidity_zone"
-)
-
-// OrderType represents order type.
-type OrderType string
-
-const (
-	OrderTypeMarket OrderType = "market"
-	OrderTypeLimit  OrderType = "limit"
+	SLTypeBehindCandle  = models.SLTypeBehindCandle
+	SLTypeLiquidityZone = models.SLTypeLiquidityZone
+	OrderTypeMarket     = models.OrderTypeMarket
+	OrderTypeLimit      = models.OrderTypeLimit
 )
 
 // ExecutionConfig holds configuration for execution service.
@@ -46,7 +46,7 @@ type ExecutionConfig struct {
 	PatternConfig core.PatternConfig
 
 	// SL/TP settings
-	SLType                    SLType
+	SLType                    models.SLType
 	SLBufferPercent           float64
 	ConfirmationMarginPercent float64
 	TradeAmountUSDT           float64
@@ -58,8 +58,8 @@ type ExecutionConfig struct {
 	AdaptiveTPMinSLDistPct    float64
 	SkipIfSLExceedsCap        bool
 	AdaptiveTPDefault         float64
-	AdaptiveTPBrackets        []TPBracket
-	TPMultiplierByPattern     map[string]PatternTPConfig
+	AdaptiveTPBrackets        []models.TPBracket
+	TPMultiplierByPattern     map[string]models.PatternTPConfig
 
 	// Market direction filters
 	TradeBullishMarkets  bool
@@ -68,7 +68,7 @@ type ExecutionConfig struct {
 	RequireVerifiedZones bool
 
 	// Order type
-	OrderType OrderType
+	OrderType models.OrderType
 
 	// Per-symbol cooldown after placing an order
 	TradeCooldownEnabled bool
@@ -79,27 +79,6 @@ type ExecutionConfig struct {
 
 	// Worker pool configuration
 	MaxWorkers int
-}
-
-// TPBracket represents a TP multiplier bracket.
-type TPBracket struct {
-	MaxSLDistancePct float64 `json:"max_sl_distance_pct"`
-	TPMultiplier     float64 `json:"tp_multiplier"`
-}
-
-// PatternTPConfig holds per-pattern TP configuration.
-type PatternTPConfig struct {
-	Enabled           bool        `json:"enabled"`
-	DefaultMultiplier float64     `json:"default_multiplier"`
-	Brackets          []TPBracket `json:"brackets"`
-}
-
-// TradeResult holds the result of trade execution.
-type TradeResult struct {
-	Symbol    string
-	Success   bool
-	Direction string
-	Error     error
 }
 
 // Service is the Execution Service (Service C).
@@ -472,7 +451,7 @@ func (s *Service) calculateSLTP(
 
 	// Calculate SL
 	if s.config.SLType == SLTypeBehindCandle && patternSLPrice > 0 {
-		if direction == "long" {
+		if direction == models.TradeSideLong {
 			slPrice = patternSLPrice * (1 - buffer)
 		} else {
 			slPrice = patternSLPrice * (1 + buffer)
@@ -480,7 +459,7 @@ func (s *Service) calculateSLTP(
 		slDistance = math.Abs(entryPrice - slPrice)
 	} else {
 		// Zone-based SL
-		if direction == "long" {
+		if direction == models.TradeSideLong {
 			slPrice = zoneLow * (1 - buffer)
 		} else {
 			slPrice = zoneHigh * (1 + buffer)
@@ -498,7 +477,7 @@ func (s *Service) calculateSLTP(
 			}
 			// Clamp SL to cap
 			slDistance = entryPrice * (cap / 100.0)
-			if direction == "long" {
+			if direction == models.TradeSideLong {
 				slPrice = entryPrice - slDistance
 			} else {
 				slPrice = entryPrice + slDistance
@@ -517,7 +496,7 @@ func (s *Service) calculateSLTP(
 	}
 
 	// Calculate TP
-	if direction == "long" {
+	if direction == models.TradeSideLong {
 		tpPrice = entryPrice + (slDistance * tpMultiplier)
 	} else {
 		tpPrice = entryPrice - (slDistance * tpMultiplier)
@@ -526,7 +505,7 @@ func (s *Service) calculateSLTP(
 	return slPrice, tpPrice, slDistance, tpMultiplier, tpSource, false
 }
 
-func getPatternTimestamp(pattern *core.PatternResult) time.Time {
+func getPatternTimestamp(pattern *models.PatternResult) time.Time {
 	if pattern.PatternCandle != nil {
 		return pattern.PatternCandle.Timestamp
 	}
@@ -534,7 +513,7 @@ func getPatternTimestamp(pattern *core.PatternResult) time.Time {
 	return time.Now()
 }
 
-func candleToCandleData(c *core.Candle) *repository.CandleData {
+func candleToCandleData(c *models.Candle) *repository.CandleData {
 	if c == nil {
 		return nil
 	}
@@ -548,7 +527,7 @@ func candleToCandleData(c *core.Candle) *repository.CandleData {
 	}
 }
 
-func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
+func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
 	// Pure SMC: Use the entry price calculated by pattern detection
 	// This ensures we use the actual structure range (Order Block or FVG) not the entire zone
 	if pattern.EntryPrice > 0 {
@@ -569,7 +548,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 
 		var entryPrice float64
 
-		if direction == "long" {
+		if direction == models.TradeSideLong {
 			// Bullish CHOCH: Entry between lowest swing LOW and break candle HIGH
 			lowestSwingLow := extremeSwingPoint // This should be the low of the lowest swing candle
 			breakCandleHigh := breakCandle.High
@@ -626,7 +605,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *core.Patte
 	}
 }
 
-func (s *Service) determineEntryPrice(symbol string, direction string, pattern *core.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
+func (s *Service) determineEntryPrice(symbol string, direction string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
 	if s.config.OrderType != OrderTypeLimit {
 		return marketPrice, OrderTypeMarket
 	}
@@ -646,10 +625,10 @@ func (s *Service) determineEntryPrice(symbol string, direction string, pattern *
 
 func validateEntryVsZone(direction string, entryPrice float64, zoneLow float64, zoneHigh float64) bool {
 	// Mirrors Python _validate_entry_vs_zone
-	if direction == "long" && entryPrice <= zoneLow {
+	if direction == models.TradeSideLong && entryPrice <= zoneLow {
 		return false
 	}
-	if direction == "short" && entryPrice >= zoneHigh {
+	if direction == models.TradeSideShort && entryPrice >= zoneHigh {
 		return false
 	}
 	return true
@@ -658,10 +637,10 @@ func validateEntryVsZone(direction string, entryPrice float64, zoneLow float64, 
 // convertPatternBiasToTradeDirection converts pattern bias to trade direction
 func convertPatternBiasToTradeDirection(patternBias string) string {
 	switch patternBias {
-	case "bullish":
-		return "long"
-	case "bearish":
-		return "short"
+	case models.DirectionBullish:
+		return models.TradeSideLong
+	case models.DirectionBearish:
+		return models.TradeSideShort
 	default:
 		return patternBias // Return as-is for invalid values (will be caught later)
 	}
@@ -670,9 +649,9 @@ func convertPatternBiasToTradeDirection(patternBias string) string {
 // convertPatternBiasToCoreTradeDirection converts pattern bias to core.TradeDirection
 func convertPatternBiasToCoreTradeDirection(patternBias string) core.TradeDirection {
 	switch patternBias {
-	case "bullish":
+	case models.DirectionBullish:
 		return core.DirectionLong
-	case "bearish":
+	case models.DirectionBearish:
 		return core.DirectionShort
 	default:
 		return core.DirectionLong // Default fallback
@@ -690,7 +669,7 @@ func validateSLTPVsEntry(direction string, entryPrice, slPrice, tpPrice float64)
 		return fmt.Errorf("invalid TP price %f", tpPrice)
 	}
 	switch direction {
-	case "long":
+	case models.TradeSideLong:
 		// Exchange requires SL below entry for buy orders.
 		if slPrice >= entryPrice {
 			return fmt.Errorf("invalid long SL: sl=%f must be < entry=%f", slPrice, entryPrice)
@@ -698,7 +677,7 @@ func validateSLTPVsEntry(direction string, entryPrice, slPrice, tpPrice float64)
 		if tpPrice <= entryPrice {
 			return fmt.Errorf("invalid long TP: tp=%f must be > entry=%f", tpPrice, entryPrice)
 		}
-	case "short":
+	case models.TradeSideShort:
 		// Exchange requires SL above entry for sell orders.
 		if slPrice <= entryPrice {
 			return fmt.Errorf("invalid short SL: sl=%f must be > entry=%f", slPrice, entryPrice)
@@ -727,9 +706,9 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 	marketStructure := zoneData.GetDirection()
 
 	// Check market direction filter
-	skipMarket := (marketStructure == "bullish" && !s.config.TradeBullishMarkets) ||
-		(marketStructure == "bearish" && !s.config.TradeBearishMarkets) ||
-		(marketStructure == "ranged" && !s.config.TradeRangedMarkets)
+	skipMarket := (marketStructure == models.DirectionBullish && !s.config.TradeBullishMarkets) ||
+		(marketStructure == models.DirectionBearish && !s.config.TradeBearishMarkets) ||
+		(marketStructure == models.DirectionRanged && !s.config.TradeRangedMarkets)
 	if skipMarket {
 		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
 		return nil
@@ -769,8 +748,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 	// Pre-fetch CHOCH candles once per symbol (if CHOCH is enabled)
 	// This prevents duplicate API calls for each zone of the same symbol
-	var chochCandles core.CandleSlice
-	var candles core.CandleSlice
+	var chochCandles models.CandleSlice
+	var candles models.CandleSlice
 	pcfg := s.config.PatternConfig
 	if pcfg.CHOCHEnabled {
 		// Apply rate limiting before API call
@@ -873,19 +852,19 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// Determine pattern bias
 		patternBias := marketStructure
-		if marketStructure == "ranged" {
+		if marketStructure == models.DirectionRanged {
 			switch zoneType {
-			case "support", "demand":
-				patternBias = "bullish"
-			case "resistance", "supply":
-				patternBias = "bearish"
+			case models.ZoneTypeSupport, models.ZoneTypeDemand:
+				patternBias = models.DirectionBullish
+			case models.ZoneTypeResistance, models.ZoneTypeSupply:
+				patternBias = models.DirectionBearish
 			default:
 				continue
 			}
 		}
 
 		// Try patterns
-		var pattern *core.PatternResult
+		var pattern *models.PatternResult
 
 		// Zone-scoped debug hook so invalidation logs include zone details.
 		pcfg.DebugLog = func(msg string, fields map[string]any) {
@@ -918,8 +897,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 		// CHOCH (Change of Character) - CONFIRMATION CHECK ONLY
 		var chochConfirmed bool
-		var chochPattern *core.PatternResult
-		var chochResult *core.CHOCHResult // Store raw CHOCH result for timing validation
+		var chochPattern *models.PatternResult
+		var chochResult *models.CHOCHResult // Store raw CHOCH result for timing validation
 		if pcfg.CHOCHEnabled && chochCandles != nil {
 			// Use pre-fetched CHOCH candles (fetched once per symbol outside zone loop)
 			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
@@ -928,7 +907,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 
 				// Extract raw CHOCH result for timing validation
 				closedCandles := chochCandles[:len(chochCandles)-1]
-				chochResult = &core.CHOCHResult{}
+				chochResult = &models.CHOCHResult{}
 				*chochResult = core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg, symbol)
 
 				log.Info().
@@ -1071,7 +1050,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 func (s *Service) executeTrade(
 	ctx context.Context,
 	symbol string,
-	pattern *core.PatternResult,
+	pattern *models.PatternResult,
 	zone repository.LiquidationZoneData,
 	zoneIdx int,
 	marketStructure string,
@@ -1344,9 +1323,9 @@ func (s *Service) executeTrade(
 		Msg("📈 Executing trade")
 
 	// Place order
-	side := "buy"
-	if direction == "short" {
-		side = "sell"
+	side := models.OrderSideBuy
+	if direction == models.TradeSideShort {
+		side = models.OrderSideSell
 	}
 
 	// All SMC patterns are important - log order placement
@@ -1513,7 +1492,7 @@ func (s *Service) executeTrade(
 }
 
 // getSwingPointInfo extracts swing point information from pattern for database storage
-func getSwingPointInfo(pattern *core.PatternResult) map[string]interface{} {
+func getSwingPointInfo(pattern *models.PatternResult) map[string]interface{} {
 	if pattern.CHOCHSwingPoint == nil {
 		return nil // No swing point info for non-CHOCH patterns
 	}
@@ -1664,12 +1643,12 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 	// Convert direction to side for API call
 	var sides []string
 	switch direction {
-	case "long":
-		sides = []string{"buy"}
-	case "short":
-		sides = []string{"sell"}
+	case models.TradeSideLong:
+		sides = []string{models.OrderSideBuy}
+	case models.TradeSideShort:
+		sides = []string{models.OrderSideSell}
 	default:
-		sides = []string{"buy", "sell"}
+		sides = []string{models.OrderSideBuy, models.OrderSideSell}
 	}
 
 	// Convert symbol to CoinDCX pair format for comparison
@@ -1743,7 +1722,7 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 
 // debugListAllOpenOrders is a helper function to list all open orders for debugging
 func (s *Service) debugListAllOpenOrders(ctx context.Context) {
-	sides := []string{"buy", "sell"}
+	sides := []string{models.OrderSideBuy, models.OrderSideSell}
 
 	s.logger.Info().Msg("🔍 DEBUG: Listing ALL open orders for debugging...")
 
