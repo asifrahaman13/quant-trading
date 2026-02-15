@@ -20,20 +20,22 @@
       - '**/*.go'
       - 'go.mod'
       - 'go.sum'
-      - 'Dockerfile.backend'
       - 'cmd/**/*'
       - 'internal/**/*'
+      - 'server/**/*'
 
 'frontend':
   - changed-files:
     - any-glob-to-any-file:
       - 'ui/**/*'
-      - 'Dockerfile.frontend'
 
 'docker':
   - changed-files:
     - any-glob-to-any-file:
-      - 'Dockerfile*'
+      - '**/Dockerfile*'
+      - 'docker/**/*'
+      - 'compose.yml'
+      - 'compose.yaml'
       - 'docker-compose*.yml'
       - 'docker-compose*.yaml'
       - '.dockerignore'

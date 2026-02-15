@@ -84,23 +84,25 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build backend Docker image
+      - name: Build server Docker image
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile.backend
+          file: ./server/Dockerfile
           push: false
-          tags: go-smc-backend:test
+          tags: go-smc-server:test
+          target: production
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Build frontend Docker image
         uses: docker/build-push-action@v5
         with:
-          context: .
-          file: ./Dockerfile.frontend
+          context: ./ui
+          file: ./ui/Dockerfile
           push: false
-          tags: go-smc-frontend:test
+          tags: go-smc-ui:test
+          target: production
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
