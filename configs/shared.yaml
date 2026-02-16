@@ -24,7 +24,7 @@ redis:
   analysis_timeframe: "4h"
 
   # Worker pool configuration for concurrent processing
-  max_workers: 300
+  max_workers: 400
 
   # Structure change detection (real-time break monitoring)
   structure_change_detection:
