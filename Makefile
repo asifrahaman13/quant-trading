@@ -1,7 +1,7 @@
 # Go Scalping Trading System Makefile
 # Makes development and running services much easier!
 
-.PHONY: help build test clean run-* stop kill logs server ui
+.PHONY: help build test clean run-* stop kill logs
 
 # Default target
 help: ## Show this help message
@@ -30,90 +30,6 @@ order-manager: ## 📋 Run Order Manager Service (order management)
 	@echo "📋 Starting Order Manager Service..."
 	go run ./cmd/service_order_manager --config ./configs/service_order_manager.yaml
 
-server: ## 📈 Start API server (charts and data)
-	@echo "📈 Starting API server..."
-	go run ./server
-
-# ============================================================================
-# 🖥️ FRONTEND SERVICES
-# ============================================================================
-
-ui: ## 🎨 Start Next.js UI development server
-	@echo "🎨 Starting Next.js UI (development mode)..."
-	@cd ui && npm run dev
-
-ui-build: ## 🏗️ Build Next.js UI for production
-	@echo "🏗️ Building Next.js UI for production..."
-	@cd ui && npm run build
-
-ui-start: ## 🚀 Start Next.js UI production server
-	@echo "🚀 Starting Next.js UI (production mode)..."
-	@cd ui && npm start
-
-ui-install: ## 📦 Install UI dependencies
-	@echo "📦 Installing UI dependencies..."
-	@cd ui && npm install
-
-ui-lint: ## 🔍 Lint UI code
-	@echo "🔍 Linting UI code..."
-	@cd ui && npm run lint
-
-ui-clean: ## 🧹 Clean UI build artifacts
-	@echo "🧹 Cleaning UI build artifacts..."
-	@cd ui && rm -rf .next node_modules package-lock.json
-
-# Alternative commands using bun (if preferred)
-ui-bun: ## 🎨 Start UI with Bun (alternative to ui)
-	@echo "🎨 Starting UI with Bun..."
-	@cd ui && bun run dev
-
-ui-bun-install: ## 📦 Install UI dependencies with Bun
-	@echo "📦 Installing UI dependencies with Bun..."
-	@cd ui && bun install
-
-# ============================================================================
-# 🚀 FULL-STACK DEVELOPMENT
-# ============================================================================
-
-dev-full: ## 🚀 Start full development stack (backend + frontend)
-	@echo "🚀 Starting full development stack..."
-	@echo "This will start Direction, Liquidation, Server, and UI"
-	@echo "Make sure Redis and MongoDB are running first!"
-	@$(MAKE) -j4 direction liquidation server ui
-
-dev-backend: ## 🔧 Start all backend services
-	@echo "🔧 Starting all backend services..."
-	@$(MAKE) -j4 direction liquidation execution server
-
-dev-setup: ## ⚙️ Initial setup for development (install all deps)
-	@echo "⚙️ Setting up development environment..."
-	@echo "Installing Go dependencies..."
-	@$(MAKE) deps
-	@echo "Installing UI dependencies..."
-	@$(MAKE) ui-install
-	@echo "✅ Development environment ready!"
-
-dev-clean: ## 🧹 Clean all development artifacts
-	@echo "🧹 Cleaning all development artifacts..."
-	@$(MAKE) clean
-	@$(MAKE) ui-clean
-	@echo "✅ All artifacts cleaned!"
-
-ui-env: ## ⚙️ Create .env.local for UI (with default values)
-	@echo "⚙️ Creating .env.local for UI..."
-	@mkdir -p ui
-	@echo "# Redis Configuration (must match configs/shared.yaml)" > ui/.env.local
-	@echo "REDIS_HOST=localhost" >> ui/.env.local
-	@echo "REDIS_PORT=6379" >> ui/.env.local
-	@echo "REDIS_DB=0" >> ui/.env.local
-	@echo "REDIS_KEY_PREFIX=smc_go" >> ui/.env.local
-	@echo "" >> ui/.env.local
-	@echo "# MongoDB Configuration" >> ui/.env.local
-	@echo "MONGODB_URI=mongodb://localhost:27017" >> ui/.env.local
-	@echo "MONGODB_DB=smart_money_trading" >> ui/.env.local
-	@echo "✅ Created ui/.env.local with default configuration"
-	@echo "📝 Edit the file if you need different settings"
-
 # ============================================================================
 # 🛠️ DEVELOPMENT TOOLS
 # ============================================================================
@@ -124,8 +40,6 @@ build: ## 🔨 Build all services
 		echo "Building $$service..."; \
 		go build -o bin/$$service ./cmd/$$service; \
 	done
-	@echo "Building server..."
-	@go build -o bin/server ./server
 	@echo "✅ All services built successfully!"
 
 test: ## 🧪 Run all tests
@@ -153,10 +67,6 @@ monitor: ## 📺 Monitor running services (Use system tools)
 	@echo "💡 Use system monitoring tools instead:"
 	@echo "   ps aux | grep 'go run.*service_'"
 	@echo "   make status"
-
-control-server: ## 🎛️ Start service control server
-	@echo "🎛️ Starting service control server..."
-	go run ./cmd/service_control_server
 
 # ============================================================================
 # 🧪 TESTING & VALIDATION TOOLS
@@ -262,26 +172,14 @@ parity-check: ## ⚖️ Run parity validation checks
 stop: ## 🛑 Stop all running processes (gentle)
 	@echo "🛑 Stopping all services..."
 	@pkill -f "go run.*service_" || echo "No Go services running"
-	@pkill -f "npm run dev" || echo "No npm dev server running"
-	@pkill -f "bun run dev" || echo "No bun dev server running"
-	@pkill -f "next-server" || echo "No Next.js server running"
 
 kill: ## ⚡ Force kill all processes
 	@echo "⚡ Force killing all services..."
 	@pkill -9 -f "go run.*service_" || echo "No Go services running"
-	@pkill -9 -f "npm run dev" || echo "No npm dev server running"
-	@pkill -9 -f "bun run dev" || echo "No bun dev server running"
-	@pkill -9 -f "next-server" || echo "No Next.js server running"
 
 stop-backend: ## 🛑 Stop only backend services
 	@echo "🛑 Stopping backend services..."
 	@pkill -f "go run.*service_" || echo "No Go services running"
-
-stop-frontend: ## 🛑 Stop only frontend services
-	@echo "🛑 Stopping frontend services..."
-	@pkill -f "npm run dev" || echo "No npm dev server running"
-	@pkill -f "bun run dev" || echo "No bun dev server running"
-	@pkill -f "next-server" || echo "No Next.js server running"
 
 logs: ## 📋 Show recent logs from terminal files
 	@echo "📋 Recent service logs:"
@@ -306,8 +204,6 @@ dir: direction ## 🔥 Quick shortcut for Direction Service
 liq: liquidation ## 🔥 Quick shortcut for Liquidation Service
 exec: execution ## 🔥 Quick shortcut for Execution Service
 om: order-manager ## 🔥 Quick shortcut for Order Manager
-web: ui ## 🔥 Quick shortcut for UI (web frontend)
-frontend: ui ## 🔥 Another shortcut for UI
 
 # Individual symbol analysis shortcuts
 allousdt: ## 🎯 Quick analysis for ALLOUSDT
@@ -334,21 +230,9 @@ docs: ## 📖 Show available documentation
 # 🎨 DEVELOPMENT HELPERS
 # ============================================================================
 
-fmt: ## 🎨 Format Go and frontend code
+fmt: ## 🎨 Format Go code
 	@echo "🎨 Formatting Go code..."
 	go fmt ./...
-	@echo "🎨 Formatting frontend code..."
-	@if [ -d "ui" ]; then \
-		cd ui && npm run format 2>/dev/null || echo "⚠️  Frontend formatting skipped (run 'npm install' in ui first)"; \
-	fi
-
-fmt-go: ## 🎨 Format Go code only
-	@echo "🎨 Formatting Go code..."
-	go fmt ./...
-
-fmt-ui: ## 🎨 Format frontend code only
-	@echo "🎨 Formatting frontend code..."
-	@cd ui && npm run format
 
 lint: ## 🔍 Run linter (if available)
 	@echo "🔍 Running linter..."
@@ -371,9 +255,6 @@ status: ## 📊 Show running services status
 	@echo ""
 	@echo "🔧 Backend Services:"
 	@ps aux | grep "go run.*service_" | grep -v grep || echo "No backend services running"
-	@echo ""
-	@echo "🎨 Frontend Services:"
-	@ps aux | grep -E "(npm run dev|bun run dev|next-server)" | grep -v grep || echo "No frontend services running"
 	@echo ""
 	@echo "📋 Recent terminal outputs:"
 	@find ~/.cursor/projects -name "*.txt" -path "*/terminals/*" -newer ~/.cursor/projects -exec basename {} \; 2>/dev/null | head -3 || echo "No recent terminal outputs"
@@ -471,21 +352,13 @@ docker-order-manager: ## 🐳 Start only Order Manager in Docker
 	@echo "🐳 Starting Order Manager..."
 	docker compose up -d redis order_manager
 
-docker-server: ## 🐳 Start only API Server in Docker
-	@echo "🐳 Starting API Server..."
-	docker compose up -d redis mongodb server
-
-docker-ui: ## 🐳 Start only UI in Docker
-	@echo "🐳 Starting UI..."
-	docker compose up -d ui
-
 docker-infra: ## 🐳 Start only infrastructure (Redis + MongoDB)
 	@echo "🐳 Starting infrastructure services..."
 	docker compose up -d redis mongodb
 
-docker-backend: ## 🐳 Start all backend services (no UI)
+docker-backend: ## 🐳 Start all backend services
 	@echo "🐳 Starting all backend services..."
-	docker compose up -d redis mongodb direction liquidation execution order_manager server
+	docker compose up -d redis mongodb direction liquidation execution order_manager
 
 # Quick Docker shortcuts
 dc-up: docker-up ## 🔥 Quick shortcut for docker-up

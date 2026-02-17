@@ -1,6 +1,6 @@
 # Contributing to Go Scalping (Smart Money Concept)
 
-This guide explains how to set up your environment, run the Go services (A/B/C), and run the Go “scripts” (CLI tools under `cmd/`), similar to the Python project.
+This guide explains how to set up your environment, run the Go services, and run the Go "scripts" (CLI tools under `cmd/`).
 
 ## Prerequisites
 
@@ -18,7 +18,7 @@ This guide explains how to set up your environment, run the Go services (A/B/C),
 - `cmd/service_direction`: Go Direction Service binary entry
 - `cmd/service_liquidation`: Go Liquidation Service binary entry
 - `cmd/service_execution`: Go Execution Service binary entry
-- `cmd/*`: Go CLI tools (the “scripts”)
+- `cmd/*`: Go CLI tools (the "scripts")
 
 ### Config merging behavior
 
@@ -98,7 +98,6 @@ mkdir -p bin
 go build -o bin/service_direction ./cmd/service_direction
 go build -o bin/service_liquidation ./cmd/service_liquidation
 go build -o bin/service_execution ./cmd/service_execution
-go build -o bin/server ./server
 ```
 
 ## Makefile Commands (Recommended)
@@ -115,7 +114,6 @@ make direction      # Direction Service (market direction analysis)
 make liquidation    # Liquidation Service (liquidation zone detection)
 make execution      # Execution Service (trade execution)
 make order-manager  # Order Manager Service
-make server         # API Server
 
 # Quick shortcuts
 make dir   # Direction Service
@@ -215,9 +213,6 @@ make check-config
 # Monitor running services
 make monitor
 
-# Start chart visualization server
-make server
-
 # Check market precision settings
 make market-precision
 
@@ -301,23 +296,23 @@ make execution
 
 The Makefile is designed to make development much faster and reduce typing. All commands include helpful emojis and descriptions to make them easy to remember!
 
-## Running the Go services (A/B/C)
+## Running the Go services
 
-Run them in order (A → B → C), because B depends on A’s Redis output, and C depends on B’s Redis output.
+Run them in order (Direction → Liquidation → Execution), because Liquidation depends on Direction's Redis output, and Execution depends on Liquidation's Redis output.
 
-### Direction Service (Direction)
+### Direction Service
 
 ```bash
 go run ./cmd/service_direction --config ./configs/service_direction.yaml
 ```
 
-### Liquidation Service (Liquidation / POI zones)
+### Liquidation Service (POI zones)
 
 ```bash
 go run ./cmd/service_liquidation --config ./configs/service_liquidation.yaml
 ```
 
-### Execution Service (Execution)
+### Execution Service
 
 **Warning:** Execution Service can place orders if configured to do so.
 
@@ -331,96 +326,6 @@ Execution Service also supports:
 go run ./cmd/service_execution --config ./configs/service_execution.yaml --interval 60
 ```
 
-### API Server (Charts and Data)
-
-The API server provides candle data API for the frontend chart interface:
-
-```bash
-go run ./server
-```
-
-Or using the binary:
-
-```bash
-go build -o bin/server ./server
-./bin/server
-```
-
-The API server runs on port `:4000` and provides:
-- `GET /api/candles/{symbol}?limit=70&timeframe=4h` - Fetch candle data with optional liquidation zones
-- `PUT /api/zones/{symbol}` - Save/update liquidation zones for interactive chart editing
-- Supports timeframes: `1h`, `4h`, `1d`
-- Configurable candle count (10-500)
-- CORS enabled for frontend access
-- Redis integration for zone persistence (24-hour TTL)
-
-**Note:** The API server is required for the frontend chart functionality in both the directions and liquidation pages.
-
-### Frontend (Next.js UI)
-
-The project includes a Next.js web frontend located in `ui/` that provides:
-- Market direction visualization (`/directions`)
-- Liquidation zones analysis (`/liquidation`) 
-- Trading analytics dashboard (`/analytics`)
-- Trade history and management (`/trades`)
-
-#### Quick Start
-
-```bash
-# Create environment file with default settings
-make ui-env
-
-# Install dependencies and start development server
-make ui-install
-make ui
-
-# Alternative using bun
-make ui-bun-install
-make ui-bun
-
-# Production build
-make ui-build
-make ui-start
-```
-
-#### Full-Stack Development
-
-```bash
-# Start complete development environment (backend + frontend)
-make dev-full
-
-# Start only backend services
-make dev-backend
-
-# Initial setup for new development environment
-make dev-setup
-```
-
-#### Frontend Configuration
-
-The UI requires a `.env.local` file in `ui/`:
-
-```bash
-# Automatically create with defaults
-make ui-env
-
-# Or manually create ui/.env.local with:
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_DB=0
-REDIS_KEY_PREFIX=smc_go
-MONGODB_URI=mongodb://localhost:27017
-MONGODB_DB=smart_money_trading
-```
-
-#### Available URLs
-
-- Frontend: http://localhost:3000
-- API Server: http://localhost:4000  
-- Execution Service Control API: http://localhost:8080
-
-**Prerequisites:** Ensure Redis and MongoDB are running, and that backend services (Direction Service, Liquidation Service) are generating data.
-
 ## Logs
 
 By default logs go into:
@@ -429,7 +334,7 @@ By default logs go into:
 - `logs/service_liquidation_liquidation.log`
 - `logs/service_execution_execution.log`
 
-## Go “scripts” (CLI tools under `cmd/`)
+## Go "scripts" (CLI tools under `cmd/`)
 
 These commands are the Go equivalents of the Python `scripts/` folder.
 
@@ -486,7 +391,7 @@ go run ./cmd/market_precision --config ./configs/shared.yaml --out markets_detai
 
 ### Parity check (Python ↔ Go Redis payloads)
 
-If you’re running both Python services and Go services against the same Redis:
+If you're running both Python services and Go services against the same Redis:
 
 ```bash
 go run ./cmd/parity_check --config ./configs/shared.yaml
@@ -555,7 +460,7 @@ Most Go IDEs can be configured to automatically run `go fmt` on file save. This 
 
 ## Troubleshooting
 
-### “config not found”
+### "config not found"
 
 Always run with an explicit config:
 
@@ -563,7 +468,7 @@ Always run with an explicit config:
 go run ./cmd/service_direction --config ./configs/service_direction.yaml
 ```
 
-### “API credentials not found”
+### "API credentials not found"
 
 Make sure `.env` exists and has:
 
@@ -612,9 +517,7 @@ docker compose logs -f
 docker compose logs -f direction
 docker compose logs -f liquidation
 docker compose logs -f execution
-docker compose logs -f order-manager
-docker compose logs -f server
-docker compose logs -f ui
+docker compose logs -f order_manager
 ```
 
 ### Individual Services
@@ -635,16 +538,10 @@ docker compose up -d redis liquidation
 docker compose up -d redis mongodb execution
 
 # Order Manager with dependencies
-docker compose up -d redis order-manager
+docker compose up -d redis order_manager
 
-# API Server with dependencies
-docker compose up -d redis mongodb server
-
-# UI only
-docker compose up -d ui
-
-# All backend services (no UI)
-docker compose up -d redis mongodb direction liquidation execution order-manager server
+# All backend services
+docker compose up -d redis mongodb direction liquidation execution order_manager
 ```
 
 ### Development Mode (Hot Reload)
@@ -701,10 +598,8 @@ make docker-direction   # Start Direction Service
 make docker-liquidation # Start Liquidation Service
 make docker-execution   # Start Execution Service
 make docker-order-manager # Start Order Manager
-make docker-server      # Start API Server
-make docker-ui          # Start UI
 make docker-infra       # Start Redis + MongoDB
-make docker-backend     # Start all backend (no UI)
+make docker-backend     # Start all backend services
 
 # Utilities
 make docker-shell SERVICE=direction  # Shell into container
@@ -734,9 +629,7 @@ The services have the following dependencies:
 | direction | redis |
 | liquidation | redis, direction (for data) |
 | execution | redis, mongodb, liquidation (for data) |
-| order-manager | redis |
-| server | redis, mongodb |
-| ui | server |
+| order_manager | redis |
 
 ### Ports
 
@@ -744,5 +637,3 @@ The services have the following dependencies:
 |---------|------|
 | Redis | 6379 |
 | MongoDB | 27017 |
-| Chart Server | 4000 |
-| UI | 3000 |

@@ -14,8 +14,6 @@
 #   - liquidation: Liquidation Zone Service
 #   - execution: Execution Service
 #   - order_manager: Order Manager Service
-#   - server: API Server
-#   - ui: Next.js Frontend
 
 
 services:
@@ -140,45 +138,6 @@ services:
       - ./logs:/app/logs
     restart: unless-stopped
 
-  server:
-    build:
-      context: .
-      dockerfile: server/Dockerfile
-      target: production
-    container_name: scalping-server
-    ports:
-      - "4000:4000"
-    depends_on:
-      redis:
-        condition: service_healthy
-      mongodb:
-        condition: service_healthy
-    environment:
-      - COINDCX_API_KEY=${COINDCX_API_KEY}
-      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
-    volumes:
-      - ./configs:/app/configs:ro
-      - ./docs:/app/docs:ro
-      - ./README.md:/app/README.md:ro
-      - ./CONTRIBUTING.md:/app/CONTRIBUTING.md:ro
-    restart: unless-stopped
-
-  ui:
-    build:
-      context: ./ui
-      dockerfile: Dockerfile
-      target: production
-    container_name: scalping-ui
-    ports:
-      - "3000:3000"
-    depends_on:
-      - server
-    environment:
-      - NEXT_PUBLIC_API_URL=http://server:4000
-    restart: unless-stopped
-
   # ============================================================================
   # Development Services (use --profile dev)
   # ============================================================================
@@ -263,47 +222,6 @@ services:
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
-    restart: unless-stopped
-
-  server_dev:
-    build:
-      context: .
-      dockerfile: server/Dockerfile
-      target: development
-    container_name: scalping-server-dev
-    profiles: ["dev"]
-    ports:
-      - "4000:4000"
-    depends_on:
-      redis:
-        condition: service_healthy
-      mongodb:
-        condition: service_healthy
-    environment:
-      - COINDCX_API_KEY=${COINDCX_API_KEY}
-      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
-    volumes:
-      - .:/app
-      - go_mod_cache:/go/pkg/mod
-    restart: unless-stopped
-
-  ui_dev:
-    build:
-      context: ./ui
-      dockerfile: Dockerfile
-      target: development
-    container_name: scalping-ui-dev
-    profiles: ["dev"]
-    ports:
-      - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:4000
-    volumes:
-      - ./ui:/app
-      - /app/node_modules
-      - /app/.next
     restart: unless-stopped
 
 volumes:

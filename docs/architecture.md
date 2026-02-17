@@ -1,6 +1,6 @@
 # Pure SMC Architecture v3.0
 
-This document describes the **Pure Smart Money Concept (SMC)** architecture of the Go-based trading system implementing institutional SMC principles with CHOCH confirmation and precise entry patterns.
+This document describes the **Pure Smart Money Concept (SMC)** architecture of the Go-based trading engine implementing institutional SMC principles with CHOCH confirmation and precise entry patterns.
 
 ---
 
@@ -15,14 +15,13 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 ### 2. **Microservice Architecture**
 - **Service Separation**: Each service has a single, focused responsibility
 - **Redis Communication**: Asynchronous service communication via Redis pub/sub
-- **MongoDB Persistence**: Trade signals and execution history for UI and analytics
+- **MongoDB Persistence**: Trade signals and execution history for analytics
 - **Config-Driven Behavior**: All SMC parameters controlled via YAML configuration
 
 ### 3. **Institutional Grade Quality**
 - **Pattern Validation**: Rigorous SMC structure validation and zone overlap checking
 - **Adaptive Risk Management**: TP multipliers based on actual SL distance percentage
 - **Enhanced Observability**: Comprehensive logging with symbol-level traceability
-- **Real-time Monitoring**: Next.js dashboard for live pattern detection and trade execution
 
 ---
 
@@ -50,9 +49,9 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
          │                       │                       │
          ▼                       ▼                       ▼
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│    MongoDB      │    │   Next.js UI   │    │ Service D (Opt) │
-│ Signal & Trade  │    │   Dashboard    │    │ Order Manager   │
-│  Persistence    │    │ (Real-time)    │    │   (Cleanup)     │
+│    MongoDB      │    │  Exchange API   │    │ Service D (Opt) │
+│ Signal & Trade  │    │ Order Execution │    │ Order Manager   │
+│  Persistence    │    │                 │    │   (Cleanup)     │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
 ```
 
@@ -61,15 +60,14 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 1. **Service A**: Analyzes 4H swing structure → Publishes market direction to Redis
 2. **Service B**: Creates 4H liquidity zones from Fibonacci levels → Publishes POI zones to Redis  
 3. **Service C**: Detects 5M SMC patterns within zones → Executes trades → Stores signals in MongoDB
-4. **Next.js UI**: Reads Redis + MongoDB → Real-time monitoring of directions, zones, patterns, trades
-5. **Service D**: Optional cleanup of stale exchange orders
+4. **Service D**: Optional cleanup of stale exchange orders
 
 ---
 
 ## Service A: Market Direction (4H Analysis)
 
 ### Architecture
-- **Entry Point**: `cmd/service_a/main.go`
+- **Entry Point**: `cmd/service_direction/main.go`
 - **Core Service**: `internal/services/direction/service.go`
 - **Core Algorithms**: 
   - Swing detection: `internal/core/swing_analysis.go`
@@ -85,7 +83,7 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
   - **Ranged**: Mixed or sideways movement
 - **Direction Publication**: Publish market bias to Redis for downstream services
 
-### Configuration (`configs/service_a.yaml`)
+### Configuration (`configs/service_direction.yaml`)
 ```yaml
 swing_detection:
   lookback_period: 50        # Candles for swing analysis
@@ -113,7 +111,7 @@ analysis:
 ## Service B: Liquidity Zone Detection (4H Analysis)
 
 ### Architecture
-- **Entry Point**: `cmd/service_b/main.go`
+- **Entry Point**: `cmd/service_liquidation/main.go`
 - **Core Service**: `internal/services/liquidation/service.go`
 - **Core Algorithms**:
   - POI zone creation: `internal/core/poi_zones.go`
@@ -140,7 +138,7 @@ For Ranged Markets:
 2. Focus on respected swing highs and lows
 ```
 
-### Configuration (`configs/service_b.yaml`)
+### Configuration (`configs/service_liquidation.yaml`)
 ```yaml
 poi_zones:
   fibonacci_levels: [0.236, 0.382, 0.5, 0.618, 0.786]
@@ -178,7 +176,7 @@ zone_invalidation:
 ## Service C: SMC Pattern Execution (5M Analysis)
 
 ### Architecture
-- **Entry Point**: `cmd/service_c/main.go`  
+- **Entry Point**: `cmd/service_execution/main.go`  
 - **Core Service**: `internal/services/execution/service.go`
 - **Core Algorithms**:
   - **Pure SMC Patterns**: `internal/core/pattern_detection.go`
@@ -368,7 +366,7 @@ Bullish: entry = swingLow + (breakHigh - swingLow) × entryLevelPct
 Bearish: entry = swingHigh - (swingHigh - breakLow) × entryLevelPct
 ```
 
-### Configuration (`configs/service_c.yaml`)
+### Configuration (`configs/service_execution.yaml`)
 ```yaml
 strategy:
   smart_money_execution:
@@ -415,7 +413,7 @@ strategy:
 ## Service D: Order Manager (Optional)
 
 ### Architecture
-- **Entry Point**: `cmd/service_d/main.go`
+- **Entry Point**: `cmd/service_order_manager/main.go`
 - **Core Service**: `internal/services/order_manager/service.go`
 - **Integration**: CoinDCX authenticated orders API
 
@@ -430,7 +428,7 @@ strategy:
 
 ### Deep-Merge Architecture
 - **Base Configuration**: `configs/shared.yaml` (TP multipliers, common settings)
-- **Service-Specific**: `configs/service_{a,b,c,d}.yaml` (service-specific overrides)
+- **Service-Specific**: `configs/service_{direction,liquidation,execution,order_manager}.yaml` (service-specific overrides)
 - **Merge Behavior**: Service configs deep-merge with shared config at runtime
 
 ### Example Merge
@@ -441,13 +439,13 @@ tp_multiplier_by_pattern:
     enabled: true
     default_multiplier: 2.5
 
-# configs/service_c.yaml (override)  
+# configs/service_execution.yaml (override)  
 strategy:
   smart_money_execution:
     choch_enabled: true        # Service-specific setting
 
 # Runtime Result (merged)
-# Service C gets both TP multipliers AND execution settings
+# Execution Service gets both TP multipliers AND execution settings
 ```
 
 ---
@@ -465,27 +463,6 @@ strategy:
 - **Signals**: SMC pattern detections with entry/exit levels
 - **Trades**: Executed trade records with exchange order details
 - **Analytics**: Performance metrics and trade statistics
-
----
-
-## Next.js Dashboard Architecture
-
-### Real-Time Monitoring Pages
-- **`/directions`**: Market direction monitoring (Service A output)
-- **`/liquidation`**: Liquidity zone visualization with TradingView charts
-- **`/signals`**: SMC pattern signals with structure details  
-- **`/trades`**: Live trade execution monitoring
-- **`/analytics`**: Performance analytics and win/loss statistics
-
-### API Architecture (`server/handlers/`)
-- **Redis Integration**: Real-time data from services via Redis keys
-- **MongoDB Queries**: Historical data and trade analytics
-- **REST Endpoints**: Clean API for frontend consumption
-
-### Component Architecture (`ui/components/`)
-- **TradingView Integration**: Interactive charts with zone overlays
-- **Real-Time Updates**: WebSocket-like updates via polling  
-- **Responsive Design**: Mobile-friendly Tailwind CSS styling
 
 ---
 
@@ -539,9 +516,8 @@ strategy:
 ## Docker & Deployment
 
 ### Container Architecture
-- **`Dockerfile.backend`**: Multi-stage build for Go services
-- **`Dockerfile.frontend`**: Next.js production build with Bun runtime
-- **`nginx.conf`**: Optional reverse proxy configuration
+- **Multi-stage Dockerfiles**: Optimized builds for each service in `cmd/*/Dockerfile`
+- **Development Mode**: Air hot-reload for rapid development
 
 ### Environment Configuration
 ```dockerfile
@@ -550,23 +526,18 @@ ENV COINDCX_API_KEY=...
 ENV COINDCX_SECRET_KEY=...
 ENV REDIS_URL=redis://redis:6379
 ENV MONGODB_URL=mongodb://mongo:27017
-
-# Frontend Dashboard  
-ENV NEXT_PUBLIC_API_URL=http://backend:8080
-ENV REDIS_URL=redis://redis:6379
-ENV MONGODB_URL=mongodb://mongo:27017
 ```
 
 ### Service Dependencies
 ```yaml
 # Docker Compose Example
 services:
-  redis:    # Required for service communication
-  mongodb:  # Required for trade persistence  
-  service-a: # 4H direction analysis
-  service-b: # 4H liquidation zones
-  service-c: # 5M SMC execution  
-  frontend:  # Next.js dashboard
+  redis:        # Required for service communication
+  mongodb:      # Required for trade persistence  
+  direction:    # 4H direction analysis
+  liquidation:  # 4H liquidation zones
+  execution:    # 5M SMC execution
+  order_manager: # Optional order cleanup
 ```
 
 ---
@@ -593,4 +564,4 @@ services:
 
 ---
 
-This Pure SMC v3.0 architecture implements institutional-grade Smart Money Concepts with precision entry techniques, comprehensive risk management, and real-time monitoring capabilities across a scalable microservices infrastructure.
+This Pure SMC v3.0 architecture implements institutional-grade Smart Money Concepts with precision entry techniques, comprehensive risk management, and scalable microservices infrastructure.

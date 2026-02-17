@@ -34,42 +34,6 @@ jobs:
         run: |
           go build ./...
 
-  ui-ci:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: ui/package-lock.json
-
-      - name: Install dependencies
-        working-directory: ui
-        run: npm ci
-
-      - name: Audit and fix security issues
-        working-directory: ui
-        run: npm audit fix --force || true
-
-      - name: Type check
-        working-directory: ui
-        run: npm run type-check
-
-      - name: Format check
-        working-directory: ui
-        run: npm run format:check
-
-      - name: Lint
-        working-directory: ui
-        run: npm run lint
-
-      - name: Build
-        working-directory: ui
-        run: npm run build
-
   docker-build:
     runs-on: ubuntu-latest
     steps:
@@ -78,25 +42,24 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build server Docker image
+      - name: Build direction service Docker image
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./server/Dockerfile
+          file: ./cmd/service_direction/Dockerfile
           push: false
-          tags: go-smc-server:test
+          tags: go-smc-direction:test
           target: production
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Build frontend Docker image
+      - name: Build execution service Docker image
         uses: docker/build-push-action@v5
         with:
-          context: ./ui
-          file: ./ui/Dockerfile
+          context: .
+          file: ./cmd/service_execution/Dockerfile
           push: false
-          tags: go-smc-ui:test
+          tags: go-smc-execution:test
           target: production
           cache-from: type=gha
           cache-to: type=gha,mode=max
-

@@ -1,6 +1,6 @@
 # Pure SMC Trading System v3.0
 
-A Go-based **Pure Smart Money Concept (SMC)** trading system for cryptocurrency futures, featuring CHOCH confirmation, Order Block detection, Fair Value Gap analysis, and precise 50% mitigation entries. Supports multiple exchanges with a modular multi-exchange architecture.
+A Go-based **Pure Smart Money Concept (SMC)** trading engine for cryptocurrency futures, featuring CHOCH confirmation, Order Block detection, Fair Value Gap analysis, and precise 50% mitigation entries. Supports multiple exchanges with a modular multi-exchange architecture.
 
 ## 🚀 Pure SMC Strategy Overview
 
@@ -22,8 +22,6 @@ Direction Service (4H) → Liquidation Service (4H) → Execution Service (5M)
   - **Order Blocks**: 3-candle institutional formations (50% mitigation)
   - **Fair Value Gaps**: Gap-based entries (50% mitigation)
 - **Order Manager Service**: Manages and cleans up stale orders
-- **API Server**: Provides chart data and API endpoints
-- **Next.js UI**: Real-time monitoring of directions, zones, patterns, and trades
 
 ---
 
@@ -49,9 +47,6 @@ docker compose up -d
 
 # View logs
 docker compose logs -f
-
-# Access the UI
-open http://localhost:3000
 ```
 
 ### Option 2: Manual Setup
@@ -65,8 +60,7 @@ docker run -d --name mongo -p 27017:27017 mongo:latest
 make direction      # Direction Service
 make liquidation    # Liquidation Service
 make execution      # Execution Service
-make server         # API Server
-make ui             # Next.js UI
+make order-manager  # Order Manager Service
 ```
 
 ### Quick Shortcuts
@@ -92,9 +86,9 @@ Direction Service (4H) ──→ Liquidation Service (4H) ──→ Execution Se
                                         │
                                       Redis
                                         │
-Execution Service ──→ MongoDB (Signals & Trades) ──→ Next.js UI (Real-time Monitoring)
-         │
-         └──→ Exchange API (Order Execution)
+                        Execution Service ──→ Exchange API (Order Execution)
+                                │
+                                └──→ MongoDB (Signals & Trades)
 
 Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 ```
@@ -103,7 +97,6 @@ Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 1. **Direction Service**: Analyzes 4H swings → Publishes market direction to Redis
 2. **Liquidation Service**: Creates 4H liquidity zones → Publishes POI zones to Redis  
 3. **Execution Service**: Monitors zones + detects 5M SMC patterns → Executes trades → Stores in MongoDB
-4. **UI**: Reads Redis + MongoDB → Displays real-time directions, zones, patterns, trades
 
 ---
 
@@ -152,11 +145,6 @@ go-scalping/
 │   ├── validate_step1_direction/    # Direction validation tool
 │   ├── validate_step2_liquidation/  # Zone validation tool
 │   └── validate_step3_execution/    # Pattern validation tool
-├── server/                          # API Server (charts & data)
-│   ├── handlers/                    # HTTP handlers
-│   ├── repository/                  # Data access layer
-│   ├── server/                      # Server setup
-│   └── models/                      # Data models
 ├── internal/                        # Core business logic
 │   ├── config/                      # Configuration loading & merging
 │   ├── core/                        # SMC algorithms (CHOCH, OB, FVG, swings)
@@ -169,13 +157,6 @@ go-scalping/
 │       ├── liquidation/             # Liquidation Service implementation  
 │       ├── execution/               # Execution Service implementation
 │       └── order_manager/           # Order Manager implementation
-├── ui/                              # Next.js dashboard (App Router)
-│   ├── app/
-│   │   ├── directions/              # Market direction monitoring
-│   │   ├── liquidation/             # Liquidity zone visualization
-│   │   ├── signals/                 # SMC pattern signals
-│   │   └── trades/                  # Trade execution monitoring
-│   └── components/                  # Reusable UI components
 ├── docker/                          # Docker configuration files
 ├── docs/                            # Documentation
 │   ├── multi-exchange.md            # Multi-exchange architecture guide
@@ -207,7 +188,7 @@ docker compose down
 # Individual services
 docker compose up -d redis mongodb direction
 docker compose up -d redis mongodb liquidation
-docker compose up -d redis mongodb execution server ui
+docker compose up -d redis mongodb execution
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for complete Docker documentation.
@@ -222,8 +203,6 @@ make direction      # Run Direction Service
 make liquidation    # Run Liquidation Service
 make execution      # Run Execution Service
 make order-manager  # Run Order Manager
-make server         # Run API Server
-make ui             # Run Next.js UI
 
 # Development
 make build          # Build all services
@@ -294,7 +273,6 @@ risk_management:
 ## Prerequisites
 
 - **Go**: `go 1.24+` (see `go.mod`)
-- **Node.js**: `v18+` (for Next.js UI)  
 - **Docker**: For containerized deployment
 - **Redis**: For service communication
 - **MongoDB**: For trade data persistence
@@ -315,32 +293,6 @@ COINDCX_API_SECRET=your_api_secret
 BINANCE_API_KEY=your_binance_key
 BINANCE_API_SECRET=your_binance_secret
 ```
-
----
-
-## Monitoring
-
-Access the Next.js dashboard:
-
-- **Directions**: http://localhost:3000/directions
-- **Liquidity Zones**: http://localhost:3000/liquidation  
-- **SMC Patterns**: http://localhost:3000/signals
-- **Live Trades**: http://localhost:3000/trades
-- **Analytics**: http://localhost:3000/analytics
-
-API Server: http://localhost:4000
-
-### API Documentation
-
-The server exposes documentation at:
-
-- **Documentation Index**: http://localhost:4000/api/docs
-- **README**: http://localhost:4000/api/docs/readme
-- **Contributing Guide**: http://localhost:4000/api/docs/contributing
-- **Multi-Exchange Guide**: http://localhost:4000/api/docs/multi-exchange
-- **JSON List**: http://localhost:4000/api/docs.json
-
-Add `?format=raw` to get raw markdown instead of HTML.
 
 ---
 

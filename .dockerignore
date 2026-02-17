@@ -12,11 +12,6 @@ dist/
 *.test
 *.out
 
-# Node / Next.js
-**/node_modules/
-**/.next/
-**/out/
-
 # IDE
 .vscode/
 .idea/
@@ -30,4 +25,3 @@ logs/
 # Environment files (mounted at runtime)
 .env
 .env.*
-

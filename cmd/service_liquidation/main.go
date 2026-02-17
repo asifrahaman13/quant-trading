@@ -21,7 +21,6 @@ func main() {
 	// Parse flags
 	configPath := flag.String("config", "", "Path to service config YAML (merged with configs/shared.yaml if present)")
 	envPath := flag.String("env", "", "Path to .env file")
-	once := flag.Bool("once", false, "Run one analysis cycle and exit (for API calls)")
 	flag.Parse()
 
 	// Find config file
@@ -95,48 +94,30 @@ func main() {
 		cancel()
 	}()
 
-	if *once {
-		// Run single analysis cycle for each exchange
-		log.Info().Msg("Running single liquidation analysis cycle for all exchanges")
-		for _, ex := range registry.GetAll() {
-			exLog := log.WithField("exchange", ex.Name)
-			svc, err := liquidation.NewServiceForExchange(cfg, ex.API, ex.Symbols, ex.Name, exLog)
-			if err != nil {
-				exLog.Error().Err(err).Msg("Failed to create service")
-				continue
-			}
-			if err := svc.RunAnalysisCycle(ctx); err != nil {
-				exLog.Error().Err(err).Msg("Analysis cycle failed")
-			}
-			svc.Close()
-		}
-		log.Info().Msg("Single analysis cycle completed for all exchanges")
-	} else {
-		// Create runner for multi-exchange operation
-		runner := multiexchange.NewRunner(registry, cfg)
+	// Create runner for multi-exchange operation
+	runner := multiexchange.NewRunner(registry, cfg)
 
-		// Register liquidation service factory
-		err := runner.RegisterService("liquidation", func(
-			ctx context.Context,
-			api interfaces.ExchangeAPI,
-			exchangeName string,
-			symbols []string,
-			cfg *config.Config,
-		) (multiexchange.Runnable, error) {
-			exLog := log.WithField("exchange", exchangeName)
-			return liquidation.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
-		})
-		if err != nil {
-			log.Fatal().Err(err).Msg("Failed to register liquidation service")
-		}
+	// Register liquidation service factory
+	err = runner.RegisterService("liquidation", func(
+		ctx context.Context,
+		api interfaces.ExchangeAPI,
+		exchangeName string,
+		symbols []string,
+		cfg *config.Config,
+	) (multiexchange.Runnable, error) {
+		exLog := log.WithField("exchange", exchangeName)
+		return liquidation.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+	})
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to register liquidation service")
+	}
 
-		// Run all services
-		if err := runner.Run(ctx); err != nil {
-			if err == context.Canceled {
-				log.Info().Msg("Service shut down gracefully")
-			} else {
-				log.Fatal().Err(err).Msg("Service failed")
-			}
+	// Run all services
+	if err := runner.Run(ctx); err != nil {
+		if err == context.Canceled {
+			log.Info().Msg("Service shut down gracefully")
+		} else {
+			log.Fatal().Err(err).Msg("Service failed")
 		}
 	}
 }

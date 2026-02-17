@@ -22,12 +22,6 @@
       - 'go.sum'
       - 'cmd/**/*'
       - 'internal/**/*'
-      - 'server/**/*'
-
-'frontend':
-  - changed-files:
-    - any-glob-to-any-file:
-      - 'ui/**/*'
 
 'docker':
   - changed-files:
@@ -39,7 +33,6 @@
       - 'docker-compose*.yml'
       - 'docker-compose*.yaml'
       - '.dockerignore'
-      - 'nginx.conf'
 
 'ci-cd':
   - changed-files:
@@ -51,4 +44,3 @@
     - any-glob-to-any-file:
       - '**/*.md'
       - 'docs/**/*'
-
