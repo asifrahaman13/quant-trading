@@ -1,0 +1,131 @@
+# Docker Compose - Development
+# ============================
+#
+# Development environment with hot-reload using Air.
+# Source code is mounted for live changes.
+#
+# Usage:
+#   docker compose -f compose.dev.yml up -d
+#   docker compose -f compose.dev.yml logs -f
+#   docker compose -f compose.dev.yml down
+
+services:
+  # ============================================================================
+  # Infrastructure Services
+  # ============================================================================
+  
+  redis:
+    image: redis:7-alpine
+    container_name: scalping-redis-dev
+    ports:
+      - "6380:6379"  # Use 6380 to avoid conflict with local Redis
+    volumes:
+      - redis_data_dev:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongodb:
+    image: mongo:7
+    container_name: scalping-mongodb-dev
+    ports:
+      - "27018:27017"  # Use 27018 to avoid conflict with local MongoDB
+    volumes:
+      - mongodb_data_dev:/data/db
+    environment:
+      - MONGO_INITDB_DATABASE=smart_money_trading
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================================
+  # Trading Services (Development with Hot Reload)
+  # ============================================================================
+
+  direction:
+    build:
+      context: .
+      dockerfile: cmd/service_direction/Dockerfile
+      target: development
+    container_name: scalping-direction-dev
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
+    volumes:
+      - .:/app
+      - go_mod_cache:/go/pkg/mod
+
+  liquidation:
+    build:
+      context: .
+      dockerfile: cmd/service_liquidation/Dockerfile
+      target: development
+    container_name: scalping-liquidation-dev
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
+    volumes:
+      - .:/app
+      - go_mod_cache:/go/pkg/mod
+
+  execution:
+    build:
+      context: .
+      dockerfile: cmd/service_execution/Dockerfile
+      target: development
+    container_name: scalping-execution-dev
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
+    volumes:
+      - .:/app
+      - go_mod_cache:/go/pkg/mod
+
+  order_manager:
+    build:
+      context: .
+      dockerfile: cmd/service_order_manager/Dockerfile
+      target: development
+    container_name: scalping-order-manager-dev
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
+    volumes:
+      - .:/app
+      - go_mod_cache:/go/pkg/mod
+
+volumes:
+  redis_data_dev:
+  mongodb_data_dev:
+  go_mod_cache:
+
+networks:
+  default:
+    name: scalping-network-dev

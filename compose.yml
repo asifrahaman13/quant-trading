@@ -1,20 +1,12 @@
-# Docker Compose for Go Scalping Trading System
-# ==============================================
-# 
-# Usage:
-#   Production:   docker compose up -d
-#   Development:  docker compose --profile dev up -d
-#   Stop:         docker compose down
-#   Logs:         docker compose logs -f [service_name]
+# Docker Compose - Production
+# ===========================
 #
-# Services:
-#   - redis: Redis database
-#   - mongodb: MongoDB database
-#   - direction: Direction Determination Service
-#   - liquidation: Liquidation Zone Service
-#   - execution: Execution Service
-#   - order_manager: Order Manager Service
-
+# Optimized production builds with minimal images.
+#
+# Usage:
+#   docker compose -f compose.yml up -d
+#   docker compose -f compose.yml logs -f
+#   docker compose -f compose.yml down
 
 services:
   # ============================================================================
@@ -25,7 +17,7 @@ services:
     image: redis:7-alpine
     container_name: scalping-redis
     ports:
-      - "6380:6379"  # Exposed on 6380 to avoid conflict with local Redis
+      - "6379:6379"
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes
@@ -40,7 +32,7 @@ services:
     image: mongo:7
     container_name: scalping-mongodb
     ports:
-      - "27018:27017"  # Exposed on 27018 to avoid conflict with local MongoDB
+      - "27017:27017"
     volumes:
       - mongodb_data:/data/db
     environment:
@@ -53,7 +45,7 @@ services:
     restart: unless-stopped
 
   # ============================================================================
-  # Trading Services (Production)
+  # Trading Services
   # ============================================================================
 
   direction:
@@ -138,96 +130,9 @@ services:
       - ./logs:/app/logs
     restart: unless-stopped
 
-  # ============================================================================
-  # Development Services (use --profile dev)
-  # ============================================================================
-
-  direction_dev:
-    build:
-      context: .
-      dockerfile: cmd/service_direction/Dockerfile
-      target: development
-    container_name: scalping-direction-dev
-    profiles: ["dev"]
-    depends_on:
-      redis:
-        condition: service_healthy
-    environment:
-      - COINDCX_API_KEY=${COINDCX_API_KEY}
-      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
-    volumes:
-      - .:/app
-      - go_mod_cache:/go/pkg/mod
-    restart: unless-stopped
-
-  liquidation_dev:
-    build:
-      context: .
-      dockerfile: cmd/service_liquidation/Dockerfile
-      target: development
-    container_name: scalping-liquidation-dev
-    profiles: ["dev"]
-    depends_on:
-      redis:
-        condition: service_healthy
-    environment:
-      - COINDCX_API_KEY=${COINDCX_API_KEY}
-      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
-    volumes:
-      - .:/app
-      - go_mod_cache:/go/pkg/mod
-    restart: unless-stopped
-
-  execution_dev:
-    build:
-      context: .
-      dockerfile: cmd/service_execution/Dockerfile
-      target: development
-    container_name: scalping-execution-dev
-    profiles: ["dev"]
-    depends_on:
-      redis:
-        condition: service_healthy
-      mongodb:
-        condition: service_healthy
-    environment:
-      - COINDCX_API_KEY=${COINDCX_API_KEY}
-      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
-    volumes:
-      - .:/app
-      - go_mod_cache:/go/pkg/mod
-    restart: unless-stopped
-
-  order_manager_dev:
-    build:
-      context: .
-      dockerfile: cmd/service_order_manager/Dockerfile
-      target: development
-    container_name: scalping-order-manager-dev
-    profiles: ["dev"]
-    depends_on:
-      redis:
-        condition: service_healthy
-    environment:
-      - COINDCX_API_KEY=${COINDCX_API_KEY}
-      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
-    volumes:
-      - .:/app
-      - go_mod_cache:/go/pkg/mod
-    restart: unless-stopped
-
 volumes:
   redis_data:
   mongodb_data:
-  go_mod_cache:
 
 networks:
   default:

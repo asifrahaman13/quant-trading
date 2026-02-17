@@ -489,16 +489,24 @@ redis-cli KEYS "smc:execution:*"
 
 ## Docker Commands
 
-Docker Compose provides the easiest way to run all services. All commands use the modern `docker compose` syntax (with space, not hyphen).
+Docker Compose provides the easiest way to run all services. The project has two compose files:
 
-### Quick Start
+- **`compose.yml`** - Production (optimized builds)
+- **`compose.dev.yml`** - Development (hot-reload with Air)
+
+All commands use the modern `docker compose` syntax (with space, not hyphen).
+
+### Production
 
 ```bash
-# Start all services (Redis, MongoDB, and all trading services)
+# Start all services
 docker compose up -d
 
 # Build and start (use after code changes)
 docker compose up -d --build
+
+# View logs
+docker compose logs -f
 
 # Stop all services
 docker compose down
@@ -507,20 +515,49 @@ docker compose down
 docker compose down -v
 ```
 
+### Development (Hot Reload)
+
+Development mode uses Air for hot-reloading Go services. Source code is mounted so changes are reflected immediately.
+
+```bash
+# Start development environment
+docker compose -f compose.dev.yml up -d
+
+# Build and start
+docker compose -f compose.dev.yml up -d --build
+
+# View logs
+docker compose -f compose.dev.yml logs -f
+
+# Stop development services
+docker compose -f compose.dev.yml down
+
+# Stop and remove volumes
+docker compose -f compose.dev.yml down -v
+```
+
+**Note:** Development uses different ports to avoid conflicts with local services:
+- Redis: `6380` (instead of 6379)
+- MongoDB: `27018` (instead of 27017)
+
 ### View Logs
 
 ```bash
-# All services
+# Production - all services
 docker compose logs -f
 
-# Specific service
+# Production - specific service
 docker compose logs -f direction
-docker compose logs -f liquidation
 docker compose logs -f execution
-docker compose logs -f order_manager
+
+# Development - all services
+docker compose -f compose.dev.yml logs -f
+
+# Development - specific service
+docker compose -f compose.dev.yml logs -f direction
 ```
 
-### Individual Services
+### Individual Services (Production)
 
 Start only the services you need:
 
@@ -540,27 +577,18 @@ docker compose up -d redis mongodb execution
 # Order Manager with dependencies
 docker compose up -d redis order_manager
 
-# All backend services
+# All services
 docker compose up -d redis mongodb direction liquidation execution order_manager
-```
-
-### Development Mode (Hot Reload)
-
-Development mode uses Air for hot-reloading Go services:
-
-```bash
-# Start development environment
-docker compose --profile dev up -d
-
-# Build and start development environment
-docker compose --profile dev up -d --build
 ```
 
 ### Container Management
 
 ```bash
-# Show running containers
+# Show running containers (production)
 docker compose ps
+
+# Show running containers (development)
+docker compose -f compose.dev.yml ps
 
 # Restart all services
 docker compose restart
@@ -578,8 +606,11 @@ docker compose build
 # Pull latest base images
 docker compose pull
 
-# Remove all containers and images
+# Remove all containers and images (production)
 docker compose down -v --rmi all
+
+# Remove all containers and images (development)
+docker compose -f compose.dev.yml down -v --rmi all
 ```
 
 ### Makefile Shortcuts
@@ -587,19 +618,31 @@ docker compose down -v --rmi all
 For convenience, the Makefile provides shortcuts:
 
 ```bash
-make docker-up          # Start all services
-make docker-up-build    # Build and start
-make docker-down        # Stop all services
-make docker-logs        # View logs
-make docker-ps          # Show containers
+# Production
+make docker-up          # Start production services
+make docker-up-build    # Build and start production
+make docker-down        # Stop production services
+make docker-down-v      # Stop and remove volumes
+make docker-logs        # View production logs
+make docker-ps          # Show production containers
+make docker-build       # Build production images
+make docker-clean       # Remove all production resources
 
-# Individual services
+# Development
+make docker-dev         # Start development services
+make docker-dev-build   # Build and start development
+make docker-dev-down    # Stop development services
+make docker-dev-down-v  # Stop and remove volumes
+make docker-dev-logs    # View development logs
+make docker-dev-ps      # Show development containers
+make docker-dev-clean   # Remove all development resources
+
+# Individual services (production)
 make docker-direction   # Start Direction Service
 make docker-liquidation # Start Liquidation Service
 make docker-execution   # Start Execution Service
 make docker-order-manager # Start Order Manager
 make docker-infra       # Start Redis + MongoDB
-make docker-backend     # Start all backend services
 
 # Utilities
 make docker-shell SERVICE=direction  # Shell into container
@@ -633,7 +676,7 @@ The services have the following dependencies:
 
 ### Ports
 
-| Service | Port |
-|---------|------|
-| Redis | 6379 |
-| MongoDB | 27017 |
+| Service | Production | Development |
+|---------|------------|-------------|
+| Redis | 6379 | 6380 |
+| MongoDB | 27017 | 27018 |

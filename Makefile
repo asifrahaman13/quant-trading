@@ -260,36 +260,84 @@ status: ## 📊 Show running services status
 	@find ~/.cursor/projects -name "*.txt" -path "*/terminals/*" -newer ~/.cursor/projects -exec basename {} \; 2>/dev/null | head -3 || echo "No recent terminal outputs"
 
 # ============================================================================
-# 🐳 DOCKER COMMANDS
+# 🐳 DOCKER COMMANDS (Production)
 # ============================================================================
 
-docker-up: ## 🐳 Start all services with Docker Compose (production)
-	@echo "🐳 Starting all services with Docker Compose..."
+docker-up: ## 🐳 Start all services (production)
+	@echo "🐳 Starting all services (production)..."
 	docker compose up -d
 
-docker-up-build: ## 🐳 Build and start all services with Docker Compose
-	@echo "🐳 Building and starting all services..."
+docker-up-build: ## 🐳 Build and start all services (production)
+	@echo "🐳 Building and starting all services (production)..."
 	docker compose up -d --build
 
-docker-dev: ## 🐳 Start development environment with Docker Compose
+docker-down: ## 🐳 Stop production services
+	@echo "🐳 Stopping production services..."
+	docker compose down
+
+docker-down-v: ## 🐳 Stop production services and remove volumes
+	@echo "🐳 Stopping production services and removing volumes..."
+	docker compose down -v
+
+docker-logs: ## 🐳 Show logs from production services
+	@echo "🐳 Showing production logs..."
+	docker compose logs -f
+
+docker-ps: ## 🐳 Show running production containers
+	@echo "🐳 Running production containers:"
+	docker compose ps
+
+docker-restart: ## 🐳 Restart all production services
+	@echo "🐳 Restarting all production services..."
+	docker compose restart
+
+docker-build: ## 🐳 Build all production Docker images
+	@echo "🐳 Building all production Docker images..."
+	docker compose build
+
+docker-clean: ## 🐳 Remove all production Docker resources
+	@echo "🐳 Cleaning production Docker resources..."
+	docker compose down -v --rmi all
+
+# ============================================================================
+# 🐳 DOCKER COMMANDS (Development)
+# ============================================================================
+
+docker-dev: ## 🐳 Start development environment (hot-reload)
 	@echo "🐳 Starting development environment..."
-	docker compose --profile dev up -d
+	docker compose -f compose.dev.yml up -d
 
 docker-dev-build: ## 🐳 Build and start development environment
 	@echo "🐳 Building and starting development environment..."
-	docker compose --profile dev up -d --build
+	docker compose -f compose.dev.yml up -d --build
 
-docker-down: ## 🐳 Stop all Docker services
-	@echo "🐳 Stopping all Docker services..."
-	docker compose down
+docker-dev-down: ## 🐳 Stop development services
+	@echo "🐳 Stopping development services..."
+	docker compose -f compose.dev.yml down
 
-docker-down-v: ## 🐳 Stop all Docker services and remove volumes
-	@echo "🐳 Stopping all Docker services and removing volumes..."
-	docker compose down -v
+docker-dev-down-v: ## 🐳 Stop development services and remove volumes
+	@echo "🐳 Stopping development services and removing volumes..."
+	docker compose -f compose.dev.yml down -v
 
-docker-logs: ## 🐳 Show logs from all Docker services
-	@echo "🐳 Showing Docker logs..."
-	docker compose logs -f
+docker-dev-logs: ## 🐳 Show logs from development services
+	@echo "🐳 Showing development logs..."
+	docker compose -f compose.dev.yml logs -f
+
+docker-dev-ps: ## 🐳 Show running development containers
+	@echo "🐳 Running development containers:"
+	docker compose -f compose.dev.yml ps
+
+docker-dev-restart: ## 🐳 Restart all development services
+	@echo "🐳 Restarting all development services..."
+	docker compose -f compose.dev.yml restart
+
+docker-dev-clean: ## 🐳 Remove all development Docker resources
+	@echo "🐳 Cleaning development Docker resources..."
+	docker compose -f compose.dev.yml down -v --rmi all
+
+# ============================================================================
+# 🐳 DOCKER UTILITIES
+# ============================================================================
 
 docker-logs-service: ## 🐳 Show logs for specific service (SERVICE=direction)
 	@if [ -z "$(SERVICE)" ]; then \
@@ -298,14 +346,6 @@ docker-logs-service: ## 🐳 Show logs for specific service (SERVICE=direction)
 	fi
 	docker compose logs -f $(SERVICE)
 
-docker-ps: ## 🐳 Show running Docker containers
-	@echo "🐳 Running Docker containers:"
-	docker compose ps
-
-docker-restart: ## 🐳 Restart all Docker services
-	@echo "🐳 Restarting all Docker services..."
-	docker compose restart
-
 docker-restart-service: ## 🐳 Restart specific service (SERVICE=direction)
 	@if [ -z "$(SERVICE)" ]; then \
 		echo "❌ Error: Please specify SERVICE. Example: make docker-restart-service SERVICE=direction"; \
@@ -313,17 +353,9 @@ docker-restart-service: ## 🐳 Restart specific service (SERVICE=direction)
 	fi
 	docker compose restart $(SERVICE)
 
-docker-build: ## 🐳 Build all Docker images
-	@echo "🐳 Building all Docker images..."
-	docker compose build
-
 docker-pull: ## 🐳 Pull latest base images
 	@echo "🐳 Pulling latest base images..."
 	docker compose pull
-
-docker-clean: ## 🐳 Remove all Docker images and containers for this project
-	@echo "🐳 Cleaning Docker resources..."
-	docker compose down -v --rmi all
 
 docker-shell: ## 🐳 Open shell in service container (SERVICE=direction)
 	@if [ -z "$(SERVICE)" ]; then \
@@ -333,22 +365,22 @@ docker-shell: ## 🐳 Open shell in service container (SERVICE=direction)
 	docker compose exec $(SERVICE) sh
 
 # ============================================================================
-# 🐳 DOCKER INDIVIDUAL SERVICES
+# 🐳 DOCKER INDIVIDUAL SERVICES (Production)
 # ============================================================================
 
-docker-direction: ## 🐳 Start only Direction Service in Docker
+docker-direction: ## 🐳 Start only Direction Service (production)
 	@echo "🐳 Starting Direction Service..."
 	docker compose up -d redis direction
 
-docker-liquidation: ## 🐳 Start only Liquidation Service in Docker
+docker-liquidation: ## 🐳 Start only Liquidation Service (production)
 	@echo "🐳 Starting Liquidation Service..."
 	docker compose up -d redis liquidation
 
-docker-execution: ## 🐳 Start only Execution Service in Docker
+docker-execution: ## 🐳 Start only Execution Service (production)
 	@echo "🐳 Starting Execution Service..."
 	docker compose up -d redis mongodb execution
 
-docker-order-manager: ## 🐳 Start only Order Manager in Docker
+docker-order-manager: ## 🐳 Start only Order Manager (production)
 	@echo "🐳 Starting Order Manager..."
 	docker compose up -d redis order_manager
 
@@ -356,12 +388,9 @@ docker-infra: ## 🐳 Start only infrastructure (Redis + MongoDB)
 	@echo "🐳 Starting infrastructure services..."
 	docker compose up -d redis mongodb
 
-docker-backend: ## 🐳 Start all backend services
-	@echo "🐳 Starting all backend services..."
-	docker compose up -d redis mongodb direction liquidation execution order_manager
-
 # Quick Docker shortcuts
 dc-up: docker-up ## 🔥 Quick shortcut for docker-up
 dc-down: docker-down ## 🔥 Quick shortcut for docker-down
 dc-logs: docker-logs ## 🔥 Quick shortcut for docker-logs
 dc-ps: docker-ps ## 🔥 Quick shortcut for docker-ps
+dc-dev: docker-dev ## 🔥 Quick shortcut for docker-dev

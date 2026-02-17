@@ -161,7 +161,8 @@ go-scalping/
 ├── docs/                            # Documentation
 │   ├── multi-exchange.md            # Multi-exchange architecture guide
 │   └── pure-smc-algorithm.md        # Algorithm documentation
-├── compose.yml                      # Docker Compose configuration
+├── compose.yml                      # Docker Compose (production)
+├── compose.dev.yml                  # Docker Compose (development)
 ├── Makefile                         # Development commands
 └── CONTRIBUTING.md                  # Development guide
 ```
@@ -170,8 +171,10 @@ go-scalping/
 
 ## Docker Commands
 
+### Production
+
 ```bash
-# Start all services
+# Start all services (production)
 docker compose up -d
 
 # Build and start
@@ -179,16 +182,36 @@ docker compose up -d --build
 
 # View logs
 docker compose logs -f
-docker compose logs -f direction
-docker compose logs -f execution
 
 # Stop all services
 docker compose down
+```
 
-# Individual services
-docker compose up -d redis mongodb direction
-docker compose up -d redis mongodb liquidation
-docker compose up -d redis mongodb execution
+### Development (Hot Reload)
+
+```bash
+# Start development environment
+docker compose -f compose.dev.yml up -d
+
+# Build and start
+docker compose -f compose.dev.yml up -d --build
+
+# View logs
+docker compose -f compose.dev.yml logs -f
+
+# Stop development services
+docker compose -f compose.dev.yml down
+```
+
+### Makefile Shortcuts
+
+```bash
+make docker-up       # Start production
+make docker-dev      # Start development
+make docker-down     # Stop production
+make docker-dev-down # Stop development
+make docker-logs     # Production logs
+make docker-dev-logs # Development logs
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for complete Docker documentation.
@@ -211,9 +234,11 @@ make fmt            # Format code
 make deps           # Install dependencies
 
 # Docker
-make docker-up      # Start all Docker services
-make docker-down    # Stop all Docker services
-make docker-logs    # View Docker logs
+make docker-up       # Start production services
+make docker-dev      # Start development services (hot-reload)
+make docker-down     # Stop production services
+make docker-dev-down # Stop development services
+make docker-logs     # View production logs
 
 # Validation
 make validate-direction SYMBOL=BTCUSDT
