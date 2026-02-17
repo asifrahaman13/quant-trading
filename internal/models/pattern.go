@@ -73,6 +73,7 @@ type PatternConfig struct {
 
 	// If enabled, use CHOCH break candle as direct entry (no need for OB/FVG)
 	CHOCHAsDirectEntry bool
+	CHOCHEntryLevelPct float64 // Entry level between swing extreme and break candle (0.5 = 50%)
 
 	// SMC Order Block Entry - ENABLED
 	OrderBlockEnabled                     bool

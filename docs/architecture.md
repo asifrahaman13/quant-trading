@@ -352,6 +352,22 @@ TP Price = Entry Price ± (SL Distance × TP Multiplier)
    CHOCH Confirmed → Immediate Entry at Break Candle
    ```
 
+#### CHOCH Entry Level (`choch_entry_level_pct`)
+
+Controls where the entry price is placed between swing extreme and break candle:
+
+| Value | Position | Use Case |
+|-------|----------|----------|
+| `0.20-0.35` | Closer to swing extreme | Higher R:R, aggressive |
+| `0.35` | **Default** | Balanced risk/reward |
+| `0.50` | Midpoint | Conservative |
+| `0.65-0.80` | Closer to break candle | Higher fill rate |
+
+```
+Bullish: entry = swingLow + (breakHigh - swingLow) × entryLevelPct
+Bearish: entry = swingHigh - (swingHigh - breakLow) × entryLevelPct
+```
+
 ### Configuration (`configs/service_c.yaml`)
 ```yaml
 strategy:

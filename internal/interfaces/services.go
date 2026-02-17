@@ -77,6 +77,7 @@ type PatternConfig struct {
 	CHOCHSwingLookback                    int
 	CHOCHRequireLiquidationZoneTouch      bool
 	CHOCHAsDirectEntry                    bool
+	CHOCHEntryLevelPct                    float64
 	CHOCHMaxAgeCandles                    int
 	CHOCHConfirmationEnabled              bool
 	CHOCHConfirmationLookback             int

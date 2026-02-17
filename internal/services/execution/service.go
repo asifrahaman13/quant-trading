@@ -149,6 +149,7 @@ func NewServiceForExchange(
 	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
 	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
+	patternCfg.CHOCHEntryLevelPct = smc.CHOCHEntryLevelPct
 	patternCfg.CHOCHMaxAgeCandles = smc.CHOCHMaxAgeCandles
 	patternCfg.CHOCHConfirmationEnabled = smc.CHOCHConfirmationEnabled
 	patternCfg.CHOCHConfirmationLookback = smc.CHOCHConfirmationLookback
@@ -533,32 +534,42 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 		extremeSwingPoint := pattern.PatternSLPrice // This contains the extreme swing point
 		breakCandle := pattern.PatternCandle        // The candle that broke the previous swing
 
+		// Get entry level from config (default 0.5 = 50%)
+		entryLevelPct := s.config.PatternConfig.CHOCHEntryLevelPct
+		if entryLevelPct <= 0 || entryLevelPct > 1 {
+			entryLevelPct = 0.5
+		}
+
 		var entryPrice float64
 
 		if direction == models.TradeSideLong {
 			// Bullish CHOCH: Entry between lowest swing LOW and break candle HIGH
 			lowestSwingLow := extremeSwingPoint // This should be the low of the lowest swing candle
 			breakCandleHigh := breakCandle.High
-			entryPrice = (lowestSwingLow + breakCandleHigh) / 2
+			// Entry at configured percentage between the two points
+			entryPrice = lowestSwingLow + (breakCandleHigh-lowestSwingLow)*entryLevelPct
 
 			s.logger.Debug().
 				Str("direction", direction).
 				Float64("lowest_swing_low", lowestSwingLow).
 				Float64("break_candle_high", breakCandleHigh).
+				Float64("entry_level_pct", entryLevelPct).
 				Float64("entry_price", entryPrice).
-				Msg("🎯 BULLISH CHOCH: Entry between lowest swing LOW and break candle HIGH")
+				Msg("🎯 BULLISH CHOCH: Entry at configured level between swing LOW and break candle HIGH")
 		} else {
 			// Bearish CHOCH: Entry between highest swing HIGH and break candle LOW
 			highestSwingHigh := extremeSwingPoint // This should be the high of the highest swing candle
 			breakCandleLow := breakCandle.Low
-			entryPrice = (highestSwingHigh + breakCandleLow) / 2
+			// Entry at configured percentage between the two points (from high going down)
+			entryPrice = highestSwingHigh - (highestSwingHigh-breakCandleLow)*entryLevelPct
 
 			s.logger.Debug().
 				Str("direction", direction).
 				Float64("highest_swing_high", highestSwingHigh).
 				Float64("break_candle_low", breakCandleLow).
+				Float64("entry_level_pct", entryLevelPct).
 				Float64("entry_price", entryPrice).
-				Msg("🎯 BEARISH CHOCH: Entry between highest swing HIGH and break candle LOW")
+				Msg("🎯 BEARISH CHOCH: Entry at configured level between swing HIGH and break candle LOW")
 		}
 
 		return entryPrice, true
@@ -1679,11 +1690,12 @@ func (s *Service) hasPendingLimitOrder(ctx context.Context, symbol, direction st
 				Str("order_status", order.GetStatus()).
 				Str("target_pair", targetPair).
 				Bool("pair_matches", order.GetPair() == targetPair).
-				Bool("is_limit", strings.ToLower(order.GetOrderType()) == "limit").
+				Bool("is_limit", strings.Contains(strings.ToLower(order.GetOrderType()), "limit")).
 				Msg("🔍 DEBUG: Examining order")
 
 			// Check if it's the same symbol and it's a limit order
-			if order.GetPair() == targetPair && strings.ToLower(order.GetOrderType()) == "limit" {
+			// API returns "limit_order" so we use Contains instead of exact match
+			if order.GetPair() == targetPair && strings.Contains(strings.ToLower(order.GetOrderType()), "limit") {
 				s.logger.Info().
 					Str("existing_order_id", order.GetID()).
 					Str("existing_pair", order.GetPair()).

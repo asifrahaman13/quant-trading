@@ -133,8 +133,47 @@ Algorithm:
 
 **1. CHOCH (Change of Character) - REQUIRED**
 - **Purpose**: Confirms structure change and provides swing point reference  
-- **Mode**: Confirmation only (`choch_as_direct_entry: false`)
+- **Mode**: Confirmation only (`choch_as_direct_entry: false`) or Direct entry (`choch_as_direct_entry: true`)
 - **Flow**: CHOCH confirms → Look for FVG/Order Block → Precise entry
+- **Entry Level**: Configurable via `choch_entry_level_pct` (default: 0.35)
+
+#### CHOCH Entry Level Configuration
+
+The `choch_entry_level_pct` controls where the entry price is placed between the swing extreme and the break candle:
+
+```
+BULLISH CHOCH (Long):
+                    Break Candle HIGH ─────── 100% (1.0)
+                         │
+                         │   ← 0.70 = 70% (closer to break candle, conservative)
+                         │
+                         │   ← 0.50 = 50% (midpoint)
+                         │
+                         │   ← 0.35 = 35% (default, closer to swing low)
+                         │
+    Lowest Swing LOW ────────── 0% (0.0)
+
+BEARISH CHOCH (Short):
+    Highest Swing HIGH ─────── 0% (0.0)
+                         │
+                         │   ← 0.35 = 35% (default, closer to swing high)
+                         │
+                         │   ← 0.50 = 50% (midpoint)
+                         │
+                         │   ← 0.70 = 70% (closer to break candle, conservative)
+                         │
+    Break Candle LOW ────────── 100% (1.0)
+```
+
+| Value | Entry Position | Risk/Reward |
+|-------|----------------|-------------|
+| `0.20-0.35` | Closer to swing extreme | Higher R:R, lower fill rate |
+| `0.50` | Midpoint | Balanced |
+| `0.65-0.80` | Closer to break candle | Lower R:R, higher fill rate |
+
+**Formula:**
+- Bullish: `entry = swingLow + (breakHigh - swingLow) × entryLevelPct`
+- Bearish: `entry = swingHigh - (swingHigh - breakLow) × entryLevelPct`
 
 **2. Fair Value Gap (FVG) - PRIMARY ENTRY** 
 - **Formation**: 3-candle gap structure with institutional timing

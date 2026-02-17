@@ -211,7 +211,8 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHConfirmationLookback      int  `yaml:"choch_confirmation_lookback"`
 	CHOCHConfirmationRequiredCount int  `yaml:"choch_confirmation_required_count"`
 
-	CHOCHAsDirectEntry bool `yaml:"choch_as_direct_entry"`
+	CHOCHAsDirectEntry bool    `yaml:"choch_as_direct_entry"`
+	CHOCHEntryLevelPct float64 `yaml:"choch_entry_level_pct"` // Entry level between swing extreme and break candle (0.5 = 50%)
 
 	// SMC Order Block Entry Configuration
 	OrderBlockEnabled                     bool    `yaml:"order_block_enabled"`
@@ -558,6 +559,11 @@ func (c *Config) setDefaults() {
 		c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles = 5 // Default 5 candles max age (fresh setups only)
 	} else {
 		fmt.Printf("DEBUG: CHOCHMaxAgeCandles loaded from config: %d\n", c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles)
+	}
+
+	// CHOCH Entry Level default (35% between swing extreme and break candle - closer to swing)
+	if c.Strategy.SmartMoneyExecution.CHOCHEntryLevelPct == 0 {
+		c.Strategy.SmartMoneyExecution.CHOCHEntryLevelPct = 0.35
 	}
 
 	// API Rate Limiting defaults

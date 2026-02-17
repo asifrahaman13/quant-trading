@@ -44,6 +44,7 @@ strategy:
     choch_analysis_candles: 480
     choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
+    choch_entry_level_pct: 0.40  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
     
     # **CHOCH Validation - Age Limit**
     choch_max_age_candles: 15                # Maximum age of CHOCH break in candles (default: 5)
