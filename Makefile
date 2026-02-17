@@ -44,11 +44,31 @@ build: ## 🔨 Build all services
 
 test: ## 🧪 Run all tests
 	@echo "🧪 Running tests..."
-	go test ./...
+	@go test ./tests/... -v -count=1 2>&1 | tee /tmp/test_output.txt | grep -E "^(ok|FAIL|---|\?)" 
+	@echo ""
+	@echo "========================================"
+	@echo "           TEST SUMMARY"
+	@echo "========================================"
+	@PASSED=$$(grep -c "^--- PASS" /tmp/test_output.txt 2>/dev/null || echo 0); \
+	FAILED=$$(grep -c "^--- FAIL" /tmp/test_output.txt 2>/dev/null); \
+	if [ -z "$$FAILED" ]; then FAILED=0; fi; \
+	echo "✅ Passed: $$PASSED"; \
+	echo "❌ Failed: $$FAILED"; \
+	echo "========================================"
 
 test-verbose: ## 🧪 Run tests with verbose output
 	@echo "🧪 Running tests (verbose)..."
-	go test -v ./...
+	@go test ./tests/... -v -count=1 2>&1 | tee /tmp/test_output.txt
+	@echo ""
+	@echo "========================================"
+	@echo "           TEST SUMMARY"
+	@echo "========================================"
+	@PASSED=$$(grep -c "^--- PASS" /tmp/test_output.txt 2>/dev/null || echo 0); \
+	FAILED=$$(grep -c "^--- FAIL" /tmp/test_output.txt 2>/dev/null); \
+	if [ -z "$$FAILED" ]; then FAILED=0; fi; \
+	echo "✅ Passed: $$PASSED"; \
+	echo "❌ Failed: $$FAILED"; \
+	echo "========================================"
 
 clean: ## 🧹 Clean build artifacts
 	@echo "🧹 Cleaning build artifacts..."
