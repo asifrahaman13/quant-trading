@@ -91,10 +91,10 @@ risk_management:
   risk_reward_ratio: 1.0  # Minimum 1:1, aim for 1:3+
   trading_fee_percent: 0.12
 
-  # SMC TP multipliers - consistent 4.0 R:R
-  tp_multiplier_bullish: 4.0  # Consistent 4.0 R:R
-  tp_multiplier_bearish: 4.0  # Consistent 4.0 R:R 
-  tp_multiplier_ranged: 4.0   # Consistent 4.0 R:R
+  # SMC TP multipliers - consistent 3.0 R:R
+  tp_multiplier_bullish: 3.0  # Consistent 3.0 R:R
+  tp_multiplier_bearish: 3.0  # Consistent 3.0 R:R 
+  tp_multiplier_ranged: 3.0   # Consistent 3.0 R:R
 
   adaptive_tp_multiplier:
     # Adaptive TP: choose TP multiplier based on SL distance (and optionally ATR).
@@ -103,7 +103,7 @@ risk_management:
     max_sl_distance_pct_cap: 7.0  # Increased cap to allow wider SL distances
     skip_if_sl_exceeds_cap: true
     min_sl_distance_pct: 0.2  # Minimum SL distance for 5m
-    default_multiplier: 4.0  # Consistent 4.0 default for SMC
+    default_multiplier: 3.0  # Consistent 3.0 default for SMC
     brackets: []
 
   tp_multiplier_by_pattern:
@@ -112,67 +112,67 @@ risk_management:
     # MANDATORY: CHOCH Confirmation (High probability setups)
     choch:
       enabled: true
-      default_multiplier: 4.0  # Consistent 4.0 R:R
+      default_multiplier: 3.0  # Consistent 3.0 R:R
       brackets:
         - max_sl_distance_pct: 0.05
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.10
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.20
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.30
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.50
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
 
     # ENTRY TOOL: Order Block (50% mitigation)
     order_block:
       enabled: true
-      default_multiplier: 4.0
+      default_multiplier: 3.0
       brackets:
         - max_sl_distance_pct: 0.05
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.10
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.20
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.30
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.50
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
 
     # ALTERNATIVE ENTRY TOOL: Fair Value Gap (enabled alongside Order Block)
     fvg:
       enabled: true  # Now checking both Order Block AND FVG
       require_liquidation_zone_touch: true  # FVG patterns MUST be in liquidation zones
-      default_multiplier: 4.0
+      default_multiplier: 3.0
       brackets:
         - max_sl_distance_pct: 0.05
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.10
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.20
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.30
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.50
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
 
     # ENTRY TOOL: Touch and Go (Tap pattern)
     touch_and_go:
       enabled: true
-      default_multiplier: 4.0  # Consistent 4.0 R:R for tap rejections
+      default_multiplier: 3.0  # Consistent 3.0 R:R for tap rejections
       brackets:
         - max_sl_distance_pct: 0.05
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.10
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.20
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.30
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
         - max_sl_distance_pct: 0.50
-          tp_multiplier: 4.0
+          tp_multiplier: 3.0
 
 # =========================
 # Multi-Exchange Configuration
