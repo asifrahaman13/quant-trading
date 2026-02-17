@@ -34,8 +34,8 @@ FROM golang:1.24-alpine AS development
 
 RUN apk add --no-cache git make gcc musl-dev
 
-# Install air for hot reload
-RUN go install github.com/air-verse/air@latest
+# Install air for hot reload (pinned to v1.61.7 for Go 1.24 compatibility)
+RUN go install github.com/air-verse/air@v1.61.7
 
 WORKDIR /app
 
@@ -43,6 +43,5 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Source code will be mounted as volume
-COPY docker/.air.service_execution.toml /app/.air.toml
-
-CMD ["air", "-c", ".air.toml"]
+# Air config path (relative to mounted volume)
+CMD ["air", "-c", "docker/.air.service_execution.toml"]

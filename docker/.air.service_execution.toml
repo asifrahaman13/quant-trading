@@ -6,7 +6,7 @@ tmp_dir = "tmp"
 
 [build]
   bin = "./tmp/service_execution"
-  cmd = "go build -o ./tmp/service_execution ./cmd/service_execution"
+  cmd = "go build -buildvcs=false -o ./tmp/service_execution ./cmd/service_execution"
   delay = 1000
   exclude_dir = ["assets", "tmp", "vendor", "ui", "logs", "docker"]
   exclude_file = []
