@@ -80,9 +80,19 @@ monitor: ## 📺 Monitor running services (Use system tools)
 # 🧪 TESTING & VALIDATION TOOLS
 # ============================================================================
 
-backtest: ## 📊 Run simple backtesting
-	@echo "📊 Running backtest..."
-	go run ./cmd/backtest_simple
+backtest: ## 📊 Run backtesting (SYMBOL=BTCUSDT DAYS=3)
+	@if [ -z "$(SYMBOL)" ]; then \
+		go run ./cmd/backtest --symbol BTCUSDT --days 3 --verbose; \
+	else \
+		go run ./cmd/backtest --symbol $(SYMBOL) --days $${DAYS:-3} --verbose; \
+	fi
+
+backtest-quick: ## 📊 Run backtesting without verbose output
+	@if [ -z "$(SYMBOL)" ]; then \
+		go run ./cmd/backtest --symbol BTCUSDT --days 3; \
+	else \
+		go run ./cmd/backtest --symbol $(SYMBOL) --days $${DAYS:-3}; \
+	fi
 
 validate-direction: ## ✅ Validate Step 1: Direction analysis
 	@echo "✅ Validating direction analysis..."
