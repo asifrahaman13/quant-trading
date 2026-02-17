@@ -42,13 +42,21 @@ build: ## 🔨 Build all services
 	done
 	@echo "✅ All services built successfully!"
 
-test: ## 🧪 Run all tests
+test: ## 🧪 Run all tests (verbose with visual output)
 	@echo "🧪 Running tests..."
-	go test ./...
+	@go test -v ./... 2>&1 | sed \
+		-e 's/^--- PASS:/    ✅/g' \
+		-e 's/^--- FAIL:/    ❌/g' \
+		-e 's/    --- PASS:/        ✅/g' \
+		-e 's/    --- FAIL:/        ❌/g' \
+		-e 's/^PASS$$/\n🎉 ALL TESTS PASSED/g' \
+		-e 's/^FAIL$$/\n💥 SOME TESTS FAILED/g' \
+		-e 's/^=== RUN/▶️  RUN/g' \
+		-e 's/^ok /✅ ok /g' \
+		-e 's/FAIL\t/❌ FAIL\t/g'
 
-test-verbose: ## 🧪 Run tests with verbose output
-	@echo "🧪 Running tests (verbose)..."
-	go test -v ./...
+test-quick: ## 🧪 Run tests (non-verbose)
+	@go test ./...
 
 clean: ## 🧹 Clean build artifacts
 	@echo "🧹 Cleaning build artifacts..."
