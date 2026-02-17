@@ -5,7 +5,7 @@ package interfaces
 import (
 	"context"
 
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // ExchangeAPI defines the contract for exchange API implementations.

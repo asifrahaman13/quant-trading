@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/asifr/go-scalping/internal/interfaces"
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // MockExchangeAPI is a mock implementation of the ExchangeAPI interface.

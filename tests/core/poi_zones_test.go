@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/asifr/go-scalping/internal/core"
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/core"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 func TestCreatePOIZonesFromSwings(t *testing.T) {

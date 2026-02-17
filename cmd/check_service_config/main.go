@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/asifr/go-scalping/internal/config"
+	"github.com/asifr/quant-trading/internal/config"
 )
 
 func main() {

@@ -10,8 +10,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/asifr/go-scalping/internal/models"
-	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/asifr/quant-trading/internal/models"
+	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // RedisRepository provides Redis operations for Smart Money Concept data.

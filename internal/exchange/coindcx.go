@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/asifr/go-scalping/internal/core"
-	"github.com/asifr/go-scalping/internal/interfaces"
-	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/asifr/quant-trading/internal/core"
+	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // Compile-time interface verification.

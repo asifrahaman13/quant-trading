@@ -155,11 +155,11 @@ import (
     "os/signal"
     "syscall"
 
-    "github.com/asifr/go-scalping/internal/config"
-    "github.com/asifr/go-scalping/internal/exchange"
-    "github.com/asifr/go-scalping/internal/multiexchange"
-    "github.com/asifr/go-scalping/internal/services/direction"
-    "github.com/asifr/go-scalping/pkg/logger"
+    "github.com/asifr/quant-trading/internal/config"
+    "github.com/asifr/quant-trading/internal/exchange"
+    "github.com/asifr/quant-trading/internal/multiexchange"
+    "github.com/asifr/quant-trading/internal/services/direction"
+    "github.com/asifr/quant-trading/pkg/logger"
 )
 
 func main() {
@@ -212,10 +212,10 @@ package exchange
 
 import (
     "context"
-    "github.com/asifr/go-scalping/internal/core"
-    "github.com/asifr/go-scalping/internal/interfaces"
-    "github.com/asifr/go-scalping/internal/models"
-    "github.com/asifr/go-scalping/pkg/logger"
+    "github.com/asifr/quant-trading/internal/core"
+    "github.com/asifr/quant-trading/internal/interfaces"
+    "github.com/asifr/quant-trading/internal/models"
+    "github.com/asifr/quant-trading/pkg/logger"
 )
 
 // KrakenAPI implements the Kraken exchange API

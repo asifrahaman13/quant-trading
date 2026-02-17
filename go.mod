@@ -1,4 +1,4 @@
-module github.com/asifr/go-scalping
+module github.com/asifr/quant-trading
 
 go 1.24.4
 

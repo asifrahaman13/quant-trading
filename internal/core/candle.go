@@ -2,7 +2,7 @@
 package core
 
 import (
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // Candle is an alias for models.Candle for backward compatibility.

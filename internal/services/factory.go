@@ -4,14 +4,14 @@ package services
 import (
 	"context"
 
-	"github.com/asifr/go-scalping/internal/config"
-	"github.com/asifr/go-scalping/internal/interfaces"
-	"github.com/asifr/go-scalping/internal/multiexchange"
-	"github.com/asifr/go-scalping/internal/services/direction"
-	"github.com/asifr/go-scalping/internal/services/execution"
-	"github.com/asifr/go-scalping/internal/services/liquidation"
-	"github.com/asifr/go-scalping/internal/services/order_manager"
-	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/multiexchange"
+	"github.com/asifr/quant-trading/internal/services/direction"
+	"github.com/asifr/quant-trading/internal/services/execution"
+	"github.com/asifr/quant-trading/internal/services/liquidation"
+	"github.com/asifr/quant-trading/internal/services/order_manager"
+	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // DirectionServiceFactory creates direction services for each exchange.

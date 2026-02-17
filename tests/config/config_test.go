@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/asifr/go-scalping/internal/config"
+	"github.com/asifr/quant-trading/internal/config"
 )
 
 func TestLoad_ValidConfig(t *testing.T) {

@@ -1,4 +1,4 @@
-# Pure SMC Trading System v3.0
+# Quant Trading System v3.0
 
 A Go-based **Pure Smart Money Concept (SMC)** trading engine for cryptocurrency futures, featuring CHOCH confirmation, Order Block detection, Fair Value Gap analysis, and precise 50% mitigation entries. Supports multiple exchanges with a modular multi-exchange architecture.
 
@@ -16,7 +16,7 @@ Direction Service (4H) → Liquidation Service (4H) → Execution Service (5M)
 ### Core SMC Components
 
 - **Direction Service**: 4H market direction using swing structure analysis
-- **Liquidation Service**: 4H liquidity zone identification (Fibonacci-based POIs) 
+- **Liquidation Service**: 4H liquidity zone identification (Fibonacci-based POIs)
 - **Execution Service**: 5M SMC pattern execution with precise entries:
   - **CHOCH (Change of Character)**: Structure change confirmation
   - **Order Blocks**: 3-candle institutional formations (50% mitigation)
@@ -34,7 +34,7 @@ The easiest way to run all services:
 ```bash
 # Clone and setup
 git clone <repo-url>
-cd go-scalping
+cd quant-trading
 
 # Create .env file with your API credentials
 cat > .env << EOF
@@ -94,8 +94,9 @@ Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 ```
 
 ### Data Flow
+
 1. **Direction Service**: Analyzes 4H swings → Publishes market direction to Redis
-2. **Liquidation Service**: Creates 4H liquidity zones → Publishes POI zones to Redis  
+2. **Liquidation Service**: Creates 4H liquidity zones → Publishes POI zones to Redis
 3. **Execution Service**: Monitors zones + detects 5M SMC patterns → Executes trades → Stores in MongoDB
 
 ---
@@ -103,24 +104,28 @@ Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 ## Key Features
 
 ### ✅ **Multi-Exchange Support**
+
 - Modular architecture supporting multiple exchanges in parallel
 - Currently supports CoinDCX with easy extension for Binance, etc.
 - Exchange-specific Redis key isolation
 - See [Multi-Exchange Documentation](docs/multi-exchange.md)
 
 ### ✅ **Pure SMC Implementation**
+
 - **4H Context**: Higher timeframe bias and institutional liquidity zones
-- **5M Precision**: Lower timeframe structure changes and precise entries  
+- **5M Precision**: Lower timeframe structure changes and precise entries
 - **50% Mitigation**: True SMC entries at Order Block and FVG midpoints
 - **Adaptive TP**: Risk-adjusted take profits (4.0x R:R default)
 
 ### ✅ **Advanced Pattern Detection**
+
 - **CHOCH Confirmation**: Structure change alignment with higher timeframe
 - **Order Block Recognition**: 3+ candle formations with displacement validation
 - **Fair Value Gap Analysis**: 3-candle gap structures with ATR validation
 - **Zone Overlap Validation**: Patterns must intersect with 4H liquidity zones
 
 ### ✅ **Docker Support**
+
 - Full Docker Compose setup for all services
 - Development mode with hot-reload
 - Easy deployment and scaling
@@ -130,7 +135,7 @@ Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 ## Repository Structure
 
 ```
-go-scalping/
+quant-trading/
 ├── configs/                         # Split YAML configuration
 │   ├── shared.yaml                  # Common settings & TP multipliers
 │   ├── service_direction.yaml       # Direction analysis config  
@@ -262,11 +267,11 @@ strategy:
     choch_as_direct_entry: false           # Use CHOCH for entry vs confirmation
     order_block_enabled: true              # Enable Order Block detection
     fvg_enabled: true                      # Enable Fair Value Gap detection
-    
+  
     # Execution
     execution_timeframe: "15m"             # SMC pattern timeframe
     order_type: "limit"                    # "limit" (precise) or "market" (fast)
-    
+  
     # Risk Management  
     sl_type: "liquidity_zone"              # "liquidity_zone" or "behind_candle"
     trade_amount_usdt: 10.0                # Fixed position size

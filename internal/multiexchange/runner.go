@@ -7,9 +7,9 @@ import (
 	"log"
 	"sync"
 
-	"github.com/asifr/go-scalping/internal/config"
-	"github.com/asifr/go-scalping/internal/exchange"
-	"github.com/asifr/go-scalping/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/interfaces"
 )
 
 // ServiceFactory is a function that creates a service for a given exchange.

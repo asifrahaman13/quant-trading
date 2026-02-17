@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/asifr/go-scalping/internal/config"
-	"github.com/asifr/go-scalping/internal/exchange"
-	"github.com/asifr/go-scalping/internal/repository"
-	"github.com/asifr/go-scalping/internal/services/direction"
-	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/repository"
+	"github.com/asifr/quant-trading/internal/services/direction"
+	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 func main() {

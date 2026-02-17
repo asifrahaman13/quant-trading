@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/asifr/go-scalping/internal/config"
-	"github.com/asifr/go-scalping/internal/interfaces"
-	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // ExchangeInstance represents a configured exchange with its API and metadata.

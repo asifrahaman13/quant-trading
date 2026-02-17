@@ -3,8 +3,8 @@ package core_test
 import (
 	"testing"
 
-	"github.com/asifr/go-scalping/internal/core"
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/core"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 func TestDefaultPatternConfig(t *testing.T) {

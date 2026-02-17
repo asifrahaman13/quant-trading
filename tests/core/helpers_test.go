@@ -3,7 +3,7 @@ package core_test
 import (
 	"time"
 
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // Helper function to create test candles

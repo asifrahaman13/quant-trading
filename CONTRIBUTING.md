@@ -85,7 +85,7 @@ mongosh --eval 'db.runCommand({ ping: 1 })'
 
 ## Building
 
-From `go-scalping/`:
+From `quant-trading/`:
 
 ```bash
 go build ./...

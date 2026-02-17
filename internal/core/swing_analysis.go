@@ -3,7 +3,7 @@ package core
 import (
 	"math"
 
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // SwingPoint is an alias for models.SwingPoint for backward compatibility.

@@ -1,7 +1,7 @@
 package core
 
 import (
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // Type alias for backward compatibility - struct is now in models package

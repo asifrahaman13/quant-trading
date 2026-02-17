@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 func TestCandle_Range(t *testing.T) {

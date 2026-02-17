@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 type marketDetailsCache struct {
@@ -57,7 +57,7 @@ func (c *marketDetailsCache) loadIfNeeded() error {
 		filepath.Join(exeDir, "..", "static", "markets_details.json"),
 		// Legacy/alt: internal location (keep for compatibility).
 		filepath.Join("internal", "exchange", "static", "markets_details.json"),
-		// Match your current workspace layout: go-scalping and scalping are siblings
+		// Match your current workspace layout: quant-trading and scalping are siblings
 		filepath.Join("..", "scalping", "src", "bot", "static", "markets_details.json"),
 		// Fallbacks
 		filepath.Join("..", "..", "scalping", "src", "bot", "static", "markets_details.json"),

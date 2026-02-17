@@ -4,7 +4,7 @@ package interfaces
 import (
 	"context"
 
-	"github.com/asifr/go-scalping/internal/models"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // DirectionService defines the contract for direction analysis service (Service A).

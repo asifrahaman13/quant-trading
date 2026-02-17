@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/asifr/go-scalping/internal/config"
-	"github.com/asifr/go-scalping/internal/interfaces"
-	"github.com/asifr/go-scalping/internal/models"
-	"github.com/asifr/go-scalping/internal/repository"
-	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/models"
+	"github.com/asifr/quant-trading/internal/repository"
+	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // Service implements Service D: Order Manager (cancel stale open orders).

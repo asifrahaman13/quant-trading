@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/asifr/go-scalping/internal/config"
-	"github.com/asifr/go-scalping/internal/exchange"
-	"github.com/asifr/go-scalping/internal/interfaces"
-	"github.com/asifr/go-scalping/internal/multiexchange"
-	"github.com/asifr/go-scalping/internal/services/order_manager"
-	"github.com/asifr/go-scalping/pkg/logger"
+	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/multiexchange"
+	"github.com/asifr/quant-trading/internal/services/order_manager"
+	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 func main() {
