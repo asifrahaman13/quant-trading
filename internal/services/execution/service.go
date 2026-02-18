@@ -525,14 +525,14 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 	// Fallback for legacy patterns (should not be used in pure SMC)
 	switch pattern.PatternType {
 	case core.PatternCHOCH:
-		// CHOCH: Entry between extreme swing point and break candle extreme
+		// CHOCH: Entry between latest swing point and break candle extreme
 		if pattern.PatternCandle == nil {
 			return 0, false
 		}
 
-		// Get extreme swing point (highest/lowest swing)
-		extremeSwingPoint := pattern.PatternSLPrice // This contains the extreme swing point
-		breakCandle := pattern.PatternCandle        // The candle that broke the previous swing
+		// Get latest swing point (for tighter entry/SL)
+		latestSwingPrice := pattern.PatternSLPrice // This now contains the LATEST swing point
+		breakCandle := pattern.PatternCandle       // The candle that broke the previous swing
 
 		// Get entry level from config (default 0.5 = 50%)
 		entryLevelPct := s.config.PatternConfig.CHOCHEntryLevelPct
@@ -543,33 +543,33 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 		var entryPrice float64
 
 		if direction == models.TradeSideLong {
-			// Bullish CHOCH: Entry between lowest swing LOW and break candle HIGH
-			lowestSwingLow := extremeSwingPoint // This should be the low of the lowest swing candle
+			// Bullish CHOCH: Entry between latest swing LOW and break candle HIGH
+			swingLow := latestSwingPrice
 			breakCandleHigh := breakCandle.High
 			// Entry at configured percentage between the two points
-			entryPrice = lowestSwingLow + (breakCandleHigh-lowestSwingLow)*entryLevelPct
+			entryPrice = swingLow + (breakCandleHigh-swingLow)*entryLevelPct
 
 			s.logger.Debug().
 				Str("direction", direction).
-				Float64("lowest_swing_low", lowestSwingLow).
+				Float64("latest_swing_low", swingLow).
 				Float64("break_candle_high", breakCandleHigh).
 				Float64("entry_level_pct", entryLevelPct).
 				Float64("entry_price", entryPrice).
-				Msg("🎯 BULLISH CHOCH: Entry at configured level between swing LOW and break candle HIGH")
+				Msg("🎯 BULLISH CHOCH: Entry at configured level between LATEST swing LOW and break candle HIGH")
 		} else {
-			// Bearish CHOCH: Entry between highest swing HIGH and break candle LOW
-			highestSwingHigh := extremeSwingPoint // This should be the high of the highest swing candle
+			// Bearish CHOCH: Entry between latest swing HIGH and break candle LOW
+			swingHigh := latestSwingPrice
 			breakCandleLow := breakCandle.Low
 			// Entry at configured percentage between the two points (from high going down)
-			entryPrice = highestSwingHigh - (highestSwingHigh-breakCandleLow)*entryLevelPct
+			entryPrice = swingHigh - (swingHigh-breakCandleLow)*entryLevelPct
 
 			s.logger.Debug().
 				Str("direction", direction).
-				Float64("highest_swing_high", highestSwingHigh).
+				Float64("latest_swing_high", swingHigh).
 				Float64("break_candle_low", breakCandleLow).
 				Float64("entry_level_pct", entryLevelPct).
 				Float64("entry_price", entryPrice).
-				Msg("🎯 BEARISH CHOCH: Entry at configured level between swing HIGH and break candle LOW")
+				Msg("🎯 BEARISH CHOCH: Entry at configured level between LATEST swing HIGH and break candle LOW")
 		}
 
 		return entryPrice, true
@@ -622,12 +622,14 @@ func (s *Service) determineEntryPrice(symbol string, direction string, pattern *
 }
 
 func validateEntryVsZone(direction string, entryPrice float64, zoneLow float64, zoneHigh float64) bool {
-	// Mirrors Python _validate_entry_vs_zone
-	if direction == models.TradeSideLong && entryPrice <= zoneLow {
-		return false
+	// Validate entry is within the premium zone (discount for longs, premium for shorts)
+	// Long (Bullish): Entry must be <= zoneHigh (within or penetrated into zone - buying at discount)
+	// Short (Bearish): Entry must be >= zoneLow (within or penetrated into zone - selling at premium)
+	if direction == models.TradeSideLong && entryPrice > zoneHigh {
+		return false // Entry is above zone - not in discount area
 	}
-	if direction == models.TradeSideShort && entryPrice >= zoneHigh {
-		return false
+	if direction == models.TradeSideShort && entryPrice < zoneLow {
+		return false // Entry is below zone - not in premium area
 	}
 	return true
 }

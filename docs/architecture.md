@@ -1,4 +1,4 @@
-# Pure SMC Architecture v3.0
+# Pure SMC Architecture v3.2
 
 This document describes the **Pure Smart Money Concept (SMC)** architecture of the Go-based trading engine implementing institutional SMC principles with CHOCH confirmation and precise entry patterns.
 
@@ -81,7 +81,30 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
   - **Bullish**: Higher Highs (HH) + Higher Lows (HL) pattern
   - **Bearish**: Lower Highs (LH) + Lower Lows (LL) pattern  
   - **Ranged**: Mixed or sideways movement
+- **HTF CHOCH Detection**: Detect trend reversals when structure is broken
 - **Direction Publication**: Publish market bias to Redis for downstream services
+
+### HTF CHOCH Detection Algorithm
+
+**Purpose**: Detect Change of Character (trend reversal) on the 4H timeframe.
+
+**Bearish → Bullish CHOCH:**
+```
+1. Find the LOWEST swing low (extreme point of bearish move)
+2. Find the FIRST swing high that formed BEFORE this lowest low
+3. Check if ANY candle AFTER the extreme low closed above this swing high
+4. If yes → CHOCH detected, direction = BULLISH
+5. Liquidation origin = Lowest swing low price
+```
+
+**Bullish → Bearish CHOCH:**
+```
+1. Find the HIGHEST swing high (extreme point of bullish move)
+2. Find the FIRST swing low that formed BEFORE this highest high
+3. Check if ANY candle AFTER the extreme high closed below this swing low
+4. If yes → CHOCH detected, direction = BEARISH
+5. Liquidation origin = Highest swing high price
+```
 
 ### Configuration (`configs/service_direction.yaml`)
 ```yaml
@@ -328,6 +351,26 @@ TP Price = Entry Price ± (SL Distance × TP Multiplier)
 
 ### Execution Modes
 
+#### Zone Entry Validation (Premium/Discount)
+
+Before executing any trade, the system validates that the entry price is within the correct zone:
+
+| Direction | Requirement | Rationale |
+|-----------|-------------|-----------|
+| **Long (Bullish)** | Entry price ≤ Zone High | Buy at discount - within or below the zone |
+| **Short (Bearish)** | Entry price ≥ Zone Low | Sell at premium - within or above the zone |
+
+```go
+// Long: Entry must be <= zoneHigh (buying at discount)
+if direction == "long" && entryPrice > zoneHigh {
+    return false  // Entry is above zone - not in discount area
+}
+// Short: Entry must be >= zoneLow (selling at premium)
+if direction == "short" && entryPrice < zoneLow {
+    return false  // Entry is below zone - not in premium area
+}
+```
+
 #### Entry Types
 1. **Limit Orders** (`order_type: "limit"`)
    - **Entry**: Pattern-calculated price (50% mitigation)
@@ -347,24 +390,28 @@ TP Price = Entry Price ± (SL Distance × TP Multiplier)
 
 2. **Direct Entry Mode** (`choch_as_direct_entry: true`)
    ```  
-   CHOCH Confirmed → Immediate Entry at Break Candle
+   CHOCH Confirmed → Entry at configured level between LATEST swing and break candle
    ```
+
+**Latest Swing Point for Entry/SL**: When CHOCH is detected, the system finds the **latest swing point before the break candle** (not the extreme swing) for tighter entry and stop loss placement.
 
 #### CHOCH Entry Level (`choch_entry_level_pct`)
 
-Controls where the entry price is placed between swing extreme and break candle:
+Controls where the entry price is placed between the **latest swing point** (before break candle) and the break candle:
 
 | Value | Position | Use Case |
 |-------|----------|----------|
-| `0.20-0.35` | Closer to swing extreme | Higher R:R, aggressive |
+| `0.20-0.35` | Closer to latest swing | Higher R:R, aggressive |
 | `0.35` | **Default** | Balanced risk/reward |
 | `0.50` | Midpoint | Conservative |
 | `0.65-0.80` | Closer to break candle | Higher fill rate |
 
 ```
-Bullish: entry = swingLow + (breakHigh - swingLow) × entryLevelPct
-Bearish: entry = swingHigh - (swingHigh - breakLow) × entryLevelPct
+Bullish: entry = latestSwingLow + (breakHigh - latestSwingLow) × entryLevelPct
+Bearish: entry = latestSwingHigh - (latestSwingHigh - breakLow) × entryLevelPct
 ```
+
+**Note**: The system uses the **latest swing point before the break candle** (not the extreme swing) for tighter stop loss and better entry positioning.
 
 ### Configuration (`configs/service_execution.yaml`)
 ```yaml
@@ -564,4 +611,9 @@ services:
 
 ---
 
-This Pure SMC v3.0 architecture implements institutional-grade Smart Money Concepts with precision entry techniques, comprehensive risk management, and scalable microservices infrastructure.
+This Pure SMC v3.2 architecture implements institutional-grade Smart Money Concepts with precision entry techniques, comprehensive risk management, and scalable microservices infrastructure.
+
+### Recent Updates (v3.2)
+- **HTF CHOCH Algorithm Fix**: Now uses FIRST swing before extreme (not most recent) and checks ANY candle after extreme (not just current candle)
+- **Zone Entry Validation**: Added premium/discount validation - Long entries must be ≤ zone high, Short entries must be ≥ zone low
+- **Latest Swing Point for Entry/SL**: CHOCH direct entry now uses the latest swing point before break candle for tighter risk management

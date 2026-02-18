@@ -126,6 +126,9 @@ type CHOCHResult struct {
 	BreakPrice      float64
 	BreakCandleIdx  int
 	BreakCandleIdxs []int // All break candle indices for zone validation
+	// Latest swing point for entry calculation (tighter SL)
+	LatestSwingPrice float64 // Price of the latest swing point (for entry/SL)
+	LatestSwingIndex int     // Index of the latest swing point
 }
 
 // OrderBlock represents an Order Block structure for SMC

@@ -236,12 +236,18 @@ func DetectCHOCHPattern(
 		"pattern_ts":       patternCandle.Timestamp.Format(time.RFC3339),
 	})
 
+	// Use LatestSwingPrice for entry/SL (tighter risk), fallback to ProtectedSwing if not set
+	slPrice := chochResult.LatestSwingPrice
+	if slPrice == 0 {
+		slPrice = chochResult.ProtectedSwing
+	}
+
 	return &PatternResult{
 		PatternType:    PatternCHOCH,
 		Direction:      tradeDir,
 		PatternCandle:  patternCandle,
-		SwingCandle:    nil,                        // Keep as nil for compatibility, swing info in CHOCHSwingPoint
-		PatternSLPrice: chochResult.ProtectedSwing, // Use swing point for SL
+		SwingCandle:    nil,     // Keep as nil for compatibility, swing info in CHOCHSwingPoint
+		PatternSLPrice: slPrice, // Use LATEST swing point for tighter SL
 		// Entry price will be calculated dynamically in execution service based on current market price
 		EntryPrice:    0, // Will be calculated as: currentPrice + (swingPoint - currentPrice) / 2
 		StructureHigh: math.Max(patternCandle.Open, patternCandle.Close),
@@ -249,15 +255,23 @@ func DetectCHOCHPattern(
 
 		// CHOCH Swing Point Information for database analytics
 		CHOCHSwingPoint: &CHOCHSwingPointInfo{
-			SwingPrice: chochResult.ProtectedSwing,
-			SwingIndex: chochResult.SwingIndex,
-			SwingType:  chochResult.SwingType,
-			SwingTimestamp: func() string {
-				// Ensure swing index is within bounds of the candles array
-				if chochResult.SwingIndex >= 0 && chochResult.SwingIndex < len(candles) {
-					return candles[chochResult.SwingIndex].Timestamp.Format(time.RFC3339)
+			SwingPrice: slPrice, // Use latest swing for consistency
+			SwingIndex: func() int {
+				if chochResult.LatestSwingIndex > 0 {
+					return chochResult.LatestSwingIndex
 				}
-				// Fallback if index is out of bounds
+				return chochResult.SwingIndex
+			}(),
+			SwingType: chochResult.SwingType,
+			SwingTimestamp: func() string {
+				// Use latest swing index if available
+				idx := chochResult.LatestSwingIndex
+				if idx <= 0 {
+					idx = chochResult.SwingIndex
+				}
+				if idx >= 0 && idx < len(candles) {
+					return candles[idx].Timestamp.Format(time.RFC3339)
+				}
 				return time.Now().Format(time.RFC3339)
 			}(),
 			BreakIndex:     chochResult.BreakCandleIdx,
@@ -545,7 +559,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 
 			result.HasCHOCH = true
 			result.NewStructure = chochType
-			result.ProtectedSwing = extremeSwingPoint.Price // SL should be behind the EXTREME swing point (highest/lowest)
+			result.ProtectedSwing = extremeSwingPoint.Price // Keep extreme for reference
 			result.SwingIndex = extremeSwingPoint.Index     // Index of the extreme swing point
 			result.SwingType = func() string {
 				if htfDirection == models.DirectionBullish {
@@ -557,11 +571,59 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 			result.BreakCandleIdx = firstBreakIdx
 			result.BreakCandleIdxs = []int{firstBreakIdx} // Only the first break matters
 
+			// Find the LATEST swing point before or at the break candle for tighter entry/SL
+			// For bullish: find latest swing LOW before break (for long entry SL)
+			// For bearish: find latest swing HIGH before break (for short entry SL)
+			if htfDirection == models.DirectionBullish {
+				latestSwing, found := findLatestSwingLowBeforeOrAt(candles, firstBreakIdx, cfg.CHOCHSwingLookback)
+				if found {
+					result.LatestSwingPrice = latestSwing.Price
+					result.LatestSwingIndex = latestSwing.Index
+					debug(cfg, "✅ Found LATEST swing LOW before break candle", map[string]any{
+						"symbol":              symbol,
+						"latest_swing_price":  latestSwing.Price,
+						"latest_swing_index":  latestSwing.Index,
+						"extreme_swing_price": extremeSwingPoint.Price,
+						"break_candle_idx":    firstBreakIdx,
+					})
+				} else {
+					// Fallback to extreme swing if no latest found
+					result.LatestSwingPrice = extremeSwingPoint.Price
+					result.LatestSwingIndex = extremeSwingPoint.Index
+					debug(cfg, "⚠️ No latest swing LOW found, using extreme swing", map[string]any{
+						"symbol":              symbol,
+						"extreme_swing_price": extremeSwingPoint.Price,
+					})
+				}
+			} else {
+				latestSwing, found := findLatestSwingHighBeforeOrAt(candles, firstBreakIdx, cfg.CHOCHSwingLookback)
+				if found {
+					result.LatestSwingPrice = latestSwing.Price
+					result.LatestSwingIndex = latestSwing.Index
+					debug(cfg, "✅ Found LATEST swing HIGH before break candle", map[string]any{
+						"symbol":              symbol,
+						"latest_swing_price":  latestSwing.Price,
+						"latest_swing_index":  latestSwing.Index,
+						"extreme_swing_price": extremeSwingPoint.Price,
+						"break_candle_idx":    firstBreakIdx,
+					})
+				} else {
+					// Fallback to extreme swing if no latest found
+					result.LatestSwingPrice = extremeSwingPoint.Price
+					result.LatestSwingIndex = extremeSwingPoint.Index
+					debug(cfg, "⚠️ No latest swing HIGH found, using extreme swing", map[string]any{
+						"symbol":              symbol,
+						"extreme_swing_price": extremeSwingPoint.Price,
+					})
+				}
+			}
+
 			debug(cfg, "🔥 CHOCH CONFIRMED", map[string]any{
 				"symbol":             symbol,
 				"htf_direction":      htfDirection,
 				"choch_type":         chochType,
 				"extreme_swing":      fmt.Sprintf("%.6f@%d", extremeSwingPoint.Price, extremeSwingPoint.Index),
+				"latest_swing":       fmt.Sprintf("%.6f@%d", result.LatestSwingPrice, result.LatestSwingIndex),
 				"target_swing":       fmt.Sprintf("%.6f@%d", targetSwingPoint.Price, targetSwingPoint.Index),
 				"first_break_candle": firstBreakIdx,
 				"first_break_price":  candle.Close,
@@ -703,6 +765,66 @@ func findFirstSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) 
 		isSwingLow := true
 
 		// Check if current candle is lower than surrounding candles
+		for j := i - lookback; j <= i+lookback; j++ {
+			if j == i {
+				continue
+			}
+			if current.Low > candles[j].Low {
+				isSwingLow = false
+				break
+			}
+		}
+
+		if isSwingLow {
+			return SwingPoint{Index: i, Price: current.Low}, true
+		}
+	}
+
+	return SwingPoint{}, false
+}
+
+// findLatestSwingHighBeforeOrAt finds the most recent swing high at or before the given index
+// Used to find the latest swing high for tighter entry/SL in bearish market
+func findLatestSwingHighBeforeOrAt(candles CandleSlice, beforeOrAtIdx int, lookback int) (SwingPoint, bool) {
+	// Look backwards from beforeOrAtIdx to find the most recent swing high
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i-lookback < 0 || i+lookback >= len(candles) {
+			continue
+		}
+
+		current := candles[i]
+		isSwingHigh := true
+
+		for j := i - lookback; j <= i+lookback; j++ {
+			if j == i {
+				continue
+			}
+			if current.High < candles[j].High {
+				isSwingHigh = false
+				break
+			}
+		}
+
+		if isSwingHigh {
+			return SwingPoint{Index: i, Price: current.High}, true
+		}
+	}
+
+	return SwingPoint{}, false
+}
+
+// findLatestSwingLowBeforeOrAt finds the most recent swing low at or before the given index
+// Used to find the latest swing low for tighter entry/SL in bullish market
+func findLatestSwingLowBeforeOrAt(candles CandleSlice, beforeOrAtIdx int, lookback int) (SwingPoint, bool) {
+	// Look backwards from beforeOrAtIdx to find the most recent swing low
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i-lookback < 0 || i+lookback >= len(candles) {
+			continue
+		}
+
+		current := candles[i]
+		isSwingLow := true
+
 		for j := i - lookback; j <= i+lookback; j++ {
 			if j == i {
 				continue
@@ -1998,15 +2120,18 @@ func findRawSwingPoints(candles CandleSlice, lookback int) (swingHighs, swingLow
 }
 
 // detectBearishToBullishCHOCH detects CHOCH from bearish to bullish
-// Looks for: price breaking above a swing high that formed BEFORE the lowest low
-// This swing high represents the structure that defined the bearish trend
+// Algorithm:
+// 1. Find the LOWEST swing low (extreme point of bearish move)
+// 2. Find the FIRST swing high that formed BEFORE this lowest low (structure high)
+// 3. Check if ANY candle AFTER the extreme low closed above this swing high
+// 4. If yes → CHOCH detected, direction changes to BULLISH
 // Returns: liquidation origin at the LOWEST swing low
 func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []SwingPoint, currentCandle Candle) *models.HTFCHOCHResult {
 	if len(swingHighs) == 0 || len(swingLows) == 0 {
 		return nil
 	}
 
-	// Find the lowest swing low (extreme point in bearish move)
+	// Step 1: Find the lowest swing low (extreme point in bearish move)
 	lowestLow := swingLows[0]
 	for _, sl := range swingLows {
 		if sl.Price < lowestLow.Price {
@@ -2014,48 +2139,44 @@ func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 		}
 	}
 
-	// Find swing highs that formed BEFORE the lowest low
-	// These are the structure highs that define the bearish trend
-	var relevantHighs []SwingPoint
+	// Step 2: Find the FIRST swing high that formed BEFORE the lowest low
+	// This is the structure high that defines the bearish trend
+	var firstHighBeforeExtreme *SwingPoint
 	for _, sh := range swingHighs {
 		if sh.Index < lowestLow.Index {
-			relevantHighs = append(relevantHighs, sh)
+			if firstHighBeforeExtreme == nil || sh.Index < firstHighBeforeExtreme.Index {
+				shCopy := sh
+				firstHighBeforeExtreme = &shCopy
+			}
 		}
 	}
 
-	if len(relevantHighs) == 0 {
+	if firstHighBeforeExtreme == nil {
 		return nil
 	}
 
-	// Find the most recent swing high before the lowest low (closest to the extreme)
-	// This is the key structure level that needs to be broken for CHOCH
-	mostRecentHigh := relevantHighs[0]
-	for _, sh := range relevantHighs {
-		if sh.Index > mostRecentHigh.Index {
-			mostRecentHigh = sh
-		}
-	}
-
-	// Check if current candle CLOSED above this swing high
-	if currentCandle.Close > mostRecentHigh.Price {
-		// CHOCH detected! Bearish -> Bullish
-		return &models.HTFCHOCHResult{
-			HasCHOCH:          true,
-			PreviousDirection: models.DirectionBearish,
-			NewDirection:      models.DirectionBullish,
-			ExtremeSwingPoint: models.SwingPoint{
-				Index: lowestLow.Index,
-				Price: lowestLow.Price,
-				Type:  "low",
-			},
-			BrokenSwingPoint: models.SwingPoint{
-				Index: mostRecentHigh.Index,
-				Price: mostRecentHigh.Price,
-				Type:  "high",
-			},
-			BreakCandleIdx:    len(candles) - 1,
-			BreakPrice:        currentCandle.Close,
-			LiquidationOrigin: lowestLow.Price, // Mark liquidation from the lowest point
+	// Step 3: Check if ANY candle AFTER the extreme low closed above this swing high
+	for i := lowestLow.Index + 1; i < len(candles); i++ {
+		if candles[i].Close > firstHighBeforeExtreme.Price {
+			// CHOCH detected! Bearish -> Bullish
+			return &models.HTFCHOCHResult{
+				HasCHOCH:          true,
+				PreviousDirection: models.DirectionBearish,
+				NewDirection:      models.DirectionBullish,
+				ExtremeSwingPoint: models.SwingPoint{
+					Index: lowestLow.Index,
+					Price: lowestLow.Price,
+					Type:  "low",
+				},
+				BrokenSwingPoint: models.SwingPoint{
+					Index: firstHighBeforeExtreme.Index,
+					Price: firstHighBeforeExtreme.Price,
+					Type:  "high",
+				},
+				BreakCandleIdx:    i,
+				BreakPrice:        candles[i].Close,
+				LiquidationOrigin: lowestLow.Price,
+			}
 		}
 	}
 
@@ -2063,15 +2184,18 @@ func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 }
 
 // detectBullishToBearishCHOCH detects CHOCH from bullish to bearish
-// Looks for: price breaking below a swing low that formed BEFORE the highest high
-// This swing low represents the structure that defined the bullish trend
+// Algorithm:
+// 1. Find the HIGHEST swing high (extreme point of bullish move)
+// 2. Find the FIRST swing low that formed BEFORE this highest high (structure low)
+// 3. Check if ANY candle AFTER the extreme high closed below this swing low
+// 4. If yes → CHOCH detected, direction changes to BEARISH
 // Returns: liquidation origin at the HIGHEST swing high
 func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []SwingPoint, currentCandle Candle) *models.HTFCHOCHResult {
 	if len(swingHighs) == 0 || len(swingLows) == 0 {
 		return nil
 	}
 
-	// Find the highest swing high (extreme point in bullish move)
+	// Step 1: Find the highest swing high (extreme point in bullish move)
 	highestHigh := swingHighs[0]
 	for _, sh := range swingHighs {
 		if sh.Price > highestHigh.Price {
@@ -2079,48 +2203,44 @@ func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 		}
 	}
 
-	// Find swing lows that formed BEFORE the highest high
-	// These are the structure lows that define the bullish trend
-	var relevantLows []SwingPoint
+	// Step 2: Find the FIRST swing low that formed BEFORE the highest high
+	// This is the structure low that defines the bullish trend
+	var firstLowBeforeExtreme *SwingPoint
 	for _, sl := range swingLows {
 		if sl.Index < highestHigh.Index {
-			relevantLows = append(relevantLows, sl)
+			if firstLowBeforeExtreme == nil || sl.Index < firstLowBeforeExtreme.Index {
+				slCopy := sl
+				firstLowBeforeExtreme = &slCopy
+			}
 		}
 	}
 
-	if len(relevantLows) == 0 {
+	if firstLowBeforeExtreme == nil {
 		return nil
 	}
 
-	// Find the most recent swing low before the highest high (closest to the extreme)
-	// This is the key structure level that needs to be broken for CHOCH
-	mostRecentLow := relevantLows[0]
-	for _, sl := range relevantLows {
-		if sl.Index > mostRecentLow.Index {
-			mostRecentLow = sl
-		}
-	}
-
-	// Check if current candle CLOSED below this swing low
-	if currentCandle.Close < mostRecentLow.Price {
-		// CHOCH detected! Bullish -> Bearish
-		return &models.HTFCHOCHResult{
-			HasCHOCH:          true,
-			PreviousDirection: models.DirectionBullish,
-			NewDirection:      models.DirectionBearish,
-			ExtremeSwingPoint: models.SwingPoint{
-				Index: highestHigh.Index,
-				Price: highestHigh.Price,
-				Type:  "high",
-			},
-			BrokenSwingPoint: models.SwingPoint{
-				Index: mostRecentLow.Index,
-				Price: mostRecentLow.Price,
-				Type:  "low",
-			},
-			BreakCandleIdx:    len(candles) - 1,
-			BreakPrice:        currentCandle.Close,
-			LiquidationOrigin: highestHigh.Price, // Mark liquidation from the highest point
+	// Step 3: Check if ANY candle AFTER the extreme high closed below this swing low
+	for i := highestHigh.Index + 1; i < len(candles); i++ {
+		if candles[i].Close < firstLowBeforeExtreme.Price {
+			// CHOCH detected! Bullish -> Bearish
+			return &models.HTFCHOCHResult{
+				HasCHOCH:          true,
+				PreviousDirection: models.DirectionBullish,
+				NewDirection:      models.DirectionBearish,
+				ExtremeSwingPoint: models.SwingPoint{
+					Index: highestHigh.Index,
+					Price: highestHigh.Price,
+					Type:  "high",
+				},
+				BrokenSwingPoint: models.SwingPoint{
+					Index: firstLowBeforeExtreme.Index,
+					Price: firstLowBeforeExtreme.Price,
+					Type:  "low",
+				},
+				BreakCandleIdx:    i,
+				BreakPrice:        candles[i].Close,
+				LiquidationOrigin: highestHigh.Price,
+			}
 		}
 	}
 

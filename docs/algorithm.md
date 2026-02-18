@@ -17,6 +17,7 @@
 3. [Service B: Liquidity Zones (4H)](#service-b-liquidity-zone-detection-4h-timeframe)
 4. [Service C: CHOCH + FVG Execution (5M/1M)](#service-c-smc-pattern-execution-5m1m-timeframe)
    - [CHOCH Entry Level Configuration](#choch-entry-level-configuration)
+   - [Zone Entry Validation](#zone-entry-validation-premiumdiscount)
 5. [Execution CHOCH Algorithm](#choch-algorithm-execution-service---complete-rewrite-v31)
    - [Extreme Swing Point Detection](#extreme-swing-point-detection-algorithm)
 6. [FVG Algorithm](#fair-value-gap-fvg-algorithm-integration-v32)
@@ -587,6 +588,64 @@ BEARISH CHOCH (Short):
 - **Formation**: 3+ consecutive candles + displacement  
 - **Entry**: 50% mitigation of Order Block range
 - **Validation**: Must overlap with 1H liquidity zone
+
+---
+
+### Zone Entry Validation (Premium/Discount)
+
+Before executing any trade, the system validates that the entry price is within the **correct zone** based on market direction. This ensures we buy at discount (for longs) and sell at premium (for shorts).
+
+#### Validation Rules
+
+| Direction | Requirement | Rationale |
+|-----------|-------------|-----------|
+| **Long (Bullish)** | Entry price ≤ Zone High | Buy at discount - within or below the zone |
+| **Short (Bearish)** | Entry price ≥ Zone Low | Sell at premium - within or above the zone |
+
+#### Visual Representation
+
+```
+BULLISH MARKET (Long Entry):
+                                    
+    Zone High ─────────────────── Entry must be AT or BELOW this level
+         │                        ✅ Valid entry zone (discount)
+         │    [LIQUIDATION ZONE]  
+         │                        
+    Zone Low ──────────────────── 
+         │                        ✅ Also valid (penetrated into zone)
+         ▼                        
+
+BEARISH MARKET (Short Entry):
+         ▲                        
+         │                        ✅ Also valid (penetrated into zone)
+    Zone High ─────────────────── 
+         │                        
+         │    [LIQUIDATION ZONE]  ✅ Valid entry zone (premium)
+         │                        
+    Zone Low ──────────────────── Entry must be AT or ABOVE this level
+```
+
+#### Implementation
+
+```go
+func validateEntryVsZone(direction, entryPrice, zoneLow, zoneHigh) bool {
+    // Long: Entry must be <= zoneHigh (within or penetrated into zone - buying at discount)
+    if direction == "long" && entryPrice > zoneHigh {
+        return false  // Entry is above zone - not in discount area
+    }
+    // Short: Entry must be >= zoneLow (within or penetrated into zone - selling at premium)
+    if direction == "short" && entryPrice < zoneLow {
+        return false  // Entry is below zone - not in premium area
+    }
+    return true
+}
+```
+
+#### Why This Matters
+
+- **Institutional Logic**: Smart money accumulates at discount (for longs) and distributes at premium (for shorts)
+- **Risk Management**: Entering within the zone provides better stop loss placement
+- **Higher Probability**: Trades aligned with institutional order flow have higher success rates
 
 ---
 
