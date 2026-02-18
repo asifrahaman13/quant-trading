@@ -1,5 +1,5 @@
-# Complete Smart Money Concepts Trading Algorithm (v3.3)
-## CHOCH Detection + FVG Integration + Enhanced Confirmations
+# Complete Smart Money Concepts Trading Algorithm
+## CHOCH + FVG Integration + Enhanced Confirmations
 
 **Complete SMC trading system with microservices architecture, implementing institutional-grade CHOCH detection, Fair Value Gap analysis, and precise SMC entry execution.**
 
@@ -15,13 +15,13 @@
    - [HTF CHOCH Detection](#4-htf-choch-detection-change-of-character)
    - [Direction Service Configuration](#5-direction-service-configuration-reference)
 3. [Service B: Liquidity Zones (4H)](#service-b-liquidity-zone-detection-4h-timeframe)
-4. [Service C: CHOCH + FVG Execution (1M)](#service-c-smc-pattern-execution-1m-timeframe)
-5. [Execution CHOCH Algorithm (v3.3)](#choch-algorithm-complete-rewrite-v31)
-6. [FVG Algorithm (v3.3)](#fair-value-gap-fvg-algorithm-integration-v32)
-7. [Risk Management](#risk-management--position-sizing)
-8. [Configuration Guide](#configuration-reference)
-9. [Trade Execution Flow](#trade-execution-flow)
-10. [Algorithm Changelog](#algorithm-version-history)
+4. [Service C: CHOCH + FVG Execution (5M/1M)](#service-c-smc-pattern-execution-5m1m-timeframe)
+   - [CHOCH Entry Level Configuration](#choch-entry-level-configuration)
+5. [Execution CHOCH Algorithm](#choch-algorithm-execution-service---complete-rewrite-v31)
+   - [Extreme Swing Point Detection](#extreme-swing-point-detection-algorithm)
+6. [FVG Algorithm](#fair-value-gap-fvg-algorithm-integration-v32)
+7. [Configuration Reference](#configuration-reference)
+8. [Technical Implementation](#technical-implementation-files)
 
 ---
 
@@ -590,30 +590,83 @@ BEARISH CHOCH (Short):
 
 ---
 
-## CHOCH Algorithm (Execution Service) - Complete Rewrite (v3.1)
+## CHOCH Algorithm (Execution Service)
 
-### Problem with Previous Implementation (v3.0)
+### Extreme Swing Point Detection Algorithm
 
-The original CHOCH algorithm had **fundamental flaws** that made it incompatible with proper Smart Money Concepts:
+The execution service uses a specific algorithm to find the **extreme swing point** (highest high or lowest low) within the analysis window. This is the foundation of CHOCH detection.
+
+#### Algorithm: `findLowestSwingPoint` (for Bullish CHOCH)
 
 ```go
-// WRONG: v3.0 Implementation Issues
-❌ Found extreme CANDLES instead of extreme SWING POINTS
-❌ Allowed multiple breaks of the same swing point  
-❌ Inconsistent break validation and timing
-❌ Complex HTF/LTF alignment that didn't match SMC principles
-❌ SL placement behind wrong swing points
+func findLowestSwingPoint(candles, startIdx, endIdx, lookback):
+    lowestSwing = null
+    
+    // Iterate through candles, leaving room for lookback on both sides
+    for i = startIdx + lookback to endIdx - lookback:
+        current = candles[i]
+        isSwingLow = true
+        
+        // Check if current candle LOW is lower than ALL surrounding candles
+        for j = i - lookback to i + lookback:
+            if j == i: continue
+            if current.Low > candles[j].Low:
+                isSwingLow = false
+                break
+        
+        // If it's a valid swing low, check if it's the lowest we've found
+        if isSwingLow:
+            if lowestSwing == null OR current.Low < lowestSwing.Price:
+                lowestSwing = {Index: i, Price: current.Low}
+    
+    return lowestSwing
 ```
 
-### Solution: Complete Algorithm Rewrite (v3.1)
+#### Algorithm: `findHighestSwingPoint` (for Bearish CHOCH)
 
 ```go
-// CORRECT: v3.1 Implementation
-✅ Find extreme SWING POINTS (validated with lookback)
-✅ First break only - once broken, swing is invalid forever
-✅ Consistent age-based validation with configurable limits
-✅ Pure SMC trend reversal logic
-✅ Correct SL placement behind extreme swings
+func findHighestSwingPoint(candles, startIdx, endIdx, lookback):
+    highestSwing = null
+    
+    // Iterate through candles, leaving room for lookback on both sides
+    for i = startIdx + lookback to endIdx - lookback:
+        current = candles[i]
+        isSwingHigh = true
+        
+        // Check if current candle HIGH is higher than ALL surrounding candles
+        for j = i - lookback to i + lookback:
+            if j == i: continue
+            if current.High < candles[j].High:
+                isSwingHigh = false
+                break
+        
+        // If it's a valid swing high, check if it's the highest we've found
+        if isSwingHigh:
+            if highestSwing == null OR current.High > highestSwing.Price:
+                highestSwing = {Index: i, Price: current.High}
+    
+    return highestSwing
+```
+
+#### Key Points:
+
+1. **Lookback Validation**: A candle is only a swing point if its high/low is greater/less than ALL candles within the lookback period on BOTH sides
+2. **Extreme Selection**: Among all valid swing points, we select the one with the most extreme price (lowest low or highest high)
+3. **Range**: The search is performed within `choch_analysis_candles` (e.g., 350 candles)
+4. **Lookback Period**: Controlled by `choch_swing_lookback` (e.g., 15 candles)
+
+#### Visual Example:
+
+```
+Lookback = 3, Finding LOWEST swing point
+
+Candle Lows: [100, 98, 95, 92, 94, 96, 90, 88, 91, 93, 85, 87, 89]
+                        ↑                  ↑              ↑
+                       92                 88             85
+                    (swing)            (swing)        (swing)
+                                                    ↑ LOWEST = 85
+
+Result: Extreme swing point at index 10, price 85
 ```
 
 ---
@@ -769,20 +822,12 @@ func findFirstSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) 
 // Not lowest - just the first one encountered going backwards
 ```
 
-### Removed Dead Functions
+---
+
+## CHOCH Result Data Structure
 
 ```go
-// These functions were removed as they were incorrect for SMC logic:
-❌ findLowestCandle() - Found candles, not validated swing points
-❌ findHighestCandle() - Found candles, not validated swing points  
-❌ findSwingHighPriorTo() - Found HIGHEST prior swing, not FIRST prior swing
-❌ findSwingLowPriorTo() - Found LOWEST prior swing, not FIRST prior swing
-```
-
-### Correct Data Structure Updates
-
-```go
-// CHOCHResult now properly stores:
+// CHOCHResult stores:
 result.ProtectedSwing = extremeSwingPoint.Price  // SL behind EXTREME swing  
 result.SwingIndex = extremeSwingPoint.Index      // Location of extreme swing
 result.SwingType = "swing_high"/"swing_low"      // Based on extreme swing type
@@ -792,120 +837,22 @@ result.BreakPrice = firstBreakCandle.Close       // First break price
 
 ---
 
-## Performance Optimizations
+## Stop Loss Placement
 
-### API Call Optimization
+### SMC Stop Loss Rules
 
-#### **BEFORE** (Inefficient):
-```yaml
-# Two separate candle fetches per symbol:
-General Analysis: candles_required: 100      # API call #1  
-CHOCH Analysis:   choch_candles: 500          # API call #2
-Total: 396 symbols × 2 calls = 792 API calls per cycle
-```
+Stop loss is placed behind the **EXTREME swing point** (not the target swing being broken):
 
-#### **AFTER** (Optimized):
-```yaml
-# Single unified candle fetch per symbol:
-CHOCH Analysis: choch_candles: 350            # Single API call
-Reuse for: Order Block, FVG, all other patterns
-Total: 396 symbols × 1 call = 396 API calls per cycle
-Performance Gain: 50% reduction in API calls
-```
+- **Bearish CHOCH**: SL behind HIGHEST swing point (extreme swing)
+- **Bullish CHOCH**: SL behind LOWEST swing point (extreme swing)
 
-### Configuration Cleanup
+This follows the SMC principle: SL should be behind the most significant structural level.
 
-```yaml
-# configs/service_c.yaml - REMOVED redundant settings:
-# candles_required: 100        ❌ Eliminated
-# analysis_candles: 100        ❌ Eliminated  
-
-# ALIGNED essential settings:
-choch_candles: 350             ✅ Candles to fetch
-choch_analysis_candles: 350    ✅ Candles to analyze (aligned!)
-choch_max_age_candles: 7       ✅ Age validation limit
-choch_swing_lookback: 15       ✅ Swing validation lookback
-```
-
-### Concurrency Optimization
-
-```yaml
-# configs/shared.yaml - Performance tuning:
-max_workers: 300 → 50                    # 83% reduction in goroutines  
-execution_interval_seconds: 120 → 180    # 33% longer cycles for stability
-```
-
----
-
-## Enhanced Logging System
-
-### Detailed Debug Logs Added
+### Implementation
 
 ```go
-// Sample log output from the new algorithm:
-✅ Bearish HTF: Found HIGHEST swing point
-   highest_swing_index=295 highest_swing_price=0.1717 highest_swing_time=21:45:00
-
-✅ Found LOW swing PRIOR to highest swing point  
-   target_swing_index=255 target_swing_price=0.1642 target_swing_time=18:25:00
-
-📍 FIRST BREAK found after extreme swing
-   first_break_idx=296 first_break_time=21:50:00 first_break_price=0.1636
-
-⏰ FIRST BREAK is too old - swing point invalid
-   candles_ago=202 max_age=7 → REJECTED
-
-// For valid CHOCHs:
-🎯 FIRST BREAK is recent - CHOCH VALID
-🔥 CHOCH CONFIRMED (algorithm=CORRECTED_CHOCH_FIRST_BREAK_ONLY)
-```
-
-### Fixed Symbol Logging
-
-```go
-// BEFORE: Empty symbol fields in logs
-symbol= zone=1 pattern_bias=bearish ❌
-
-// AFTER: Proper symbol context  
-symbol=BTCUSDT zone=1 pattern_bias=bearish ✅
-
-// Implementation: Priority symbol resolution
-symbolToUse := symbol  // From closure
-if fieldSymbol, ok := fields["symbol"]; ok && fieldSymbol != nil {
-    if symbolStr, isString := fieldSymbol.(string); isString && symbolStr != "" {
-        symbolToUse = symbolStr  // From pattern detection
-    }
-}
-```
-
----
-
-## Stop Loss Logic Fix
-
-### The SL Placement Problem
-
-#### **BEFORE** (Wrong):
-```go
-❌ SL placed behind TARGET swing (the swing being broken)
-❌ For BEARISH CHOCH: SL behind swing LOW being broken
-❌ For BULLISH CHOCH: SL behind swing HIGH being broken
-❌ This violates SMC principles - SL should be behind the extreme
-```
-
-#### **AFTER** (Correct SMC):
-```go  
-✅ SL placed behind EXTREME swing (the highest/lowest swing found)
-✅ For BEARISH CHOCH: SL behind HIGHEST swing point (extreme swing)
-✅ For BULLISH CHOCH: SL behind LOWEST swing point (extreme swing)
-✅ Follows SMC rule: SL behind the most significant level
-```
-
-### Implementation Fix
-
-```go
-// Correct SL reference assignment:
-result.ProtectedSwing = extremeSwingPoint.Price  // NOT targetSwingPoint.Price
-result.SwingIndex = extremeSwingPoint.Index      // NOT targetSwingPoint.Index
+result.ProtectedSwing = extremeSwingPoint.Price
+result.SwingIndex = extremeSwingPoint.Index
 result.SwingType = func() string {
     if htfDirection == "bullish" {
         return "swing_low"   // Extreme was lowest swing - SL below it
@@ -957,61 +904,26 @@ Trade Setup:
 
 ---
 
-## Impact Analysis
-
-### Algorithm Accuracy Impact
-
-| Metric | Before (v3.0) | After (v3.1) | Improvement |
-|--------|---------------|--------------|-------------|  
-| **Swing Detection** | Candles (wrong) | Swing Points (correct) | ✅ **Fundamental Fix** |
-| **Break Logic** | Multiple breaks | First break only | ✅ **SMC Compliant** |
-| **SL Placement** | Random/incorrect | Behind extreme swing | ✅ **Risk Management** |
-| **Age Validation** | Inconsistent | Configurable & consistent | ✅ **Trade Timing** |
-| **False Signals** | High (repeated breaks) | Low (first break only) | ✅ **Signal Quality** |
-
-### Performance Impact
-
-| Metric | Before (v3.0) | After (v3.1) | Improvement |
-|--------|---------------|--------------|-------------|
-| **API Calls/Cycle** | 792 calls | 396 calls | ✅ **50% Reduction** |
-| **Worker Goroutines** | 300 workers | 50 workers | ✅ **83% Reduction** |
-| **Cycle Duration** | 120 seconds | 180 seconds | ✅ **33% Less Frequent** |
-| **Memory Usage** | Duplicate candle data | Unified candle data | ✅ **Memory Efficiency** |
-| **Code Maintainability** | Complex/buggy | Clean/documented | ✅ **Code Quality** |
-
-### Trading Logic Impact
-
-| Aspect | Before (v3.0) | After (v3.1) | SMC Compliance |
-|--------|---------------|--------------|----------------|
-| **Trend Reversal** | Incorrect detection | Proper swing breaks | ✅ **SMC Compliant** |  
-| **Entry Timing** | Stale/repeated signals | Fresh first-break only | ✅ **Optimal Timing** |
-| **Risk Management** | Wrong SL placement | Correct extreme swing SL | ✅ **Proper Risk** |
-| **Signal Validity** | Multiple false signals | Single valid signal per swing | ✅ **Clean Signals** |
-
----
-
 ## Configuration Reference
 
 ### Complete CHOCH Configuration
 
 ```yaml
-# configs/service_c.yaml
+# configs/service_execution.yaml
 strategy:
   smart_money_execution:
-    # CHOCH Detection (v3.1)
-    choch_enabled: true                          # Enable new CHOCH algorithm
+    # CHOCH Detection
+    choch_enabled: true                          # Enable CHOCH algorithm
     choch_candles: 350                           # Candles to fetch from API
-    choch_analysis_candles: 350                  # Candles to analyze (aligned)
+    choch_analysis_candles: 350                  # Candles to analyze
     choch_max_age_candles: 7                     # Max age of first break
     choch_swing_lookback: 15                     # Swing validation lookback
     choch_timeframe: "5m"                        # CHOCH analysis timeframe
     
     # CHOCH Behavior
-    choch_as_direct_entry: false                 # Confirmation vs direct entry
+    choch_as_direct_entry: true                  # Use CHOCH for direct entry
+    choch_entry_level_pct: 0.50                  # Entry level (50% between swing and break)
     choch_require_liquidation_zone_touch: true   # Require break in liquidity zone
-    
-    # Performance Settings  
-    execution_interval_seconds: 180              # Cycle frequency (increased)
     
     # Risk Management
     sl_type: "behind_candle"                     # Use pattern-specific SL
@@ -1038,146 +950,35 @@ choch_max_age_candles: 7        # Max 7 candles ago for valid break
 
 # Swing validation ensures quality
 choch_swing_lookback: 15        # 15-candle swing validation
-# Too low (5): May miss weak swing points
-# Too high (50): May be too restrictive
 ```
 
 ---
 
-## Migration Guide
-
-### Upgrading from v3.0 to v3.1
-
-#### **1. Configuration Updates**
-
-```yaml
-# REMOVE these obsolete settings from configs/service_c.yaml:
-# candles_required: 100        ❌ Remove completely
-# analysis_candles: 100        ❌ Remove completely
-
-# UPDATE performance settings in configs/shared.yaml:  
-max_workers: 300 → 50          # Reduce goroutine count
-execution_interval_seconds: 120 → 180  # Increase cycle time
-
-# ALIGN CHOCH candle settings in configs/service_c.yaml:
-choch_candles: 350             # Set to desired analysis window
-choch_analysis_candles: 350    # Match exactly with choch_candles
-```
-
-#### **2. Code Changes**
-
-```go
-// Update any direct calls to old functions:
-❌ findLowestCandle() → ✅ findLowestSwingPoint()
-❌ findHighestCandle() → ✅ findHighestSwingPoint()
-
-// Update CHOCH function calls to include symbol:  
-❌ DetectCHOCHRaw(candles, cfg, htfDirection)
-✅ DetectCHOCHRaw(candles, cfg, htfDirection, symbol)
-```
-
-#### **3. Expected Behavior Changes**
-
-```go
-// CHOCH detection will be more restrictive (correct behavior):
-- Fewer CHOCH signals (first break only vs multiple breaks)
-- More accurate SL placement (behind extreme swings)  
-- Better timing (age validation prevents stale entries)
-- Improved performance (unified candle fetching)
-
-// Log output will include more detail:
-- Extreme swing point information
-- Target swing point information  
-- First break timing and validation
-- Clear rejection reasons with swing details
-```
-
----
-
-## Success Metrics
-
-### Algorithm Correctness Validation
-
-✅ **Swing Point Detection**: Now finds proper validated swing points (not raw candle extremes)  
-✅ **First Break Logic**: Only first break matters, subsequent breaks ignored  
-✅ **Age Validation**: Configurable and consistent timing validation  
-✅ **SL Placement**: Correct placement behind extreme swings per SMC principles  
-✅ **SMC Compliance**: Algorithm now follows institutional Smart Money Concepts
-
-### Performance Achievements
-
-✅ **API Efficiency**: 50% reduction in API calls (792 → 396 per cycle)  
-✅ **Resource Usage**: 83% reduction in goroutines (300 → 50 workers)  
-✅ **Memory Efficiency**: Unified candle data eliminates duplication  
-✅ **Stability**: Longer cycles (180s) improve system stability  
-✅ **Maintainability**: Clean code with comprehensive logging
-
-### Trading Logic Improvements
-
-✅ **Signal Quality**: First-break-only eliminates false repeated signals  
-✅ **Risk Management**: Correct SL placement reduces risk exposure  
-✅ **Entry Timing**: Age validation ensures fresh, actionable signals  
-✅ **SMC Authenticity**: Algorithm now properly implements institutional SMC methodology
-
----
-
-## Future Enhancements
-
-### Planned Algorithm Improvements
-
-1. **Dynamic Age Limits**: Adjust `choch_max_age_candles` based on market volatility
-2. **Swing Strength Weighting**: Prioritize stronger swing points for CHOCH detection  
-3. **Multi-Timeframe Validation**: Cross-validate CHOCH with higher timeframe structure
-4. **Volume Confirmation**: Require volume spike on CHOCH break for additional confirmation
-
-### Performance Optimizations
-
-1. **Swing Point Caching**: Cache validated swing points across cycles
-2. **Incremental Processing**: Only analyze new candles instead of full window
-3. **Parallel Swing Detection**: Concurrent swing point detection across symbols
-4. **Memory Pooling**: Reuse slice allocations for better memory efficiency
-
----
-
-## Related Documentation
-
-- **[Architecture Overview](./architecture.md)** - System architecture and components
-
----
-
-This completes the comprehensive documentation of the CHOCH algorithm rewrite (v3.1), transforming the system from a flawed implementation to a proper Smart Money Concepts compliant CHOCH detection algorithm with significant performance improvements.
-
----
-
-## CHOCH Confirmation Validation (v3.3)
+## CHOCH Confirmation Validation
 ### Enhanced Structure Break Validation
 
-**New feature in v3.3 that adds an additional layer of confirmation to CHOCH detection, significantly reducing false signals by validating that subsequent market action respects the broken structure.**
+**Adds an additional layer of confirmation to CHOCH detection by validating that subsequent market action respects the broken structure.**
 
 ### Confirmation Logic
 
-#### Problem Addressed:
-```
-❌ Previous: Single candle break = immediate CHOCH confirmation
-🎯 New: Multiple candle validation = confirmed structure change
-```
+After a CHOCH break is detected, the algorithm validates that subsequent candles respect the broken level:
 
 #### Algorithm Flow:
 
-```go
+```
 1. CHOCH Break Detected (Initial validation passes)
-   ├── Age validation: candlesAgo <= choch_max_age_candles ✅
-   └── Break detection: price closes beyond target swing ✅
+   ├── Age validation: candlesAgo <= choch_max_age_candles
+   └── Break detection: price closes beyond target swing
 
-2. Confirmation Validation (NEW)
-   ├── Check next choch_confirmation_lookback candles (5 candles)
+2. Confirmation Validation
+   ├── Check next choch_confirmation_lookback candles (e.g., 5 candles)
    ├── For Bearish CHOCH: Count candles that DON'T close above broken level
    ├── For Bullish CHOCH: Count candles that DON'T close below broken level
-   └── Require choch_confirmation_required_count (3/5) respecting candles
+   └── Require choch_confirmation_required_count (e.g., 3/5) respecting candles
 
 3. Final Decision
-   ├── Both age AND confirmation validation pass → CHOCH CONFIRMED ✅
-   └── Either validation fails → CHOCH REJECTED ❌
+   ├── Both age AND confirmation validation pass → CHOCH CONFIRMED
+   └── Either validation fails → CHOCH REJECTED
 ```
 
 ### Configuration Parameters
@@ -1240,7 +1041,7 @@ Result: 2/5 candles respect broken level → 2 < 3 required → CHOCH REJECTED �
 
 ---
 
-# Fair Value Gap (FVG) Algorithm Integration (v3.2)
+# Fair Value Gap (FVG) Algorithm
 ## Complete SMC FVG Implementation
 
 **This section documents the complete Fair Value Gap algorithm that works in conjunction with the CHOCH detection above.**
@@ -1304,49 +1105,37 @@ minGapThreshold = ATR * cfg.ATRMultiplier
 
 ---
 
-## ✅ NEW - Lenient Gap Testing (v3.2)
+## Gap Testing (Validity Check)
 
-### Problem with Previous Gap Test (Too Strict):
+A gap is only invalidated when price **completely crosses** through it, not just touches the edge.
+
+### Gap Test Logic
+
 ```go
-// OLD: Any touch of gap edge = INVALID
-if candles[j].High >= gapBottom { return true } // Bearish FVG
-if candles[j].Low <= gapTop { return true }     // Bullish FVG
-```
-
-### ✅ Current Gap Test (SMC Aligned):
-```go
-// NEW: Only complete gap crossover = INVALID
-
 // Bullish FVG Test - Only invalid if HIGH crosses ABOVE entire gap
-func isGapTestedBullish(candles CandleSlice, fvgCandleIdx int, gapTop, gapBottom float64) bool {
-    for j := fvgCandleIdx + 1; j < len(candles); j++ {
-        if candles[j].High >= gapTop { // Must cross ABOVE gap
-            return true // INVALID - gap completely crossed
-        }
-    }
-    return false // VALID - gap intact or only partially filled
-}
+func isGapTestedBullish(candles, fvgCandleIdx, gapTop, gapBottom):
+    for j := fvgCandleIdx + 1; j < len(candles); j++:
+        if candles[j].High >= gapTop:  // Must cross ABOVE gap
+            return true  // INVALID - gap completely crossed
+    return false  // VALID - gap intact or only partially filled
 
 // Bearish FVG Test - Only invalid if LOW crosses BELOW entire gap  
-func isGapTestedBearish(candles CandleSlice, fvgCandleIdx int, gapTop, gapBottom float64) bool {
-    for j := fvgCandleIdx + 1; j < len(candles); j++ {
-        if candles[j].Low <= gapBottom { // Must cross BELOW gap
-            return true // INVALID - gap completely crossed
-        }
-    }
-    return false // VALID - gap intact or only partially filled
-}
+func isGapTestedBearish(candles, fvgCandleIdx, gapTop, gapBottom):
+    for j := fvgCandleIdx + 1; j < len(candles); j++:
+        if candles[j].Low <= gapBottom:  // Must cross BELOW gap
+            return true  // INVALID - gap completely crossed
+    return false  // VALID - gap intact or only partially filled
 ```
 
 ### Gap Validity States:
-- ✅ **VALID**: Untouched or partially filled gaps
-- ❌ **INVALID**: Completely crossed gaps
+- **VALID**: Untouched or partially filled gaps
+- **INVALID**: Completely crossed gaps
 
 ---
 
 ## Timing Window Filter
 
-### ✅ SMC Timing Rule - FVGs Only Valid Within Momentum Window:
+### SMC Timing Rule - FVGs Only Valid Within Momentum Window:
 
 ```go
 // FVG must form: extremeSwingIdx <= fvgCandleIdx <= chochBreakIdx
@@ -1379,21 +1168,11 @@ Lowest Swing (idx=100) → FVG1 (idx=120) → FVG2 (idx=140) → CHOCH Break (id
 
 ---
 
-## ✅ NEW - Oldest FVG Selection (v3.2)
+## FVG Selection Strategy
 
-### Problem with Previous Logic (Suboptimal):
-```go
-// OLD: Started from newest FVG (wrong!)
-for i := len(fvgZones) - 1; i >= 0; i-- {
-```
+The algorithm selects the **oldest FVG** within the valid timing window that overlaps with the liquidation zone.
 
-### ✅ Current Logic (Optimal SMC Entry):
-```go
-// NEW: Find the OLDEST FVG that overlaps with liquidation zone (best SMC entry)
-for i := 0; i < len(fvgZones); i++ {
-```
-
-### Why Oldest FVG is Best SMC Entry:
+### Why Oldest FVG:
 
 1. **Closest to Institutional Move**: First imbalance created by smart money
 2. **Highest Momentum**: Maximum institutional flow velocity  
@@ -1520,257 +1299,25 @@ DefaultFVGConfig() FVGConfig {
 4. **Zone Overlap**: Must overlap with liquidation zone [1.9206, 1.9469]
 5. **Entry Calculation**: If valid FVG found → 10% mitigation entry
 
-### Why ZROUSDT Failed (Historical):
-- **Issue**: No valid FVGs found in narrow timing window
-- **Cause**: Either no gaps formed or gaps were completely filled
-- **Solution**: Updated gap test logic now allows partially filled gaps
-
----
-
-## Changelog - Complete SMC Implementation
-
-### v3.2 (2026-02-13) - FVG Algorithm Overhaul
-
-#### ✅ Gap Test Logic - More Lenient
-- **Changed**: Gap invalidation from "any touch" to "complete crossover"
-- **Impact**: More FVGs remain valid, increasing trading opportunities
-
-#### ✅ Timing Window - Perfect SMC Alignment  
-- **Changed**: FVG timing from "before CHOCH only" to "extreme swing ↔ CHOCH break"
-- **Impact**: Proper momentum window filtering, better SMC compliance
-
-#### ✅ FVG Selection - Newest First (Better Entry Proximity)  
-- **Changed**: Selection from "oldest FVG" to "newest FVG" (v3.3 update)
-- **Impact**: Better entry opportunities closer to current price action
-
-#### 🔧 Enhanced Debugging
-- **Added**: Comprehensive FVG detection and rejection logging
-- **Added**: Timing window validation details
-- **Added**: Gap test results and reasoning
-
-### v3.1 (Previous)
-- Complete CHOCH algorithm rewrite
-- Extreme swing point detection
-- First break only logic
-- Proper SMC structure validation
-
-### v3.0 (Base)
-- Initial SMC implementation
-- Basic pattern detection
-- Integration framework
-
 ---
 
 ## Technical Implementation Files
 
-### Key Files Modified:
+### Key Files:
 - `internal/core/fvg_analysis.go` - Core FVG detection and gap testing
 - `internal/core/pattern_detection.go` - CHOCH + FVG integration
-- `configs/service_c.yaml` - SMC trading configuration
+- `internal/services/direction/service.go` - Direction detection with HTF CHOCH
+- `internal/services/liquidation/service.go` - Liquidation zone generation
+- `configs/service_execution.yaml` - Execution service configuration
+- `configs/shared.yaml` - Shared configuration (direction cascade, CHOCH settings)
 
 ### Performance Notes:
 - FVG analysis: O(n²) complexity for gap testing
 - CHOCH detection: O(n) for swing point validation
 - Combined: Optimized with early exits and filtered processing
-- Debug logging: Can be disabled in production for performance
 
 ---
 
-**This completes the comprehensive documentation of both CHOCH (v3.1) and FVG (v3.2) algorithms, providing a complete Smart Money Concepts trading system implementation.**
+## Related Documentation
 
----
-
-## Migration Guide & System Evolution
-
-### v2.0 → v3.0 Migration (Historical)
-**Major SMC implementation introduction with microservices architecture.**
-
-#### Key Changes (Historical Reference):
-- **Microservices**: Monolithic → 3-service architecture (A: Direction, B: Zones, C: Execution)
-- **SMC Foundations**: Basic trend → Full SMC methodology (CHOCH, FVG, Order Blocks)  
-- **Timeframe Split**: Single → Multi-timeframe (1H context, 1M execution)
-- **Database**: File → MongoDB integration
-- **Pattern Detection**: Basic → Advanced institutional pattern recognition
-
-### v3.0 → v3.1 Migration (CHOCH Rewrite)
-**Complete CHOCH algorithm transformation to swing-based detection.**
-
-#### Breaking Changes:
-- **Swing Logic**: Candle-based → Swing point-based CHOCH detection
-- **First Break Rule**: Multiple breaks → Single break validation only  
-- **Age Validation**: No limit → Configurable `choch_max_age_candles` filter
-- **Extreme Swing**: Target swing → Extreme swing stop loss placement
-
-### v3.1 → v3.2 Migration (FVG Integration)  
-**Fair Value Gap algorithm enhancement and SMC timing precision.**
-
-#### Algorithm Updates:
-- **Gap Testing**: Touch invalidation → Full body crossing invalidation
-- **Timing Window**: All FVGs → Only FVGs between extreme swing and CHOCH break
-- **Selection Priority**: Latest FVG → Oldest FVG (best SMC entry)
-- **Debug Integration**: Silent → Full debug logging with SMC rationale
-
-### Configuration Migration Path
-
-#### v2.0 Configuration (Legacy):
-```yaml
-# Basic pattern detection
-candles_required: 200
-analysis_candles: 100
-enable_choch: true
-```
-
-#### v3.2 Configuration (Current):
-```yaml
-# Advanced SMC configuration
-choch_candles: 500                    # Total candles for analysis
-choch_analysis_candles: 350          # Lookback for extreme swing detection
-choch_max_age_candles: 60            # Maximum CHOCH age for validity
-choch_swing_lookback: 15             # Swing point detection period
-
-# FVG Configuration
-fvg_enabled: true
-fvg_require_liquidation_zone_touch: true
-fvg_entry_level_pct: 0.10           # 10% FVG mitigation
-
-# Order Block Configuration  
-order_block_enabled: true
-order_block_require_liquidation_zone_touch: true
-order_block_min_strength: 0.3
-order_block_entry_level_pct: 0.50   # 50% Order Block mitigation
-
-# Risk Management
-sl_type: "behind_candle"             # SL behind extreme swing point
-sl_buffer_pct: 0.002                # 0.2% buffer
-tp_multiplier: 2.0                   # 2:1 risk/reward
-order_type: "limit"                  # Precise SMC entries
-```
-
----
-
-## Algorithm Version History
-
-### v3.3 (Current) - CHOCH Confirmation Enhancement & FVG Selection Improvement
-- **Release**: 2026-02-14
-- **Focus**: Enhanced CHOCH validation and improved FVG entry opportunities
-- **Changes**:
-
-#### 🔄 CHOCH Break Confirmation System
-- **New Feature**: Additional confirmation validation after CHOCH break
-- **Purpose**: Reduce false CHOCH signals by validating market respects broken structure
-- **Configuration**:
-  ```yaml
-  choch_confirmation_enabled: true         # Enable/disable confirmation validation
-  choch_confirmation_lookback: 5           # Check next 5 candles after break
-  choch_confirmation_required_count: 3     # Min 3/5 candles must respect broken level
-  ```
-- **Algorithm Logic**:
-  - **For Bullish CHOCH**: After break above, subsequent candles should NOT close below broken level
-  - **For Bearish CHOCH**: After break below, subsequent candles should NOT close above broken level
-  - **Validation**: At least 3 out of 5 candles must respect the broken structure
-  - **Result**: CHOCH only confirmed if both age validation AND confirmation validation pass
-
-#### 🎯 FVG Selection Strategy Reversal
-- **Previous**: Used OLDEST FVG in valid time window (between extreme swing → CHOCH break)
-- **New**: Uses NEWEST FVG in valid time window  
-- **Rationale**: 
-  - Better entry proximity to current price action
-  - Higher probability of immediate fills
-  - Reduced risk (less distance to travel back)
-  - More aligned with current market conditions
-- **Implementation**: Reversed loop from `i := 0` to `i := len(fvgZones) - 1; i >= 0`
-
-#### 🔧 Configuration Cleanup
-- **Removed**: Unused parameter `choch_confirmation_candles` (was not implemented in code)
-- **Optimized**: Configuration now only contains parameters actually used by the algorithm
-- **Validation**: All configuration parameters verified against actual implementation
-
-#### 📊 Enhanced Debug Logging
-- **CHOCH Confirmation**: Added detailed logging for confirmation analysis
-- **FVG Selection**: Updated messages to reflect "NEWEST/LATEST" selection strategy  
-- **SMC Principles**: Enhanced debug context with updated SMC rationale
-
-### v3.2 - FVG Algorithm Integration
-- **Release**: 2026-02-13
-- **Focus**: Fair Value Gap precision and SMC timing
-- **Changes**:
-  - Modified FVG gap testing (full crossing vs touch)
-  - Added FVG timing window (extreme swing → CHOCH break)
-  - Updated FVG selection (oldest = best entry)
-  - Enhanced debug logging with SMC rationale
-
-### v3.1 - CHOCH Algorithm Rewrite
-- **Release**: 2026-02-12  
-- **Focus**: Structure change detection accuracy
-- **Changes**:
-  - Complete CHOCH algorithm rewrite (swing-based)
-  - "First break only" validation implementation
-  - Configurable CHOCH age filtering
-  - Extreme swing point stop loss reference
-
-### v3.0 - SMC Foundation
-- **Release**: 2026-02-10
-- **Focus**: Smart Money Concepts methodology
-- **Changes**:
-  - Microservices architecture implementation
-  - Multi-timeframe analysis (1H + 1M)
-  - SMC pattern detection (CHOCH, FVG, Order Blocks)
-  - MongoDB integration and API structure
-
-### v2.0 - Legacy System  
-- **Status**: Deprecated
-- **Focus**: Basic pattern detection
-- **Note**: Pre-SMC implementation, file-based storage
-
----
-
-## Technical Implementation Notes
-
-### Performance Optimizations
-```yaml
-# Concurrency Control
-max_workers: 50                      # Balanced throughput vs resource usage
-execution_interval_seconds: 180      # Reduced frequency for stability
-
-# API Efficiency  
-unified_candle_fetching: true        # Single API call for all patterns
-candle_reuse: true                   # CHOCH candles → FVG/OB analysis
-```
-
-### Logging Strategy
-```go
-// Structured logging with SMC context
-debug(cfg, "CHOCH CONFIRMED", map[string]any{
-    "symbol":               symbol,
-    "direction":            direction,
-    "extreme_swing_price":  extremeSwing.Price,
-    "target_swing_price":   targetSwing.Price,
-    "break_candle_idx":     breakCandle.Index,
-    "candles_ago":          candlesAgo,
-    "smc_principle":        "First break of extreme swing = trend change",
-})
-```
-
-### Database Schema
-```javascript
-// MongoDB Trade Record
-{
-  "_id": ObjectId("..."),
-  "symbol": "BTCUSDT",
-  "pattern_type": "FVG",
-  "direction": "bearish",
-  "choch_result": {
-    "extreme_swing": { "price": 45000, "index": 123, "type": "high" },
-    "target_swing": { "price": 44000, "index": 89, "type": "low" },
-    "break_candle": { "index": 456, "price": 43950 }
-  },
-  "entry_price": 44200,
-  "stop_loss": 45100,
-  "take_profit": 42400,
-  "created_at": ISODate("2026-02-13T10:00:00Z")
-}
-```
-
----
-
-**This document serves as the complete reference for the SMC trading system implementation. All legacy documentation has been consolidated into this single source of truth.**
+- **[Architecture Overview](./architecture.md)** - System architecture and components

@@ -51,8 +51,8 @@ strategy:
     
     # **CHOCH Break Confirmation Settings**
     choch_confirmation_enabled: true         # Enable additional confirmation after break candle
-    choch_confirmation_lookback: 5           # Check confirmation in next N candles after break
-    choch_confirmation_required_count: 3     # Minimum number of candles that must respect the broken level
+    choch_confirmation_lookback: 2           # Check confirmation in next N candles after break
+    choch_confirmation_required_count: 1     # Minimum number of candles that must respect the broken level
 
     # ============================================
     # ENTRY TOOL: Order Block (Choose ONE)
@@ -83,7 +83,7 @@ strategy:
     sl_buffer_percent: 0.002  # 0.2% buffer beyond swing point (configurable for all patterns)
 
     # Position sizing and cooldown
-    trade_amount_usdt: 40.0
+    trade_amount_usdt: 100.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 
