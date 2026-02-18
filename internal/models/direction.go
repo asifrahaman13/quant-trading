@@ -51,11 +51,28 @@ type CascadeResult struct {
 	PendingDirection         string
 	TransitionMode           bool
 	StructureChangeConfirmed bool
+	// HTF CHOCH detection result
+	HTFCHOCHResult *HTFCHOCHResult
+}
+
+// HTFCHOCHResult holds the result of Higher Timeframe CHOCH detection
+type HTFCHOCHResult struct {
+	HasCHOCH          bool       `json:"has_choch"`
+	PreviousDirection string     `json:"previous_direction"`  // Direction before CHOCH
+	NewDirection      string     `json:"new_direction"`       // Direction after CHOCH
+	ExtremeSwingPoint SwingPoint `json:"extreme_swing_point"` // The extreme point (lowest low or highest high)
+	BrokenSwingPoint  SwingPoint `json:"broken_swing_point"`  // The swing point that was broken
+	BreakCandleIdx    int        `json:"break_candle_idx"`    // Index of the candle that broke the swing
+	BreakPrice        float64    `json:"break_price"`         // Price at which the break occurred
+	LiquidationOrigin float64    `json:"liquidation_origin"`  // Price to mark liquidation from (extreme point)
 }
 
 // AnalysisResult holds the result of a symbol analysis.
 type AnalysisResult struct {
-	Symbol    string
-	Direction string
-	Error     error
+	Symbol           string
+	Direction        string
+	Error            error
+	HasCHOCH         bool    // Whether CHOCH was detected for this symbol
+	CHOCHFrom        string  // Previous direction before CHOCH (e.g., "bearish" -> "bullish")
+	CHOCHBrokenLevel float64 // The swing level that was broken to trigger CHOCH
 }

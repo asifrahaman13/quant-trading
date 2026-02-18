@@ -40,10 +40,11 @@ type LiquidationZone struct {
 
 // LiquidationResult holds the result of liquidation zone analysis.
 type LiquidationResult struct {
-	Symbol    string
-	Direction string
-	Zones     []LiquidationZone
-	Success   bool
+	Symbol       string
+	Direction    string
+	Zones        []LiquidationZone
+	Success      bool
+	CurrentPrice float64 // Current price at time of analysis
 }
 
 // RawPOIZone represents a raw POI zone before processing.

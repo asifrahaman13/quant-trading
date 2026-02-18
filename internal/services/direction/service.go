@@ -156,7 +156,8 @@ func (s *Service) Close() error {
 }
 
 // AnalyzeSymbol analyzes market direction for a single symbol.
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, error) {
+// Returns (symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, error)
+func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, error) {
 	log := s.logger.WithSymbol(symbol)
 
 	// Calculate required candles
@@ -167,7 +168,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, maxCandles)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to fetch candles")
-		return symbol, "error", err
+		return symbol, "error", false, "", 0, err
 	}
 
 	if len(candles) < minCandles {
@@ -175,19 +176,29 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 			Int("got", len(candles)).
 			Int("need", minCandles).
 			Msg("Insufficient data")
-		return symbol, "error", fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
+		return symbol, "error", false, "", 0, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
 	}
 
 	// Run cascade detection
 	cascadeResult := s.runCascadeDetectionWithStructureAwareness(candles, symbol)
 
+	// Check if CHOCH was detected
+	hasCHOCH := false
+	chochFrom := ""
+	chochBrokenLevel := 0.0
+	if cascadeResult.HTFCHOCHResult != nil && cascadeResult.HTFCHOCHResult.HasCHOCH {
+		hasCHOCH = true
+		chochFrom = cascadeResult.HTFCHOCHResult.PreviousDirection
+		chochBrokenLevel = cascadeResult.HTFCHOCHResult.BrokenSwingPoint.Price
+	}
+
 	// Publish to Redis
 	if err := s.publishDirection(ctx, symbol, cascadeResult); err != nil {
 		log.Error().Err(err).Msg("Failed to publish direction")
-		return symbol, cascadeResult.Direction, err
+		return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, err
 	}
 
-	return symbol, cascadeResult.Direction, nil
+	return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, nil
 }
 
 // getMaxCandlesRequired returns the maximum candles required from cascade config.
@@ -306,32 +317,59 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 			continue
 		}
 
-		// Filter swings based on direction
-		filteredHighs, filteredLows := core.FilterSwingsByDirection(
-			cascadeCandles,
-			result.SwingHighs,
-			result.SwingLows,
-			result.Direction,
-		)
+		// Use raw swing points (no filtering) - CHOCH detection handles structure breaks
+		rawHighs := result.SwingHighs
+		rawLows := result.SwingLows
 
 		// Check if we found a clear direction
 		if result.Direction == models.DirectionBullish || result.Direction == models.DirectionBearish {
-			return CascadeResult{
+			cascadeResult := CascadeResult{
 				Direction:     result.Direction,
-				FilteredHighs: filteredHighs,
-				FilteredLows:  filteredLows,
+				FilteredHighs: rawHighs, // Now contains raw (unfiltered) swing points
+				FilteredLows:  rawLows,  // Now contains raw (unfiltered) swing points
 				CascadeLevel:  idx + 1,
 				ConfigUsed:    cascadeConfig,
 				Candles:       cascadeCandles,
 			}
+
+			// Detect HTF CHOCH using raw swing points (if enabled in config)
+			if s.config.StructureChangeDetection.HTFCHOCHEnabled {
+				htfCHOCHCfg := core.HTFCHOCHConfig{
+					SwingLookback: s.config.StructureChangeDetection.HTFCHOCHSwingLookback,
+					MinSwings:     s.config.StructureChangeDetection.HTFCHOCHMinSwings,
+				}
+				// Use defaults if not configured
+				if htfCHOCHCfg.SwingLookback == 0 {
+					htfCHOCHCfg.SwingLookback = 5
+				}
+				if htfCHOCHCfg.MinSwings == 0 {
+					htfCHOCHCfg.MinSwings = 3
+				}
+
+				htfCHOCH := core.DetectHTFCHOCH(cascadeCandles, result.Direction, htfCHOCHCfg)
+				if htfCHOCH != nil && htfCHOCH.HasCHOCH {
+					cascadeResult.HTFCHOCHResult = htfCHOCH
+					// CHOCH detected - override the direction with the new direction
+					cascadeResult.Direction = htfCHOCH.NewDirection
+					log.Info().
+						Str("prev_direction", htfCHOCH.PreviousDirection).
+						Str("new_direction", htfCHOCH.NewDirection).
+						Float64("liquidation_origin", htfCHOCH.LiquidationOrigin).
+						Float64("extreme_swing", htfCHOCH.ExtremeSwingPoint.Price).
+						Float64("broken_swing", htfCHOCH.BrokenSwingPoint.Price).
+						Msg("HTF CHOCH detected - direction overridden")
+				}
+			}
+
+			return cascadeResult
 		}
 
 		// Store ranged result in case it's the last cascade
 		if idx == len(s.config.DirectionCascade)-1 {
 			finalResult = CascadeResult{
 				Direction:     models.DirectionRanged,
-				FilteredHighs: filteredHighs,
-				FilteredLows:  filteredLows,
+				FilteredHighs: rawHighs,
+				FilteredLows:  rawLows,
 				CascadeLevel:  idx + 1,
 				ConfigUsed:    cascadeConfig,
 				Candles:       cascadeCandles,
@@ -382,6 +420,26 @@ func (s *Service) publishDirection(ctx context.Context, symbol string, result Ca
 		LastCandle:      lastCandle,
 	}
 
+	// Add HTF CHOCH result if detected
+	if result.HTFCHOCHResult != nil && result.HTFCHOCHResult.HasCHOCH {
+		data.HTFCHOCHResult = &repository.HTFCHOCHData{
+			HasCHOCH:          result.HTFCHOCHResult.HasCHOCH,
+			PreviousDirection: result.HTFCHOCHResult.PreviousDirection,
+			NewDirection:      result.HTFCHOCHResult.NewDirection,
+			ExtremeSwingPoint: repository.SwingPoint{
+				Index: result.HTFCHOCHResult.ExtremeSwingPoint.Index,
+				Price: result.HTFCHOCHResult.ExtremeSwingPoint.Price,
+			},
+			BrokenSwingPoint: repository.SwingPoint{
+				Index: result.HTFCHOCHResult.BrokenSwingPoint.Index,
+				Price: result.HTFCHOCHResult.BrokenSwingPoint.Price,
+			},
+			BreakCandleIdx:    result.HTFCHOCHResult.BreakCandleIdx,
+			BreakPrice:        result.HTFCHOCHResult.BreakPrice,
+			LiquidationOrigin: result.HTFCHOCHResult.LiquidationOrigin,
+		}
+	}
+
 	if err := s.redis.SetDirection(ctx, symbol, data, s.config.DirectionTTL); err != nil {
 		return err
 	}
@@ -409,21 +467,24 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		Msg("🔄 Starting analysis cycle")
 
 	startTime := time.Now()
-	results := s.analyzeAllSymbols(ctx)
+	results, detailedResults := s.analyzeAllSymbols(ctx)
 	cycleTime := time.Since(startTime)
 
-	s.printCycleSummary(cycleID, cycleTime, results)
+	s.printCycleSummary(cycleID, cycleTime, results, detailedResults)
 	return nil
 }
 
 // analyzeAllSymbols analyzes all symbols concurrently using a worker pool.
-func (s *Service) analyzeAllSymbols(ctx context.Context) map[string][]string {
+func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, map[string]AnalysisResult) {
 	results := map[string][]string{
 		models.DirectionBullish: {},
 		models.DirectionBearish: {},
 		models.DirectionRanged:  {},
 		"error":                 {},
 	}
+
+	// Track detailed results for summary table
+	detailedResults := make(map[string]AnalysisResult)
 
 	// Use worker pool with configurable concurrency
 	maxWorkers := s.config.MaxWorkers // Concurrent API requests
@@ -439,11 +500,14 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) map[string][]string {
 		go func() {
 			defer wg.Done()
 			for symbol := range jobs {
-				_, direction, err := s.AnalyzeSymbol(ctx, symbol)
+				_, direction, hasCHOCH, chochFrom, chochBrokenLevel, err := s.AnalyzeSymbol(ctx, symbol)
 				resultsChan <- AnalysisResult{
-					Symbol:    symbol,
-					Direction: direction,
-					Error:     err,
+					Symbol:           symbol,
+					Direction:        direction,
+					Error:            err,
+					HasCHOCH:         hasCHOCH,
+					CHOCHFrom:        chochFrom,
+					CHOCHBrokenLevel: chochBrokenLevel,
 				}
 			}
 		}()
@@ -463,6 +527,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) map[string][]string {
 
 	// Collect results
 	for result := range resultsChan {
+		detailedResults[result.Symbol] = result
 		if result.Error != nil {
 			results["error"] = append(results["error"], result.Symbol)
 		} else if _, ok := results[result.Direction]; ok {
@@ -472,11 +537,11 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) map[string][]string {
 		}
 	}
 
-	return results
+	return results, detailedResults
 }
 
 // printCycleSummary prints a formatted summary of the analysis cycle.
-func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, results map[string][]string) {
+func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, results map[string][]string, detailedResults map[string]AnalysisResult) {
 	s.logger.Info().Msg("")
 	s.logger.Info().Msg("======================================================================")
 
@@ -525,6 +590,81 @@ func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, resu
 		Msg("📊 CYCLE SUMMARY")
 
 	s.logger.Info().Msg("======================================================================")
+
+	// Print direction reason table (only for bullish/bearish)
+	s.printDirectionReasonTable(results, detailedResults)
+}
+
+// printDirectionReasonTable prints a table showing what led to each direction (CHOCH vs Normal)
+func (s *Service) printDirectionReasonTable(results map[string][]string, detailedResults map[string]AnalysisResult) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("📋 DIRECTION REASON TABLE")
+	s.logger.Info().Msg("========================================================================================")
+	s.logger.Info().Msgf("%-20s | %-10s | %-10s | %-25s | %-15s", "SYMBOL", "DIRECTION", "REASON", "DETAILS", "BROKEN LEVEL")
+	s.logger.Info().Msg("----------------------------------------------------------------------------------------")
+
+	// Collect and sort bullish symbols
+	bullishSymbols := results[models.DirectionBullish]
+	sort.Strings(bullishSymbols)
+
+	// Collect and sort bearish symbols
+	bearishSymbols := results[models.DirectionBearish]
+	sort.Strings(bearishSymbols)
+
+	// Count CHOCH vs Normal
+	chochCount := 0
+	normalCount := 0
+
+	// Print bullish symbols
+	for _, symbol := range bullishSymbols {
+		result, ok := detailedResults[symbol]
+		if !ok {
+			continue
+		}
+
+		reason := "Normal"
+		details := "LIS/LDS"
+		brokenLevel := "-"
+		if result.HasCHOCH {
+			reason = "CHOCH"
+			details = fmt.Sprintf("%s→bullish", result.CHOCHFrom)
+			brokenLevel = fmt.Sprintf("%.8g", result.CHOCHBrokenLevel)
+			chochCount++
+		} else {
+			normalCount++
+		}
+
+		s.logger.Info().Msgf("%-20s | 🟢 %-7s | %-10s | %-25s | %-15s", symbol, "bullish", reason, details, brokenLevel)
+	}
+
+	// Print bearish symbols
+	for _, symbol := range bearishSymbols {
+		result, ok := detailedResults[symbol]
+		if !ok {
+			continue
+		}
+
+		reason := "Normal"
+		details := "LIS/LDS"
+		brokenLevel := "-"
+		if result.HasCHOCH {
+			reason = "CHOCH"
+			details = fmt.Sprintf("%s→bearish", result.CHOCHFrom)
+			brokenLevel = fmt.Sprintf("%.8g", result.CHOCHBrokenLevel)
+			chochCount++
+		} else {
+			normalCount++
+		}
+
+		s.logger.Info().Msgf("%-20s | 🔴 %-7s | %-10s | %-25s | %-15s", symbol, "bearish", reason, details, brokenLevel)
+	}
+
+	s.logger.Info().Msg("========================================================================================")
+	s.logger.Info().
+		Int("choch_count", chochCount).
+		Int("normal_count", normalCount).
+		Msg("📊 REASON SUMMARY")
+	s.logger.Info().Msg("========================================================================================")
 }
 
 // joinStrings joins strings with a separator.

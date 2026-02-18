@@ -125,6 +125,20 @@ type DirectionData struct {
 	FilteredHighs   []SwingPoint `json:"filtered_highs"`
 	FilteredLows    []SwingPoint `json:"filtered_lows"`
 	LastCandle      *CandleData  `json:"last_candle,omitempty"`
+	// HTF CHOCH detection result
+	HTFCHOCHResult *HTFCHOCHData `json:"htf_choch_result,omitempty"`
+}
+
+// HTFCHOCHData represents HTF CHOCH detection result stored in Redis.
+type HTFCHOCHData struct {
+	HasCHOCH          bool       `json:"has_choch"`
+	PreviousDirection string     `json:"previous_direction"`
+	NewDirection      string     `json:"new_direction"`
+	ExtremeSwingPoint SwingPoint `json:"extreme_swing_point"`
+	BrokenSwingPoint  SwingPoint `json:"broken_swing_point"`
+	BreakCandleIdx    int        `json:"break_candle_idx"`
+	BreakPrice        float64    `json:"break_price"`
+	LiquidationOrigin float64    `json:"liquidation_origin"`
 }
 
 // SwingPoint represents a swing point with index and price.

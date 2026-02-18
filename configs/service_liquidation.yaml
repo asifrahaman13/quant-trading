@@ -16,9 +16,9 @@ redis:
 
 strategy:
   smart_money_liquidation:
-    zone_tolerance: 0.0
-    fib_retracement_low: 0.612
-    fib_retracement_high: 0.786
+    zone_tolerance: 0.005  # Used for non-CHOCH zones
+    fib_retracement_low: 0.618   # Fib level for zone low (61.8%)
+    fib_retracement_high: 0.786  # Fib level for zone high (78.6%)
 
   # Service B: 1H Liquidity Zones (Higher Timeframe Context)
   smart_money_execution:

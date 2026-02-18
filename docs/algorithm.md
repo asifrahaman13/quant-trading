@@ -8,10 +8,15 @@
 ## Table of Contents
 
 1. [SMC System Architecture](#smc-system-architecture)
-2. [Service A: Market Direction](#service-a-market-direction-4h-timeframe)  
-3. [Service B: Liquidity Zones](#service-b-liquidity-zone-detection-4h-timeframe)
-4. [Service C: CHOCH + FVG Execution](#service-c-smc-pattern-execution-1m-timeframe)
-5. [CHOCH Algorithm (v3.3)](#choch-algorithm-complete-rewrite-v31)
+2. [Service A: Market Direction (4H)](#service-a-market-direction-4h-timeframe)
+   - [Swing Point Detection](#1-swing-point-detection)
+   - [Market Structure Analysis (LIS/LDS)](#2-market-structure-analysis-lislds)
+   - [Cascade Detection](#3-cascade-detection)
+   - [HTF CHOCH Detection](#4-htf-choch-detection-change-of-character)
+   - [Direction Service Configuration](#5-direction-service-configuration-reference)
+3. [Service B: Liquidity Zones (4H)](#service-b-liquidity-zone-detection-4h-timeframe)
+4. [Service C: CHOCH + FVG Execution (1M)](#service-c-smc-pattern-execution-1m-timeframe)
+5. [Execution CHOCH Algorithm (v3.3)](#choch-algorithm-complete-rewrite-v31)
 6. [FVG Algorithm (v3.3)](#fair-value-gap-fvg-algorithm-integration-v32)
 7. [Risk Management](#risk-management--position-sizing)
 8. [Configuration Guide](#configuration-reference)
@@ -22,61 +27,459 @@
 
 ## SMC System Architecture
 
-**Pure SMC Strategy**: Higher Timeframe Context (1H) + Lower Timeframe Execution (1M)
+**Pure SMC Strategy**: Higher Timeframe Context (4H) + Lower Timeframe Execution (5M/1M)
 
 ```
-1H Analysis (Service A + B):        1M Execution (Service C):
+4H Analysis (Service A + B):        5M/1M Execution (Service C):
 ├── Market Direction Detection  →   ├── CHOCH Confirmation (Required)
-├── Liquidity Zone Identification → ├── FVG Detection (10% Entry) 
-└── Zone Validation             →   ├── Order Block Detection (50% Entry)
-                                   └── Precise Limit Order Execution
+├── HTF CHOCH Detection         →   ├── FVG Detection (10% Entry) 
+├── Liquidity Zone Identification → ├── Order Block Detection (50% Entry)
+└── Zone Validation             →   └── Precise Limit Order Execution
 ```
 
 ### Core SMC Principles
-- **1H Context**: Market direction and institutional liquidity zones
-- **1M Precision**: Structure change confirmation and precise entries  
+- **4H Context**: Market direction, HTF CHOCH detection, and institutional liquidity zones
+- **5M/1M Precision**: Structure change confirmation and precise entries  
 - **SMC Entries**: 10% FVG mitigation, 50% Order Block mitigation
 - **Institutional SL**: Behind extreme swing points (CHOCH reference)
 - **Adaptive TP**: Based on actual risk distance and pattern type
 
 ---
 
-## Service A: Market Direction (1H Timeframe)
+## Service A: Market Direction (4H Timeframe)
 
-**Purpose**: Determine the higher timeframe bias using swing structure analysis.
+**Purpose**: Determine the higher timeframe bias using swing structure analysis with cascading detection and CHOCH (Change of Character) detection for trend reversals.
 
-### Swing Point Detection Algorithm
+### Overview
 
-**Input**: 1H candlestick data  
-**Output**: Market direction (`"bullish"`, `"bearish"`, `"ranged"`)
+The Direction Service uses a **Swing Subsequence Algorithm** with **Cascading Detection** to determine whether the market is **Bullish**, **Bearish**, or **Ranged**. Additionally, it detects **HTF CHOCH** patterns to identify trend reversals.
 
-```go
-Algorithm:
-1. Identify Swing Points (50-candle lookback)
-   - Swing High: candle.High > adjacent 2 candles on each side
-   - Swing Low: candle.Low < adjacent 2 candles on each side
+---
 
-2. Structure Analysis (Last 3 swings)
-   - Bullish: Higher Highs (HH) + Higher Lows (HL) 
-   - Bearish: Lower Highs (LH) + Lower Lows (LL)
-   - Ranged: Mixed or sideways movement
+### 1. Swing Point Detection
 
-3. Direction Classification
-   - Clear trend: 2+ consecutive swing confirmations
-   - Ranged market: Conflicting or weak signals
+#### What is a Swing Point?
+
+A **swing point** is a local price extreme that represents a significant turning point in price action.
+
+- **Swing High**: A candle whose high is **greater than** the highs of all candles within the lookback period on both sides
+- **Swing Low**: A candle whose low is **less than** the lows of all candles within the lookback period on both sides
+
+#### Algorithm
+
+```
+For each candle at index i (where lookback ≤ i < n - lookback):
+    
+    Swing High Check:
+        isSwingHigh = true
+        For j from (i - lookback) to (i + lookback):
+            if j ≠ i AND candle[i].High ≤ candle[j].High:
+                isSwingHigh = false
+                break
+    
+    Swing Low Check:
+        isSwingLow = true
+        For j from (i - lookback) to (i + lookback):
+            if j ≠ i AND candle[i].Low ≥ candle[j].Low:
+                isSwingLow = false
+                break
 ```
 
-**Configuration**:
-```yaml
-# configs/service_a.yaml
-swing_detection:
-  lookback_period: 50      # Candles for swing detection
-  min_swing_distance: 2    # Minimum candles between swings
+#### Manipulation Filtering (Optional)
+
+When enabled, the algorithm uses **effective highs/lows** instead of raw highs/lows to filter out manipulation wicks:
+
+```
+If wick_ratio > manipulation_wick_threshold AND wick_size > ATR × manipulation_atr_multiplier:
+    Use candle body extreme instead of wick extreme
+```
+
+**Configuration:**
+- `manipulation_filter_enabled`: Enable/disable filtering
+- `manipulation_wick_threshold`: Wick ratio threshold (default: 0.65 = 65%)
+- `manipulation_atr_multiplier`: ATR multiplier for wick size (default: 3.0)
+
+#### Visual Example
+
+```
+Lookback = 3
+
+         [H]                    ← Swing High (highest among 7 candles)
+        / | \
+       /  |  \
+      /   |   \
+     /    |    \
+    /     |     \
+   ●      ●      ●      ●      ●      ●      ●
+  -3     -2     -1      0     +1     +2     +3
+                        ↑
+                   Current candle
 ```
 
 ---
 
-## Service B: Liquidity Zone Detection (1H Timeframe)
+### 2. Market Structure Analysis (LIS/LDS)
+
+#### Concept
+
+The algorithm uses **Longest Increasing Subsequence (LIS)** and **Longest Decreasing Subsequence (LDS)** to identify trend patterns in swing points.
+
+#### Definitions
+
+| Pattern | Swing Highs | Swing Lows | Meaning |
+|---------|-------------|------------|---------|
+| **Bullish** | LIS (Higher Highs) | LIS (Higher Lows) | Uptrend |
+| **Bearish** | LDS (Lower Highs) | LDS (Lower Lows) | Downtrend |
+| **Ranged** | Neither pattern dominant | Neither pattern dominant | Consolidation |
+
+#### Algorithm Steps
+
+**Step 1: Extract Swing Prices**
+```
+highPrices = [sh.Price for sh in swingHighs]
+lowPrices = [sl.Price for sl in swingLows]
+```
+
+**Step 2: Calculate LIS and LDS**
+```
+LIS_Highs = FindLongestIncreasingSubsequence(highPrices)
+LDS_Highs = FindLongestDecreasingSubsequence(highPrices)
+LIS_Lows = FindLongestIncreasingSubsequence(lowPrices)
+LDS_Lows = FindLongestDecreasingSubsequence(lowPrices)
+```
+
+**Step 3: Calculate Thresholds**
+```
+highsThreshold = max(2, len(swingHighs) × subsequence_threshold_pct / 100)
+lowsThreshold = max(2, len(swingLows) × subsequence_threshold_pct / 100)
+```
+
+**Step 4: Determine Direction**
+```
+isBullish = len(LIS_Highs) ≥ highsThreshold AND len(LIS_Lows) ≥ lowsThreshold
+isBearish = len(LDS_Highs) ≥ highsThreshold AND len(LDS_Lows) ≥ lowsThreshold
+
+If isBullish AND NOT isBearish:
+    direction = "bullish"
+    
+Else If isBearish AND NOT isBullish:
+    direction = "bearish"
+    
+Else If isBullish AND isBearish:
+    // Conflict - use tiebreaker
+    direction = ApplyTiebreaker()
+    
+Else:
+    direction = "ranged"
+```
+
+#### Tiebreaker Logic
+
+When both bullish and bearish patterns are detected (conflict), the algorithm uses **first-to-last delta** as a tiebreaker:
+
+```
+deltaHighs = (lastHigh - firstHigh) / firstHigh × 100
+deltaLows = (lastLow - firstLow) / firstLow × 100
+
+If |deltaHighs| < tiebreaker_delta_threshold_pct OR |deltaLows| < tiebreaker_delta_threshold_pct:
+    direction = "ranged"  // Inconclusive
+    
+Else If deltaHighs > 0 AND deltaLows > 0:
+    direction = "bullish"
+    
+Else If deltaHighs < 0 AND deltaLows < 0:
+    direction = "bearish"
+    
+Else:
+    direction = "ranged"  // Conflicting deltas
+```
+
+#### Visual Example: LIS Detection
+
+```
+Swing Highs: [100, 95, 105, 98, 110, 103, 115]
+                ↑       ↑        ↑        ↑
+               100 →  105  →   110  →   115  = LIS of length 4
+
+Swing Lows:  [90, 85, 92, 88, 95, 91, 98]
+                 ↑      ↑       ↑       ↑
+                85  →  88  →   91  →   98  = LIS of length 4
+
+Result: BULLISH (Higher Highs + Higher Lows)
+```
+
+---
+
+### 3. Cascade Detection
+
+#### Concept
+
+The cascade system tries multiple configurations (from longer to shorter timeframes) until it finds a conclusive direction. This provides robustness against noisy data.
+
+#### Configuration Format
+
+```yaml
+direction_detection_cascade:
+  - [186, 5]   # Cascade 1: 186 candles (~31 days on 4H), lookback 5
+  - [120, 5]   # Cascade 2: 120 candles (~20 days on 4H), lookback 5
+  - [70, 5]    # Cascade 3: 70 candles (~12 days on 4H), lookback 5
+```
+
+Each entry: `[validation_candles, swing_point_lookback]`
+
+#### Algorithm
+
+```
+For each cascade_config in direction_detection_cascade:
+    candles_required = cascade_config[0]
+    lookback = cascade_config[1]
+    
+    If available_candles < candles_required:
+        continue  // Skip this cascade
+    
+    cascadeCandles = candles.Tail(candles_required)
+    swingHighs, swingLows = FindSwingPoints(cascadeCandles, lookback)
+    
+    If len(swingHighs) < 2 OR len(swingLows) < 2:
+        continue  // Insufficient swings
+    
+    result = AnalyzeMarketStructure(cascadeCandles)
+    
+    If result.TiebreakerInconclusive:
+        continue  // Try next cascade
+    
+    If result.Direction == "bullish" OR result.Direction == "bearish":
+        // Check for HTF CHOCH
+        If htf_choch_enabled:
+            chochResult = DetectHTFCHOCH(cascadeCandles, result.Direction)
+            If chochResult.HasCHOCH:
+                result.Direction = chochResult.NewDirection  // Override direction
+        return result  // Found conclusive direction
+    
+return "ranged"  // No cascade found conclusive direction
+```
+
+#### Why Cascade?
+
+| Cascade Level | Candles (4H) | Approximate Days | Use Case |
+|---------------|--------------|------------------|----------|
+| 1 (186 candles) | 186 | ~31 days | Long-term trend confirmation |
+| 2 (120 candles) | 120 | ~20 days | Medium-term trend |
+| 3 (70 candles) | 70 | ~12 days | Short-term trend |
+
+The system starts with longer timeframes for stronger confirmation, falling back to shorter timeframes if longer ones are inconclusive.
+
+---
+
+### 4. HTF CHOCH Detection (Change of Character)
+
+#### What is CHOCH?
+
+**Change of Character (CHOCH)** is a Smart Money Concept (SMC) pattern that signals a potential trend reversal when price breaks a key swing point that was formed **before** the extreme point.
+
+#### Detection Logic
+
+##### Bearish → Bullish CHOCH
+
+```
+1. Find the LOWEST swing low in the data (extreme point of bearish move)
+2. Find swing highs that formed BEFORE this lowest low (structure highs)
+3. Select the most recent swing high before the extreme (closest to the low)
+4. Check if current candle CLOSED ABOVE this swing high
+5. If yes → CHOCH detected, direction changes to BULLISH
+6. Liquidation zone origin = Lowest swing low price
+```
+
+```
+                                      Current Close
+                                           ●
+        [Break Point]                     /|
+              ↑                          / |
+        SH (structure)                  /  |
+             ●                         /   |
+            /|\                       /    |
+           / | \                     /     |
+          /  |  \                   /      |
+         /   |   \                 /       |
+        ●    |    ●               ●        |
+       SL1   |   SL2             SL3       |
+             |                    ↑        |
+             |              [Extreme]      |
+             |             Lowest Low      |
+             |                             |
+             └─────────────────────────────┘
+                  Bearish Move      CHOCH! → Bullish
+                  
+Liquidation Origin = SL3 (Lowest swing low)
+Broken Level = SH (swing high BEFORE the extreme)
+```
+
+##### Bullish → Bearish CHOCH
+
+```
+1. Find the HIGHEST swing high in the data (extreme point of bullish move)
+2. Find swing lows that formed BEFORE this highest high (structure lows)
+3. Select the most recent swing low before the extreme (closest to the high)
+4. Check if current candle CLOSED BELOW this swing low
+5. If yes → CHOCH detected, direction changes to BEARISH
+6. Liquidation zone origin = Highest swing high price
+```
+
+#### CHOCH Configuration
+
+```yaml
+structure_change_detection:
+  htf_choch_enabled: true
+  htf_choch_swing_lookback: 5    # Candles on each side for swing confirmation
+  htf_choch_min_swings: 3        # Minimum swings required
+```
+
+#### CHOCH Output
+
+When CHOCH is detected, the following data is published:
+
+| Field | Description |
+|-------|-------------|
+| `has_choch` | Boolean indicating CHOCH detected |
+| `previous_direction` | Direction before CHOCH (from LIS/LDS) |
+| `new_direction` | Direction after CHOCH (overrides LIS/LDS) |
+| `extreme_swing_point` | The extreme point (lowest low or highest high) |
+| `broken_swing_point` | The swing point that was broken |
+| `break_candle_idx` | Index of the candle that caused the break |
+| `break_price` | Price at which the break occurred |
+| `liquidation_origin` | Price to mark liquidation zone from |
+
+---
+
+### 5. Direction Service Configuration Reference
+
+#### Complete Configuration (shared.yaml)
+
+```yaml
+redis:
+  # Cascade detection configuration
+  direction_detection_cascade:
+    - [186, 5]   # Level 1: 186 candles, lookback 5
+    - [120, 5]   # Level 2: 120 candles, lookback 5
+    - [70, 5]    # Level 3: 70 candles, lookback 5
+
+  # Swing point requirements
+  min_swings_required: 3              # Minimum swings for analysis
+  subsequence_threshold_pct: 50.0     # % of swings needed for LIS/LDS
+  tiebreaker_delta_threshold_pct: 3.0 # Delta threshold for tiebreaker
+
+  # Manipulation filtering
+  manipulation_filter_enabled: true
+  manipulation_wick_threshold: 0.65   # 65% wick ratio
+  manipulation_atr_multiplier: 3.0    # 3x ATR for wick size
+
+  # Structure change detection
+  structure_change_detection:
+    enabled: true
+    htf_choch_enabled: true
+    htf_choch_swing_lookback: 5       # Lookback for CHOCH swing detection
+    htf_choch_min_swings: 3           # Minimum swings for CHOCH
+```
+
+#### Parameter Descriptions
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `direction_detection_cascade` | `[[186,5], [120,5], [70,5]]` | Cascade levels [candles, lookback] |
+| `min_swings_required` | `3` | Minimum swing points needed |
+| `subsequence_threshold_pct` | `50.0` | % of swings for LIS/LDS threshold |
+| `tiebreaker_delta_threshold_pct` | `3.0` | Delta % for tiebreaker |
+| `manipulation_filter_enabled` | `true` | Enable manipulation wick filtering |
+| `manipulation_wick_threshold` | `0.65` | Wick ratio threshold (65%) |
+| `manipulation_atr_multiplier` | `3.0` | ATR multiplier for wick size |
+| `htf_choch_enabled` | `true` | Enable HTF CHOCH detection |
+| `htf_choch_swing_lookback` | `5` | Lookback for CHOCH swing points |
+| `htf_choch_min_swings` | `3` | Minimum swings for CHOCH |
+
+---
+
+### Direction Service Data Flow
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     Direction Service                            │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  1. Fetch 4H Candles from Exchange API                          │
+│                    ↓                                             │
+│  2. Cascade Detection Loop                                       │
+│     ├── Cascade 1: [186 candles, lookback 5]                    │
+│     ├── Cascade 2: [120 candles, lookback 5]                    │
+│     └── Cascade 3: [70 candles, lookback 5]                     │
+│                    ↓                                             │
+│  3. For each cascade:                                            │
+│     a. Find Swing Points (raw, no filtering)                    │
+│     b. Calculate LIS/LDS for highs and lows                     │
+│     c. Determine direction (bullish/bearish/ranged)             │
+│     d. Apply tiebreaker if conflict                             │
+│                    ↓                                             │
+│  4. If direction found:                                          │
+│     a. Detect HTF CHOCH (if enabled)                            │
+│     b. If CHOCH detected → Override direction                   │
+│                    ↓                                             │
+│  5. Publish to Redis:                                            │
+│     - Direction (bullish/bearish/ranged)                        │
+│     - Raw swing highs                                            │
+│     - Raw swing lows                                             │
+│     - HTF CHOCH result (if detected)                            │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                   Liquidation Service                            │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  Reads direction data from Redis                                 │
+│  If CHOCH detected → Uses swing points after extreme for zones  │
+│  Otherwise → Uses normal zone generation                         │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### Appendix: LIS/LDS Algorithm
+
+#### Longest Increasing Subsequence (LIS)
+
+```go
+func FindLongestIncreasingSubsequence(values []float64) []int {
+    n := len(values)
+    dp := make([]int, n)      // dp[i] = length of LIS ending at i
+    parent := make([]int, n)  // parent[i] = previous index in LIS
+    
+    for i := 0; i < n; i++ {
+        dp[i] = 1
+        parent[i] = -1
+    }
+    
+    for i := 1; i < n; i++ {
+        for j := 0; j < i; j++ {
+            if values[j] < values[i] && dp[j]+1 > dp[i] {
+                dp[i] = dp[j] + 1
+                parent[i] = j
+            }
+        }
+    }
+    
+    // Find max and reconstruct
+    maxIdx := argmax(dp)
+    return reconstruct(parent, maxIdx)
+}
+```
+
+#### Longest Decreasing Subsequence (LDS)
+
+Same algorithm but with `values[j] > values[i]` condition.
+
+---
+
+## Service B: Liquidity Zone Detection (4H Timeframe)
 
 **Purpose**: Identify institutional liquidity zones where price is likely to react.
 
@@ -125,9 +528,9 @@ Algorithm:
 
 ---
 
-## Service C: SMC Pattern Execution (1M Timeframe)
+## Service C: SMC Pattern Execution (5M/1M Timeframe)
 
-**Purpose**: Execute precise SMC entries within 1H liquidity zones using 1M structure analysis.
+**Purpose**: Execute precise SMC entries within 4H liquidity zones using 5M/1M structure analysis.
 
 ### Pattern Detection Hierarchy
 
@@ -187,7 +590,7 @@ BEARISH CHOCH (Short):
 
 ---
 
-## 🔥 Revolutionary Algorithm Change
+## CHOCH Algorithm (Execution Service) - Complete Rewrite (v3.1)
 
 ### Problem with Previous Implementation (v3.0)
 
@@ -215,7 +618,9 @@ The original CHOCH algorithm had **fundamental flaws** that made it incompatible
 
 ---
 
-## 🎯 New CHOCH Algorithm Logic
+## Execution Service CHOCH Algorithm Logic
+
+**Note**: This CHOCH algorithm is used by Service C (Execution) on the 5M timeframe. The Direction Service (Service A) uses a separate HTF CHOCH detection algorithm documented above.
 
 ### Core Algorithm Flow
 
@@ -282,7 +687,7 @@ Step 6: Set SL behind LOWEST swing point (extreme swing)
 
 ---
 
-## ⚡ First Break Only Principle
+## First Break Only Principle (Execution CHOCH)
 
 ### The Revolutionary "First Break Only" Rule
 
@@ -338,7 +743,7 @@ Later breaks at indices 350, 400, 450, etc. → COMPLETELY IGNORED
 
 ---
 
-## 🔧 Implementation Details
+## Implementation Details (Execution CHOCH)
 
 ### New Helper Functions
 
@@ -387,7 +792,7 @@ result.BreakPrice = firstBreakCandle.Close       // First break price
 
 ---
 
-## 🚀 Performance Optimizations
+## Performance Optimizations
 
 ### API Call Optimization
 
@@ -432,7 +837,7 @@ execution_interval_seconds: 120 → 180    # 33% longer cycles for stability
 
 ---
 
-## 📊 Enhanced Logging System
+## Enhanced Logging System
 
 ### Detailed Debug Logs Added
 
@@ -475,7 +880,7 @@ if fieldSymbol, ok := fields["symbol"]; ok && fieldSymbol != nil {
 
 ---
 
-## 🎯 Stop Loss Logic Fix
+## Stop Loss Logic Fix
 
 ### The SL Placement Problem
 
@@ -511,7 +916,7 @@ result.SwingType = func() string {
 
 ---
 
-## 🧪 Algorithm Validation
+## Algorithm Validation
 
 ### Real Trading Examples
 
@@ -552,7 +957,7 @@ Trade Setup:
 
 ---
 
-## 📈 Impact Analysis
+## Impact Analysis
 
 ### Algorithm Accuracy Impact
 
@@ -585,7 +990,7 @@ Trade Setup:
 
 ---
 
-## 📋 Configuration Reference
+## Configuration Reference
 
 ### Complete CHOCH Configuration
 
@@ -639,7 +1044,7 @@ choch_swing_lookback: 15        # 15-candle swing validation
 
 ---
 
-## 🔄 Migration Guide
+## Migration Guide
 
 ### Upgrading from v3.0 to v3.1
 
@@ -689,7 +1094,7 @@ choch_analysis_candles: 350    # Match exactly with choch_candles
 
 ---
 
-## 🏆 Success Metrics
+## Success Metrics
 
 ### Algorithm Correctness Validation
 
@@ -716,7 +1121,7 @@ choch_analysis_candles: 350    # Match exactly with choch_candles
 
 ---
 
-## 🔮 Future Enhancements
+## Future Enhancements
 
 ### Planned Algorithm Improvements
 
@@ -736,7 +1141,6 @@ choch_analysis_candles: 350    # Match exactly with choch_candles
 
 ## Related Documentation
 
-- **[Pure SMC Algorithm](./pure-smc-algorithm.md)** - Overall SMC trading system
 - **[Architecture Overview](./architecture.md)** - System architecture and components
 
 ---
@@ -745,8 +1149,8 @@ This completes the comprehensive documentation of the CHOCH algorithm rewrite (v
 
 ---
 
-## 🛡️ CHOCH Confirmation Validation (v3.3)
-## Enhanced Structure Break Validation
+## CHOCH Confirmation Validation (v3.3)
+### Enhanced Structure Break Validation
 
 **New feature in v3.3 that adds an additional layer of confirmation to CHOCH detection, significantly reducing false signals by validating that subsequent market action respects the broken structure.**
 

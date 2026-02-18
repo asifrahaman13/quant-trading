@@ -63,6 +63,10 @@ type StructureChangeConfig struct {
 	ConfirmationCandles      int                  `yaml:"confirmation_candles"`
 	TransitionMode           TransitionModeConfig `yaml:"transition_mode"`
 	StructureMemoryCandles   int                  `yaml:"structure_memory_candles"`
+	// HTF CHOCH detection settings
+	HTFCHOCHEnabled       bool `yaml:"htf_choch_enabled"`
+	HTFCHOCHSwingLookback int  `yaml:"htf_choch_swing_lookback"`
+	HTFCHOCHMinSwings     int  `yaml:"htf_choch_min_swings"`
 }
 
 // TransitionModeConfig holds transition mode settings

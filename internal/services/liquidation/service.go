@@ -226,28 +226,28 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 	// Find liquidation zones with structure awareness
 	zones := s.findLiquidationZones(closedCandles, direction, directionData, symbol)
 
-	if len(zones) == 0 {
-		log.Debug().Msg("No liquidation zones found")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
-	}
-
 	// Get current price for context-aware zone selection
 	currentPrice := closedCandles[len(closedCandles)-1].Close
+
+	if len(zones) == 0 {
+		log.Debug().Msg("No liquidation zones found")
+		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice}
+	}
 
 	// Select the most relevant zone based on price context
 	selectedZone := s.selectRelevantZone(zones, direction, currentPrice, symbol)
 	if selectedZone == nil {
 		log.Debug().Msg("No relevant zone found after price-context filtering")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
+		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice}
 	}
 
 	// Publish only the selected relevant zone to Redis
 	if err := s.publishLiquidationData(ctx, symbol, directionData, []LiquidationZone{*selectedZone}); err != nil {
 		log.Error().Err(err).Msg("Failed to publish liquidation data")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Zones: zones, Success: false}
+		return LiquidationResult{Symbol: symbol, Direction: direction, Zones: zones, Success: false, CurrentPrice: currentPrice}
 	}
 
-	return LiquidationResult{Symbol: symbol, Direction: direction, Zones: []LiquidationZone{*selectedZone}, Success: true}
+	return LiquidationResult{Symbol: symbol, Direction: direction, Zones: []LiquidationZone{*selectedZone}, Success: true, CurrentPrice: currentPrice}
 }
 
 // selectRelevantZone selects the most relevant zone based on price context:
@@ -403,6 +403,24 @@ func (s *Service) findLiquidationZones(
 		return nil
 	}
 
+	// Check if HTF CHOCH was detected - if so, use the extreme point for zone marking
+	if directionData.HTFCHOCHResult != nil && directionData.HTFCHOCHResult.HasCHOCH {
+		s.logger.Info().
+			Str("symbol", symbol).
+			Str("prev_direction", directionData.HTFCHOCHResult.PreviousDirection).
+			Str("new_direction", directionData.HTFCHOCHResult.NewDirection).
+			Float64("liquidation_origin", directionData.HTFCHOCHResult.LiquidationOrigin).
+			Msg("🔄 HTF CHOCH detected - using extreme point for liquidation zone")
+
+		// Generate zone from the CHOCH extreme point
+		zones := s.generateCHOCHBasedLiquidationZones(candles, directionData.HTFCHOCHResult, symbol)
+		if len(zones) > 0 {
+			return zones
+		}
+		// Fall through to normal generation if CHOCH-based generation fails
+		s.logger.Debug().Str("symbol", symbol).Msg("CHOCH-based zone generation returned no zones, falling back to normal")
+	}
+
 	s.logger.Debug().Str("symbol", symbol).Str("direction", direction).Int("candles_count", len(candles)).Msg("🚀 About to generate structure-aware zones")
 
 	// Use structure-aware zone generation
@@ -412,6 +430,210 @@ func (s *Service) findLiquidationZones(
 		// Fallback to normal zone generation if structure-aware returns nothing
 		zones = s.generateNormalLiquidationZonesFromDirectionData(candles, direction, directionData)
 	}
+
+	return zones
+}
+
+// generateCHOCHBasedLiquidationZones generates liquidation zones based on HTF CHOCH detection.
+// When CHOCH occurs:
+// - The extreme swing point marks the START of the new trend
+// - We find swing highs/lows that formed AFTER the extreme point
+// - We generate Fib retracement zones from these swings, just like normal zone generation
+func (s *Service) generateCHOCHBasedLiquidationZones(candles models.CandleSlice, chochResult *repository.HTFCHOCHData, symbol string) []LiquidationZone {
+	log := s.logger.WithSymbol(symbol)
+
+	if chochResult == nil || !chochResult.HasCHOCH {
+		return nil
+	}
+
+	extremeIdx := chochResult.ExtremeSwingPoint.Index
+	extremePrice := chochResult.ExtremeSwingPoint.Price
+	currentPrice := candles[len(candles)-1].Close
+
+	log.Info().
+		Str("prev_direction", chochResult.PreviousDirection).
+		Str("new_direction", chochResult.NewDirection).
+		Float64("extreme_price", extremePrice).
+		Int("extreme_idx", extremeIdx).
+		Float64("current_price", currentPrice).
+		Msg("🔄 Generating CHOCH-based liquidation zones from extreme point")
+
+	// Get candles AFTER the extreme point (the new trend)
+	if extremeIdx >= len(candles)-1 {
+		log.Debug().Msg("Not enough candles after extreme point")
+		return nil
+	}
+
+	// Use candles from extreme point onwards for zone generation
+	newTrendCandles := candles[extremeIdx:]
+	if len(newTrendCandles) < 10 {
+		log.Debug().Int("candles", len(newTrendCandles)).Msg("Not enough candles in new trend for zone generation")
+		return nil
+	}
+
+	// Find swing points in the new trend (after extreme)
+	swingCfg := core.SwingConfig{
+		Lookback:                  5,
+		FilterManipulation:        true,
+		ManipulationWickThreshold: 0.65,
+		ManipulationATRMultiplier: 3.0,
+	}
+	swingHighs, swingLows := core.FindSwingPoints(newTrendCandles, swingCfg)
+
+	log.Info().
+		Int("swing_highs", len(swingHighs)).
+		Int("swing_lows", len(swingLows)).
+		Str("new_direction", chochResult.NewDirection).
+		Msg("📊 CHOCH: Found swing points in new trend")
+
+	// Log all swing points for debugging
+	for i, sh := range swingHighs {
+		log.Debug().
+			Int("idx", i).
+			Int("candle_idx", sh.Index).
+			Float64("price", sh.Price).
+			Msg("  📈 Swing High")
+	}
+	for i, sl := range swingLows {
+		log.Debug().
+			Int("idx", i).
+			Int("candle_idx", sl.Index).
+			Float64("price", sl.Price).
+			Msg("  📉 Swing Low")
+	}
+
+	var zones []LiquidationZone
+
+	switch chochResult.NewDirection {
+	case models.DirectionBullish:
+		// Bullish trend: Generate SUPPORT zones
+		// For each swing low, find the previous swing high and create Fib zone
+		// Support zone = Fib retracement from swing HIGH down to swing LOW
+		for _, swingLow := range swingLows {
+			// Find the swing high BEFORE this swing low (to calculate the range)
+			var prevSwingHigh *models.SwingPoint
+			for i := len(swingHighs) - 1; i >= 0; i-- {
+				if swingHighs[i].Index < swingLow.Index {
+					prevSwingHigh = &swingHighs[i]
+					break
+				}
+			}
+
+			if prevSwingHigh == nil {
+				// No swing high found before this swing low, skip
+				log.Debug().
+					Int("swing_low_idx", swingLow.Index).
+					Float64("swing_low_price", swingLow.Price).
+					Msg("⚠️ No swing high found before swing low, skipping")
+				continue
+			}
+
+			// Calculate Fib retracement zone
+			// For SUPPORT: zone is between swing high and swing low
+			// Fib 0.618-0.786 measured from swing HIGH downward
+			priceRange := prevSwingHigh.Price - swingLow.Price
+			if priceRange <= 0 {
+				continue
+			}
+
+			// Zone is at Fib levels from the swing HIGH downward
+			zoneHigh := prevSwingHigh.Price - (priceRange * s.config.FibRetracementLow) // 0.618 from high
+			zoneLow := prevSwingHigh.Price - (priceRange * s.config.FibRetracementHigh) // 0.786 from high
+
+			if zoneLow > zoneHigh {
+				zoneLow, zoneHigh = zoneHigh, zoneLow
+			}
+
+			zoneSizePercent := ((zoneHigh - zoneLow) / currentPrice) * 100
+
+			log.Info().
+				Float64("swing_high", prevSwingHigh.Price).
+				Float64("swing_low", swingLow.Price).
+				Float64("price_range", priceRange).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Float64("fib_low", s.config.FibRetracementLow).
+				Float64("fib_high", s.config.FibRetracementHigh).
+				Msg("📍 CHOCH SUPPORT zone: SwingHigh→SwingLow with Fib")
+
+			zones = append(zones, LiquidationZone{
+				Low:         zoneLow,
+				High:        zoneHigh,
+				ZoneType:    models.ZoneTypeSupport,
+				Confidence:  0.90,
+				SizePercent: zoneSizePercent,
+				Origin:      "choch_swing_fib",
+				CreatedAt:   time.Now(),
+			})
+		}
+
+	case models.DirectionBearish:
+		// Bearish trend: Generate RESISTANCE zones
+		// For each swing high, find the previous swing low and create Fib zone
+		// Resistance zone = Fib retracement from swing LOW up to swing HIGH
+		for _, swingHigh := range swingHighs {
+			// Find the swing low BEFORE this swing high (to calculate the range)
+			var prevSwingLow *models.SwingPoint
+			for i := len(swingLows) - 1; i >= 0; i-- {
+				if swingLows[i].Index < swingHigh.Index {
+					prevSwingLow = &swingLows[i]
+					break
+				}
+			}
+
+			if prevSwingLow == nil {
+				// No swing low found before this swing high, skip
+				log.Debug().
+					Int("swing_high_idx", swingHigh.Index).
+					Float64("swing_high_price", swingHigh.Price).
+					Msg("⚠️ No swing low found before swing high, skipping")
+				continue
+			}
+
+			// Calculate Fib retracement zone
+			// For RESISTANCE: zone is between swing low and swing high
+			// Fib 0.618-0.786 measured from swing LOW upward
+			priceRange := swingHigh.Price - prevSwingLow.Price
+			if priceRange <= 0 {
+				continue
+			}
+
+			// Zone is at Fib levels from the swing LOW upward
+			zoneLow := prevSwingLow.Price + (priceRange * s.config.FibRetracementLow)   // 0.618 from low
+			zoneHigh := prevSwingLow.Price + (priceRange * s.config.FibRetracementHigh) // 0.786 from low
+
+			if zoneLow > zoneHigh {
+				zoneLow, zoneHigh = zoneHigh, zoneLow
+			}
+
+			zoneSizePercent := ((zoneHigh - zoneLow) / currentPrice) * 100
+
+			log.Info().
+				Float64("swing_low", prevSwingLow.Price).
+				Float64("swing_high", swingHigh.Price).
+				Float64("price_range", priceRange).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Float64("fib_low", s.config.FibRetracementLow).
+				Float64("fib_high", s.config.FibRetracementHigh).
+				Msg("📍 CHOCH RESISTANCE zone: SwingLow→SwingHigh with Fib")
+
+			zones = append(zones, LiquidationZone{
+				Low:         zoneLow,
+				High:        zoneHigh,
+				ZoneType:    models.ZoneTypeResistance,
+				Confidence:  0.90,
+				SizePercent: zoneSizePercent,
+				Origin:      "choch_swing_fib",
+				CreatedAt:   time.Now(),
+			})
+		}
+	}
+
+	log.Info().
+		Int("zones_generated", len(zones)).
+		Str("new_direction", chochResult.NewDirection).
+		Msg("✅ Generated CHOCH-based liquidation zones")
 
 	return zones
 }
@@ -838,7 +1060,81 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		Int("total", len(s.symbols)).
 		Msg("✅ Cycle completed")
 
+	// Print liquidation zones summary table
+	s.printLiquidationZonesTable(results)
+
 	return nil
+}
+
+// printLiquidationZonesTable prints a summary table of all selected liquidation zones
+func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("📋 LIQUIDATION ZONES TABLE")
+	s.logger.Info().Msg("============================================================================================================")
+	s.logger.Info().Msgf("%-18s | %-8s | %-10s | %-12s | %-12s | %-12s | %-10s", "SYMBOL", "DIR", "ZONE TYPE", "ZONE LOW", "ZONE HIGH", "CURR PRICE", "DIST %")
+	s.logger.Info().Msg("------------------------------------------------------------------------------------------------------------")
+
+	// Sort results by symbol for consistent output
+	sort.Slice(results, func(i, j int) bool {
+		return results[i].Symbol < results[j].Symbol
+	})
+
+	successCount := 0
+	failCount := 0
+
+	for _, result := range results {
+		if !result.Success || len(result.Zones) == 0 {
+			failCount++
+			continue
+		}
+
+		successCount++
+		zone := result.Zones[0] // We only publish one zone per symbol
+
+		// Direction emoji
+		var dirEmoji, dirShort string
+		switch result.Direction {
+		case models.DirectionBullish:
+			dirEmoji = "🟢"
+			dirShort = "BULL"
+		case models.DirectionBearish:
+			dirEmoji = "🔴"
+			dirShort = "BEAR"
+		default:
+			dirEmoji = "🟡"
+			dirShort = "RNG"
+		}
+
+		// Calculate distance percentage
+		var distPct float64
+		if result.CurrentPrice > 0 {
+			if zone.ZoneType == "resistance" || strings.Contains(zone.ZoneType, "resistance") {
+				distPct = ((zone.Low - result.CurrentPrice) / result.CurrentPrice) * 100
+			} else {
+				distPct = ((result.CurrentPrice - zone.High) / result.CurrentPrice) * 100
+			}
+		}
+
+		// Zone type short form
+		zoneTypeShort := zone.ZoneType
+		if len(zoneTypeShort) > 10 {
+			if strings.Contains(zoneTypeShort, "resistance") {
+				zoneTypeShort = "resistance"
+			} else if strings.Contains(zoneTypeShort, "support") {
+				zoneTypeShort = "support"
+			}
+		}
+
+		s.logger.Info().Msgf("%-18s | %s %-4s | %-10s | %-12.8g | %-12.8g | %-12.8g | %+.2f%%",
+			result.Symbol, dirEmoji, dirShort, zoneTypeShort, zone.Low, zone.High, result.CurrentPrice, distPct)
+	}
+
+	s.logger.Info().Msg("============================================================================================================")
+	s.logger.Info().
+		Int("zones_published", successCount).
+		Int("no_zones", failCount).
+		Msg("📊 LIQUIDATION SUMMARY")
+	s.logger.Info().Msg("============================================================================================================")
 }
 
 // generateStructureAwareLiquidationZones generates zones with structure change awareness
