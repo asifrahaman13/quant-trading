@@ -83,7 +83,7 @@ strategy:
     sl_buffer_percent: 0.002  # 0.2% buffer beyond swing point (configurable for all patterns)
 
     # Position sizing and cooldown
-    trade_amount_usdt: 30.0
+    trade_amount_usdt: 100.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 
@@ -96,9 +96,8 @@ strategy:
 # **API Rate Limiting Configuration**
 # Controls the rate of API requests to prevent exchange rate limiting (HTTP 429)
 api_rate_limiting:
-  enabled: true
+  enabled: false
   # Maximum requests per second across all goroutines
-  requests_per_second: 10
+  requests_per_second: 400
   # Burst capacity - allows short bursts above the rate limit
-  burst_capacity: 20
-
+  burst_capacity: 400

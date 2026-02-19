@@ -151,6 +151,32 @@ type OrderManagerConfig struct {
 	CancelAfterMinutes int  `yaml:"cancel_after_minutes"`
 	MaxPages           int  `yaml:"max_pages"`
 	PageSize           int  `yaml:"page_size"`
+
+	// Trailing Stop Loss Configuration
+	TrailingSL TrailingStopLossConfig `yaml:"trailing_sl"`
+}
+
+// TrailingStopLossConfig holds trailing stop loss settings.
+type TrailingStopLossConfig struct {
+	Enabled bool `yaml:"enabled"` // Enable/disable trailing SL feature
+
+	// Timeframe for candle analysis (e.g., "5m", "15m")
+	Timeframe string `yaml:"timeframe"`
+
+	// Number of candles to fetch for swing analysis
+	CandleLookback int `yaml:"candle_lookback"`
+
+	// Swing point detection lookback (number of candles on each side)
+	SwingLookback int `yaml:"swing_lookback"`
+
+	// Minimum profit percentage before trailing SL activates (e.g., 0.3 = 30%)
+	ActivationProfitPct float64 `yaml:"activation_profit_pct"`
+
+	// Buffer percentage beyond swing point for SL placement (e.g., 0.002 = 0.2%)
+	SLBufferPct float64 `yaml:"sl_buffer_pct"`
+
+	// Only trail if new SL is better than current SL (closer to entry but still in profit)
+	OnlyImprove bool `yaml:"only_improve"`
 }
 
 // SmartMoneyLiquidationConfig holds liquidation zone settings.

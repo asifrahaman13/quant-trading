@@ -641,6 +641,178 @@ func (api *CoinDCXAPI) GetOpenPositions(ctx context.Context) ([]map[string]inter
 	return out, nil
 }
 
+// CreatePositionTPSL creates or updates take profit and stop loss for an existing position.
+// Uses the /exchange/v1/derivatives/futures/positions/create_tpsl endpoint.
+// Only market orders are supported (take_profit_market, stop_market).
+// pair: The trading pair (e.g., "B-PENGU_USDT" or "PENGUUSDT") for price precision lookup.
+func (api *CoinDCXAPI) CreatePositionTPSL(ctx context.Context, positionID string, pair string, takeProfit, stopLoss float64) (*interfaces.TPSLResult, error) {
+	if positionID == "" {
+		return nil, fmt.Errorf("position ID is required")
+	}
+
+	// Apply price precision from market details (same as PlaceOrder)
+	if pair != "" && api.marketInfo != nil {
+		if md, err := api.marketInfo.get(pair); err == nil {
+			pInc := md.Instrument.PriceIncrement
+			if pInc > 0 {
+				dec := decimalsFromIncrement(pInc)
+				takeProfit = roundToDecimals(takeProfit, dec)
+				stopLoss = roundToDecimals(stopLoss, dec)
+				api.logger.Debug().
+					Str("pair", pair).
+					Float64("price_increment", pInc).
+					Int("decimals", dec).
+					Float64("rounded_tp", takeProfit).
+					Float64("rounded_sl", stopLoss).
+					Msg("Applied price precision from market details")
+			}
+		} else {
+			api.logger.Warn().
+				Str("pair", pair).
+				Err(err).
+				Msg("Could not get market details for pair - proceeding with raw values")
+		}
+	}
+
+	body := map[string]interface{}{
+		"timestamp": time.Now().UnixMilli(),
+		"id":        positionID,
+	}
+
+	// Add take profit if specified
+	if takeProfit > 0 {
+		body["take_profit"] = map[string]interface{}{
+			"stop_price": strconv.FormatFloat(takeProfit, 'f', -1, 64),
+			"order_type": "take_profit_market",
+		}
+	}
+
+	// Add stop loss if specified
+	if stopLoss > 0 {
+		body["stop_loss"] = map[string]interface{}{
+			"stop_price": strconv.FormatFloat(stopLoss, 'f', -1, 64),
+			"order_type": "stop_market",
+		}
+	}
+
+	api.logger.Debug().
+		Str("position_id", positionID).
+		Str("pair", pair).
+		Float64("take_profit", takeProfit).
+		Float64("stop_loss", stopLoss).
+		Msg("Creating position TP/SL")
+
+	resp, _, err := api.doAuthedJSON(ctx, "POST", "/exchange/v1/derivatives/futures/positions/create_tpsl", body)
+	if err != nil {
+		return nil, fmt.Errorf("create_tpsl request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read create_tpsl response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		msg := strings.TrimSpace(string(bodyBytes))
+		if len(msg) > 500 {
+			msg = msg[:500] + "...(truncated)"
+		}
+		return nil, fmt.Errorf("create_tpsl status %d: %s", resp.StatusCode, msg)
+	}
+
+	// Parse the response
+	var rawResp map[string]interface{}
+	if err := json.Unmarshal(bodyBytes, &rawResp); err != nil {
+		return nil, fmt.Errorf("parse create_tpsl response: %w", err)
+	}
+
+	result := &interfaces.TPSLResult{}
+
+	// Parse take_profit response
+	if tpData, ok := rawResp["take_profit"].(map[string]interface{}); ok {
+		tpResult := &interfaces.TPSLOrderResult{Raw: tpData}
+
+		// Check if it's an error response
+		if success, ok := tpData["success"].(bool); ok && !success {
+			tpResult.Success = false
+			if errMsg, ok := tpData["error"].(string); ok {
+				tpResult.Error = errMsg
+			}
+		} else {
+			// Successful creation
+			tpResult.Success = true
+			if id, ok := tpData["id"].(string); ok {
+				tpResult.ID = id
+			}
+			if pair, ok := tpData["pair"].(string); ok {
+				tpResult.Pair = pair
+			}
+			if side, ok := tpData["side"].(string); ok {
+				tpResult.Side = side
+			}
+			if status, ok := tpData["status"].(string); ok {
+				tpResult.Status = status
+			}
+			if orderType, ok := tpData["order_type"].(string); ok {
+				tpResult.OrderType = orderType
+			}
+			if price, ok := tpData["price"].(float64); ok {
+				tpResult.Price = price
+			}
+			if stopPrice, ok := tpData["stop_price"].(float64); ok {
+				tpResult.StopPrice = stopPrice
+			}
+		}
+		result.TakeProfit = tpResult
+	}
+
+	// Parse stop_loss response
+	if slData, ok := rawResp["stop_loss"].(map[string]interface{}); ok {
+		slResult := &interfaces.TPSLOrderResult{Raw: slData}
+
+		// Check if it's an error response
+		if success, ok := slData["success"].(bool); ok && !success {
+			slResult.Success = false
+			if errMsg, ok := slData["error"].(string); ok {
+				slResult.Error = errMsg
+			}
+		} else {
+			// Successful creation
+			slResult.Success = true
+			if id, ok := slData["id"].(string); ok {
+				slResult.ID = id
+			}
+			if pair, ok := slData["pair"].(string); ok {
+				slResult.Pair = pair
+			}
+			if side, ok := slData["side"].(string); ok {
+				slResult.Side = side
+			}
+			if status, ok := slData["status"].(string); ok {
+				slResult.Status = status
+			}
+			if orderType, ok := slData["order_type"].(string); ok {
+				slResult.OrderType = orderType
+			}
+			if price, ok := slData["price"].(float64); ok {
+				slResult.Price = price
+			}
+			if stopPrice, ok := slData["stop_price"].(float64); ok {
+				slResult.StopPrice = stopPrice
+			}
+		}
+		result.StopLoss = slResult
+	}
+
+	api.logger.Info().
+		Str("position_id", positionID).
+		Interface("result", result).
+		Msg("TP/SL created")
+
+	return result, nil
+}
+
 // GetFuturesWallets retrieves futures wallet balances
 func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
 	body := map[string]interface{}{
@@ -711,4 +883,9 @@ func (a *CoinDCXAPIAdapter) GetFuturesOrders(ctx context.Context, status, side s
 		result[i] = o
 	}
 	return result, nil
+}
+
+// CreatePositionTPSL implements interfaces.TradingOperations.
+func (a *CoinDCXAPIAdapter) CreatePositionTPSL(ctx context.Context, positionID string, pair string, takeProfit, stopLoss float64) (*interfaces.TPSLResult, error) {
+	return a.CoinDCXAPI.CreatePositionTPSL(ctx, positionID, pair, takeProfit, stopLoss)
 }
