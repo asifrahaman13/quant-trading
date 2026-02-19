@@ -1,5 +1,5 @@
 order_manager:
-  # Service D (Order Manager): cancel stale open orders
+  # Service D (Order Manager): cancel stale open orders + trailing SL
   enabled: true
   # How often to check (minutes)
   interval_minutes: 5
@@ -9,3 +9,30 @@ order_manager:
   max_pages: 5
   page_size: 100
 
+  # Trailing Stop Loss Configuration
+  trailing_sl:
+    # Enable/disable trailing stop loss feature
+    enabled: true
+    
+    # Timeframe for candle analysis (same as execution service)
+    timeframe: "5m"
+    
+    # Number of candles to fetch for swing analysis
+    candle_lookback: 100
+    
+    # Swing point detection lookback (number of candles on each side)
+    swing_lookback: 5
+    
+    # Minimum progress towards TP before trailing SL activates
+    # 0.30 = 30% of the way to TP (e.g., Entry=100, TP=200, activates at 130)
+    # If no TP is set, falls back to simple profit percentage
+    activation_profit_pct: 0.30
+    
+    # Buffer percentage beyond swing point for SL placement
+    # 0.002 = 0.2% buffer beyond the swing point
+    sl_buffer_pct: 0.002
+    
+    # Only update SL if new SL is better (tighter) than current
+    # For long: new SL must be higher than current
+    # For short: new SL must be lower than current
+    only_improve: true

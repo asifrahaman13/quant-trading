@@ -58,8 +58,50 @@ type OrderManagerService interface {
 	// Run runs the order manager service continuously.
 	Run(ctx context.Context) error
 
+	// RunCycle runs a single order management cycle.
+	RunCycle(ctx context.Context)
+
 	// Close closes all connections.
 	Close() error
+}
+
+// TrailingSLCalculator defines the contract for trailing stop loss calculations.
+type TrailingSLCalculator interface {
+	// CalculateTrailingSL calculates a new trailing stop loss based on swing points.
+	// Returns the new SL price and whether an update should be made.
+	CalculateTrailingSL(
+		ctx context.Context,
+		symbol string,
+		side string,
+		avgPrice float64,
+		currentPrice float64,
+		currentSL float64,
+		currentTP float64,
+	) (newSL float64, shouldUpdate bool, err error)
+}
+
+// PositionTracker defines the contract for tracking and managing positions.
+type PositionTracker interface {
+	// GetActivePositions returns all active positions (non-zero active_pos).
+	GetActivePositions(ctx context.Context) ([]Position, error)
+
+	// UpdatePositionSL updates the stop loss for a position.
+	UpdatePositionSL(ctx context.Context, positionID string, pair string, newSL float64) error
+}
+
+// Position represents an active trading position.
+type Position struct {
+	ID               string
+	Pair             string
+	Symbol           string
+	Side             string  // "long" or "short"
+	ActivePos        float64 // Positive for long, negative for short
+	AvgPrice         float64
+	CurrentSL        float64 // stop_loss_trigger
+	CurrentTP        float64 // take_profit_trigger
+	Leverage         float64
+	MarkPrice        float64
+	LiquidationPrice float64
 }
 
 // PatternDetector defines the contract for pattern detection algorithms.

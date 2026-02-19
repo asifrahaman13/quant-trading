@@ -73,6 +73,7 @@ test-verbose: ## 🧪 Run tests with verbose output
 clean: ## 🧹 Clean build artifacts
 	@echo "🧹 Cleaning build artifacts..."
 	rm -rf bin/
+	rm -f service_* backtest test_* 2>/dev/null || true
 	go clean
 
 # ============================================================================
@@ -95,6 +96,19 @@ monitor: ## 📺 Monitor running services (Use system tools)
 backtest: ## 📊 Run simple backtesting
 	@echo "📊 Running backtest..."
 	go run ./cmd/backtest_simple
+
+test-tpsl-list: ## 📋 List open positions for TP/SL testing
+	@echo "📋 Listing open positions..."
+	go run ./cmd/test_tpsl --list
+
+test-tpsl: ## 🎯 Test TP/SL API (POSITION_ID=xxx TP=price SL=price)
+	@if [ -z "$(POSITION_ID)" ]; then \
+		echo "❌ Error: Please specify POSITION_ID. Example: make test-tpsl POSITION_ID=xxx TP=100 SL=90"; \
+		echo "   Use 'make test-tpsl-list' to see open positions"; \
+		exit 1; \
+	fi
+	@echo "🎯 Setting TP/SL for position $(POSITION_ID)..."
+	go run ./cmd/test_tpsl --position-id=$(POSITION_ID) --tp=$(TP) --sl=$(SL)
 
 validate-direction: ## ✅ Validate Step 1: Direction analysis
 	@echo "✅ Validating direction analysis..."

@@ -53,6 +53,19 @@ type TradingOperations interface {
 		leverage int,
 	) (OrderResult, error)
 
+	// CreatePositionTPSL creates or updates take profit and stop loss for an existing position.
+	// positionID: The position ID to set TP/SL for
+	// pair: The trading pair for price precision lookup (e.g., "B-PENGU_USDT")
+	// takeProfit: Take profit trigger price (0 to skip)
+	// stopLoss: Stop loss trigger price (0 to skip)
+	CreatePositionTPSL(
+		ctx context.Context,
+		positionID string,
+		pair string,
+		takeProfit float64,
+		stopLoss float64,
+	) (*TPSLResult, error)
+
 	// GetFuturesOrders fetches futures orders for a given status/side.
 	// status: Order status filter (e.g., "open", "filled", "cancelled")
 	// side: Order side filter ("buy" or "sell")
@@ -110,4 +123,24 @@ type FuturesOrder interface {
 	GetOrderType() string
 	GetCreatedAt() interface{}
 	GetUpdatedAt() interface{}
+}
+
+// TPSLResult holds the result of creating/updating TP/SL for a position.
+type TPSLResult struct {
+	TakeProfit *TPSLOrderResult `json:"take_profit,omitempty"`
+	StopLoss   *TPSLOrderResult `json:"stop_loss,omitempty"`
+}
+
+// TPSLOrderResult holds the result of a single TP or SL order creation.
+type TPSLOrderResult struct {
+	Success   bool        `json:"success"`
+	Error     string      `json:"error,omitempty"`
+	ID        string      `json:"id,omitempty"`
+	Pair      string      `json:"pair,omitempty"`
+	Side      string      `json:"side,omitempty"`
+	Status    string      `json:"status,omitempty"`
+	OrderType string      `json:"order_type,omitempty"`
+	Price     float64     `json:"price,omitempty"`
+	StopPrice float64     `json:"stop_price,omitempty"`
+	Raw       interface{} `json:"raw,omitempty"`
 }

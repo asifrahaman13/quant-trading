@@ -87,13 +87,8 @@ func OrderManagerServiceFactory(log *logger.Logger) multiexchange.ServiceFactory
 		symbols []string,
 		cfg *config.Config,
 	) (multiexchange.Runnable, error) {
-		// ExchangeAPI implements TradingOperations
-		tradingAPI, ok := exchangeAPI.(interfaces.TradingOperations)
-		if !ok {
-			tradingAPI = exchangeAPI
-		}
-
-		svc, err := order_manager.NewServiceForExchange(cfg, tradingAPI, exchangeName, log)
+		// Order manager now needs full ExchangeAPI for trailing SL (candles + TPSL)
+		svc, err := order_manager.NewServiceForExchange(cfg, exchangeAPI, exchangeName, log)
 		if err != nil {
 			return nil, err
 		}
