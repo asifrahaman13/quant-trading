@@ -4,7 +4,7 @@ redis:
   # =========================
   # How often Service C wakes up, pulls zones from Redis, scans patterns, and (if enabled)
   # places orders / stores trades.
-  execution_interval_seconds: 120  # seconds (increased from 120 for better performance)
+  execution_interval_seconds: 300  # seconds (increased from 120 for better performance)
 
 strategy:
   smart_money_execution:
@@ -83,7 +83,7 @@ strategy:
     sl_buffer_percent: 0.002  # 0.2% buffer beyond swing point (configurable for all patterns)
 
     # Position sizing and cooldown
-    trade_amount_usdt: 15.0
+    trade_amount_usdt: 30.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 
