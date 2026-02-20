@@ -83,7 +83,7 @@ strategy:
     sl_buffer_percent: 0.002  # 0.2% buffer beyond swing point (configurable for all patterns)
 
     # Position sizing and cooldown
-    trade_amount_usdt: 100.0
+    trade_amount_usdt: 125.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 

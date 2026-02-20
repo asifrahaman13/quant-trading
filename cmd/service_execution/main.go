@@ -21,7 +21,6 @@ func main() {
 	// Parse flags
 	configPath := flag.String("config", "", "Path to service config YAML (merged with configs/shared.yaml if present)")
 	envPath := flag.String("env", "", "Path to .env file")
-	interval := flag.Int("interval", 60, "Analysis interval in seconds")
 	flag.Parse()
 
 	// Find config file
@@ -113,8 +112,12 @@ func main() {
 		log.Fatal().Err(err).Msg("Failed to register execution service")
 	}
 
-	// Run all services with the specified interval
-	if err := runner.RunWithInterval(ctx, *interval); err != nil {
+	// Run all services with the interval from config
+	runInterval := cfg.Redis.ExecutionIntervalSeconds
+	if runInterval == 0 {
+		runInterval = 60 // Fallback default
+	}
+	if err := runner.RunWithInterval(ctx, runInterval); err != nil {
 		if err == context.Canceled {
 			log.Info().Msg("Service shut down gracefully")
 		} else {

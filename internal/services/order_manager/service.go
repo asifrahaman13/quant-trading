@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/asifr/quant-trading/internal/config"
-	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
@@ -344,164 +343,17 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 		currentTP, _ := pos["take_profit_trigger"].(float64)
 		currentSL, _ := pos["stop_loss_trigger"].(float64)
 
-		// Calculate progress towards TP (distance moved / total distance to TP)
-		// Entry=100, TP=200, Current=150 → moved 50% of the way to TP
-		var progressPct float64
-		if currentTP > 0 {
-			if side == "buy" || side == "long" {
-				// Long: TP is above entry
-				totalDistance := currentTP - avgPrice
-				if totalDistance > 0 {
-					movedDistance := currentPrice - avgPrice
-					progressPct = movedDistance / totalDistance
-				}
-			} else {
-				// Short: TP is below entry
-				totalDistance := avgPrice - currentTP
-				if totalDistance > 0 {
-					movedDistance := avgPrice - currentPrice
-					progressPct = movedDistance / totalDistance
-				}
-			}
-		} else {
-			// No TP set, fall back to simple profit percentage
-			if side == "buy" || side == "long" {
-				progressPct = (currentPrice - avgPrice) / avgPrice
-			} else {
-				progressPct = (avgPrice - currentPrice) / avgPrice
-			}
-			s.log.Debug().
-				Str("symbol", symbol).
-				Msg("No TP set, using simple profit percentage")
-		}
-
-		// Check if activation threshold is met
-		activationPct := cfg.ActivationProfitPct
-		if activationPct <= 0 {
-			activationPct = 0.3 // Default 30%
-		}
-
-		if progressPct < activationPct {
-			s.log.Debug().
-				Str("symbol", symbol).
-				Str("side", side).
-				Float64("avg_price", avgPrice).
-				Float64("current_price", currentPrice).
-				Float64("tp_price", currentTP).
-				Float64("progress_pct", progressPct*100).
-				Float64("activation_pct", activationPct*100).
-				Msg("Position not yet at activation threshold for trailing SL")
+		// Use TrailingSLCalculator for the calculation
+		calculator := NewTrailingSLCalculator(cfg, s.api, s.log)
+		newSL, shouldUpdate, err := calculator.CalculateTrailingSL(
+			ctx, symbol, side, avgPrice, currentPrice, currentSL, currentTP,
+		)
+		if err != nil {
+			s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to calculate trailing SL")
 			continue
 		}
-
-		s.log.Debug().
-			Str("symbol", symbol).
-			Str("side", side).
-			Float64("avg_price", avgPrice).
-			Float64("current_price", currentPrice).
-			Float64("tp_price", currentTP).
-			Float64("progress_pct", progressPct*100).
-			Msg("Position reached activation threshold for trailing SL")
-
-		// Find swing points for trailing SL calculation
-		swingLookback := cfg.SwingLookback
-		if swingLookback <= 0 {
-			swingLookback = 5
-		}
-
-		swingCfg := core.SwingConfig{
-			Lookback:           swingLookback,
-			FilterManipulation: false, // Use raw swings for trailing
-		}
-
-		swingHighs, swingLows := core.FindSwingPoints(core.CandleSlice(candles), swingCfg)
-
-		// Calculate new SL based on position side
-		var newSL float64
-		slBuffer := cfg.SLBufferPct
-		if slBuffer <= 0 {
-			slBuffer = 0.002 // Default 0.2%
-		}
-
-		if side == "buy" || side == "long" {
-			// Long position: SL below latest swing low
-			// Find the most recent swing low
-			if len(swingLows) > 0 {
-				latestSwingLow := swingLows[len(swingLows)-1]
-				newSL = latestSwingLow.Price * (1 - slBuffer)
-
-				s.log.Debug().
-					Str("symbol", symbol).
-					Float64("latest_swing_low", latestSwingLow.Price).
-					Float64("new_sl", newSL).
-					Float64("current_sl", currentSL).
-					Msg("Calculated trailing SL for long position")
-			}
-		} else {
-			// Short position: SL above latest swing high
-			// Find the most recent swing high
-			if len(swingHighs) > 0 {
-				latestSwingHigh := swingHighs[len(swingHighs)-1]
-				newSL = latestSwingHigh.Price * (1 + slBuffer)
-
-				s.log.Debug().
-					Str("symbol", symbol).
-					Float64("latest_swing_high", latestSwingHigh.Price).
-					Float64("new_sl", newSL).
-					Float64("current_sl", currentSL).
-					Msg("Calculated trailing SL for short position")
-			}
-		}
-
-		if newSL == 0 {
-			s.log.Debug().Str("symbol", symbol).Msg("No valid swing point found for trailing SL")
+		if !shouldUpdate || newSL == 0 {
 			continue
-		}
-
-		// Check if new SL is an improvement (only if configured)
-		if cfg.OnlyImprove && currentSL > 0 {
-			if side == "buy" || side == "long" {
-				// For long: new SL should be higher than current SL (tighter)
-				if newSL <= currentSL {
-					s.log.Debug().
-						Str("symbol", symbol).
-						Float64("new_sl", newSL).
-						Float64("current_sl", currentSL).
-						Msg("New SL not better than current for long position")
-					continue
-				}
-			} else {
-				// For short: new SL should be lower than current SL (tighter)
-				if newSL >= currentSL {
-					s.log.Debug().
-						Str("symbol", symbol).
-						Float64("new_sl", newSL).
-						Float64("current_sl", currentSL).
-						Msg("New SL not better than current for short position")
-					continue
-				}
-			}
-		}
-
-		// Ensure new SL is still in profit territory
-		if side == "buy" || side == "long" {
-			if newSL <= avgPrice {
-				s.log.Debug().
-					Str("symbol", symbol).
-					Float64("new_sl", newSL).
-					Float64("avg_price", avgPrice).
-					Msg("New SL would be at loss for long position, skipping")
-				continue
-			}
-		} else {
-			if newSL >= avgPrice {
-				s.log.Debug().
-					Str("symbol", symbol).
-					Float64("new_sl", newSL).
-					Float64("avg_price", avgPrice).
-					Msg("New SL would be at loss for short position, skipping")
-				continue
-			}
 		}
 
 		// Log the trailing SL update attempt
@@ -512,7 +364,6 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 			Float64("avg_price", avgPrice).
 			Float64("current_price", currentPrice).
 			Float64("tp_price", currentTP).
-			Float64("progress_to_tp_pct", progressPct*100).
 			Float64("current_sl", currentSL).
 			Float64("new_sl", newSL).
 			Msg("Updating trailing SL")
@@ -523,7 +374,7 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 			Side:         side,
 			AvgPrice:     avgPrice,
 			CurrentPrice: currentPrice,
-			ProgressPct:  progressPct * 100,
+			ProgressPct:  0, // Calculated internally by calculator
 			OldSL:        currentSL,
 			NewSL:        newSL,
 		})
@@ -548,7 +399,6 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 				Str("side", side).
 				Float64("avg_price", avgPrice).
 				Float64("current_price", currentPrice).
-				Float64("progress_pct", progressPct*100).
 				Float64("old_sl", currentSL).
 				Float64("new_sl", newSL).
 				Msg("📈 Trailing SL updated")

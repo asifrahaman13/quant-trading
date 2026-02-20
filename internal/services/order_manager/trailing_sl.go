@@ -134,27 +134,6 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 		}
 	}
 
-	// Ensure new SL is still in profit territory
-	if side == "short" || side == "sell" {
-		if newSL >= avgPrice {
-			c.log.Debug().
-				Str("symbol", symbol).
-				Float64("avg_price", avgPrice).
-				Float64("new_sl", newSL).
-				Msg("New SL would be at loss for short")
-			return 0, false, nil
-		}
-	} else {
-		if newSL <= avgPrice {
-			c.log.Debug().
-				Str("symbol", symbol).
-				Float64("avg_price", avgPrice).
-				Float64("new_sl", newSL).
-				Msg("New SL would be at loss for long")
-			return 0, false, nil
-		}
-	}
-
 	return newSL, true, nil
 }
 
@@ -197,12 +176,18 @@ func (c *TrailingSLCalculator) calculateShortTrailingSL(
 		return 0
 	}
 
-	// Get the latest swing high
-	latestSwingHigh := swingHighs[len(swingHighs)-1]
-	newSL := latestSwingHigh.Price * (1 + slBuffer)
+	// Find the lowest swing high (tightest SL for short)
+	lowestSwingHigh := swingHighs[0]
+	for _, sh := range swingHighs[1:] {
+		if sh.Price < lowestSwingHigh.Price {
+			lowestSwingHigh = sh
+		}
+	}
+	newSL := lowestSwingHigh.Price * (1 + slBuffer)
 
 	c.log.Debug().
-		Float64("latest_swing_high", latestSwingHigh.Price).
+		Float64("lowest_swing_high", lowestSwingHigh.Price).
+		Int("swing_index", lowestSwingHigh.Index).
 		Float64("new_sl", newSL).
 		Msg("Calculated trailing SL for short position")
 
@@ -218,12 +203,18 @@ func (c *TrailingSLCalculator) calculateLongTrailingSL(
 		return 0
 	}
 
-	// Get the latest swing low
-	latestSwingLow := swingLows[len(swingLows)-1]
-	newSL := latestSwingLow.Price * (1 - slBuffer)
+	// Find the highest swing low (tightest SL for long)
+	highestSwingLow := swingLows[0]
+	for _, sl := range swingLows[1:] {
+		if sl.Price > highestSwingLow.Price {
+			highestSwingLow = sl
+		}
+	}
+	newSL := highestSwingLow.Price * (1 - slBuffer)
 
 	c.log.Debug().
-		Float64("latest_swing_low", latestSwingLow.Price).
+		Float64("highest_swing_low", highestSwingLow.Price).
+		Int("swing_index", highestSwingLow.Index).
 		Float64("new_sl", newSL).
 		Msg("Calculated trailing SL for long position")
 

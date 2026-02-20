@@ -626,6 +626,52 @@ market:
     - SONICUSDT
     - CLANKERUSDT
     - IRYSUSDT
+    - ACUUSDT
+    - ALGOUSDT
+    - ATUSDT
+    - BANKUSDT
+    - BDXNUSDT
+    - BIRBUSDT
+    - BREVUSDT
+    - C98USDT
+    - CARVUSDT
+    - CELOUSDT
+    - DEEPUSDT
+    - ESPUSDT
+    - FHEUSDT
+    - FIGHTUSDT
+    - FLOCKUSDT
+    - FLUIDUSDT
+    - FOGOUSDT
+    - FRAXUSDT
+    - GTCUSDT
+    - HUSDT
+    - ICNTUSDT
+    - INXUSDT
+    - IOTAUSDT
+    - MAGMAUSDT
+    - MEGAUSDT
+    - MERLUSDT
+    - METUSDT
+    - POWERUSDT
+    - PUFFERUSDT
+    - RAVEUSDT
+    - RECALLUSDT
+    - RONINUSDT
+    - SAPIENUSDT
+    - SENTUSDT
+    - SKRUSDT
+    - SQDUSDT
+    - STABLEUSDT
+    - TACUSDT
+    - TAIKOUSDT
+    - TAUSDT
+    - TRIAUSDT
+    - USDCUSDT
+    - XAGUSDT
+    - XANUSDT
+    - XAUUSDT
+    - ZKPUSDT
   # Global safety minimum for trade sizing (in USDT).
   min_trade_size: 6.0
 
