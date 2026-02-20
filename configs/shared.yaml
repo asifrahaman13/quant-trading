@@ -225,9 +225,9 @@ market:
   # =========================
   # Market (shared)
   # =========================
-  # Service B: 1H timeframe for liquidity zones
-  # Service C: 5m timeframe for CHOCH + entry patterns
-  timeframe: "4h"  # Service B uses 1H for liquidity zones
+  # Service A & B: 4H timeframe for direction and liquidity zones
+  # Service C: 15m timeframe for CHOCH + entry patterns
+  timeframe: "4h"  # Service A & B use 4H for direction and liquidity zones
   # Default leverage used by execution/position sizing logic.
   leverage: 1
   # The universe of symbols the services will iterate over.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/pkg/logger"
 )
 
@@ -837,6 +838,44 @@ func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]map[string]inte
 		return nil, fmt.Errorf("parse wallets response: %w", err)
 	}
 	return out, nil
+}
+
+// instrumentResponse wraps the API response which nests data under "instrument" key.
+type instrumentResponse struct {
+	Instrument models.InstrumentData `json:"instrument"`
+}
+
+// GetInstrumentData fetches market instrument details for a symbol.
+// This is a public endpoint that doesn't require authentication.
+func (api *CoinDCXAPI) GetInstrumentData(ctx context.Context, symbol string) (*models.InstrumentDataWrapper, error) {
+	pair := api.ConvertSymbolToPair(symbol)
+	url := fmt.Sprintf("%s/exchange/v1/derivatives/futures/data/instrument?pair=%s&margin_currency_short_name=USDT",
+		api.baseURL, pair)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+
+	resp, err := api.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("execute request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("instrument data status %d", resp.StatusCode)
+	}
+
+	var wrapper instrumentResponse
+	if err := json.NewDecoder(resp.Body).Decode(&wrapper); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+
+	return &models.InstrumentDataWrapper{
+		Instrument: wrapper.Instrument,
+		Symbol:     symbol,
+	}, nil
 }
 
 // CoinDCXAPIAdapter wraps CoinDCXAPI to implement interfaces.ExchangeAPI.

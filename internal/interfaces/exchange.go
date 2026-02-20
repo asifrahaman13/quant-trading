@@ -86,6 +86,13 @@ type AccountOperations interface {
 	GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error)
 }
 
+// InstrumentDataProvider defines methods for fetching instrument/market details.
+type InstrumentDataProvider interface {
+	// GetInstrumentData fetches market instrument details for a symbol.
+	// Returns details like price increment, quantity limits, fees, etc.
+	GetInstrumentData(ctx context.Context, symbol string) (*models.InstrumentDataWrapper, error)
+}
+
 // SymbolConverter defines methods for symbol format conversion.
 // Different exchanges use different symbol formats (e.g., "BTCUSDT" vs "BTC_USDT" vs "B-BTC_USDT").
 type SymbolConverter interface {

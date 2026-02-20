@@ -428,3 +428,11 @@ dc-down: docker-down ## 🔥 Quick shortcut for docker-down
 dc-logs: docker-logs ## 🔥 Quick shortcut for docker-logs
 dc-ps: docker-ps ## 🔥 Quick shortcut for docker-ps
 dc-dev: docker-dev ## 🔥 Quick shortcut for docker-dev
+
+# ============================================================================
+# 📊 UTILITIES
+# ============================================================================
+
+fetch-markets: ## 📊 Fetch market details from CoinDCX for all symbols
+	@echo "📊 Fetching market details..."
+	go run ./cmd/fetch_market_details --output markets_details.json

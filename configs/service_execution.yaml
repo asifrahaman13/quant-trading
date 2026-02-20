@@ -9,7 +9,7 @@ redis:
 strategy:
   smart_money_execution:
     # ============================================
-    # Pure SMC: 1H Liquidity Zones + 5M CHOCH + Entry
+    # Pure SMC: 4H Liquidity Zones + 15M CHOCH + Entry
     # ============================================
     enabled: true
 
@@ -39,18 +39,18 @@ strategy:
     choch_enabled: true
     choch_as_direct_entry: true  # If true, use CHOCH break candle as entry (pure structure trading)
                                   # If false, use CHOCH as confirmation + Order Block/FVG for entry
-    choch_timeframe: "5m"  # 5m for precision within 1H zones
-    choch_candles: 500
-    choch_analysis_candles: 480
+    choch_timeframe: "15m"  # 15m for meaningful structure breaks within 4H zones
+    choch_candles: 200       # ~50 hours of 15M data
+    choch_analysis_candles: 180
     choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
     choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
     
     # **CHOCH Validation - Age Limit**
-    choch_max_age_candles: 15                # Maximum age of CHOCH break in candles (default: 5)
+    choch_max_age_candles: 10                # Maximum age of CHOCH break in candles (default: 5)
     
     # **CHOCH Break Confirmation Settings**
-    choch_confirmation_enabled: true         # Enable additional confirmation after break candle
+    choch_confirmation_enabled: false        # Disabled - single break candle is enough for CHOCH
     choch_confirmation_lookback: 2           # Check confirmation in next N candles after break
     choch_confirmation_required_count: 1     # Minimum number of candles that must respect the broken level
 
@@ -75,7 +75,7 @@ strategy:
     # ============================================
     # SMC Execution Settings
     # ============================================
-    execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
+    execution_timeframe: "15m"  # 15m for CHOCH and entry patterns
     order_type: "limit"  # Always limit orders for SMC precision
     
     # Stop Loss beyond liquidity zone (SMC principle)
@@ -87,7 +87,7 @@ strategy:
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 
-    # Liquidity zone context (1H zones)
+    # Liquidity zone context (4H zones)
     liquidity_invalidation_enabled: false
     liquidity_close_beyond_enabled: true
     liquidity_swing_retracement_enabled: true

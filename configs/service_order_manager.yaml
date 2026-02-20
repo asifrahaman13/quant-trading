@@ -15,10 +15,10 @@ order_manager:
     enabled: true
     
     # Timeframe for candle analysis (same as execution service)
-    timeframe: "5m"
+    timeframe: "15m"
     
     # Number of candles to fetch for swing analysis
-    candle_lookback: 100
+    candle_lookback: 50
     
     # Swing point detection lookback (number of candles on each side)
     swing_lookback: 5
