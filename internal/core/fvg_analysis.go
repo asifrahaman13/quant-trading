@@ -13,8 +13,8 @@ type FVGConfig = models.FVGConfig
 // DefaultFVGConfig returns the default FVG configuration.
 func DefaultFVGConfig() FVGConfig {
 	return FVGConfig{
-		ATRMultiplier: 0.08, // Reduced from 0.15 to 0.08 for more FVG detection
-		ATRPeriod:     20,
+		MinGapATRPct: 0.30, // 30% of ATR - stricter FVG detection
+		ATRPeriod:    20,
 	}
 }
 
@@ -35,7 +35,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 
 	// Calculate ATR for gap validation
 	atr := CalculateATRSingle(candles, cfg.ATRPeriod)
-	minGapThreshold := atr * cfg.ATRMultiplier
+	minGapThreshold := atr * cfg.MinGapATRPct
 
 	var fvgZones []FVGZone
 
@@ -54,7 +54,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 			fmt.Printf("  C1[%d]: O=%.6f H=%.6f L=%.6f C=%.6f\n", i-2, c1.Open, c1.High, c1.Low, c1.Close)
 			fmt.Printf("  C2[%d]: O=%.6f H=%.6f L=%.6f C=%.6f (bullish=%t, bearish=%t)\n", i-1, c2.Open, c2.High, c2.Low, c2.Close, c2.Close > c2.Open, c2.Close < c2.Open)
 			fmt.Printf("  C3[%d]: O=%.6f H=%.6f L=%.6f C=%.6f\n", i, c3.Open, c3.High, c3.Low, c3.Close)
-			fmt.Printf("  ATR=%.6f, minGapThreshold=%.6f (%.2f%%)\n", atr, minGapThreshold, cfg.ATRMultiplier*100)
+			fmt.Printf("  ATR=%.6f, minGapThreshold=%.6f (%.2f%%)\n", atr, minGapThreshold, cfg.MinGapATRPct*100)
 		}
 
 		// BULLISH FVG CHECK (Upward gap - creates SUPPORT)
@@ -93,17 +93,17 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 						}
 
 						fvgZones = append(fvgZones, FVGZone{
-							FVGType:       models.DirectionBullish,
-							FVGCandleIdx:  i,
-							GapSize:       gapSize,
-							GapTop:        gapTop,
-							GapBottom:     gapBottom,
-							POICandle:     c3,
-							ZoneType:      models.ZoneTypeSupport,
-							ATR:           atr,
-							ATRMultiplier: cfg.ATRMultiplier,
-							SwingLow:      swingLow, // Store swing low for stop loss
-							SwingHigh:     0,        // Not used for bullish FVG
+							FVGType:      models.DirectionBullish,
+							FVGCandleIdx: i,
+							GapSize:      gapSize,
+							GapTop:       gapTop,
+							GapBottom:    gapBottom,
+							POICandle:    c3,
+							ZoneType:     models.ZoneTypeSupport,
+							ATR:          atr,
+							MinGapATRPct: cfg.MinGapATRPct,
+							SwingLow:     swingLow, // Store swing low for stop loss
+							SwingHigh:    0,        // Not used for bullish FVG
 						})
 					}
 				}
@@ -146,17 +146,17 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 						}
 
 						fvgZones = append(fvgZones, FVGZone{
-							FVGType:       models.DirectionBearish,
-							FVGCandleIdx:  i,
-							GapSize:       gapSize,
-							GapTop:        gapTop,
-							GapBottom:     gapBottom,
-							POICandle:     c3,
-							ZoneType:      models.ZoneTypeResistance,
-							ATR:           atr,
-							ATRMultiplier: cfg.ATRMultiplier,
-							SwingLow:      0,         // Not used for bearish FVG
-							SwingHigh:     swingHigh, // Store swing high for stop loss
+							FVGType:      models.DirectionBearish,
+							FVGCandleIdx: i,
+							GapSize:      gapSize,
+							GapTop:       gapTop,
+							GapBottom:    gapBottom,
+							POICandle:    c3,
+							ZoneType:     models.ZoneTypeResistance,
+							ATR:          atr,
+							MinGapATRPct: cfg.MinGapATRPct,
+							SwingLow:     0,         // Not used for bearish FVG
+							SwingHigh:    swingHigh, // Store swing high for stop loss
 						})
 					}
 				}

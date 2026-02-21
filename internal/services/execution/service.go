@@ -165,6 +165,7 @@ func NewServiceForExchange(
 	patternCfg.FVGRequireLiquidationZoneTouch = smc.FVGRequireLiquidationZoneTouch
 	patternCfg.FVGEntryLevelPct = smc.FVGEntryLevelPct
 	patternCfg.FVGSelectionStrategy = smc.FVGSelectionStrategy
+	patternCfg.FVGMinGapATRPct = smc.FVGMinGapATRPct
 	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled
 	patternCfg.TouchAndGoLookback = smc.TouchAndGoLookback
 	patternCfg.TouchAndGoMinWickPct = smc.TouchAndGoMinWickPct

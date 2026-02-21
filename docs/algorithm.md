@@ -1062,13 +1062,13 @@ choch_swing_lookback: 15        # 15-candle swing validation
 ---
 
 ## CHOCH Confirmation Validation
-### Enhanced Structure Break Validation
+### Lower High / Higher Low Confirmation (v3.4)
 
-**Adds an additional layer of confirmation to CHOCH detection by validating that subsequent market action respects the broken structure.**
+**Confirms that buyers/sellers are losing power after the CHOCH break by requiring a failed attempt to exceed the extreme swing point.**
 
 ### Confirmation Logic
 
-After a CHOCH break is detected, the algorithm validates that subsequent candles respect the broken level:
+After a CHOCH break is detected, the algorithm looks for a swing point that confirms the reversal:
 
 #### Algorithm Flow:
 
@@ -1077,74 +1077,107 @@ After a CHOCH break is detected, the algorithm validates that subsequent candles
    ├── Age validation: candlesAgo <= choch_max_age_candles
    └── Break detection: price closes beyond target swing
 
-2. Confirmation Validation
-   ├── Check next choch_confirmation_lookback candles (e.g., 5 candles)
-   ├── For Bearish CHOCH: Count candles that DON'T close above broken level
-   ├── For Bullish CHOCH: Count candles that DON'T close below broken level
-   └── Require choch_confirmation_required_count (e.g., 3/5) respecting candles
+2. Swing Confirmation Validation (if choch_confirmation_enabled)
+   ├── For Bearish CHOCH:
+   │   ├── Look for a SWING HIGH after the break
+   │   ├── This swing high must be LOWER than the extreme swing high
+   │   └── Confirms: Buyers failed to push higher (Lower High = bearish confirmation)
+   │
+   └── For Bullish CHOCH:
+       ├── Look for a SWING LOW after the break
+       ├── This swing low must be HIGHER than the extreme swing low
+       └── Confirms: Sellers failed to push lower (Higher Low = bullish confirmation)
 
 3. Final Decision
-   ├── Both age AND confirmation validation pass → CHOCH CONFIRMED
-   └── Either validation fails → CHOCH REJECTED
+   ├── Swing confirmation found → CHOCH CONFIRMED
+   └── No confirming swing OR swing exceeded extreme → CHOCH REJECTED
+```
+
+### Visual Example: Bearish CHOCH with Lower High Confirmation
+
+```
+        [HIGHEST Swing High] ← Extreme point (e.g., 100.00)
+              /\
+             /  \
+            /    \
+    [Swing Low]   \          ← Target swing broken
+         ↓         \
+    - - - - - - - - \- - - - ← Broken level
+                     \
+                      ● ← Break candle (closes below swing low)
+                     /
+                    /
+        [NEW Swing High] ← Must be LOWER than 100.00 (e.g., 98.50)
+                          ✅ Lower High = Buyers losing power = CONFIRMED
 ```
 
 ### Configuration Parameters
 
 ```yaml
-# service_c.yaml - CHOCH Confirmation Settings
+# service_execution.yaml - CHOCH Confirmation Settings
 strategy:
   smart_money_execution:
     # CHOCH Break Confirmation Settings
-    choch_confirmation_enabled: true         # Enable/disable confirmation validation
-    choch_confirmation_lookback: 5           # Check next 5 candles after break
-    choch_confirmation_required_count: 3     # Min 3/5 candles must respect broken level
+    # When enabled, requires a "lower high" (bearish) or "higher low" (bullish) to form after the break
+    # This confirms that buyers/sellers are losing power and the reversal is real
+    choch_confirmation_enabled: true         # Enable swing-based confirmation after break
+    choch_swing_lookback: 5                  # Candles on each side for swing detection
 ```
 
 ### Practical Examples
 
-#### Example 1: Bearish CHOCH with Confirmation
+#### Example 1: Bearish CHOCH with Lower High Confirmation
 ```
+Extreme Swing High: 1.2600
 Target Swing Low: 1.2500
-Break Candle: Close at 1.2495 (✅ breaks below target)
+Break Candle: Close at 1.2495 (✅ breaks below target swing low)
 
-Next 5 candles confirmation check:
-- Candle 1: Close 1.2498 (✅ stays below 1.2500)
-- Candle 2: Close 1.2505 (❌ violates - closes above 1.2500) 
-- Candle 3: Close 1.2493 (✅ stays below 1.2500)
-- Candle 4: Close 1.2497 (✅ stays below 1.2500)  
-- Candle 5: Close 1.2491 (✅ stays below 1.2500)
+After break, looking for a swing high that is LOWER than 1.2600:
+- New Swing High forms at 1.2580 (lower than 1.2600)
+- ✅ Lower High confirmed = Buyers losing power
 
-Result: 4/5 candles respect broken level → 4 >= 3 required → CHOCH CONFIRMED ✅
+Result: CHOCH CONFIRMED ✅
 ```
 
-#### Example 2: Bullish CHOCH with Failed Confirmation
+#### Example 2: Bearish CHOCH with Failed Confirmation
 ```
-Target Swing High: 1.2600  
-Break Candle: Close at 1.2605 (✅ breaks above target)
+Extreme Swing High: 1.2600
+Target Swing Low: 1.2500
+Break Candle: Close at 1.2495 (✅ breaks below target swing low)
 
-Next 5 candles confirmation check:
-- Candle 1: Close 1.2603 (✅ stays above 1.2600)
-- Candle 2: Close 1.2597 (❌ violates - closes below 1.2600)
-- Candle 3: Close 1.2595 (❌ violates - closes below 1.2600) 
-- Candle 4: Close 1.2598 (❌ violates - closes below 1.2600)
-- Candle 5: Close 1.2601 (✅ stays above 1.2600)
+After break, looking for a swing high that is LOWER than 1.2600:
+- New Swing High forms at 1.2620 (HIGHER than 1.2600)
+- ❌ Higher High = Buyers still strong
 
-Result: 2/5 candles respect broken level → 2 < 3 required → CHOCH REJECTED ❌
+Result: CHOCH REJECTED ❌
+```
+
+#### Example 3: Bullish CHOCH with Higher Low Confirmation
+```
+Extreme Swing Low: 1.2400
+Target Swing High: 1.2500
+Break Candle: Close at 1.2505 (✅ breaks above target swing high)
+
+After break, looking for a swing low that is HIGHER than 1.2400:
+- New Swing Low forms at 1.2420 (higher than 1.2400)
+- ✅ Higher Low confirmed = Sellers losing power
+
+Result: CHOCH CONFIRMED ✅
 ```
 
 ### Benefits
 
-1. **False Signal Reduction**: Eliminates weak breaks that get immediately reversed
-2. **Structure Validation**: Confirms market truly respects the new structure
-3. **Risk Management**: Reduces entries on failed structure breaks
-4. **Configurable Strictness**: Adjust confirmation requirements based on market conditions
+1. **Momentum Confirmation**: Confirms that the opposing side is losing power
+2. **Structure Validation**: Validates the trend reversal with a lower high/higher low
+3. **False Break Reduction**: Eliminates CHOCH signals where price immediately reverses
+4. **SMC Compliance**: Aligns with institutional trading principles (trend confirmation)
 
 ### Impact on Trading
 
-- **More Conservative**: Higher-quality CHOCH signals but potentially fewer opportunities
-- **Better Win Rate**: Improved signal accuracy leads to better trade outcomes  
-- **Risk Alignment**: Only enters when market structure genuinely changes
-- **SMC Compliance**: Better adherence to institutional structure change principles
+- **Higher Quality Signals**: Only enters when reversal is confirmed by structure
+- **Better Win Rate**: Filters out false breaks that would result in losses
+- **Patience Required**: May miss some opportunities while waiting for confirmation
+- **Stronger Setups**: Confirmed CHOCHs have higher probability of success
 
 ---
 
@@ -1207,8 +1240,8 @@ Requirements:
 
 ### Gap Size Validation
 ```go
-minGapThreshold = ATR * cfg.ATRMultiplier
-// Default: ATR * 0.08
+minGapThreshold = ATR * cfg.MinGapATRPct
+// Default: ATR * 0.30 (30% of ATR)
 ```
 
 ---
@@ -1395,8 +1428,8 @@ strategy:
 // fvg_analysis.go
 DefaultFVGConfig() FVGConfig {
     return FVGConfig{
-        ATRMultiplier: 0.08, // Reduced from 0.15 for more FVG detection
-        ATRPeriod:     20,   // 20-period ATR calculation
+        MinGapATRPct: 0.30, // 30% of ATR - configurable via fvg_min_gap_atr_pct
+        ATRPeriod:    20,   // 20-period ATR calculation
     }
 }
 ```

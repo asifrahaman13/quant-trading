@@ -11,8 +11,8 @@ import (
 func TestDefaultFVGConfig(t *testing.T) {
 	cfg := core.DefaultFVGConfig()
 
-	if cfg.ATRMultiplier != 0.08 {
-		t.Errorf("DefaultFVGConfig().ATRMultiplier = %f, want 0.08", cfg.ATRMultiplier)
+	if cfg.MinGapATRPct != 0.30 {
+		t.Errorf("DefaultFVGConfig().MinGapATRPct = %f, want 0.30", cfg.MinGapATRPct)
 	}
 	if cfg.ATRPeriod != 20 {
 		t.Errorf("DefaultFVGConfig().ATRPeriod = %d, want 20", cfg.ATRPeriod)
@@ -45,8 +45,8 @@ func TestFindFairValueGaps_BullishFVG(t *testing.T) {
 	}
 
 	cfg := core.FVGConfig{
-		ATRMultiplier: 0.01,
-		ATRPeriod:     5,
+		MinGapATRPct: 0.01,
+		ATRPeriod:    5,
 	}
 
 	result := core.FindFairValueGaps(candles, models.DirectionBullish, cfg)

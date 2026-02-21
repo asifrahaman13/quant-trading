@@ -258,6 +258,7 @@ type SmartMoneyExecutionConfig struct {
 	FVGRequireLiquidationZoneTouch bool    `yaml:"fvg_require_liquidation_zone_touch"`
 	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"`    // Entry level within FVG (0.1 = 10% from gap bottom)
 	FVGSelectionStrategy           string  `yaml:"fvg_selection_strategy"` // "first" for oldest FVG, "last" for newest FVG
+	FVGMinGapATRPct                float64 `yaml:"fvg_min_gap_atr_pct"`    // Minimum gap size as % of ATR (0.30 = 30%)
 
 	TouchAndGoEnabled         bool    `yaml:"touch_and_go_enabled"`
 	TouchAndGoLookback        int     `yaml:"touch_and_go_lookback"`
@@ -621,6 +622,11 @@ func (c *Config) setDefaults() {
 	// FVG Entry Level default (10% for higher fill rate)
 	if c.Strategy.SmartMoneyExecution.FVGEntryLevelPct == 0 {
 		c.Strategy.SmartMoneyExecution.FVGEntryLevelPct = 0.10
+	}
+
+	// FVG Minimum Gap ATR % default (30% of ATR)
+	if c.Strategy.SmartMoneyExecution.FVGMinGapATRPct == 0 {
+		c.Strategy.SmartMoneyExecution.FVGMinGapATRPct = 0.30
 	}
 
 	// Order Block Entry Level default (50% mitigation)

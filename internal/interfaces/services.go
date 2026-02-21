@@ -135,6 +135,7 @@ type PatternConfig struct {
 	FVGRequireLiquidationZoneTouch        bool
 	FVGEntryLevelPct                      float64
 	FVGSelectionStrategy                  string
+	FVGMinGapATRPct                       float64
 	TouchAndGoEnabled                     bool
 	TouchAndGoLookback                    int
 	TouchAndGoMinWickPct                  float64

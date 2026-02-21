@@ -69,6 +69,7 @@ func DefaultPatternConfig() PatternConfig {
 		FVGRequireLiquidationZoneTouch: false,  // Will be overridden from config
 		FVGEntryLevelPct:               0.10,   // 10% entry level for higher fill rate (was 50% hardcoded)
 		FVGSelectionStrategy:           "last", // Default to newest FVG selection
+		FVGMinGapATRPct:                0.30,   // 30% of ATR minimum gap size
 
 		// SMC Touch and Go defaults (Pure SMC - Tap Pattern)
 		TouchAndGoEnabled:         false, // Disabled by default
@@ -286,65 +287,145 @@ func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg PatternConfig,
 	return detectCHOCH(candles, htfDirection, cfg, symbol)
 }
 
-// validateCHOCHConfirmation checks if subsequent candles after the break respect the broken level
-// This provides additional confirmation that the CHOCH is valid and not a false break
-func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, brokenLevel float64, htfDirection string, cfg PatternConfig, symbol string) bool {
+// validateCHOCHConfirmation checks if the CHOCH is confirmed by a failed attempt to exceed the extreme swing
+// For bearish: After break below swing low, price must form a swing high that FAILS to exceed the highest swing high
+// For bullish: After break above swing high, price must form a swing low that FAILS to go below the lowest swing low
+// This confirms that buyers/sellers are losing power and the reversal is real
+func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, extremeSwingPrice float64, htfDirection string, cfg PatternConfig, symbol string) bool {
 	// Check if we have enough candles after the break for confirmation
 	candlesAfterBreak := len(candles) - breakIdx - 1
-	if candlesAfterBreak < 1 {
-		debug(cfg, "No candles available after break for confirmation", map[string]any{
+	if candlesAfterBreak < cfg.CHOCHSwingLookback*2+1 {
+		debug(cfg, "Not enough candles after break for swing confirmation", map[string]any{
 			"symbol":              symbol,
 			"break_idx":           breakIdx,
 			"total_candles":       len(candles),
 			"candles_after_break": candlesAfterBreak,
+			"required":            cfg.CHOCHSwingLookback*2 + 1,
 		})
-		return true // If no candles to check, pass by default
+		return false // Need enough candles to form a swing point
 	}
 
-	// Determine the range of candles to check for confirmation
-	maxLookback := min(cfg.CHOCHConfirmationLookback, candlesAfterBreak)
-	confirmationStartIdx := breakIdx + 1
-	confirmationEndIdx := min(confirmationStartIdx+maxLookback, len(candles))
+	// Search for a swing point after the break that confirms the reversal
+	// We look from breakIdx+1 to the second-to-last candle (need lookback on both sides)
+	searchStart := breakIdx + 1 + cfg.CHOCHSwingLookback
+	searchEnd := len(candles) - cfg.CHOCHSwingLookback
 
-	var respectingCount = 0
-	var violatingCandles []int
+	if htfDirection == models.DirectionBearish {
+		// For bearish CHOCH: Look for a swing HIGH after the break that is LOWER than the extreme swing high
+		// This confirms buyers failed to push price higher (lower high = bearish confirmation)
+		for i := searchStart; i < searchEnd; i++ {
+			isSwingHigh := true
+			currentHigh := candles[i].High
 
-	// Check each candle after the break
-	for i := confirmationStartIdx; i < confirmationEndIdx; i++ {
-		candle := candles[i]
-		var respectsLevel bool
+			// Check if this is a valid swing high
+			for j := i - cfg.CHOCHSwingLookback; j <= i+cfg.CHOCHSwingLookback; j++ {
+				if j == i {
+					continue
+				}
+				if candles[j].High >= currentHigh {
+					isSwingHigh = false
+					break
+				}
+			}
 
-		if htfDirection == models.DirectionBullish {
-			// For bullish CHOCH (break above), subsequent candles should NOT close below the broken level
-			respectsLevel = candle.Close >= brokenLevel
-		} else {
-			// For bearish CHOCH (break below), subsequent candles should NOT close above the broken level
-			respectsLevel = candle.Close <= brokenLevel
+			if isSwingHigh {
+				// Found a swing high after the break - check if it's lower than the extreme
+				if currentHigh < extremeSwingPrice {
+					debug(cfg, "✅ CHOCH Confirmation: Lower High formed after break", map[string]any{
+						"symbol":              symbol,
+						"htf_direction":       htfDirection,
+						"break_idx":           breakIdx,
+						"new_swing_high_idx":  i,
+						"new_swing_high":      currentHigh,
+						"extreme_swing_high":  extremeSwingPrice,
+						"confirmation":        "LOWER_HIGH",
+						"confirmation_passed": true,
+					})
+					return true
+				} else {
+					// Swing high exceeded or equaled the extreme - buyers still strong
+					debug(cfg, "❌ CHOCH Confirmation Failed: Swing high exceeded extreme", map[string]any{
+						"symbol":              symbol,
+						"htf_direction":       htfDirection,
+						"break_idx":           breakIdx,
+						"new_swing_high_idx":  i,
+						"new_swing_high":      currentHigh,
+						"extreme_swing_high":  extremeSwingPrice,
+						"confirmation_passed": false,
+					})
+					return false
+				}
+			}
 		}
 
-		if respectsLevel {
-			respectingCount++
-		} else {
-			violatingCandles = append(violatingCandles, i)
+		// No swing high found after break yet
+		debug(cfg, "⏳ CHOCH Confirmation: No swing high formed yet after break", map[string]any{
+			"symbol":        symbol,
+			"htf_direction": htfDirection,
+			"break_idx":     breakIdx,
+			"search_start":  searchStart,
+			"search_end":    searchEnd,
+		})
+		return false
+
+	} else {
+		// For bullish CHOCH: Look for a swing LOW after the break that is HIGHER than the extreme swing low
+		// This confirms sellers failed to push price lower (higher low = bullish confirmation)
+		for i := searchStart; i < searchEnd; i++ {
+			isSwingLow := true
+			currentLow := candles[i].Low
+
+			// Check if this is a valid swing low
+			for j := i - cfg.CHOCHSwingLookback; j <= i+cfg.CHOCHSwingLookback; j++ {
+				if j == i {
+					continue
+				}
+				if candles[j].Low <= currentLow {
+					isSwingLow = false
+					break
+				}
+			}
+
+			if isSwingLow {
+				// Found a swing low after the break - check if it's higher than the extreme
+				if currentLow > extremeSwingPrice {
+					debug(cfg, "✅ CHOCH Confirmation: Higher Low formed after break", map[string]any{
+						"symbol":              symbol,
+						"htf_direction":       htfDirection,
+						"break_idx":           breakIdx,
+						"new_swing_low_idx":   i,
+						"new_swing_low":       currentLow,
+						"extreme_swing_low":   extremeSwingPrice,
+						"confirmation":        "HIGHER_LOW",
+						"confirmation_passed": true,
+					})
+					return true
+				} else {
+					// Swing low went below or equaled the extreme - sellers still strong
+					debug(cfg, "❌ CHOCH Confirmation Failed: Swing low went below extreme", map[string]any{
+						"symbol":              symbol,
+						"htf_direction":       htfDirection,
+						"break_idx":           breakIdx,
+						"new_swing_low_idx":   i,
+						"new_swing_low":       currentLow,
+						"extreme_swing_low":   extremeSwingPrice,
+						"confirmation_passed": false,
+					})
+					return false
+				}
+			}
 		}
+
+		// No swing low found after break yet
+		debug(cfg, "⏳ CHOCH Confirmation: No swing low formed yet after break", map[string]any{
+			"symbol":        symbol,
+			"htf_direction": htfDirection,
+			"break_idx":     breakIdx,
+			"search_start":  searchStart,
+			"search_end":    searchEnd,
+		})
+		return false
 	}
-
-	candlesChecked := confirmationEndIdx - confirmationStartIdx
-	confirmationPassed := respectingCount >= cfg.CHOCHConfirmationRequiredCount
-
-	debug(cfg, "CHOCH Confirmation Analysis", map[string]any{
-		"symbol":              symbol,
-		"htf_direction":       htfDirection,
-		"break_idx":           breakIdx,
-		"broken_level":        brokenLevel,
-		"candles_checked":     candlesChecked,
-		"respecting_count":    respectingCount,
-		"required_count":      cfg.CHOCHConfirmationRequiredCount,
-		"violating_candles":   violatingCandles,
-		"confirmation_passed": confirmationPassed,
-	})
-
-	return confirmationPassed
 }
 
 // detectCHOCH implements the CORRECT CHOCH detection algorithm as specified
@@ -516,8 +597,10 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 			var confirmationPassed = true
 
 			if cfg.CHOCHConfirmationEnabled {
-				// Check confirmation: analyze candles after the break to ensure they respect the broken level
-				confirmationPassed = validateCHOCHConfirmation(candles, firstBreakIdx, targetSwingPoint.Price, htfDirection, cfg, symbol)
+				// Check confirmation: look for a swing point after the break that confirms reversal
+				// For bearish: new swing high must be LOWER than extreme (lower high = buyers losing)
+				// For bullish: new swing low must be HIGHER than extreme (higher low = sellers losing)
+				confirmationPassed = validateCHOCHConfirmation(candles, firstBreakIdx, extremeSwingPoint.Price, htfDirection, cfg, symbol)
 			}
 
 			if !confirmationPassed {
@@ -1367,8 +1450,14 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 	// Convert trade direction to internal direction
 	internalDirection := normalizeDirection(direction)
 
-	// Find all FVGs
-	fvgConfig := DefaultFVGConfig()
+	// Build FVG config from pattern config
+	fvgConfig := FVGConfig{
+		MinGapATRPct: cfg.FVGMinGapATRPct,
+		ATRPeriod:    20,
+	}
+	if fvgConfig.MinGapATRPct == 0 {
+		fvgConfig.MinGapATRPct = 0.30 // Default 30%
+	}
 	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
 	if len(fvgZones) == 0 {
 		return nil
@@ -1878,17 +1967,14 @@ func DetectHTFCHOCH(candles CandleSlice, currentDirection string, cfg HTFCHOCHCo
 		return nil
 	}
 
-	// Get the current (last) candle for break detection
-	currentCandle := candles[len(candles)-1]
-
 	switch currentDirection {
 	case models.DirectionBearish:
 		// In bearish market, look for bullish CHOCH (break above swing high)
-		return detectBearishToBullishCHOCH(candles, swingHighs, swingLows, currentCandle)
+		return detectBearishToBullishCHOCH(candles, swingHighs, swingLows)
 
 	case models.DirectionBullish:
 		// In bullish market, look for bearish CHOCH (break below swing low)
-		return detectBullishToBearishCHOCH(candles, swingHighs, swingLows, currentCandle)
+		return detectBullishToBearishCHOCH(candles, swingHighs, swingLows)
 	}
 
 	return nil
@@ -1940,7 +2026,7 @@ func findRawSwingPoints(candles CandleSlice, lookback int) (swingHighs, swingLow
 // 3. Check if ANY candle AFTER the extreme low closed above this swing high
 // 4. If yes → CHOCH detected, direction changes to BULLISH
 // Returns: liquidation origin at the LOWEST swing low
-func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []SwingPoint, currentCandle Candle) *models.HTFCHOCHResult {
+func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []SwingPoint) *models.HTFCHOCHResult {
 	if len(swingHighs) == 0 || len(swingLows) == 0 {
 		return nil
 	}
@@ -2004,7 +2090,7 @@ func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 // 3. Check if ANY candle AFTER the extreme high closed below this swing low
 // 4. If yes → CHOCH detected, direction changes to BEARISH
 // Returns: liquidation origin at the HIGHEST swing high
-func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []SwingPoint, currentCandle Candle) *models.HTFCHOCHResult {
+func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []SwingPoint) *models.HTFCHOCHResult {
 	if len(swingHighs) == 0 || len(swingLows) == 0 {
 		return nil
 	}

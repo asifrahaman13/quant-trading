@@ -89,6 +89,7 @@ type PatternConfig struct {
 	FVGRequireLiquidationZoneTouch bool    // FVG MUST be within liquidation zone - non negotiable
 	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
 	FVGSelectionStrategy           string  // "first" for oldest FVG, "last" for newest FVG
+	FVGMinGapATRPct                float64 // Minimum gap size as % of ATR (0.30 = 30%)
 
 	// SMC Touch and Go Entry - TAP PATTERN
 	TouchAndGoEnabled         bool    // Enable Touch and Go pattern detection
