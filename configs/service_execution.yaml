@@ -37,7 +37,7 @@ strategy:
     # CHOCH (Change of Character) Configuration
     # ============================================
     choch_enabled: true
-    choch_as_direct_entry: true  # If true, use CHOCH break candle as entry (pure structure trading)
+    choch_as_direct_entry: false  # If true, use CHOCH break candle as entry (pure structure trading)
                                   # If false, use CHOCH as confirmation + Order Block/FVG for entry
     choch_timeframe: "15m"  # 15m for meaningful structure breaks within 4H zones
     choch_candles: 200       # ~50 hours of 15M data

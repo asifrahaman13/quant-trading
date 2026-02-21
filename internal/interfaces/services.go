@@ -195,3 +195,28 @@ type MarketStructureResult struct {
 	SwingLows              []models.SwingPoint
 	TiebreakerInconclusive bool
 }
+
+// FVGFilter filters FVG zones based on specific criteria.
+type FVGFilter interface {
+	Filter(zones []models.FVGZone) []models.FVGZone
+}
+
+// FVGSelector selects the best FVG from a list based on strategy.
+type FVGSelector interface {
+	Select(zones []models.FVGZone) *models.FVGZone
+}
+
+// FVGEntryValidator validates if an entry price is valid for a given direction.
+type FVGEntryValidator interface {
+	IsValid(entryPrice float64, direction string, zoneLow, zoneHigh float64) bool
+}
+
+// FVGEntryCalculator calculates entry price for an FVG.
+type FVGEntryCalculator interface {
+	Calculate(fvg models.FVGZone, entryLevelPct float64) float64
+}
+
+// FVGStopLossCalculator calculates stop loss for an FVG entry.
+type FVGStopLossCalculator interface {
+	Calculate(fvg models.FVGZone, direction string, protectedSwing float64, buffer float64) float64
+}

@@ -21,3 +21,10 @@ type FVGConfig struct {
 	ATRMultiplier float64 // α multiplier for ATR-based gap validation (default: 0.15)
 	ATRPeriod     int     // ATR period (default: 20)
 }
+
+// FVGEntryResult holds the result of FVG detection pipeline.
+type FVGEntryResult struct {
+	FVG        FVGZone
+	EntryPrice float64
+	StopLoss   float64
+}

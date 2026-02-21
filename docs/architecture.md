@@ -1,6 +1,6 @@
-# Pure SMC Architecture v3.2
+# Pure SMC Architecture v3.3
 
-This document describes the **Pure Smart Money Concept (SMC)** architecture of the Go-based trading engine implementing institutional SMC principles with CHOCH confirmation and precise entry patterns.
+This document describes the **Pure Smart Money Concept (SMC)** architecture of the Go-based trading engine implementing institutional SMC principles with CHOCH confirmation and FVG-based precise entry patterns.
 
 ---
 
@@ -8,9 +8,9 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 
 ### 1. **Pure SMC Implementation**
 - **Higher Timeframe Context**: 4H market direction and liquidity zones (Services A & B)
-- **Lower Timeframe Execution**: 5M SMC pattern detection and precise entries (Service C)
+- **Lower Timeframe Execution**: 15M SMC pattern detection and precise entries (Service C)
 - **Institutional Risk Management**: SL placement beyond liquidity zones or SMC structures
-- **50% Mitigation Entries**: True SMC entries at Order Block and Fair Value Gap midpoints
+- **60% Mitigation Entries**: True SMC entries at Fair Value Gap optimal levels
 
 ### 2. **Microservice Architecture**
 - **Service Separation**: Each service has a single, focused responsibility
@@ -22,6 +22,7 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 - **Pattern Validation**: Rigorous SMC structure validation and zone overlap checking
 - **Adaptive Risk Management**: TP multipliers based on actual SL distance percentage
 - **Enhanced Observability**: Comprehensive logging with symbol-level traceability
+- **Modular Pipeline Architecture**: FVG detection uses composable filter/selector/calculator components
 
 ---
 
@@ -30,11 +31,11 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 ```
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │   Service A     │───▶│   Service B     │───▶│   Service C     │
-│ 4H Direction    │    │ 4H Liquidity    │    │ 5M SMC Patterns │
+│ 4H Direction    │    │ 4H Liquidity    │    │ 15M SMC Patterns│
 │ Analysis        │    │ Zone Detection  │    │ & Execution     │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
          │                       │                       │
-   Swing Structure         Fibonacci POIs           CHOCH + OB + FVG
+   Swing Structure         Fibonacci POIs           CHOCH + FVG
    Classification          Support/Resistance       Pattern Detection
          │                       │                       │
          └───────────────────────┼───────────────────────┘
@@ -51,7 +52,7 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │    MongoDB      │    │  Exchange API   │    │ Service D (Opt) │
 │ Signal & Trade  │    │ Order Execution │    │ Order Manager   │
-│  Persistence    │    │                 │    │   (Cleanup)     │
+│  Persistence    │    │                 │    │ + Trailing SL   │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
 ```
 
@@ -59,8 +60,8 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 
 1. **Service A**: Analyzes 4H swing structure → Publishes market direction to Redis
 2. **Service B**: Creates 4H liquidity zones from Fibonacci levels → Publishes POI zones to Redis  
-3. **Service C**: Detects 5M SMC patterns within zones → Executes trades → Stores signals in MongoDB
-4. **Service D**: Optional cleanup of stale exchange orders
+3. **Service C**: Detects 15M SMC patterns (CHOCH + FVG) within zones → Executes trades → Stores signals in MongoDB
+4. **Service D**: Order management with trailing stop loss functionality
 
 ---
 
@@ -196,7 +197,7 @@ zone_invalidation:
 
 ---
 
-## Service C: SMC Pattern Execution (5M Analysis)
+## Service C: SMC Pattern Execution (15M Analysis)
 
 ### Architecture
 - **Entry Point**: `cmd/service_execution/main.go`  
@@ -204,15 +205,16 @@ zone_invalidation:
 - **Core Algorithms**:
   - **Pure SMC Patterns**: `internal/core/pattern_detection.go`
     - CHOCH (Change of Character) detection
-    - Order Block recognition with 50% mitigation
-    - Fair Value Gap analysis with 50% mitigation
+    - Fair Value Gap analysis with modular pipeline
+  - **FVG Detection Pipeline**: `internal/core/fvg_detection.go`
+    - Modular filter/selector/calculator architecture
   - **Zone Validation**: Pattern overlap checking with 4H liquidity zones
   - **Risk Management**: Adaptive SL/TP calculation based on pattern type
 
 ### SMC Pattern Detection Flow
 
 #### 1. CHOCH (Change of Character) - v3.1 COMPLETE REWRITE
-**Purpose**: Confirm 5M structure change alignment with 4H direction using correct SMC principles
+**Purpose**: Confirm 15M structure change alignment with 4H direction using correct SMC principles
 
 **Revolutionary Algorithm Change**:
 ```go
@@ -238,15 +240,49 @@ For BULLISH HTF: Same logic but LOWEST swing → FIRST swing HIGH → break abov
 **Configuration**:
 ```yaml
 choch_enabled: true                          # Enable CHOCH detection
-choch_candles: 350                          # Candles to fetch for analysis  
-choch_analysis_candles: 350                 # Candles to analyze for extremes
-choch_max_age_candles: 7                    # Maximum age of first break
-choch_swing_lookback: 15                    # Swing point validation lookback
-choch_as_direct_entry: false                # Confirmation vs direct entry mode
-choch_require_liquidation_zone_touch: true  # Require break in zone
+choch_candles: 200                           # Candles to fetch for 15M analysis  
+choch_analysis_candles: 200                  # Candles to analyze for extremes
+choch_max_age_candles: 7                     # Maximum age of first break
+choch_swing_lookback: 15                     # Swing point validation lookback
+choch_as_direct_entry: false                 # Must be false for FVG entry
+choch_require_liquidation_zone_touch: true   # Require break in zone
 ```
 
-#### 2. Order Block Detection  
+#### 2. Fair Value Gap (FVG) Detection - PRIMARY ENTRY (v3.3)
+**Purpose**: Identify gap-based entry opportunities with modular pipeline architecture
+
+**Pipeline Architecture**:
+```go  
+1. FVG Filters (applied in sequence)
+   ├── TimingFilter: FVG must be within timing window (extreme swing → last closed candle)
+   ├── DirectionFilter: FVG direction must match trade side
+   └── ZoneOverlapFilter: FVG must overlap liquidation zone
+
+2. FVG Selector
+   ├── FirstFVGSelector: Select oldest valid FVG
+   └── LastFVGSelector: Select newest valid FVG (default)
+
+3. Entry Calculator
+   └── DefaultEntryCalculator: 60% into FVG (configurable)
+
+4. Entry Validator
+   └── OptimalZoneEntryValidator: Entry must be within premium/discount zone
+       - Long: entry <= zoneHigh (buying at discount)
+       - Short: entry >= zoneLow (selling at premium)
+
+5. Stop Loss Calculator
+   └── CHOCHBasedStopLossCalculator: SL behind protected swing from CHOCH
+```
+
+**Configuration**:
+```yaml
+fvg_enabled: true                            # Enable Fair Value Gap detection
+fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
+fvg_selection_strategy: "last"               # "first" for oldest, "last" for newest
+fvg_require_liquidation_zone_touch: true     # FVG must overlap zone
+```
+
+#### 3. Order Block Detection (SECONDARY)
 **Purpose**: Detect 3-candle institutional formations for precise 50% mitigation entries
 
 **Algorithm**:
@@ -277,31 +313,6 @@ order_block_max_age_candles: 50     # Maximum age for relevance
 order_block_entry_level_pct: 0.50   # 50% mitigation entry
 ```
 
-#### 3. Fair Value Gap (FVG) Detection
-**Purpose**: Identify gap-based entry opportunities with 50% mitigation
-
-**Algorithm**:
-```go  
-1. Gap Identification (3-candle pattern)
-   - Bullish FVG: C1.high < C3.low (upward gap)
-   - Bearish FVG: C1.low > C3.high (downward gap)
-   - Middle candle must show strong impulse
-
-2. Gap Validation
-   - Minimum gap size: ATR-based threshold
-   - Direction alignment: FVG type matches market bias
-   - Zone overlap: FVG midpoint within liquidity zone
-
-3. SMC Entry Calculation
-   - Entry: Gap.Bottom + (Gap.Top - Gap.Bottom) × 50%
-   - SL: Beyond FVG range or liquidity zone
-```
-
-**Configuration**:
-```yaml
-fvg_enabled: true                   # Enable Fair Value Gap detection
-```
-
 ### Risk Management System
 
 #### Stop Loss Placement
@@ -319,7 +330,7 @@ fvg_enabled: true                   # Enable Fair Value Gap detection
    // Tighter structure-specific stops
    CHOCH SL:      Protected Swing ± 0.2%
    Order Block SL: Behind OB ± 5% of OB range + 0.2%  
-   FVG SL:        Beyond FVG ± 10% of gap size + 0.2%
+   FVG SL:        Behind protected swing from CHOCH ± 0.2%
    ```
 
 #### Take Profit Calculation
@@ -373,7 +384,7 @@ if direction == "short" && entryPrice < zoneLow {
 
 #### Entry Types
 1. **Limit Orders** (`order_type: "limit"`)
-   - **Entry**: Pattern-calculated price (50% mitigation)
+   - **Entry**: Pattern-calculated price (60% FVG mitigation)
    - **Pros**: Precise SMC entries, better fills
    - **Cons**: May not fill if no retracement
 
@@ -382,36 +393,13 @@ if direction == "short" && entryPrice < zoneLow {
    - **Pros**: Guaranteed execution, faster
    - **Cons**: Slippage, less precision
 
-#### CHOCH Modes
-1. **Confirmation Mode** (`choch_as_direct_entry: false`)
-   ```
-   CHOCH Confirmed → Look for Order Block/FVG → Precise Entry
-   ```
-
-2. **Direct Entry Mode** (`choch_as_direct_entry: true`)
-   ```  
-   CHOCH Confirmed → Entry at configured level between LATEST swing and break candle
-   ```
-
-**Latest Swing Point for Entry/SL**: When CHOCH is detected, the system finds the **latest swing point before the break candle** (not the extreme swing) for tighter entry and stop loss placement.
-
-#### CHOCH Entry Level (`choch_entry_level_pct`)
-
-Controls where the entry price is placed between the **latest swing point** (before break candle) and the break candle:
-
-| Value | Position | Use Case |
-|-------|----------|----------|
-| `0.20-0.35` | Closer to latest swing | Higher R:R, aggressive |
-| `0.35` | **Default** | Balanced risk/reward |
-| `0.50` | Midpoint | Conservative |
-| `0.65-0.80` | Closer to break candle | Higher fill rate |
-
+#### Entry Mode
+**FVG Confirmation Mode** (`choch_as_direct_entry: false` - RECOMMENDED)
 ```
-Bullish: entry = latestSwingLow + (breakHigh - latestSwingLow) × entryLevelPct
-Bearish: entry = latestSwingHigh - (latestSwingHigh - breakLow) × entryLevelPct
+CHOCH Confirmed → FVG Detection Pipeline → Precise Entry at 60% FVG mitigation
 ```
 
-**Note**: The system uses the **latest swing point before the break candle** (not the extreme swing) for tighter stop loss and better entry positioning.
+The system uses CHOCH as confirmation and then looks for FVG patterns within the timing window (extreme swing to last closed candle). Entry is placed at 60% into the FVG, validated against the optimal zone (premium/discount).
 
 ### Configuration (`configs/service_execution.yaml`)
 ```yaml
@@ -419,16 +407,21 @@ strategy:
   smart_money_execution:
     # Pattern Detection
     choch_enabled: true
-    choch_as_direct_entry: false
-    order_block_enabled: true  
+    choch_as_direct_entry: false    # Must be false for FVG entry
     fvg_enabled: true
+    order_block_enabled: true       # Secondary entry pattern
+    
+    # FVG Configuration
+    fvg_entry_level_pct: 0.60       # 60% mitigation into FVG
+    fvg_selection_strategy: "last"  # "first" or "last"
+    fvg_require_liquidation_zone_touch: true
     
     # Execution Settings
     execution_timeframe: "15m"
     order_type: "limit"
     
     # Risk Management
-    sl_type: "liquidity_zone"
+    sl_type: "behind_candle"        # SL behind protected swing
     sl_buffer_percent: 0.002
     trade_amount_usdt: 10.0
     max_sl_distance_pct_cap: 3.0    # Skip trades >3% SL distance
@@ -457,7 +450,7 @@ strategy:
 
 ---
 
-## Service D: Order Manager (Optional)
+## Service D: Order Manager
 
 ### Architecture
 - **Entry Point**: `cmd/service_order_manager/main.go`
@@ -466,8 +459,38 @@ strategy:
 
 ### Responsibilities  
 - **Stale Order Cleanup**: Cancel open limit orders older than configured threshold
+- **Trailing Stop Loss**: Dynamically adjust SL as trade moves in profit
 - **Safety Net**: Prevent accumulation of unfilled orders on exchange
 - **Configurable Intervals**: Default 5-minute cleanup cycles
+
+### Trailing Stop Loss Algorithm
+
+The order manager implements trailing stop loss for active positions:
+
+**For Bullish (Long) Positions:**
+```
+1. Activation: Price must move at least 30% of distance to TP in favor
+2. Trigger: When price breaks a higher high
+3. New SL: Placed below the HIGHEST swing low (tightest possible)
+4. Validation: New SL must be better than current SL (higher for longs)
+```
+
+**For Bearish (Short) Positions:**
+```
+1. Activation: Price must move at least 30% of distance to TP in favor
+2. Trigger: When price breaks a lower low
+3. New SL: Placed above the LOWEST swing high (tightest possible)
+4. Validation: New SL must be better than current SL (lower for shorts)
+```
+
+**Configuration** (`configs/service_order_manager.yaml`):
+```yaml
+trailing_sl:
+  enabled: true
+  activation_pct: 0.30              # 30% of TP distance
+  swing_lookback: 5                 # Candles for swing detection
+  dry_run: false                    # Set true to log without API calls
+```
 
 ---
 
@@ -518,11 +541,12 @@ strategy:
 ### SMC Validation Suite (`cmd/`)
 - **`validate_step1_direction`**: Test 4H direction detection on single symbol
 - **`validate_step2_liquidation`**: Test 4H liquidity zone creation  
-- **`validate_step3_execution`**: Test 5M SMC pattern detection (safe mode)
+- **`validate_step3_execution`**: Test 15M SMC pattern detection (safe mode)
 - **`monitor_services`**: Real-time monitoring of all service health
 - **`check_service_config`**: Configuration validation and testing
 
 ### Development Tools  
+- **`fetch_market_details`**: Fetch and update market instrument details from CoinDCX
 - **`market_precision`**: Generate CoinDCX market specifications
 - **`parity_check`**: Compare outputs between different implementations
 - **`backtest_simple`**: Historical pattern detection backtesting
@@ -583,8 +607,8 @@ services:
   mongodb:      # Required for trade persistence  
   direction:    # 4H direction analysis
   liquidation:  # 4H liquidation zones
-  execution:    # 5M SMC execution
-  order_manager: # Optional order cleanup
+  execution:    # 15M SMC execution
+  order_manager: # Order management + trailing SL
 ```
 
 ---
@@ -602,6 +626,7 @@ services:
 - **Risk Capping**: Automatic skip of trades exceeding 3% SL distance
 - **SL/TP Validation**: Exchange-compatible SL/TP placement validation
 - **Order Cleanup**: Automatic cancellation of stale limit orders
+- **Trailing Stop Loss**: Dynamic SL adjustment for profitable positions
 
 ### Operational Security
 - **Configuration Validation**: Runtime validation of all YAML configurations
@@ -611,9 +636,19 @@ services:
 
 ---
 
-This Pure SMC v3.2 architecture implements institutional-grade Smart Money Concepts with precision entry techniques, comprehensive risk management, and scalable microservices infrastructure.
+This Pure SMC v3.3 architecture implements institutional-grade Smart Money Concepts with precision entry techniques, comprehensive risk management, and scalable microservices infrastructure.
 
-### Recent Updates (v3.2)
+### Recent Updates (v3.3)
+- **FVG as Primary Entry**: Switched from CHOCH direct entry to FVG confirmation entry
+- **FVG Detection Pipeline**: Modular architecture with filters, selectors, calculators, and validators
+- **FVG Timing Window**: Extended from CHOCH break to last closed candle (ignoring developing candle)
+- **FVG Entry Validation**: Entry price must be within optimal zone (premium/discount)
+- **60% FVG Mitigation**: Entry at 60% into FVG (configurable via `fvg_entry_level_pct`)
+- **15M Execution Timeframe**: Changed from 5M to 15M for CHOCH/FVG analysis
+- **Code Organization**: FVG interfaces in `internal/interfaces/services.go`, models in `internal/models/fvg.go`
+- **Trailing Stop Loss**: Order manager now supports dynamic SL adjustment using tightest swing points
+
+### Previous Updates (v3.2)
 - **HTF CHOCH Algorithm Fix**: Now uses FIRST swing before extreme (not most recent) and checks ANY candle after extreme (not just current candle)
 - **Zone Entry Validation**: Added premium/discount validation - Long entries must be ≤ zone high, Short entries must be ≥ zone low
 - **Latest Swing Point for Entry/SL**: CHOCH direct entry now uses the latest swing point before break candle for tighter risk management

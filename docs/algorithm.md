@@ -15,9 +15,10 @@
    - [HTF CHOCH Detection](#4-htf-choch-detection-change-of-character)
    - [Direction Service Configuration](#5-direction-service-configuration-reference)
 3. [Service B: Liquidity Zones (4H)](#service-b-liquidity-zone-detection-4h-timeframe)
-4. [Service C: CHOCH + FVG Execution (5M/1M)](#service-c-smc-pattern-execution-5m1m-timeframe)
+4. [Service C: CHOCH + FVG Execution (15M)](#service-c-smc-pattern-execution-15m-timeframe)
    - [CHOCH Entry Level Configuration](#choch-entry-level-configuration)
    - [Zone Entry Validation](#zone-entry-validation-premiumdiscount)
+   - [FVG Detection Pipeline](#fvg-detection-pipeline)
 5. [Execution CHOCH Algorithm](#choch-algorithm-execution-service---complete-rewrite-v31)
    - [Extreme Swing Point Detection](#extreme-swing-point-detection-algorithm)
 6. [FVG Algorithm](#fair-value-gap-fvg-algorithm-integration-v32)
@@ -28,20 +29,20 @@
 
 ## SMC System Architecture
 
-**Pure SMC Strategy**: Higher Timeframe Context (4H) + Lower Timeframe Execution (5M/1M)
+**Pure SMC Strategy**: Higher Timeframe Context (4H) + Lower Timeframe Execution (15M)
 
 ```
-4H Analysis (Service A + B):        5M/1M Execution (Service C):
+4H Analysis (Service A + B):        15M Execution (Service C):
 ├── Market Direction Detection  →   ├── CHOCH Confirmation (Required)
-├── HTF CHOCH Detection         →   ├── FVG Detection (10% Entry) 
+├── HTF CHOCH Detection         →   ├── FVG Detection (60% Entry) 
 ├── Liquidity Zone Identification → ├── Order Block Detection (50% Entry)
 └── Zone Validation             →   └── Precise Limit Order Execution
 ```
 
 ### Core SMC Principles
 - **4H Context**: Market direction, HTF CHOCH detection, and institutional liquidity zones
-- **5M/1M Precision**: Structure change confirmation and precise entries  
-- **SMC Entries**: 10% FVG mitigation, 50% Order Block mitigation
+- **15M Precision**: Structure change confirmation and precise entries  
+- **SMC Entries**: 60% FVG mitigation, 50% Order Block mitigation
 - **Institutional SL**: Behind extreme swing points (CHOCH reference)
 - **Adaptive TP**: Based on actual risk distance and pattern type
 
@@ -529,65 +530,112 @@ Algorithm:
 
 ---
 
-## Service C: SMC Pattern Execution (5M/1M Timeframe)
+## Service C: SMC Pattern Execution (15M Timeframe)
 
-**Purpose**: Execute precise SMC entries within 4H liquidity zones using 5M/1M structure analysis.
+**Purpose**: Execute precise SMC entries within 4H liquidity zones using 15M structure analysis.
 
 ### Pattern Detection Hierarchy
 
 **1. CHOCH (Change of Character) - REQUIRED**
 - **Purpose**: Confirms structure change and provides swing point reference  
-- **Mode**: Confirmation only (`choch_as_direct_entry: false`) or Direct entry (`choch_as_direct_entry: true`)
+- **Mode**: Confirmation only (`choch_as_direct_entry: false`) - FVG/Order Block required for entry
 - **Flow**: CHOCH confirms → Look for FVG/Order Block → Precise entry
 - **Entry Level**: Configurable via `choch_entry_level_pct` (default: 0.35)
 
-#### CHOCH Entry Level Configuration
-
-The `choch_entry_level_pct` controls where the entry price is placed between the swing extreme and the break candle:
-
-```
-BULLISH CHOCH (Long):
-                    Break Candle HIGH ─────── 100% (1.0)
-                         │
-                         │   ← 0.70 = 70% (closer to break candle, conservative)
-                         │
-                         │   ← 0.50 = 50% (midpoint)
-                         │
-                         │   ← 0.35 = 35% (default, closer to swing low)
-                         │
-    Lowest Swing LOW ────────── 0% (0.0)
-
-BEARISH CHOCH (Short):
-    Highest Swing HIGH ─────── 0% (0.0)
-                         │
-                         │   ← 0.35 = 35% (default, closer to swing high)
-                         │
-                         │   ← 0.50 = 50% (midpoint)
-                         │
-                         │   ← 0.70 = 70% (closer to break candle, conservative)
-                         │
-    Break Candle LOW ────────── 100% (1.0)
-```
-
-| Value | Entry Position | Risk/Reward |
-|-------|----------------|-------------|
-| `0.20-0.35` | Closer to swing extreme | Higher R:R, lower fill rate |
-| `0.50` | Midpoint | Balanced |
-| `0.65-0.80` | Closer to break candle | Lower R:R, higher fill rate |
-
-**Formula:**
-- Bullish: `entry = swingLow + (breakHigh - swingLow) × entryLevelPct`
-- Bearish: `entry = swingHigh - (swingHigh - breakLow) × entryLevelPct`
-
 **2. Fair Value Gap (FVG) - PRIMARY ENTRY** 
 - **Formation**: 3-candle gap structure with institutional timing
-- **Entry**: 10% mitigation of gap range (optimal fill rate)
-- **Priority**: Oldest FVG after extreme swing point (best SMC entry)
+- **Entry**: 60% mitigation of gap range (configurable via `fvg_entry_level_pct`)
+- **Priority**: First valid FVG after extreme swing point within timing window
+- **Validation**: Entry must be within optimal liquidation zone (premium/discount)
 
 **3. Order Block - SECONDARY ENTRY**
 - **Formation**: 3+ consecutive candles + displacement  
 - **Entry**: 50% mitigation of Order Block range
-- **Validation**: Must overlap with 1H liquidity zone
+- **Validation**: Must overlap with 4H liquidity zone
+
+---
+
+### FVG Detection Pipeline
+
+The FVG detection system uses a modular pipeline architecture with dedicated interfaces for each responsibility:
+
+#### Pipeline Components
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    FVG Detection Pipeline                        │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  1. FVG Filters (applied in sequence)                           │
+│     ├── TimingFilter: FVG must be within timing window          │
+│     ├── DirectionFilter: FVG direction must match trade side    │
+│     └── ZoneOverlapFilter: FVG must overlap liquidation zone    │
+│                    ↓                                             │
+│  2. FVG Selector                                                 │
+│     ├── FirstFVGSelector: Select oldest valid FVG               │
+│     └── LastFVGSelector: Select newest valid FVG                │
+│                    ↓                                             │
+│  3. Entry Calculator                                             │
+│     └── DefaultEntryCalculator: 60% into FVG (configurable)     │
+│                    ↓                                             │
+│  4. Entry Validator                                              │
+│     └── OptimalZoneEntryValidator: Premium/discount validation  │
+│                    ↓                                             │
+│  5. Stop Loss Calculator                                         │
+│     └── CHOCHBasedStopLossCalculator: SL behind protected swing │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### Interface Definitions
+
+```go
+// FVGFilter filters FVG zones based on specific criteria
+type FVGFilter interface {
+    Filter(zones []models.FVGZone) []models.FVGZone
+}
+
+// FVGSelector selects the best FVG from filtered candidates
+type FVGSelector interface {
+    Select(zones []models.FVGZone) *models.FVGZone
+}
+
+// FVGEntryCalculator calculates entry price for an FVG
+type FVGEntryCalculator interface {
+    Calculate(fvg models.FVGZone, entryLevelPct float64) float64
+}
+
+// FVGEntryValidator validates if entry price is within optimal zone
+type FVGEntryValidator interface {
+    IsValid(entryPrice float64, direction string, zoneLow, zoneHigh float64) bool
+}
+
+// FVGStopLossCalculator calculates stop loss for an FVG trade
+type FVGStopLossCalculator interface {
+    Calculate(fvg models.FVGZone, direction string, protectedSwing, slBuffer float64) float64
+}
+```
+
+#### Timing Window Filter
+
+FVGs are only valid within the momentum window between the extreme swing point and the last closed candle:
+
+```
+extremeSwingIdx <= fvgCandleIdx <= lastClosedCandleIdx (len(candles) - 2)
+```
+
+**Note**: The last candle (`len(candles) - 1`) is ignored as it's the developing candle.
+
+#### Entry Price Validation
+
+The entry price must be within the optimal zone based on direction:
+
+| Direction | Requirement | Rationale |
+|-----------|-------------|-----------|
+| **Long (Bullish)** | Entry price ≤ Zone High | Buy at discount |
+| **Short (Bearish)** | Entry price ≥ Zone Low | Sell at premium |
+
+If the calculated FVG entry price (60% into the gap) falls outside the optimal zone, the FVG is rejected.
 
 ---
 
@@ -1101,7 +1149,7 @@ Result: 2/5 candles respect broken level → 2 < 3 required → CHOCH REJECTED �
 ---
 
 # Fair Value Gap (FVG) Algorithm
-## Complete SMC FVG Implementation
+## Complete SMC FVG Implementation (v3.3)
 
 **This section documents the complete Fair Value Gap algorithm that works in conjunction with the CHOCH detection above.**
 
@@ -1114,9 +1162,10 @@ The Fair Value Gap (FVG) algorithm identifies imbalances in price action that re
 ### Core SMC Principles Implemented:
 
 1. **Institutional Flow Tracking**: FVGs mark areas where smart money moved aggressively
-2. **Timing Precision**: Only FVGs within specific momentum windows are considered
+2. **Timing Precision**: Only FVGs within specific momentum windows are considered (extreme swing to last closed candle)
 3. **Entry Optimization**: Configurable FVG selection (newest vs oldest) for strategy optimization
 4. **Gap Validity**: Only unfilled gaps remain valid for trading
+5. **Optimal Zone Entry**: Entry price must be within premium/discount zone
 
 ### FVG Selection Strategy (Configurable)
 
@@ -1130,7 +1179,7 @@ The algorithm supports two FVG selection strategies:
   - **Advantage**: More established institutional zones
   - **Use Case**: When you prefer well-tested liquidity areas
 
-**Configuration**: Set `fvg_selection_strategy: "first"` or `"last"` in `service_c.yaml`
+**Configuration**: Set `fvg_selection_strategy: "first"` or `"last"` in `service_execution.yaml`
 
 ---
 
@@ -1197,33 +1246,34 @@ func isGapTestedBearish(candles, fvgCandleIdx, gapTop, gapBottom):
 ### SMC Timing Rule - FVGs Only Valid Within Momentum Window:
 
 ```go
-// FVG must form: extremeSwingIdx <= fvgCandleIdx <= chochBreakIdx
-if fvg.FVGCandleIdx >= extremeSwingIdx && fvg.FVGCandleIdx <= chochBreakIdx {
+// FVG must form: extremeSwingIdx <= fvgCandleIdx <= lastClosedCandleIdx
+// Note: lastClosedCandleIdx = len(candles) - 2 (ignore developing candle)
+if fvg.FVGCandleIdx >= extremeSwingIdx && fvg.FVGCandleIdx <= lastClosedCandleIdx {
     validFVGs = append(validFVGs, fvg) // ✅ ACCEPT
 } else {
     // ❌ REJECT - Outside momentum window
 }
 ```
 
+**Important**: The timing window now extends from the extreme swing point to the **last closed candle** (not the CHOCH break candle). This allows FVGs that form after the CHOCH break to be considered, as long as they're not the developing candle.
+
 ### Timing Window Examples:
 
 #### Bearish Market Setup:
 ```
-Highest Swing (idx=100) → FVG1 (idx=120) → FVG2 (idx=140) → CHOCH Break (idx=160) → FVG3 (idx=180)
-                           ✅ VALID        ✅ VALID          ❌ INVALID (after CHOCH)
-                           ⭐ SELECTED     (skipped)
+Highest Swing (idx=100) → FVG1 (idx=120) → CHOCH Break (idx=160) → FVG2 (idx=180) → Current (idx=200)
+                           ✅ VALID                                  ✅ VALID        ❌ INVALID (developing)
 ```
 
 #### Bullish Market Setup:
 ```
-Lowest Swing (idx=100) → FVG1 (idx=120) → FVG2 (idx=140) → CHOCH Break (idx=160) → FVG3 (idx=180)
-                          ✅ VALID        ✅ VALID          ❌ INVALID (after CHOCH)
-                          ⭐ SELECTED     (skipped)
+Lowest Swing (idx=100) → FVG1 (idx=120) → CHOCH Break (idx=160) → FVG2 (idx=180) → Current (idx=200)
+                          ✅ VALID                                  ✅ VALID        ❌ INVALID (developing)
 ```
 
 ### Rejection Reasons:
 - **Before Extreme Swing**: "Not part of current institutional move"
-- **After CHOCH Break**: "Momentum already lost"
+- **Developing Candle**: "Candle not yet closed"
 
 ---
 
@@ -1250,32 +1300,39 @@ The algorithm selects the **oldest FVG** within the valid timing window that ove
 
 ### FVG Entry Price Formula:
 ```go
-// 10% mitigation into FVG for higher fill probability
+// 60% mitigation into FVG (configurable via fvg_entry_level_pct)
 entryPrice = fvg.GapBottom + (fvg.GapTop - fvg.GapBottom) * cfg.FVGEntryLevelPct
-// Default: cfg.FVGEntryLevelPct = 0.10 (10%)
+// Default: cfg.FVGEntryLevelPct = 0.60 (60%)
 ```
 
-### Entry Price Safety Adjustment:
+### Entry Price Validation (Premium/Discount):
+
+**Critical**: The calculated entry price must be within the optimal zone based on direction. If not, the FVG is rejected.
+
 ```go
-// Ensure entry price stays within liquidation zone
-if entryPrice < poiLow {
-    entryPrice = poiLow
-} else if entryPrice > poiHigh {
-    entryPrice = poiHigh
+// Long: Entry must be <= zoneHigh (buying at discount)
+if direction == "long" && entryPrice > zoneHigh {
+    return nil  // REJECT - Entry is above zone, not in discount area
+}
+// Short: Entry must be >= zoneLow (selling at premium)
+if direction == "short" && entryPrice < zoneLow {
+    return nil  // REJECT - Entry is below zone, not in premium area
 }
 ```
 
 ### Entry Examples:
 
-#### Bearish FVG Entry:
+#### Bearish FVG Entry (Short):
 - **FVG Range**: 1.2000 to 1.2010
-- **Entry Price**: 1.2000 + (0.0010 × 0.10) = **1.2001**
-- **Logic**: 10% into the gap from bottom
+- **Entry Price**: 1.2000 + (0.0010 × 0.60) = **1.2006**
+- **Zone Low**: 1.2005
+- **Validation**: 1.2006 >= 1.2005 ✅ (selling at premium)
 
-#### Bullish FVG Entry:
+#### Bullish FVG Entry (Long):
 - **FVG Range**: 1.1990 to 1.2000  
-- **Entry Price**: 1.1990 + (0.0010 × 0.10) = **1.1991**
-- **Logic**: 10% into the gap from bottom
+- **Entry Price**: 1.1990 + (0.0010 × 0.60) = **1.1996**
+- **Zone High**: 1.1998
+- **Validation**: 1.1996 <= 1.1998 ✅ (buying at discount)
 
 ---
 
@@ -1293,10 +1350,11 @@ if entryPrice < poiLow {
    └─ Validate Timing (max age check)
 4. FVG Analysis (if CHOCH confirmed):
    ├─ Find all FVGs in candle history
-   ├─ Filter by Timing Window (extreme swing ↔ CHOCH break)
-   ├─ Select Oldest Valid FVG
-   ├─ Check Liquidation Zone Overlap
-   └─ Calculate Entry Price (10% mitigation)
+   ├─ Apply FVG Filters (timing, direction, zone overlap)
+   ├─ Select Best FVG (first or last based on strategy)
+   ├─ Calculate Entry Price (60% mitigation)
+   ├─ Validate Entry vs Zone (premium/discount)
+   └─ Calculate Stop Loss (behind protected swing)
 5. Order Execution:
    ├─ Place Limit Order at Entry Price
    ├─ Set Stop Loss behind Extreme Swing Point
@@ -1305,29 +1363,31 @@ if entryPrice < poiLow {
 
 ### Integration Points:
 
-1. **CHOCH Confirmation**: Provides timing window for FVG analysis
+1. **CHOCH Confirmation**: Provides protected swing for SL calculation
 2. **Liquidation Zones**: FVGs must overlap with institutional zones
-3. **Entry Calculation**: 10% into selected valid FVG (strategy: newest by default for better proximity)
-4. **Risk Management**: SL at extreme swing point from CHOCH
+3. **Entry Calculation**: 60% into selected valid FVG (configurable)
+4. **Entry Validation**: Must be within optimal zone (premium/discount)
+5. **Risk Management**: SL at protected swing point from CHOCH
 
 ---
 
 ## Configuration Parameters
 
-### FVG Settings in service_c.yaml:
+### FVG Settings in service_execution.yaml:
 ```yaml
 strategy:
   smart_money_execution:
     # FVG Configuration
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: true  # Non-negotiable requirement
-    fvg_entry_level_pct: 0.10                 # 10% mitigation into FVG
-    fvg_selection_strategy: "last"             # "first" for oldest, "last" for newest FVG
+    fvg_entry_level_pct: 0.60                 # 60% mitigation into FVG
+    fvg_selection_strategy: "last"            # "first" for oldest, "last" for newest FVG
     
-    # CHOCH Integration
+    # CHOCH Integration (FVG requires CHOCH confirmation)
     choch_enabled: true
+    choch_as_direct_entry: false              # Must be false for FVG entry
     choch_max_age_candles: 60                 # Maximum CHOCH age
-    choch_analysis_candles: 480               # Extreme swing lookback
+    choch_analysis_candles: 200               # Candles for 15M analysis
 ```
 
 ### ATR Configuration in Code:
@@ -1364,16 +1424,29 @@ DefaultFVGConfig() FVGConfig {
 
 ### Key Files:
 - `internal/core/fvg_analysis.go` - Core FVG detection and gap testing
-- `internal/core/pattern_detection.go` - CHOCH + FVG integration
+- `internal/core/fvg_detection.go` - FVG detection pipeline with modular components
+- `internal/core/pattern_detection.go` - CHOCH + FVG integration orchestrator
+- `internal/interfaces/services.go` - FVG interfaces (Filter, Selector, Calculator, Validator)
+- `internal/models/fvg.go` - FVG data structures (FVGZone, FVGConfig, FVGEntryResult)
 - `internal/services/direction/service.go` - Direction detection with HTF CHOCH
 - `internal/services/liquidation/service.go` - Liquidation zone generation
 - `configs/service_execution.yaml` - Execution service configuration
 - `configs/shared.yaml` - Shared configuration (direction cascade, CHOCH settings)
 
+### FVG Detection Pipeline Components:
+- `TimingFilter` - Filters FVGs by timing window (extreme swing to last closed candle)
+- `DirectionFilter` - Filters FVGs by direction alignment
+- `ZoneOverlapFilter` - Filters FVGs by liquidation zone overlap
+- `FirstFVGSelector` / `LastFVGSelector` - Selects oldest or newest FVG
+- `DefaultEntryCalculator` - Calculates entry price (60% into FVG)
+- `OptimalZoneEntryValidator` - Validates entry is within premium/discount zone
+- `CHOCHBasedStopLossCalculator` - Calculates SL behind protected swing
+
 ### Performance Notes:
 - FVG analysis: O(n²) complexity for gap testing
 - CHOCH detection: O(n) for swing point validation
 - Combined: Optimized with early exits and filtered processing
+- Pipeline architecture allows easy extension and testing
 
 ---
 

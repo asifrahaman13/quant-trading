@@ -1360,236 +1360,50 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 
 // DetectFVGPattern detects Fair Value Gap entry patterns for SMC
 func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg PatternConfig, chochResult *CHOCHResult, symbol string) *PatternResult {
-	debug(cfg, "FVG pattern detection started", map[string]any{
-		"direction": direction,
-		"candles":   len(candles),
-		"enabled":   cfg.FVGEnabled,
-	})
-
 	if !cfg.FVGEnabled || len(candles) < 10 {
-		debug(cfg, "FVG skipped: disabled or insufficient candles", map[string]any{
-			"enabled": cfg.FVGEnabled,
-			"candles": len(candles),
-		})
 		return nil
 	}
 
-	// Convert trade direction to internal direction for FVG detection
-	internalDirection := direction
-	switch direction {
-	case models.TradeSideLong:
-		internalDirection = models.DirectionBullish
-	case models.TradeSideShort:
-		internalDirection = models.DirectionBearish
-	}
+	// Convert trade direction to internal direction
+	internalDirection := normalizeDirection(direction)
 
-	// Find FVGs in the specified direction
+	// Find all FVGs
 	fvgConfig := DefaultFVGConfig()
 	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
-
-	debug(cfg, "FVG detection summary", map[string]any{
-		"direction":      direction,
-		"internal_dir":   internalDirection,
-		"total_fvgs":     len(fvgZones),
-		"atr_multiplier": fvgConfig.ATRMultiplier,
-		"poi_low":        poiLow,
-		"poi_high":       poiHigh,
-	})
-
 	if len(fvgZones) == 0 {
-		debug(cfg, "FVG: no valid FVG zones found", map[string]any{
-			"direction": direction,
-		})
 		return nil
 	}
 
-	// NEW: Filter FVGs by timing - only consider FVGs formed AFTER extreme swing point but BEFORE CHOCH break
-	if chochResult != nil && chochResult.HasCHOCH {
-		// Get both the extreme swing point index and CHOCH break index
-		extremeSwingIdx := chochResult.SwingIndex
-		chochBreakIdx := chochResult.BreakCandleIdx
+	// Create and run the detection pipeline
+	pipeline := NewFVGDetectionPipeline(cfg, chochResult, candles, direction, poiLow, poiHigh)
+	result := pipeline.Run(fvgZones, direction, poiLow, poiHigh, cfg, chochResult)
 
-		// Filter FVGs to only include those formed in the valid window
-		var validFVGs []FVGZone
-		for _, fvg := range fvgZones {
-			// FVG must form: extremeSwingIdx <= fvgCandleIdx <= chochBreakIdx
-			if fvg.FVGCandleIdx >= extremeSwingIdx && fvg.FVGCandleIdx <= chochBreakIdx {
-				validFVGs = append(validFVGs, fvg)
-				debug(cfg, "FVG ACCEPTED: formed in valid window (after extreme swing, before CHOCH)", map[string]any{
-					"direction":         direction,
-					"fvg_candle_idx":    fvg.FVGCandleIdx,
-					"extreme_swing_idx": extremeSwingIdx,
-					"choch_break_idx":   chochBreakIdx,
-					"fvg_top":           fvg.GapTop,
-					"fvg_bottom":        fvg.GapBottom,
-					"smc_principle":     "FVG in momentum window - newer FVGs preferred for better entry",
-				})
-			} else {
-				var reason string
-				if fvg.FVGCandleIdx < extremeSwingIdx {
-					reason = "FVG formed before extreme swing - not part of current move"
-				} else {
-					reason = "FVG formed after CHOCH break - momentum already lost"
-				}
-
-				debug(cfg, "FVG REJECTED: outside valid timing window", map[string]any{
-					"direction":         direction,
-					"fvg_candle_idx":    fvg.FVGCandleIdx,
-					"extreme_swing_idx": extremeSwingIdx,
-					"choch_break_idx":   chochBreakIdx,
-					"fvg_top":           fvg.GapTop,
-					"fvg_bottom":        fvg.GapBottom,
-					"reason":            reason,
-					"smc_principle":     "FVGs only valid between extreme swing and CHOCH break",
-				})
-			}
-		}
-
-		fvgZones = validFVGs
-		if len(fvgZones) == 0 {
-			debug(cfg, "FVG: all FVGs rejected - outside valid timing window", map[string]any{
-				"direction":         direction,
-				"extreme_swing_idx": extremeSwingIdx,
-				"choch_break_idx":   chochBreakIdx,
-				"smc_rule":          "FVGs must be between extreme swing and CHOCH break (newest preferred)",
-			})
-			return nil
-		}
+	if result == nil {
+		return nil
 	}
 
-	// Find FVG based on selection strategy (configurable: "first" for oldest, "last" for newest)
-	var iterateDirection string
-	var startIdx, endIdx int
-
-	if cfg.FVGSelectionStrategy == "first" {
-		// Iterate from oldest to newest (original logic)
-		iterateDirection = "first_to_last"
-		startIdx = 0
-		endIdx = len(fvgZones)
-	} else {
-		// Default: iterate from newest to oldest (better entry closer to current price)
-		iterateDirection = "last_to_first"
-		startIdx = len(fvgZones) - 1
-		endIdx = -1
+	return &PatternResult{
+		PatternType:    PatternFVG,
+		Direction:      TradeDirection(direction),
+		PatternSLPrice: result.StopLoss,
+		PatternCandle:  result.FVG.POICandle,
+		SwingCandle:    nil,
+		EntryPrice:     result.EntryPrice,
+		StructureHigh:  result.FVG.GapTop,
+		StructureLow:   result.FVG.GapBottom,
 	}
+}
 
-	debug(cfg, fmt.Sprintf("FVG selection strategy: %s (%s)", cfg.FVGSelectionStrategy, iterateDirection), map[string]any{
-		"total_fvg_zones": len(fvgZones),
-		"direction":       direction,
-		"symbol":          symbol,
-	})
-
-	for i := startIdx; (cfg.FVGSelectionStrategy == "first" && i < endIdx) || (cfg.FVGSelectionStrategy != "first" && i > endIdx); {
-		fvg := fvgZones[i]
-
-		// Check if FVG aligns with direction
-		if (internalDirection == models.DirectionBullish && fvg.FVGType != models.DirectionBullish) ||
-			(internalDirection == models.DirectionBearish && fvg.FVGType != models.DirectionBearish) {
-			continue
-		}
-
-		// Check if FVG overlaps with liquidation zone (any overlap, not just midpoint)
-		fvgOverlaps := (fvg.GapBottom <= poiHigh && fvg.GapTop >= poiLow)
-
-		// NEW: Enforce liquidation zone validation if required
-		if cfg.FVGRequireLiquidationZoneTouch && !fvgOverlaps {
-			debug(cfg, "FVG REJECTED: does not touch liquidation zone (non-negotiable)", map[string]any{
-				"direction":    direction,
-				"fvg_top":      fvg.GapTop,
-				"fvg_bottom":   fvg.GapBottom,
-				"poi_low":      poiLow,
-				"poi_high":     poiHigh,
-				"fvg_overlaps": fvgOverlaps,
-				"selection":    "checking newest FVGs first",
-			})
-			continue
-		}
-
-		if fvgOverlaps {
-			// Calculate entry price using configurable level of FVG (default 10% for higher fill rate)
-			entryPrice := fvg.GapBottom + (fvg.GapTop-fvg.GapBottom)*cfg.FVGEntryLevelPct
-
-			// Ensure entry price is within liquidation zone for better execution
-			if entryPrice < poiLow {
-				entryPrice = poiLow
-			} else if entryPrice > poiHigh {
-				entryPrice = poiHigh
-			}
-
-			debug(cfg, "FVG pattern detected (NEWEST/LATEST)", map[string]any{
-				"direction":     direction,
-				"fvg_type":      fvg.FVGType,
-				"fvg_top":       fvg.GapTop,
-				"fvg_bottom":    fvg.GapBottom,
-				"gap_size":      fvg.GapSize,
-				"entry_price":   entryPrice,
-				"entry_pct":     cfg.FVGEntryLevelPct,
-				"candle_idx":    fvg.FVGCandleIdx,
-				"poi_low":       poiLow,
-				"poi_high":      poiHigh,
-				"fvg_overlaps":  true,
-				"swing_low":     fvg.SwingLow,
-				"swing_high":    fvg.SwingHigh,
-				"smc_principle": "Using NEWEST FVG for better entry closer to current price",
-			})
-
-			// Calculate stop loss: use CHOCH extreme swing point if available, otherwise FVG range
-			var slPrice float64
-			if chochResult != nil && chochResult.HasCHOCH && chochResult.ProtectedSwing > 0 {
-				// Use CHOCH extreme swing point for SL (SMC principle)
-				buffer := cfg.SLBufferPercent // Use configurable buffer instead of hardcoded
-				if direction == models.DirectionBullish {
-					slPrice = chochResult.ProtectedSwing * (1 - buffer)
-				} else {
-					slPrice = chochResult.ProtectedSwing * (1 + buffer)
-				}
-				debug(cfg, "FVG SL: using CHOCH extreme swing point", map[string]any{
-					"direction":           direction,
-					"choch_extreme_swing": chochResult.ProtectedSwing,
-					"sl_price":            slPrice,
-					"buffer":              buffer,
-					"smc_principle":       "SL behind extreme swing, not FVG range",
-				})
-			} else {
-				// Fallback to FVG range SL
-				slPrice = calculateFVGStopLoss(fvg, direction)
-				debug(cfg, "FVG SL: using FVG range (no CHOCH)", map[string]any{
-					"direction":  direction,
-					"fvg_top":    fvg.GapTop,
-					"fvg_bottom": fvg.GapBottom,
-					"sl_price":   slPrice,
-				})
-			}
-
-			return &PatternResult{
-				PatternType:    PatternFVG,
-				Direction:      TradeDirection(direction),
-				PatternSLPrice: slPrice,
-				PatternCandle:  fvg.POICandle,
-				SwingCandle:    nil,
-				// SMC Entry Price - from actual FVG range
-				EntryPrice:    entryPrice,
-				StructureHigh: fvg.GapTop,
-				StructureLow:  fvg.GapBottom,
-			}
-		}
-
-		// Update loop counter based on selection strategy
-		if cfg.FVGSelectionStrategy == "first" {
-			i++
-		} else {
-			i--
-		}
+// normalizeDirection converts trade direction to internal direction.
+func normalizeDirection(direction string) string {
+	switch direction {
+	case models.TradeSideLong:
+		return models.DirectionBullish
+	case models.TradeSideShort:
+		return models.DirectionBearish
+	default:
+		return direction
 	}
-
-	debug(cfg, "FVG: no FVG zones overlap with liquidation zone", map[string]any{
-		"direction": direction,
-		"fvg_zones": len(fvgZones),
-		"poi_low":   poiLow,
-		"poi_high":  poiHigh,
-	})
-
-	return nil
 }
 
 func calculateFVGStopLoss(fvg FVGZone, direction string) float64 {
