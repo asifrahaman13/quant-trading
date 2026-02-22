@@ -110,6 +110,361 @@ func FindSwingPoints(candles CandleSlice, cfg SwingConfig) (swingHighs, swingLow
 	return swingHighs, swingLows
 }
 
+// FindSwingPointsSimple finds swing points without ATR filtering or manipulation detection.
+// This is a simpler version for cases where filtering is not needed.
+// Uses strict comparison: equal values do NOT qualify as swing points.
+func FindSwingPointsSimple(candles CandleSlice, lookback int) (swingHighs, swingLows []SwingPoint) {
+	n := len(candles)
+	if n < lookback*2+1 {
+		return nil, nil
+	}
+
+	for i := lookback; i < n-lookback; i++ {
+		currentHigh := candles[i].High
+		currentLow := candles[i].Low
+
+		// Check for swing high (must be strictly higher than all neighbors)
+		isSwingHigh := true
+		for j := i - lookback; j <= i+lookback; j++ {
+			if j != i && candles[j].High >= currentHigh {
+				isSwingHigh = false
+				break
+			}
+		}
+		if isSwingHigh {
+			swingHighs = append(swingHighs, SwingPoint{Index: i, Price: currentHigh, Type: "high"})
+		}
+
+		// Check for swing low (must be strictly lower than all neighbors)
+		isSwingLow := true
+		for j := i - lookback; j <= i+lookback; j++ {
+			if j != i && candles[j].Low <= currentLow {
+				isSwingLow = false
+				break
+			}
+		}
+		if isSwingLow {
+			swingLows = append(swingLows, SwingPoint{Index: i, Price: currentLow, Type: "low"})
+		}
+	}
+
+	return swingHighs, swingLows
+}
+
+// FindSwingPointsInRange finds swing points within a specific index range.
+// startIdx and endIdx define the search range (inclusive start, exclusive end).
+func FindSwingPointsInRange(candles CandleSlice, startIdx, endIdx, lookback int) (swingHighs, swingLows []SwingPoint) {
+	n := len(candles)
+	if n < lookback*2+1 || startIdx < 0 || endIdx > n {
+		return nil, nil
+	}
+
+	// Adjust search bounds to ensure we have enough lookback on both sides
+	searchStart := startIdx + lookback
+	if searchStart < lookback {
+		searchStart = lookback
+	}
+	searchEnd := endIdx - lookback
+	if searchEnd > n-lookback {
+		searchEnd = n - lookback
+	}
+
+	for i := searchStart; i < searchEnd; i++ {
+		currentHigh := candles[i].High
+		currentLow := candles[i].Low
+
+		// Check for swing high
+		isSwingHigh := true
+		for j := i - lookback; j <= i+lookback; j++ {
+			if j != i && candles[j].High >= currentHigh {
+				isSwingHigh = false
+				break
+			}
+		}
+		if isSwingHigh {
+			swingHighs = append(swingHighs, SwingPoint{Index: i, Price: currentHigh, Type: "high"})
+		}
+
+		// Check for swing low
+		isSwingLow := true
+		for j := i - lookback; j <= i+lookback; j++ {
+			if j != i && candles[j].Low <= currentLow {
+				isSwingLow = false
+				break
+			}
+		}
+		if isSwingLow {
+			swingLows = append(swingLows, SwingPoint{Index: i, Price: currentLow, Type: "low"})
+		}
+	}
+
+	return swingHighs, swingLows
+}
+
+// IsSwingHigh checks if a specific candle index is a swing high.
+// Returns true if the candle's high is greater than or equal to all neighbors within lookback.
+func IsSwingHigh(candles CandleSlice, idx, lookback int) bool {
+	n := len(candles)
+	if idx < lookback || idx >= n-lookback {
+		return false
+	}
+
+	currentHigh := candles[idx].High
+	for j := idx - lookback; j <= idx+lookback; j++ {
+		if j != idx && candles[j].High > currentHigh {
+			return false
+		}
+	}
+	return true
+}
+
+// IsSwingHighStrict checks if a specific candle index is a swing high (strict comparison).
+// Returns true only if the candle's high is strictly greater than all neighbors.
+func IsSwingHighStrict(candles CandleSlice, idx, lookback int) bool {
+	n := len(candles)
+	if idx < lookback || idx >= n-lookback {
+		return false
+	}
+
+	currentHigh := candles[idx].High
+	for j := idx - lookback; j <= idx+lookback; j++ {
+		if j != idx && candles[j].High >= currentHigh {
+			return false
+		}
+	}
+	return true
+}
+
+// IsSwingLow checks if a specific candle index is a swing low.
+// Returns true if the candle's low is less than or equal to all neighbors within lookback.
+func IsSwingLow(candles CandleSlice, idx, lookback int) bool {
+	n := len(candles)
+	if idx < lookback || idx >= n-lookback {
+		return false
+	}
+
+	currentLow := candles[idx].Low
+	for j := idx - lookback; j <= idx+lookback; j++ {
+		if j != idx && candles[j].Low < currentLow {
+			return false
+		}
+	}
+	return true
+}
+
+// IsSwingLowStrict checks if a specific candle index is a swing low (strict comparison).
+// Returns true only if the candle's low is strictly less than all neighbors.
+func IsSwingLowStrict(candles CandleSlice, idx, lookback int) bool {
+	n := len(candles)
+	if idx < lookback || idx >= n-lookback {
+		return false
+	}
+
+	currentLow := candles[idx].Low
+	for j := idx - lookback; j <= idx+lookback; j++ {
+		if j != idx && candles[j].Low <= currentLow {
+			return false
+		}
+	}
+	return true
+}
+
+// FindHighestSwingHigh finds the highest swing high within a range.
+// Returns the swing point and true if found, or empty swing point and false if not found.
+func FindHighestSwingHigh(candles CandleSlice, startIdx, endIdx, lookback int) (SwingPoint, bool) {
+	var highest SwingPoint
+	var found bool
+
+	searchStart := startIdx + lookback
+	if searchStart < lookback {
+		searchStart = lookback
+	}
+	searchEnd := endIdx - lookback
+	if searchEnd > len(candles)-lookback {
+		searchEnd = len(candles) - lookback
+	}
+
+	for i := searchStart; i < searchEnd; i++ {
+		if IsSwingHigh(candles, i, lookback) {
+			if !found || candles[i].High > highest.Price {
+				highest = SwingPoint{Index: i, Price: candles[i].High, Type: "high"}
+				found = true
+			}
+		}
+	}
+
+	return highest, found
+}
+
+// FindLowestSwingLow finds the lowest swing low within a range.
+// Returns the swing point and true if found, or empty swing point and false if not found.
+func FindLowestSwingLow(candles CandleSlice, startIdx, endIdx, lookback int) (SwingPoint, bool) {
+	var lowest SwingPoint
+	var found bool
+
+	searchStart := startIdx + lookback
+	if searchStart < lookback {
+		searchStart = lookback
+	}
+	searchEnd := endIdx - lookback
+	if searchEnd > len(candles)-lookback {
+		searchEnd = len(candles) - lookback
+	}
+
+	for i := searchStart; i < searchEnd; i++ {
+		if IsSwingLow(candles, i, lookback) {
+			if !found || candles[i].Low < lowest.Price {
+				lowest = SwingPoint{Index: i, Price: candles[i].Low, Type: "low"}
+				found = true
+			}
+		}
+	}
+
+	return lowest, found
+}
+
+// FindFirstSwingHighBefore finds the first swing high before a given index (searching backwards).
+func FindFirstSwingHighBefore(candles CandleSlice, beforeIdx, lookback int) (SwingPoint, bool) {
+	for i := beforeIdx - 1; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingHigh(candles, i, lookback) {
+			return SwingPoint{Index: i, Price: candles[i].High, Type: "high"}, true
+		}
+	}
+	return SwingPoint{}, false
+}
+
+// FindFirstSwingLowBefore finds the first swing low before a given index (searching backwards).
+func FindFirstSwingLowBefore(candles CandleSlice, beforeIdx, lookback int) (SwingPoint, bool) {
+	for i := beforeIdx - 1; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingLow(candles, i, lookback) {
+			return SwingPoint{Index: i, Price: candles[i].Low, Type: "low"}, true
+		}
+	}
+	return SwingPoint{}, false
+}
+
+// FindLatestSwingHighBeforeOrAt finds the most recent swing high at or before the given index.
+func FindLatestSwingHighBeforeOrAt(candles CandleSlice, beforeOrAtIdx, lookback int) (SwingPoint, bool) {
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingHigh(candles, i, lookback) {
+			return SwingPoint{Index: i, Price: candles[i].High, Type: "high"}, true
+		}
+	}
+	return SwingPoint{}, false
+}
+
+// FindLatestSwingLowBeforeOrAt finds the most recent swing low at or before the given index.
+func FindLatestSwingLowBeforeOrAt(candles CandleSlice, beforeOrAtIdx, lookback int) (SwingPoint, bool) {
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingLow(candles, i, lookback) {
+			return SwingPoint{Index: i, Price: candles[i].Low, Type: "low"}, true
+		}
+	}
+	return SwingPoint{}, false
+}
+
+// FindSwingPointsAdaptive finds swing points with adaptive lookback based on data size.
+// The lookback is reduced if it's too large relative to the candle count.
+func FindSwingPointsAdaptive(candles CandleSlice, lookback int, isHigh bool) []SwingPoint {
+	var swings []SwingPoint
+
+	// Adapt lookback if too large for the dataset
+	if lookback > len(candles)/8 {
+		lookback = maxInt(1, len(candles)/8)
+	}
+
+	n := len(candles)
+	if n < lookback*2+1 {
+		return nil
+	}
+
+	for i := lookback; i < n-lookback; i++ {
+		isSwing := true
+
+		if isHigh {
+			currentHigh := candles[i].High
+			for j := i - lookback; j <= i+lookback; j++ {
+				if j != i && candles[j].High > currentHigh {
+					isSwing = false
+					break
+				}
+			}
+			if isSwing {
+				swings = append(swings, SwingPoint{Index: i, Price: currentHigh, Type: "high"})
+			}
+		} else {
+			currentLow := candles[i].Low
+			for j := i - lookback; j <= i+lookback; j++ {
+				if j != i && candles[j].Low < currentLow {
+					isSwing = false
+					break
+				}
+			}
+			if isSwing {
+				swings = append(swings, SwingPoint{Index: i, Price: currentLow, Type: "low"})
+			}
+		}
+	}
+
+	return swings
+}
+
+// FindSwingLowInRange finds the lowest low price within a range (not necessarily a swing point).
+// Used for FVG stop loss calculation.
+func FindSwingLowInRange(candles CandleSlice, startIdx, endIdx int) float64 {
+	if startIdx < 0 {
+		startIdx = 0
+	}
+	if endIdx > len(candles) {
+		endIdx = len(candles)
+	}
+	if startIdx >= endIdx {
+		return 0
+	}
+
+	lowestLow := candles[startIdx].Low
+	for i := startIdx + 1; i < endIdx; i++ {
+		if candles[i].Low < lowestLow {
+			lowestLow = candles[i].Low
+		}
+	}
+	return lowestLow
+}
+
+// FindSwingHighInRange finds the highest high price within a range (not necessarily a swing point).
+// Used for FVG stop loss calculation.
+func FindSwingHighInRange(candles CandleSlice, startIdx, endIdx int) float64 {
+	if startIdx < 0 {
+		startIdx = 0
+	}
+	if endIdx > len(candles) {
+		endIdx = len(candles)
+	}
+	if startIdx >= endIdx {
+		return 0
+	}
+
+	highestHigh := candles[startIdx].High
+	for i := startIdx + 1; i < endIdx; i++ {
+		if candles[i].High > highestHigh {
+			highestHigh = candles[i].High
+		}
+	}
+	return highestHigh
+}
+
 // ApplyBullishCriteria filters swings for bullish market structure.
 // Bullish highs: each high must be higher than ALL previous swing highs.
 // Bullish lows: must not be broken by any subsequent candle.

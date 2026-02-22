@@ -221,54 +221,34 @@ func FilterFVGByDirection(fvgZones []FVGZone, direction string) []FVGZone {
 	return relevant
 }
 
-// findSwingLowForBullishFVG finds the swing low that initiated the bullish move leading to FVG
+// findSwingLowForBullishFVG finds the swing low that initiated the bullish move leading to FVG.
+// This is deprecated - use FindSwingLowInRange instead.
 func findSwingLowForBullishFVG(candles CandleSlice, startIdx, endIdx int) float64 {
 	if startIdx < 5 || endIdx >= len(candles) {
 		return 0
 	}
 
-	// Look back from the FVG formation point to find the swing low
-	// This is the lowest point in recent swing structure (5-10 candles back)
-	minLow := candles[startIdx].Low
-	lookback := 10 // Look back 10 candles for swing structure
-
+	lookback := 10
 	searchStart := startIdx - lookback
 	if searchStart < 0 {
 		searchStart = 0
 	}
 
-	// Find the lowest low in the lookback period
-	for i := searchStart; i <= startIdx; i++ {
-		if candles[i].Low < minLow {
-			minLow = candles[i].Low
-		}
-	}
-
-	return minLow
+	return FindSwingLowInRange(candles, searchStart, startIdx+1)
 }
 
-// findSwingHighForBearishFVG finds the swing high that initiated the bearish move leading to FVG
+// findSwingHighForBearishFVG finds the swing high that initiated the bearish move leading to FVG.
+// This is deprecated - use FindSwingHighInRange instead.
 func findSwingHighForBearishFVG(candles CandleSlice, startIdx, endIdx int) float64 {
 	if startIdx < 5 || endIdx >= len(candles) {
 		return 0
 	}
 
-	// Look back from the FVG formation point to find the swing high
-	// This is the highest point in recent swing structure (5-10 candles back)
-	maxHigh := candles[startIdx].High
-	lookback := 10 // Look back 10 candles for swing structure
-
+	lookback := 10
 	searchStart := startIdx - lookback
 	if searchStart < 0 {
 		searchStart = 0
 	}
 
-	// Find the highest high in the lookback period
-	for i := searchStart; i <= startIdx; i++ {
-		if candles[i].High > maxHigh {
-			maxHigh = candles[i].High
-		}
-	}
-
-	return maxHigh
+	return FindSwingHighInRange(candles, searchStart, startIdx+1)
 }

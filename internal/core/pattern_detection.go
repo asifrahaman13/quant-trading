@@ -740,190 +740,40 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 
 // Helper functions for the corrected CHOCH algorithm
 
-// findLowestSwingPoint finds the LOWEST swing point within the specified range
+// findLowestSwingPoint is deprecated - use FindLowestSwingLow instead.
+// Kept for backward compatibility.
 func findLowestSwingPoint(candles CandleSlice, startIdx, endIdx int, lookback int) (SwingPoint, bool) {
-	var lowestSwing SwingPoint
-	var foundAny bool
-
-	for i := startIdx + lookback; i < endIdx-lookback; i++ {
-		current := candles[i]
-		isSwingLow := true
-
-		// Check if current candle is lower than surrounding candles
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i || j < 0 || j >= len(candles) {
-				continue
-			}
-			if current.Low > candles[j].Low {
-				isSwingLow = false
-				break
-			}
-		}
-
-		if isSwingLow {
-			if !foundAny || current.Low < lowestSwing.Price {
-				lowestSwing = SwingPoint{Index: i, Price: current.Low}
-				foundAny = true
-			}
-		}
-	}
-
-	return lowestSwing, foundAny
+	return FindLowestSwingLow(candles, startIdx, endIdx, lookback)
 }
 
-// findHighestSwingPoint finds the HIGHEST swing point within the specified range
+// findHighestSwingPoint is deprecated - use FindHighestSwingHigh instead.
+// Kept for backward compatibility.
 func findHighestSwingPoint(candles CandleSlice, startIdx, endIdx int, lookback int) (SwingPoint, bool) {
-	var highestSwing SwingPoint
-	var foundAny bool
-
-	for i := startIdx + lookback; i < endIdx-lookback; i++ {
-		current := candles[i]
-		isSwingHigh := true
-
-		// Check if current candle is higher than surrounding candles
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i || j < 0 || j >= len(candles) {
-				continue
-			}
-			if current.High < candles[j].High {
-				isSwingHigh = false
-				break
-			}
-		}
-
-		if isSwingHigh {
-			if !foundAny || current.High > highestSwing.Price {
-				highestSwing = SwingPoint{Index: i, Price: current.High}
-				foundAny = true
-			}
-		}
-	}
-
-	return highestSwing, foundAny
+	return FindHighestSwingHigh(candles, startIdx, endIdx, lookback)
 }
 
-// findFirstSwingHighPriorTo finds the FIRST swing high PRIOR to the given index
+// findFirstSwingHighPriorTo is deprecated - use FindFirstSwingHighBefore instead.
+// Kept for backward compatibility.
 func findFirstSwingHighPriorTo(candles CandleSlice, beforeIdx int, lookback int) (SwingPoint, bool) {
-	// Look backwards from beforeIdx to find the first swing high
-	// We need at least 'lookback' candles on both sides for proper swing validation
-	for i := beforeIdx - 1; i >= lookback; i-- {
-		// Skip if we don't have enough candles on both sides for validation
-		if i-lookback < 0 || i+lookback >= len(candles) {
-			continue
-		}
-
-		current := candles[i]
-		isSwingHigh := true
-
-		// Check if current candle is higher than surrounding candles
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i {
-				continue
-			}
-			if current.High < candles[j].High {
-				isSwingHigh = false
-				break
-			}
-		}
-
-		if isSwingHigh {
-			return SwingPoint{Index: i, Price: current.High}, true
-		}
-	}
-
-	return SwingPoint{}, false
+	return FindFirstSwingHighBefore(candles, beforeIdx, lookback)
 }
 
-// findFirstSwingLowPriorTo finds the FIRST swing low PRIOR to the given index
+// findFirstSwingLowPriorTo is deprecated - use FindFirstSwingLowBefore instead.
+// Kept for backward compatibility.
 func findFirstSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) (SwingPoint, bool) {
-	// Look backwards from beforeIdx to find the first swing low
-	// We need at least 'lookback' candles on both sides for proper swing validation
-	for i := beforeIdx - 1; i >= lookback; i-- {
-		// Skip if we don't have enough candles on both sides for validation
-		if i-lookback < 0 || i+lookback >= len(candles) {
-			continue
-		}
-
-		current := candles[i]
-		isSwingLow := true
-
-		// Check if current candle is lower than surrounding candles
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i {
-				continue
-			}
-			if current.Low > candles[j].Low {
-				isSwingLow = false
-				break
-			}
-		}
-
-		if isSwingLow {
-			return SwingPoint{Index: i, Price: current.Low}, true
-		}
-	}
-
-	return SwingPoint{}, false
+	return FindFirstSwingLowBefore(candles, beforeIdx, lookback)
 }
 
-// findLatestSwingHighBeforeOrAt finds the most recent swing high at or before the given index
-// Used to find the latest swing high for tighter entry/SL in bearish market
+// findLatestSwingHighBeforeOrAt is deprecated - use FindLatestSwingHighBeforeOrAt instead.
+// Kept for backward compatibility.
 func findLatestSwingHighBeforeOrAt(candles CandleSlice, beforeOrAtIdx int, lookback int) (SwingPoint, bool) {
-	// Look backwards from beforeOrAtIdx to find the most recent swing high
-	for i := beforeOrAtIdx; i >= lookback; i-- {
-		if i-lookback < 0 || i+lookback >= len(candles) {
-			continue
-		}
-
-		current := candles[i]
-		isSwingHigh := true
-
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i {
-				continue
-			}
-			if current.High < candles[j].High {
-				isSwingHigh = false
-				break
-			}
-		}
-
-		if isSwingHigh {
-			return SwingPoint{Index: i, Price: current.High}, true
-		}
-	}
-
-	return SwingPoint{}, false
+	return FindLatestSwingHighBeforeOrAt(candles, beforeOrAtIdx, lookback)
 }
 
-// findLatestSwingLowBeforeOrAt finds the most recent swing low at or before the given index
-// Used to find the latest swing low for tighter entry/SL in bullish market
+// findLatestSwingLowBeforeOrAt is deprecated - use FindLatestSwingLowBeforeOrAt instead.
+// Kept for backward compatibility.
 func findLatestSwingLowBeforeOrAt(candles CandleSlice, beforeOrAtIdx int, lookback int) (SwingPoint, bool) {
-	// Look backwards from beforeOrAtIdx to find the most recent swing low
-	for i := beforeOrAtIdx; i >= lookback; i-- {
-		if i-lookback < 0 || i+lookback >= len(candles) {
-			continue
-		}
-
-		current := candles[i]
-		isSwingLow := true
-
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i {
-				continue
-			}
-			if current.Low > candles[j].Low {
-				isSwingLow = false
-				break
-			}
-		}
-
-		if isSwingLow {
-			return SwingPoint{Index: i, Price: current.Low}, true
-		}
-	}
-
-	return SwingPoint{}, false
+	return FindLatestSwingLowBeforeOrAt(candles, beforeOrAtIdx, lookback)
 }
 
 // DetermineCurrentStructureDetailed provides detailed structure analysis for CHOCH
@@ -1032,54 +882,10 @@ func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) M
 	return MarketStructure{Direction: models.DirectionRanged}
 }
 
-// findSwingPointsForCHOCH finds swing points optimized for CHOCH analysis
+// findSwingPointsForCHOCH is deprecated - use FindSwingPointsAdaptive instead.
+// Kept for backward compatibility.
 func findSwingPointsForCHOCH(candles CandleSlice, isHigh bool, lookback int) []SwingPoint {
-	var swings []SwingPoint
-
-	// Use configurable lookback, but ensure it's reasonable for the dataset
-	if lookback > len(candles)/8 {
-		lookback = maxInt(1, len(candles)/8)
-	}
-
-	for i := lookback; i < len(candles)-lookback; i++ {
-		current := candles[i]
-		isSwing := true
-
-		// Check if current candle is higher/lower than surrounding candles
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j == i {
-				continue
-			}
-
-			if isHigh {
-				// For swing high: current should be highest
-				if current.High < candles[j].High {
-					isSwing = false
-					break
-				}
-			} else {
-				// For swing low: current should be lowest
-				if current.Low > candles[j].Low {
-					isSwing = false
-					break
-				}
-			}
-		}
-
-		if isSwing {
-			price := current.High
-			if !isHigh {
-				price = current.Low
-			}
-
-			swings = append(swings, SwingPoint{
-				Index: i,
-				Price: price,
-			})
-		}
-	}
-
-	return swings
+	return FindSwingPointsAdaptive(candles, lookback, isHigh)
 }
 
 // DetectTouchAndGoPattern detects SMC Tap and Go patterns with confirmation
@@ -1583,58 +1389,18 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 
 // SMC-Based Order Block Detection Functions
 
+// findSwingHighs is deprecated - use FindSwingPointsSimple instead.
+// Kept for backward compatibility.
 func findSwingHighs(candles CandleSlice, lookback int) []SwingPoint {
-	var swingHighs []SwingPoint
-
-	for i := lookback; i < len(candles)-lookback; i++ {
-		isSwingHigh := true
-		currentHigh := candles[i].High
-
-		// Check if this is highest point in the lookback window
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j != i && candles[j].High > currentHigh {
-				isSwingHigh = false
-				break
-			}
-		}
-
-		if isSwingHigh {
-			swingHighs = append(swingHighs, SwingPoint{
-				Index: i,
-				Price: currentHigh,
-				Type:  "high",
-			})
-		}
-	}
-
-	return swingHighs
+	highs, _ := FindSwingPointsSimple(candles, lookback)
+	return highs
 }
 
+// findSwingLows is deprecated - use FindSwingPointsSimple instead.
+// Kept for backward compatibility.
 func findSwingLows(candles CandleSlice, lookback int) []SwingPoint {
-	var swingLows []SwingPoint
-
-	for i := lookback; i < len(candles)-lookback; i++ {
-		isSwingLow := true
-		currentLow := candles[i].Low
-
-		// Check if this is lowest point in the lookback window
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j != i && candles[j].Low < currentLow {
-				isSwingLow = false
-				break
-			}
-		}
-
-		if isSwingLow {
-			swingLows = append(swingLows, SwingPoint{
-				Index: i,
-				Price: currentLow,
-				Type:  "low",
-			})
-		}
-	}
-
-	return swingLows
+	_, lows := FindSwingPointsSimple(candles, lookback)
+	return lows
 }
 
 func calculateATR(candles CandleSlice, period int) float64 {
@@ -1985,43 +1751,10 @@ func DetectHTFCHOCH(candles CandleSlice, currentDirection string, cfg HTFCHOCHCo
 	return nil
 }
 
-// findRawSwingPoints finds all swing points without any filtering
+// findRawSwingPoints is deprecated - use FindSwingPointsSimple instead.
+// Kept for backward compatibility.
 func findRawSwingPoints(candles CandleSlice, lookback int) (swingHighs, swingLows []SwingPoint) {
-	n := len(candles)
-	if n < lookback*2+1 {
-		return nil, nil
-	}
-
-	for i := lookback; i < n-lookback; i++ {
-		currentHigh := candles[i].High
-		currentLow := candles[i].Low
-
-		// Check for swing high
-		isSwingHigh := true
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j != i && currentHigh <= candles[j].High {
-				isSwingHigh = false
-				break
-			}
-		}
-		if isSwingHigh {
-			swingHighs = append(swingHighs, SwingPoint{Index: i, Price: currentHigh, Type: "high"})
-		}
-
-		// Check for swing low
-		isSwingLow := true
-		for j := i - lookback; j <= i+lookback; j++ {
-			if j != i && currentLow >= candles[j].Low {
-				isSwingLow = false
-				break
-			}
-		}
-		if isSwingLow {
-			swingLows = append(swingLows, SwingPoint{Index: i, Price: currentLow, Type: "low"})
-		}
-	}
-
-	return swingHighs, swingLows
+	return FindSwingPointsSimple(candles, lookback)
 }
 
 // detectBearishToBullishCHOCH detects CHOCH from bearish to bullish
