@@ -262,6 +262,7 @@ func NewFVGZoneGenerator(minGapATRPct float64, log *logger.Logger) *FVGZoneGener
 }
 
 // GenerateZones generates Fair Value Gap zones on the HTF.
+// Returns only the MOST RECENT valid FVG zone.
 func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
 	fvgConfig := core.FVGConfig{
 		MinGapATRPct: g.minGapATRPct,
@@ -272,40 +273,50 @@ func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, directi
 
 	var zones []models.LiquidationZone
 
-	for _, fvg := range fvgZones {
+	// Find the MOST RECENT valid FVG (highest index)
+	var mostRecentFVG *core.FVGZone
+	for i := len(fvgZones) - 1; i >= 0; i-- {
+		fvg := &fvgZones[i]
 		if direction == models.DirectionBullish && fvg.FVGType != models.DirectionBullish {
 			continue
 		}
 		if direction == models.DirectionBearish && fvg.FVGType != models.DirectionBearish {
 			continue
 		}
-
-		zoneType := models.ZoneTypeSupport
-		if direction == models.DirectionBearish {
-			zoneType = models.ZoneTypeResistance
-		}
-
-		zoneSizePercent := ((fvg.GapTop - fvg.GapBottom) / currentPrice) * 100
-
-		if g.logger != nil {
-			g.logger.Info().
-				Float64("fvg_low", fvg.GapBottom).
-				Float64("fvg_high", fvg.GapTop).
-				Float64("gap_size", fvg.GapSize).
-				Str("fvg_type", fvg.FVGType).
-				Msg("🔥 HTF FVG zone")
-		}
-
-		zones = append(zones, models.LiquidationZone{
-			Low:         fvg.GapBottom,
-			High:        fvg.GapTop,
-			ZoneType:    zoneType,
-			Confidence:  0.88,
-			SizePercent: zoneSizePercent,
-			Origin:      "htf_fvg",
-			CreatedAt:   time.Now(),
-		})
+		mostRecentFVG = fvg
+		break
 	}
+
+	if mostRecentFVG == nil {
+		return zones
+	}
+
+	zoneType := models.ZoneTypeSupport
+	if direction == models.DirectionBearish {
+		zoneType = models.ZoneTypeResistance
+	}
+
+	zoneSizePercent := ((mostRecentFVG.GapTop - mostRecentFVG.GapBottom) / currentPrice) * 100
+
+	if g.logger != nil {
+		g.logger.Info().
+			Float64("fvg_low", mostRecentFVG.GapBottom).
+			Float64("fvg_high", mostRecentFVG.GapTop).
+			Float64("gap_size", mostRecentFVG.GapSize).
+			Str("fvg_type", mostRecentFVG.FVGType).
+			Int("fvg_candle_idx", mostRecentFVG.FVGCandleIdx).
+			Msg("🔥 MOST RECENT HTF FVG zone")
+	}
+
+	zones = append(zones, models.LiquidationZone{
+		Low:         mostRecentFVG.GapBottom,
+		High:        mostRecentFVG.GapTop,
+		ZoneType:    zoneType,
+		Confidence:  0.88,
+		SizePercent: zoneSizePercent,
+		Origin:      "htf_fvg",
+		CreatedAt:   time.Now(),
+	})
 
 	return zones
 }

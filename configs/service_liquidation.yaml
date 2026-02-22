@@ -6,9 +6,9 @@ redis:
   ranged_max_resistance_zones: 1
   ranged_max_support_zones: 1
   
-  # Trending market zone limits (generate multiple zones for dynamic selection)
-  bullish_max_support_zones: 3      # Max support zones in bullish markets (for context-aware selection)
-  bearish_max_resistance_zones: 3   # Max resistance zones in bearish markets (for context-aware selection)
+  # Trending market zone limits (safety limits - each zone generator returns only the most recent zone)
+  bullish_max_support_zones: 1      # Max support zones in bullish markets
+  bearish_max_resistance_zones: 1   # Max resistance zones in bearish markets
 
   manipulation_filter_enabled: true
   manipulation_wick_threshold: 0.65
