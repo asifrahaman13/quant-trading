@@ -37,8 +37,9 @@ strategy:
     # CHOCH (Change of Character) Configuration
     # ============================================
     choch_enabled: true
-    choch_as_direct_entry: false  # If true, use CHOCH break candle as entry (pure structure trading)
-                                  # If false, use CHOCH as confirmation + Order Block/FVG for entry
+    choch_as_direct_entry: true  # If true, use CHOCH as fallback when no FVG/OB found
+    choch_only_direct_entry: false  # If true, SKIP FVG/OB/TouchAndGo entirely - only use CHOCH direct entry
+                                    # This is for pure structure trading without waiting for limit order patterns
     choch_timeframe: "5m"  # 5m for faster entry within 4H zones
     choch_candles: 500       # ~50 hours of 5M data (same coverage as 200x15m)
     choch_analysis_candles: 480
@@ -47,7 +48,7 @@ strategy:
     choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
     
     # **CHOCH Validation - Age Limit**
-    choch_max_age_candles: 200                # Maximum age of CHOCH break in candles (300x5m = 25hrs, same as 100x15m)
+    choch_max_age_candles: 150                # Maximum age of CHOCH break in candles (300x5m = 25hrs, same as 100x15m)
     
     # **CHOCH Break Confirmation Settings**
     # When enabled, requires a "lower high" (bearish) or "higher low" (bullish) to form after the break
@@ -58,7 +59,7 @@ strategy:
     # ENTRY TOOL: Order Block (Choose ONE)
     # ============================================
     # After CHOCH confirmation, use Order Block for entry
-    order_block_enabled: true
+    order_block_enabled: false 
     order_block_require_liquidation_zone_touch: false  # Order Block does NOT need to be in liquidation zone
     order_block_min_candles: 3
     order_block_max_age_candles: 100
@@ -78,6 +79,9 @@ strategy:
     # ============================================
     execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
     order_type: "limit"  # Always limit orders for SMC precision
+    
+    # Trade prioritization: "expectancy" (highest TP%) or "fill_rate" (entry price closest to current price)
+    priority_type: "fill_rate"
     
     # Stop Loss beyond liquidity zone (SMC principle)
     sl_type: "behind_candle" # behind_candle for tighter stops, liquidity_zone for safer stops

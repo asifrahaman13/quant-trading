@@ -351,13 +351,41 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 					cascadeResult.HTFCHOCHResult = htfCHOCH
 					// CHOCH detected - override the direction with the new direction
 					cascadeResult.Direction = htfCHOCH.NewDirection
+
+					// CRITICAL: Filter swing points to only include those AFTER the extreme point
+					// The extreme point marks where the new trend started, so only swings
+					// after that point are relevant for the current market structure
+					extremeIdx := htfCHOCH.ExtremeSwingPoint.Index
+					var filteredHighsAfterExtreme []models.SwingPoint
+					var filteredLowsAfterExtreme []models.SwingPoint
+
+					for _, high := range rawHighs {
+						if high.Index >= extremeIdx {
+							filteredHighsAfterExtreme = append(filteredHighsAfterExtreme, high)
+						}
+					}
+					for _, low := range rawLows {
+						if low.Index >= extremeIdx {
+							filteredLowsAfterExtreme = append(filteredLowsAfterExtreme, low)
+						}
+					}
+
+					// Update cascade result with filtered swings
+					cascadeResult.FilteredHighs = filteredHighsAfterExtreme
+					cascadeResult.FilteredLows = filteredLowsAfterExtreme
+
 					log.Info().
 						Str("prev_direction", htfCHOCH.PreviousDirection).
 						Str("new_direction", htfCHOCH.NewDirection).
 						Float64("liquidation_origin", htfCHOCH.LiquidationOrigin).
 						Float64("extreme_swing", htfCHOCH.ExtremeSwingPoint.Price).
+						Int("extreme_idx", extremeIdx).
 						Float64("broken_swing", htfCHOCH.BrokenSwingPoint.Price).
-						Msg("HTF CHOCH detected - direction overridden")
+						Int("original_highs", len(rawHighs)).
+						Int("filtered_highs", len(filteredHighsAfterExtreme)).
+						Int("original_lows", len(rawLows)).
+						Int("filtered_lows", len(filteredLowsAfterExtreme)).
+						Msg("HTF CHOCH detected - direction overridden, swings filtered to post-extreme only")
 				}
 			}
 

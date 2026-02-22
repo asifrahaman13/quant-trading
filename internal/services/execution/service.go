@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ type OrderType = models.OrderType
 type TPBracket = models.TPBracket
 type PatternTPConfig = models.PatternTPConfig
 type TradeResult = models.TradeResult
+type PriorityType = models.PriorityType
 
 // Re-export constants for backward compatibility
 const (
@@ -33,7 +35,33 @@ const (
 	SLTypeLiquidityZone = models.SLTypeLiquidityZone
 	OrderTypeMarket     = models.OrderTypeMarket
 	OrderTypeLimit      = models.OrderTypeLimit
+	PriorityExpectancy  = models.PriorityExpectancy
+	PriorityFillRate    = models.PriorityFillRate
 )
+
+// PotentialTrade represents a trade candidate found during analysis.
+// Used to collect and prioritize trades before execution.
+type PotentialTrade struct {
+	Symbol           string
+	Pattern          *models.PatternResult
+	Zone             repository.LiquidationZoneData
+	ZoneIdx          int
+	MarketStructure  string
+	MarketPrice      interfaces.TickerResult
+	LiquidityTargets *repository.LiquidityTargets
+	OrderType        OrderType // Limit or Market
+	IsCHOCHFallback  bool      // True if this is a CHOCH direct entry fallback
+
+	// Pre-calculated trade parameters for prioritization
+	EntryPrice       float64
+	SLPrice          float64
+	TPPrice          float64
+	SLDistancePct    float64
+	TPDistancePct    float64 // Used for expectancy prioritization (higher = better potential)
+	EntryDistancePct float64 // Distance from current price to entry (for fill rate prioritization)
+	RiskReward       float64
+	TPSource         string
+}
 
 // ExecutionConfig holds configuration for execution service.
 type ExecutionConfig struct {
@@ -51,15 +79,14 @@ type ExecutionConfig struct {
 	ConfirmationMarginPercent float64
 	TradeAmountUSDT           float64
 
-	// Adaptive TP
-	AdaptiveTPEnabled         bool
-	AdaptiveTPATRPeriod       int
-	AdaptiveTPMaxSLDistPctCap float64
-	AdaptiveTPMinSLDistPct    float64
-	SkipIfSLExceedsCap        bool
-	AdaptiveTPDefault         float64
-	AdaptiveTPBrackets        []models.TPBracket
-	TPMultiplierByPattern     map[string]models.PatternTPConfig
+	// SMC-based Risk Management (TP from liquidity targets)
+	MinRiskRewardRatio float64 // Minimum R:R to take trade
+	MaxSLDistancePct   float64 // Max SL distance (skip if exceeded)
+	MinSLDistancePct   float64 // Min SL distance (skip if too tight)
+	MaxTPDistancePct   float64 // Max TP distance (0 = no limit)
+
+	// Trade prioritization
+	PriorityType PriorityType // "expectancy" or "fill_rate"
 
 	// Market direction filters
 	TradeBullishMarkets  bool
@@ -149,6 +176,7 @@ func NewServiceForExchange(
 	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
 	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
 	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
+	patternCfg.CHOCHOnlyDirectEntry = smc.CHOCHOnlyDirectEntry
 	patternCfg.CHOCHEntryLevelPct = smc.CHOCHEntryLevelPct
 	patternCfg.CHOCHMaxAgeCandles = smc.CHOCHMaxAgeCandles
 	patternCfg.CHOCHConfirmationEnabled = smc.CHOCHConfirmationEnabled
@@ -191,32 +219,10 @@ func NewServiceForExchange(
 		orderType = OrderTypeLimit
 	}
 
-	// Parse adaptive TP brackets
-	var brackets []TPBracket
-	if risk.AdaptiveTPMultiplier.Brackets != nil {
-		for _, b := range risk.AdaptiveTPMultiplier.Brackets {
-			brackets = append(brackets, TPBracket{
-				MaxSLDistancePct: b.MaxSLDistancePct,
-				TPMultiplier:     b.TPMultiplier,
-			})
-		}
-	}
-
-	// Parse per-pattern TP config
-	patternTP := make(map[string]PatternTPConfig)
-	for k, v := range risk.TPMultiplierByPattern {
-		brs := make([]TPBracket, 0, len(v.Brackets))
-		for _, b := range v.Brackets {
-			brs = append(brs, TPBracket{
-				MaxSLDistancePct: b.MaxSLDistancePct,
-				TPMultiplier:     b.TPMultiplier,
-			})
-		}
-		patternTP[k] = PatternTPConfig{
-			Enabled:           v.Enabled,
-			DefaultMultiplier: v.DefaultMultiplier,
-			Brackets:          brs,
-		}
+	// Parse priority type
+	priorityType := PriorityExpectancy
+	if smc.PriorityType == "fill_rate" {
+		priorityType = PriorityFillRate
 	}
 
 	execCfg := ExecutionConfig{
@@ -229,14 +235,11 @@ func NewServiceForExchange(
 		SLBufferPercent:           smc.SLBufferPercent,
 		ConfirmationMarginPercent: smc.ConfirmationMarginPercent,
 		TradeAmountUSDT:           smc.TradeAmountUSDT,
-		AdaptiveTPEnabled:         risk.AdaptiveTPMultiplier.Enabled,
-		AdaptiveTPATRPeriod:       risk.AdaptiveTPMultiplier.ATRPeriod,
-		AdaptiveTPMaxSLDistPctCap: risk.AdaptiveTPMultiplier.MaxSLDistancePctCap,
-		AdaptiveTPMinSLDistPct:    risk.AdaptiveTPMultiplier.MinSLDistancePct,
-		SkipIfSLExceedsCap:        risk.AdaptiveTPMultiplier.SkipIfSLExceedsCap,
-		AdaptiveTPDefault:         risk.AdaptiveTPMultiplier.DefaultMultiplier,
-		AdaptiveTPBrackets:        brackets,
-		TPMultiplierByPattern:     patternTP,
+		MinRiskRewardRatio:        risk.MinRiskRewardRatio,
+		MaxSLDistancePct:          risk.MaxSLDistancePct,
+		MinSLDistancePct:          risk.MinSLDistancePct,
+		MaxTPDistancePct:          risk.MaxTPDistancePct,
+		PriorityType:              priorityType,
 		TradeBullishMarkets:       smc.TradeBullishMarkets,
 		TradeBearishMarkets:       smc.TradeBearishMarkets,
 		TradeRangedMarkets:        smc.TradeRangedMarkets,
@@ -341,101 +344,15 @@ func (s *Service) Close() error {
 	return s.redis.Close()
 }
 
-// getPatternTPMultiplier gets TP multiplier based on pattern type and SL distance.
-func (s *Service) getPatternTPMultiplier(patternType core.PatternType, slDistance, entryPrice float64) (float64, float64, string) {
-	// Add debug logging to see what's happening
-	s.logger.Debug().
-		Str("pattern_type", string(patternType)).
-		Float64("sl_distance", slDistance).
-		Float64("entry_price", entryPrice).
-		Msg("🔍 Looking up TP multiplier for pattern")
-
-	// Mirrors Python _get_pattern_tp_multiplier:
-	// - if tp_multiplier_by_pattern[patternType] enabled: use its brackets/default
-	// - else if adaptive_tp_enabled: use global adaptive brackets
-	// - else fixed
-	if entryPrice <= 0 {
-		s.logger.Warn().Msg("❌ Entry price <= 0, returning default")
-		return s.config.AdaptiveTPDefault, 0.0, "fixed"
-	}
-
-	distancePct := (slDistance / entryPrice) * 100
-	cap := s.config.AdaptiveTPMaxSLDistPctCap
-	distancePctUsed := distancePct
-	if cap > 0 && distancePct > cap {
-		distancePctUsed = cap
-	}
-
-	s.logger.Debug().
-		Float64("distance_pct", distancePct).
-		Float64("distance_pct_used", distancePctUsed).
-		Msg("🔍 Calculated SL distance percentage")
-
-	if cfg, ok := s.config.TPMultiplierByPattern[string(patternType)]; ok && cfg.Enabled {
-		s.logger.Debug().
-			Str("pattern_type", string(patternType)).
-			Bool("enabled", cfg.Enabled).
-			Float64("default_multiplier", cfg.DefaultMultiplier).
-			Int("brackets_count", len(cfg.Brackets)).
-			Msg("✅ Found pattern config in TPMultiplierByPattern")
-		brackets := make([]TPBracket, 0, len(cfg.Brackets))
-		brackets = append(brackets, cfg.Brackets...)
-		// sort by MaxSLDistancePct ascending (small slice; insertion sort is fine)
-		for i := 1; i < len(brackets); i++ {
-			for j := i; j > 0 && brackets[j-1].MaxSLDistancePct > brackets[j].MaxSLDistancePct; j-- {
-				brackets[j-1], brackets[j] = brackets[j], brackets[j-1]
-			}
-		}
-		for _, b := range brackets {
-			if distancePctUsed < b.MaxSLDistancePct {
-				return b.TPMultiplier, distancePctUsed, fmt.Sprintf("adaptive:%s", patternType)
-			}
-		}
-		// If no bracket matched, use default
-		defaultMult := cfg.DefaultMultiplier
-		if defaultMult <= 0 {
-			defaultMult = s.config.AdaptiveTPDefault
-		}
-		return defaultMult, distancePctUsed, fmt.Sprintf("adaptive:%s", patternType)
-	}
-
-	// Pattern not found in config - this is the issue!
-	s.logger.Warn().
-		Str("pattern_type", string(patternType)).
-		Interface("available_patterns", func() []string {
-			var patterns []string
-			for k := range s.config.TPMultiplierByPattern {
-				patterns = append(patterns, k)
-			}
-			return patterns
-		}()).
-		Msg("❌ Pattern NOT found in TPMultiplierByPattern config")
-
-	if s.config.AdaptiveTPEnabled {
-		s.logger.Debug().Msg("🔄 Falling back to global adaptive TP")
-		// Use adaptive brackets if pattern-specific config not found
-		if len(s.config.AdaptiveTPBrackets) > 0 {
-			for _, b := range s.config.AdaptiveTPBrackets {
-				if distancePctUsed < b.MaxSLDistancePct {
-					return b.TPMultiplier, distancePctUsed, "adaptive"
-				}
-			}
-		}
-		return s.config.AdaptiveTPDefault, distancePctUsed, "adaptive"
-	}
-
-	s.logger.Warn().Msg("❌ No TP multiplier found - returning 0")
-	return 0.0, distancePctUsed, "fixed"
-}
-
-// calculateSLTP calculates SL and TP prices.
+// calculateSLTP calculates SL and TP prices using SMC liquidity targets.
+// TP is set to the nearest HTF swing point (liquidity target) that meets minimum R:R.
 func (s *Service) calculateSLTP(
 	direction string,
 	entryPrice float64,
 	zoneLow, zoneHigh float64,
-	patternType core.PatternType,
 	patternSLPrice float64,
-) (slPrice, tpPrice, slDistance, tpMultiplier float64, tpSource string, skip bool) {
+	liquidityTargets *repository.LiquidityTargets,
+) (slPrice, tpPrice, slDistance, riskReward float64, tpSource string, skip bool) {
 	buffer := s.config.SLBufferPercent
 
 	// Calculate SL
@@ -453,45 +370,97 @@ func (s *Service) calculateSLTP(
 		} else {
 			slPrice = zoneHigh * (1 + buffer)
 		}
-		slDistance = math.Abs(entryPrice - slPrice) // Fix: use actual distance from entry to SL
+		slDistance = math.Abs(entryPrice - slPrice)
 	}
 
-	// Apply SL cap
-	cap := s.config.AdaptiveTPMaxSLDistPctCap
-	if cap > 0 {
-		rawDistPct := (slDistance / entryPrice) * 100
-		if rawDistPct > cap {
-			if s.config.SkipIfSLExceedsCap {
-				return 0, 0, 0, 0, "skipped", true
+	// Validate SL distance
+	slDistancePct := (slDistance / entryPrice) * 100
+
+	// Check minimum SL distance
+	if s.config.MinSLDistancePct > 0 && slDistancePct < s.config.MinSLDistancePct {
+		return 0, 0, 0, 0, fmt.Sprintf("sl_too_tight:%.2f%%<%.2f%%", slDistancePct, s.config.MinSLDistancePct), true
+	}
+
+	// Check maximum SL distance
+	if s.config.MaxSLDistancePct > 0 && slDistancePct > s.config.MaxSLDistancePct {
+		return 0, 0, 0, 0, fmt.Sprintf("sl_too_wide:%.2f%%>%.2f%%", slDistancePct, s.config.MaxSLDistancePct), true
+	}
+
+	// Find TP from liquidity targets
+	var tpTarget *repository.LiquidityTarget
+	minRR := s.config.MinRiskRewardRatio
+	if minRR <= 0 {
+		minRR = 2.0 // Default 2:1 R:R
+	}
+
+	if liquidityTargets != nil {
+		if direction == models.TradeSideLong {
+			// For long: target sell-side liquidity (swing highs above entry)
+			for i := range liquidityTargets.SellSideLiquidity {
+				target := &liquidityTargets.SellSideLiquidity[i]
+				if target.Price <= entryPrice {
+					continue // Must be above entry for long TP
+				}
+				tpDistance := target.Price - entryPrice
+				rr := tpDistance / slDistance
+				if rr >= minRR {
+					// Check max TP distance
+					tpDistPct := (tpDistance / entryPrice) * 100
+					if s.config.MaxTPDistancePct > 0 && tpDistPct > s.config.MaxTPDistancePct {
+						continue // Too far
+					}
+					tpTarget = target
+					break // Take nearest valid target
+				}
 			}
-			// Clamp SL to cap
-			slDistance = entryPrice * (cap / 100.0)
-			if direction == models.TradeSideLong {
-				slPrice = entryPrice - slDistance
-			} else {
-				slPrice = entryPrice + slDistance
+		} else {
+			// For short: target buy-side liquidity (swing lows below entry)
+			for i := range liquidityTargets.BuySideLiquidity {
+				target := &liquidityTargets.BuySideLiquidity[i]
+				if target.Price >= entryPrice {
+					continue // Must be below entry for short TP
+				}
+				tpDistance := entryPrice - target.Price
+				rr := tpDistance / slDistance
+				if rr >= minRR {
+					// Check max TP distance
+					tpDistPct := (tpDistance / entryPrice) * 100
+					if s.config.MaxTPDistancePct > 0 && tpDistPct > s.config.MaxTPDistancePct {
+						continue // Too far
+					}
+					tpTarget = target
+					break // Take nearest valid target
+				}
 			}
 		}
 	}
 
-	// Get TP multiplier
-	m, _, src := s.getPatternTPMultiplier(patternType, slDistance, entryPrice)
-	if m > 0 {
-		tpMultiplier = m
-		tpSource = src
-	} else {
-		// No fallback - if pattern multiplier fails, we have a problem
-		return 0, 0, 0, 0, "error:no_multiplier", true
+	// If no valid liquidity target found, skip trade
+	if tpTarget == nil {
+		// Log why no target was found for debugging
+		var sellCount, buyCount int
+		var nearestSellDist, nearestBuyDist float64 = -1, -1
+		if liquidityTargets != nil {
+			sellCount = len(liquidityTargets.SellSideLiquidity)
+			buyCount = len(liquidityTargets.BuySideLiquidity)
+			if sellCount > 0 {
+				nearestSellDist = liquidityTargets.SellSideLiquidity[0].DistancePct
+			}
+			if buyCount > 0 {
+				nearestBuyDist = liquidityTargets.BuySideLiquidity[0].DistancePct
+			}
+		}
+		return 0, 0, 0, 0, fmt.Sprintf("no_liquidity_target:min_rr=%.1f:sl_dist=%.2f%%:sell_targets=%d:buy_targets=%d:nearest_sell=%.2f%%:nearest_buy=%.2f%%",
+			minRR, (slDistance/entryPrice)*100, sellCount, buyCount, nearestSellDist, nearestBuyDist), true
 	}
 
-	// Calculate TP
-	if direction == models.TradeSideLong {
-		tpPrice = entryPrice + (slDistance * tpMultiplier)
-	} else {
-		tpPrice = entryPrice - (slDistance * tpMultiplier)
-	}
+	// Set TP to liquidity target
+	tpPrice = tpTarget.Price
+	tpDistance := math.Abs(tpPrice - entryPrice)
+	riskReward = tpDistance / slDistance
+	tpSource = fmt.Sprintf("liquidity_%s:%.4f:rr=%.1f", tpTarget.Type, tpTarget.Price, riskReward)
 
-	return slPrice, tpPrice, slDistance, tpMultiplier, tpSource, false
+	return slPrice, tpPrice, slDistance, riskReward, tpSource, false
 }
 
 func getPatternTimestamp(pattern *models.PatternResult) time.Time {
@@ -692,15 +661,107 @@ func validateSLTPVsEntry(direction string, entryPrice, slPrice, tpPrice float64)
 	return nil
 }
 
-// AnalyzeSymbol analyzes and potentially executes trades for a symbol.
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult {
+// validateAndCalculateTrade validates a potential trade and calculates SL/TP parameters.
+// Returns a fully populated PotentialTrade if valid, or nil with a skip reason if invalid.
+func (s *Service) validateAndCalculateTrade(
+	symbol string,
+	pattern *models.PatternResult,
+	zone repository.LiquidationZoneData,
+	zoneIdx int,
+	marketStructure string,
+	marketPrice interfaces.TickerResult,
+	liquidityTargets *repository.LiquidityTargets,
+	isCHOCHFallback bool,
+) (*PotentialTrade, string) {
 	log := s.logger.WithSymbol(symbol)
+	direction := string(pattern.Direction)
+
+	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
+
+	// For CHOCH direct entry (market orders), skip zone validation
+	isCHOCHDirectEntry := pattern.PatternType == core.PatternCHOCH && orderType == OrderTypeMarket
+
+	if !isCHOCHDirectEntry && !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
+		return nil, fmt.Sprintf("entry price %.8g invalid vs zone [%.8g-%.8g]", entryPrice, zone.Low, zone.High)
+	}
+
+	// Calculate SL/TP
+	slPrice, tpPrice, slDistance, riskReward, tpSource, skip := s.calculateSLTP(
+		direction,
+		entryPrice,
+		zone.Low,
+		zone.High,
+		pattern.PatternSLPrice,
+		liquidityTargets,
+	)
+
+	if skip {
+		return nil, tpSource // tpSource contains the skip reason
+	}
+
+	// Calculate distance percentages
+	slDistancePct := (slDistance / entryPrice) * 100
+	var tpDistancePct float64
+	if direction == models.TradeSideLong {
+		tpDistancePct = ((tpPrice - entryPrice) / entryPrice) * 100
+	} else {
+		tpDistancePct = ((entryPrice - tpPrice) / entryPrice) * 100
+	}
+
+	// Calculate entry distance from current price (for fill rate prioritization)
+	currentPrice := marketPrice.GetLastPrice()
+	entryDistancePct := math.Abs((entryPrice-currentPrice)/currentPrice) * 100
+
+	log.Debug().
+		Str("pattern", string(pattern.PatternType)).
+		Float64("entry", entryPrice).
+		Float64("current_price", currentPrice).
+		Float64("sl", slPrice).
+		Float64("tp", tpPrice).
+		Float64("sl_dist_pct", slDistancePct).
+		Float64("tp_dist_pct", tpDistancePct).
+		Float64("entry_dist_pct", entryDistancePct).
+		Float64("rr", riskReward).
+		Bool("is_choch_fallback", isCHOCHFallback).
+		Msg("Trade candidate validated")
+
+	return &PotentialTrade{
+		Symbol:           symbol,
+		Pattern:          pattern,
+		Zone:             zone,
+		ZoneIdx:          zoneIdx,
+		MarketStructure:  marketStructure,
+		MarketPrice:      marketPrice,
+		LiquidityTargets: liquidityTargets,
+		OrderType:        orderType,
+		IsCHOCHFallback:  isCHOCHFallback,
+		EntryPrice:       entryPrice,
+		SLPrice:          slPrice,
+		TPPrice:          tpPrice,
+		SLDistancePct:    slDistancePct,
+		TPDistancePct:    tpDistancePct,
+		EntryDistancePct: entryDistancePct,
+		RiskReward:       riskReward,
+		TPSource:         tpSource,
+	}, ""
+}
+
+// AnalyzeSymbol analyzes a symbol and returns potential trades (both limit and CHOCH fallback).
+// Does NOT execute trades - just collects valid candidates for prioritization.
+// Returns: (limitOrderTrades, chochFallbackTrade)
+func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*PotentialTrade, *PotentialTrade) {
+	log := s.logger.WithSymbol(symbol)
+
+	// Collect limit order trade candidates (FVG/OB/TouchAndGo)
+	var limitOrderTrades []*PotentialTrade
+	// Track CHOCH fallback trade candidate (only one per symbol)
+	var chochFallbackTrade *PotentialTrade
 
 	// Get zone data
 	zoneData, err := s.redis.GetLiquidationFull(ctx, symbol)
 	if err != nil || zoneData == nil {
 		log.Debug().Msg("No liquidation data in Redis (skipping)")
-		return nil
+		return nil, nil
 	}
 
 	// Extract direction
@@ -712,7 +773,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		(marketStructure == models.DirectionRanged && !s.config.TradeRangedMarkets)
 	if skipMarket {
 		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
-		return nil
+		return nil, nil
 	}
 
 	// Check verification requirement
@@ -721,7 +782,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			log.Debug().
 				Bool("locked", zoneData.Locked).
 				Msg("Skipping symbol: zones not verified (require_verified_zones=true)")
-			return nil
+			return nil, nil
 		}
 		log.Debug().Msg("✅ Symbol verified (locked=true)")
 	}
@@ -729,7 +790,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 	zones := zoneData.LiquidationZones
 	if len(zones) == 0 {
 		log.Debug().Msg("No liquidation zones (skipping)")
-		return nil
+		return nil, nil
 	}
 
 	// Per-symbol cooldown: if we recently placed an order for this symbol, skip it.
@@ -741,7 +802,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			log.Info().
 				Int("cooldown_minutes", s.config.TradeCooldownMinutes).
 				Msg("⏭️ Skipping symbol: trade cooldown active")
-			return nil
+			return nil, nil
 		}
 	}
 
@@ -785,7 +846,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
 		if err != nil {
 			log.Debug().Err(err).Msg("Failed to fetch candles")
-			return nil
+			return nil, nil
 		}
 	}
 
@@ -794,14 +855,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 		log.Debug().
 			Int("available", len(candles)).
 			Msg("Insufficient candles")
-		return nil
+		return nil, nil
 	}
 
 	// Get current market price for distance validation
 	marketPrice, err := s.api.GetTicker(ctx, symbol)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to get market price")
-		return nil
+		return nil, nil
 	}
 
 	// Check each zone for patterns
@@ -941,110 +1002,218 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) *TradeResult
 			chochResult = nil // No CHOCH result available
 		}
 
-		// Only proceed to entry patterns if CHOCH is confirmed (or disabled) AND no direct CHOCH entry
-		if !chochConfirmed || (pcfg.CHOCHAsDirectEntry && pattern != nil) {
-			if !chochConfirmed {
-				continue // Skip this zone, no CHOCH confirmation
+		// Skip zone if CHOCH is required but not confirmed
+		if !chochConfirmed {
+			continue
+		}
+
+		// If CHOCHOnlyDirectEntry is enabled, skip all other pattern detection
+		// and go straight to CHOCH direct entry
+		if !pcfg.CHOCHOnlyDirectEntry {
+			// FVG Entry - PRIMARY entry tool (configurable % mitigation of gap)
+			if pcfg.FVGEnabled && pattern == nil {
+				pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol)
+				if pattern != nil {
+					log.Info().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Float64("zone_low", poiLow).
+						Float64("zone_high", poiHigh).
+						Str("direction", string(pattern.Direction)).
+						Str("pattern", string(pattern.PatternType)).
+						Float64("entry_price", pattern.EntryPrice).
+						Float64("gap_top", pattern.StructureHigh).
+						Float64("gap_bottom", pattern.StructureLow).
+						Msg("🔥 FAIR VALUE GAP detected")
+				} else {
+					log.Debug().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Msg("No FVG pattern")
+				}
 			}
-			// If using CHOCH as direct entry and we have one, skip other patterns
-			if pcfg.CHOCHAsDirectEntry && pattern != nil {
-				// Process the CHOCH trade
-				success := s.executeTrade(ctx, symbol, pattern, zone, zoneIdx+1, marketStructure, marketPrice)
-				if success {
-					return &TradeResult{
-						Symbol:    symbol,
-						Success:   true,
-						Direction: string(pattern.Direction),
-					}
+
+			// Order Block Entry - SECONDARY entry tool (50% mitigation)
+			if pcfg.OrderBlockEnabled && pattern == nil {
+				pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
+				if pattern != nil {
+					log.Info().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Float64("zone_low", poiLow).
+						Float64("zone_high", poiHigh).
+						Str("direction", string(pattern.Direction)).
+						Str("pattern", string(pattern.PatternType)).
+						Float64("entry_price", pattern.EntryPrice).
+						Float64("structure_high", pattern.StructureHigh).
+						Float64("structure_low", pattern.StructureLow).
+						Msg("📦 ORDER BLOCK detected")
+				} else {
+					log.Debug().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Msg("No order block pattern")
+				}
+			}
+
+			// Touch and Go Entry - Fallback entry tool (tap pattern)
+			if pcfg.TouchAndGoEnabled && pattern == nil {
+				pattern = core.DetectTouchAndGoPattern(candles, convertPatternBiasToCoreTradeDirection(patternBias), poiLow, poiHigh, pcfg)
+				if pattern != nil {
+					log.Info().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Float64("zone_low", poiLow).
+						Float64("zone_high", poiHigh).
+						Str("direction", string(pattern.Direction)).
+						Str("pattern", string(pattern.PatternType)).
+						Float64("entry_price", pattern.EntryPrice).
+						Time("pattern_candle_time", pattern.PatternCandle.Timestamp).
+						Msg("👆 TOUCH AND GO detected")
+				} else {
+					log.Debug().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Msg("No Touch and Go pattern")
 				}
 			}
 		}
 
-		// FVG Entry - PRIMARY entry tool (configurable % mitigation of gap)
-		if pcfg.FVGEnabled && pattern == nil {
-			pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol)
-			if pattern != nil {
-				log.Info().
+		// CHOCH Direct Entry - when CHOCHOnlyDirectEntry is true, this is the ONLY entry method
+		// Otherwise, it's a FALLBACK when no FVG/OrderBlock/TouchAndGo found
+		// This uses MARKET entry at current price with SL at latest swing
+		if (pcfg.CHOCHOnlyDirectEntry || pcfg.CHOCHAsDirectEntry) && pattern == nil && chochConfirmed && chochPattern != nil {
+			currentPrice := marketPrice.GetLastPrice()
+
+			// For CHOCHOnlyDirectEntry: Validate favorable entry price
+			// We want to enter at a price in our favor, not chase the move
+			// - Bearish: current price should be ABOVE the CHOCH break price (selling at premium)
+			// - Bullish: current price should be BELOW the CHOCH break price (buying at discount)
+			if pcfg.CHOCHOnlyDirectEntry && chochPattern.CHOCHSwingPoint != nil {
+				breakPrice := chochPattern.CHOCHSwingPoint.BreakPrice
+				direction := chochPattern.Direction
+
+				if direction == models.DirectionShort && currentPrice < breakPrice {
+					log.Info().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Float64("current_price", currentPrice).
+						Float64("break_price", breakPrice).
+						Str("direction", string(direction)).
+						Msg("⏭️ SKIPPING CHOCH: Price below break level (not favorable for short)")
+					continue
+				}
+
+				if direction == models.DirectionLong && currentPrice > breakPrice {
+					log.Info().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Float64("current_price", currentPrice).
+						Float64("break_price", breakPrice).
+						Str("direction", string(direction)).
+						Msg("⏭️ SKIPPING CHOCH: Price above break level (not favorable for long)")
+					continue
+				}
+
+				log.Debug().
 					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Float64("entry_price", pattern.EntryPrice).
-					Float64("gap_top", pattern.StructureHigh).
-					Float64("gap_bottom", pattern.StructureLow).
-					Msg("🔥 FAIR VALUE GAP detected")
+					Float64("current_price", currentPrice).
+					Float64("break_price", breakPrice).
+					Str("direction", string(direction)).
+					Msg("✅ CHOCH favorable entry: price is in our favor")
+			}
+
+			// Store as CHOCH direct entry candidate - validate and calculate trade params
+			chochDirectPattern := *chochPattern // Copy to avoid modifying original
+			chochDirectPattern.EntryPrice = 0   // Force market entry
+
+			// When CHOCHOnlyDirectEntry is true, this is NOT a fallback - it's the primary entry
+			isFallback := !pcfg.CHOCHOnlyDirectEntry
+
+			potentialTrade, skipReason := s.validateAndCalculateTrade(
+				symbol,
+				&chochDirectPattern,
+				zone,
+				zoneIdx+1,
+				marketStructure,
+				marketPrice,
+				zoneData.LiquidityTargets,
+				isFallback,
+			)
+
+			if potentialTrade != nil {
+				if pcfg.CHOCHOnlyDirectEntry {
+					// When only_direct_entry is true, treat as limit order (primary entry)
+					log.Info().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Float64("zone_low", poiLow).
+						Float64("zone_high", poiHigh).
+						Str("direction", string(chochPattern.Direction)).
+						Float64("sl_price", chochPattern.PatternSLPrice).
+						Float64("tp_dist_pct", potentialTrade.TPDistancePct).
+						Msg("🚀 CHOCH DIRECT ENTRY (only_direct_entry mode)")
+					limitOrderTrades = append(limitOrderTrades, potentialTrade)
+				} else {
+					// Fallback mode - store for later if no limit orders
+					log.Debug().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Float64("zone_low", poiLow).
+						Float64("zone_high", poiHigh).
+						Str("direction", string(chochPattern.Direction)).
+						Float64("sl_price", chochPattern.PatternSLPrice).
+						Float64("tp_dist_pct", potentialTrade.TPDistancePct).
+						Msg("🚀 CHOCH DIRECT ENTRY candidate validated (fallback)")
+					chochFallbackTrade = potentialTrade
+				}
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
-					Msg("No FVG pattern")
+					Str("skip_reason", skipReason).
+					Msg("CHOCH direct entry candidate skipped")
 			}
 		}
 
-		// Order Block Entry - SECONDARY entry tool (50% mitigation)
-		if pcfg.OrderBlockEnabled && pattern == nil {
-			pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
-			if pattern != nil {
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Float64("entry_price", pattern.EntryPrice).
-					Float64("structure_high", pattern.StructureHigh).
-					Float64("structure_low", pattern.StructureLow).
-					Msg("📦 ORDER BLOCK detected")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No order block pattern")
-			}
-		}
-
-		// Touch and Go Entry - Fallback entry tool (tap pattern)
-		if pcfg.TouchAndGoEnabled && pattern == nil {
-			pattern = core.DetectTouchAndGoPattern(candles, convertPatternBiasToCoreTradeDirection(patternBias), poiLow, poiHigh, pcfg)
-			if pattern != nil {
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Float64("entry_price", pattern.EntryPrice).
-					Time("pattern_candle_time", pattern.PatternCandle.Timestamp).
-					Msg("👆 TOUCH AND GO detected")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No Touch and Go pattern")
-			}
-		}
-
+		// If we found a limit order pattern (FVG/OB/TouchAndGo), validate and collect it
 		if pattern != nil {
-			success := s.executeTrade(ctx, symbol, pattern, zone, zoneIdx+1, marketStructure, marketPrice)
-			if success {
-				return &TradeResult{
-					Symbol:    symbol,
-					Success:   true,
-					Direction: string(pattern.Direction),
-				}
+			potentialTrade, skipReason := s.validateAndCalculateTrade(
+				symbol,
+				pattern,
+				zone,
+				zoneIdx+1,
+				marketStructure,
+				marketPrice,
+				zoneData.LiquidityTargets,
+				false, // not CHOCH fallback
+			)
+
+			if potentialTrade != nil {
+				log.Info().
+					Str("pattern", string(pattern.PatternType)).
+					Float64("entry", potentialTrade.EntryPrice).
+					Float64("tp_dist_pct", potentialTrade.TPDistancePct).
+					Float64("rr", potentialTrade.RiskReward).
+					Msg("📋 Limit order candidate collected for prioritization")
+				limitOrderTrades = append(limitOrderTrades, potentialTrade)
+			} else {
+				log.Debug().
+					Str("pattern", string(pattern.PatternType)).
+					Str("skip_reason", skipReason).
+					Msg("Limit order candidate skipped")
 			}
 		}
 	}
 
+	// Return collected trades
 	log.Debug().
 		Str("market_structure", marketStructure).
 		Int("zones", len(zones)).
-		Msg("No patterns found in any zone")
-	return nil
+		Int("limit_order_candidates", len(limitOrderTrades)).
+		Bool("has_choch_fallback", chochFallbackTrade != nil).
+		Msg("Symbol analysis complete")
+	return limitOrderTrades, chochFallbackTrade
 }
 
 // executeTrade executes a trade with SL and TP.
@@ -1056,13 +1225,19 @@ func (s *Service) executeTrade(
 	zoneIdx int,
 	marketStructure string,
 	marketPrice interfaces.TickerResult,
+	liquidityTargets *repository.LiquidityTargets,
 ) bool {
 	log := s.logger.WithSymbol(symbol)
 
 	direction := string(pattern.Direction)
 
 	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
-	if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
+
+	// For CHOCH direct entry (market orders), skip zone validation since we enter at market price
+	// which may not be in the zone - the CHOCH confirmation is our entry signal
+	isCHOCHDirectEntry := pattern.PatternType == core.PatternCHOCH && orderType == OrderTypeMarket
+
+	if !isCHOCHDirectEntry && !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
 		log.Info().
 			Int("zone", zoneIdx).
 			Str("zone_type", zone.Type).
@@ -1075,26 +1250,24 @@ func (s *Service) executeTrade(
 	}
 
 	// Calculate SL/TP
-	slPrice, tpPrice, slDistance, tpMultiplier, tpSource, skip := s.calculateSLTP(
+	slPrice, tpPrice, slDistance, riskReward, tpSource, skip := s.calculateSLTP(
 		direction,
 		entryPrice,
 		zone.Low,
 		zone.High,
-		pattern.PatternType,
 		pattern.PatternSLPrice,
+		liquidityTargets,
 	)
 
 	if skip {
-		log.Info().Msg("⏭️ SKIPPING: SL distance exceeds cap")
+		log.Info().
+			Str("reason", tpSource).
+			Msg("⏭️ SKIPPING: Risk management check failed")
 		return false
 	}
 
-	// Validate SL distance
+	// Calculate SL distance percentage for logging
 	finalDistPct := (slDistance / entryPrice) * 100
-	if s.config.AdaptiveTPMinSLDistPct > 0 && finalDistPct < s.config.AdaptiveTPMinSLDistPct {
-		log.Info().Msg("⏭️ SKIPPING: SL distance too small")
-		return false
-	}
 
 	// Calculate quantity
 	quantity := s.config.TradeAmountUSDT / entryPrice
@@ -1138,21 +1311,18 @@ func (s *Service) executeTrade(
 			}
 
 			// Recalculate SL/TP and quantity using market entry.
-			slPrice, tpPrice, slDistance, tpMultiplier, tpSource, skip = s.calculateSLTP(
+			slPrice, tpPrice, slDistance, riskReward, tpSource, skip = s.calculateSLTP(
 				direction,
 				entryPrice,
 				zone.Low,
 				zone.High,
-				pattern.PatternType,
 				pattern.PatternSLPrice,
+				liquidityTargets,
 			)
 			if skip {
-				log.Info().Msg("⏭️ SKIPPING: SL distance exceeds cap (after market fallback)")
-				return false
-			}
-			finalDistPct = (slDistance / entryPrice) * 100
-			if s.config.AdaptiveTPMinSLDistPct > 0 && finalDistPct < s.config.AdaptiveTPMinSLDistPct {
-				log.Info().Msg("⏭️ SKIPPING: SL distance too small (after market fallback)")
+				log.Info().
+					Str("reason", tpSource).
+					Msg("⏭️ SKIPPING: Risk management check failed (after market fallback)")
 				return false
 			}
 			quantity = s.config.TradeAmountUSDT / entryPrice
@@ -1204,21 +1374,18 @@ func (s *Service) executeTrade(
 			}
 
 			// Recalculate SL/TP and quantity using market entry.
-			slPrice, tpPrice, slDistance, tpMultiplier, tpSource, skip = s.calculateSLTP(
+			slPrice, tpPrice, slDistance, riskReward, tpSource, skip = s.calculateSLTP(
 				direction,
 				entryPrice,
 				zone.Low,
 				zone.High,
-				pattern.PatternType,
 				pattern.PatternSLPrice,
+				liquidityTargets,
 			)
 			if skip {
-				log.Info().Msg("⏭️ SKIPPING: SL distance exceeds cap (after qty fallback)")
-				return false
-			}
-			finalDistPct = (slDistance / entryPrice) * 100
-			if s.config.AdaptiveTPMinSLDistPct > 0 && finalDistPct < s.config.AdaptiveTPMinSLDistPct {
-				log.Info().Msg("⏭️ SKIPPING: SL distance too small (after qty fallback)")
+				log.Info().
+					Str("reason", tpSource).
+					Msg("⏭️ SKIPPING: Risk management check failed (after qty fallback)")
 				return false
 			}
 			quantity = s.config.TradeAmountUSDT / entryPrice
@@ -1314,8 +1481,8 @@ func (s *Service) executeTrade(
 		Float64("entry", entryPrice).
 		Float64("sl", slPrice).
 		Float64("tp", tpPrice).
-		Float64("tp_mult", tpMultiplier).
-		Str("tp_mult_src", tpSource).
+		Float64("risk_reward", riskReward).
+		Str("tp_source", tpSource).
 		Float64("quantity", quantity).
 		Float64("sl_distance", slDistance).
 		Float64("sl_distance_pct", finalDistPct).
@@ -1432,7 +1599,7 @@ func (s *Service) executeTrade(
 		PatternCandle:    candleToCandleData(pattern.PatternCandle),
 		SLDistance:       slDistance,
 		SLDistancePct:    finalDistPct,
-		TPMultiplierUsed: tpMultiplier,
+		TPMultiplierUsed: riskReward,
 		TPMultiplierSrc:  tpSource,
 		OrderResult:      orderResult.GetRaw(),
 	}
@@ -1532,6 +1699,8 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 }
 
 // RunAnalysisCycle runs one complete analysis cycle.
+// Priority: Limit orders (FVG/OB) sorted by TP distance %, then CHOCH fallback sorted by TP distance %.
+// Executes ALL valid trades in priority order.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	s.logger.Info().Msg("🔄 Starting execution analysis cycle")
 
@@ -1545,35 +1714,200 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		return nil
 	}
 
-	results := s.analyzeAllSymbols(ctx, activeSymbols)
+	// Analyze all symbols - collect limit order candidates and CHOCH fallback candidates
+	limitOrders, chochFallbacks := s.analyzeAllSymbols(ctx, activeSymbols)
 
-	tradesExecuted := 0
-	patternsFound := 0
-	for _, r := range results {
-		if r != nil {
-			patternsFound++
-			if r.Success {
-				tradesExecuted++
+	s.logger.Info().
+		Int("limit_order_candidates", len(limitOrders)).
+		Int("choch_fallback_candidates", len(chochFallbacks)).
+		Str("priority_type", string(s.config.PriorityType)).
+		Msg("📋 Trade candidates collected")
+
+	limitOrdersExecuted := 0
+	chochOrdersExecuted := 0
+
+	// Determine priority type (default to expectancy)
+	priorityType := s.config.PriorityType
+	if priorityType == "" {
+		priorityType = PriorityExpectancy
+	}
+
+	// Sort and execute limit orders
+	if len(limitOrders) > 0 {
+		// For fill_rate priority, fetch fresh prices before sorting
+		if priorityType == PriorityFillRate {
+			s.updateEntryDistances(ctx, limitOrders)
+		}
+
+		// Sort based on priority type
+		s.sortTradesByPriority(limitOrders, priorityType)
+
+		// Log sorted limit orders
+		priorityLabel := "TP potential"
+		if priorityType == PriorityFillRate {
+			priorityLabel = "fill rate (closest to price)"
+		}
+		s.logger.Info().Msgf("📊 Limit order candidates (sorted by %s):", priorityLabel)
+		for i, trade := range limitOrders {
+			logEvent := s.logger.Info().
+				Int("rank", i+1).
+				Str("symbol", trade.Symbol).
+				Str("pattern", string(trade.Pattern.PatternType)).
+				Str("direction", string(trade.Pattern.Direction)).
+				Float64("tp_dist_pct", trade.TPDistancePct).
+				Float64("entry_dist_pct", trade.EntryDistancePct).
+				Float64("rr", trade.RiskReward).
+				Float64("entry", trade.EntryPrice)
+			logEvent.Msg("  📈 Candidate")
+		}
+
+		// Execute ALL limit orders in priority order
+		for i, trade := range limitOrders {
+			s.logger.Info().
+				Int("rank", i+1).
+				Str("symbol", trade.Symbol).
+				Str("pattern", string(trade.Pattern.PatternType)).
+				Float64("tp_dist_pct", trade.TPDistancePct).
+				Float64("entry_dist_pct", trade.EntryDistancePct).
+				Msg("🎯 Executing limit order")
+
+			success := s.executePotentialTrade(ctx, trade)
+			if success {
+				limitOrdersExecuted++
+				s.logger.Info().
+					Str("symbol", trade.Symbol).
+					Msg("✅ Limit order executed successfully")
+			} else {
+				s.logger.Info().
+					Str("symbol", trade.Symbol).
+					Msg("❌ Limit order execution failed")
 			}
 		}
 	}
 
-	if patternsFound > 0 {
+	// If NO limit orders were executed and we have CHOCH fallback candidates, execute them
+	if limitOrdersExecuted == 0 && len(chochFallbacks) > 0 {
 		s.logger.Info().
-			Int("patterns_found", patternsFound).
-			Int("trades_executed", tradesExecuted).
-			Msg("📊 Pattern summary")
+			Int("choch_fallback_candidates", len(chochFallbacks)).
+			Msg("🚀 No limit orders executed - executing CHOCH direct entry fallbacks")
+
+		// For fill_rate priority, fetch fresh prices before sorting
+		if priorityType == PriorityFillRate {
+			s.updateEntryDistances(ctx, chochFallbacks)
+		}
+
+		// Sort based on priority type
+		s.sortTradesByPriority(chochFallbacks, priorityType)
+
+		// Log sorted CHOCH fallbacks
+		priorityLabel := "TP potential"
+		if priorityType == PriorityFillRate {
+			priorityLabel = "fill rate (closest to price)"
+		}
+		s.logger.Info().Msgf("📊 CHOCH fallback candidates (sorted by %s):", priorityLabel)
+		for i, trade := range chochFallbacks {
+			s.logger.Info().
+				Int("rank", i+1).
+				Str("symbol", trade.Symbol).
+				Str("direction", string(trade.Pattern.Direction)).
+				Float64("tp_dist_pct", trade.TPDistancePct).
+				Float64("entry_dist_pct", trade.EntryDistancePct).
+				Float64("rr", trade.RiskReward).
+				Float64("entry", trade.EntryPrice).
+				Msg("  📈 Candidate")
+		}
+
+		// Execute ALL CHOCH fallbacks in priority order
+		for i, trade := range chochFallbacks {
+			s.logger.Info().
+				Int("rank", i+1).
+				Str("symbol", trade.Symbol).
+				Float64("tp_dist_pct", trade.TPDistancePct).
+				Float64("entry_dist_pct", trade.EntryDistancePct).
+				Msg("🎯 Executing CHOCH direct entry")
+
+			success := s.executePotentialTrade(ctx, trade)
+			if success {
+				chochOrdersExecuted++
+				s.logger.Info().
+					Str("symbol", trade.Symbol).
+					Msg("✅ CHOCH direct entry executed successfully")
+			} else {
+				s.logger.Info().
+					Str("symbol", trade.Symbol).
+					Msg("❌ CHOCH direct entry execution failed")
+			}
+		}
 	}
+
+	s.logger.Info().
+		Int("limit_order_candidates", len(limitOrders)).
+		Int("limit_orders_executed", limitOrdersExecuted).
+		Int("choch_fallback_candidates", len(chochFallbacks)).
+		Int("choch_orders_executed", chochOrdersExecuted).
+		Int("total_trades_executed", limitOrdersExecuted+chochOrdersExecuted).
+		Str("priority_type", string(priorityType)).
+		Msg("📊 Cycle summary")
 
 	s.logger.Info().Str("duration", time.Since(startTime).String()).Msg("✅ Cycle completed")
 	return nil
 }
 
+// sortTradesByPriority sorts trades based on the configured priority type.
+func (s *Service) sortTradesByPriority(trades []*PotentialTrade, priorityType PriorityType) {
+	switch priorityType {
+	case PriorityFillRate:
+		// Sort by entry distance % (lowest first = closest to current price = most likely to fill)
+		sort.Slice(trades, func(i, j int) bool {
+			return trades[i].EntryDistancePct < trades[j].EntryDistancePct
+		})
+	case PriorityExpectancy:
+		fallthrough
+	default:
+		// Sort by TP distance % (highest first = best profit potential)
+		sort.Slice(trades, func(i, j int) bool {
+			return trades[i].TPDistancePct > trades[j].TPDistancePct
+		})
+	}
+}
+
+// updateEntryDistances fetches fresh prices and updates EntryDistancePct for all trades.
+func (s *Service) updateEntryDistances(ctx context.Context, trades []*PotentialTrade) {
+	for _, trade := range trades {
+		// Fetch fresh price from API
+		ticker, err := s.api.GetTicker(ctx, trade.Symbol)
+		if err != nil {
+			s.logger.Warn().
+				Str("symbol", trade.Symbol).
+				Err(err).
+				Msg("Failed to fetch fresh price for fill rate calculation")
+			continue
+		}
+
+		currentPrice := ticker.GetLastPrice()
+		trade.EntryDistancePct = math.Abs((trade.EntryPrice-currentPrice)/currentPrice) * 100
+
+		s.logger.Debug().
+			Str("symbol", trade.Symbol).
+			Float64("entry", trade.EntryPrice).
+			Float64("current_price", currentPrice).
+			Float64("entry_dist_pct", trade.EntryDistancePct).
+			Msg("Updated entry distance for fill rate")
+	}
+}
+
+// AnalysisResult holds results from analyzing a single symbol
+type AnalysisResult struct {
+	LimitOrders   []*PotentialTrade
+	CHOCHFallback *PotentialTrade
+}
+
 // analyzeAllSymbols analyzes all symbols concurrently.
-func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) []*TradeResult {
+// Returns all limit order candidates and CHOCH fallback candidates.
+func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) ([]*PotentialTrade, []*PotentialTrade) {
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan string, len(symbols))
-	resultsChan := make(chan *TradeResult, len(symbols))
+	resultsChan := make(chan AnalysisResult, len(symbols))
 
 	var wg sync.WaitGroup
 	for w := 0; w < maxWorkers; w++ {
@@ -1581,8 +1915,11 @@ func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) []*Tr
 		go func() {
 			defer wg.Done()
 			for symbol := range jobs {
-				result := s.AnalyzeSymbol(ctx, symbol)
-				resultsChan <- result
+				limitOrders, chochFallback := s.AnalyzeSymbol(ctx, symbol)
+				resultsChan <- AnalysisResult{
+					LimitOrders:   limitOrders,
+					CHOCHFallback: chochFallback,
+				}
 			}
 		}()
 	}
@@ -1597,12 +1934,30 @@ func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) []*Tr
 		close(resultsChan)
 	}()
 
-	var results []*TradeResult
-	for result := range resultsChan {
-		results = append(results, result)
+	var allLimitOrders []*PotentialTrade
+	var allCHOCHFallbacks []*PotentialTrade
+	for ar := range resultsChan {
+		allLimitOrders = append(allLimitOrders, ar.LimitOrders...)
+		if ar.CHOCHFallback != nil {
+			allCHOCHFallbacks = append(allCHOCHFallbacks, ar.CHOCHFallback)
+		}
 	}
 
-	return results
+	return allLimitOrders, allCHOCHFallbacks
+}
+
+// executePotentialTrade executes a pre-validated potential trade.
+func (s *Service) executePotentialTrade(ctx context.Context, trade *PotentialTrade) bool {
+	return s.executeTrade(
+		ctx,
+		trade.Symbol,
+		trade.Pattern,
+		trade.Zone,
+		trade.ZoneIdx,
+		trade.MarketStructure,
+		trade.MarketPrice,
+		trade.LiquidityTargets,
+	)
 }
 
 // Run runs the execution service continuously.

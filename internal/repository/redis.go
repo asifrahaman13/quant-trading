@@ -237,6 +237,27 @@ type LiquidationData struct {
 	NearestResistance *ZoneDistance `json:"nearest_resistance,omitempty"`
 	Locked            bool          `json:"locked,omitempty"`
 	ManualOverride    bool          `json:"manual_override,omitempty"`
+	// Liquidity targets for TP calculation (SMC-based)
+	LiquidityTargets *LiquidityTargets `json:"liquidity_targets,omitempty"`
+}
+
+// LiquidityTargets represents HTF swing points as TP targets.
+// For bearish: target previous swing lows (buy-side liquidity)
+// For bullish: target previous swing highs (sell-side liquidity)
+type LiquidityTargets struct {
+	// For bullish trades: swing highs above current price (sell-side liquidity)
+	SellSideLiquidity []LiquidityTarget `json:"sell_side_liquidity,omitempty"`
+	// For bearish trades: swing lows below current price (buy-side liquidity)
+	BuySideLiquidity []LiquidityTarget `json:"buy_side_liquidity,omitempty"`
+}
+
+// LiquidityTarget represents a single liquidity target (swing high/low).
+type LiquidityTarget struct {
+	Price       float64 `json:"price"`
+	Index       int     `json:"index"`
+	Type        string  `json:"type"`         // "swing_high" or "swing_low"
+	Distance    float64 `json:"distance"`     // Distance from current price
+	DistancePct float64 `json:"distance_pct"` // Distance as percentage
 }
 
 // GetLiquidation retrieves liquidation data for a symbol.
@@ -376,6 +397,8 @@ type LiquidationDataFull struct {
 	CurrentPrice      float64               `json:"current_price,omitempty"`
 	NearestSupport    *ZoneDistance         `json:"nearest_support,omitempty"`
 	NearestResistance *ZoneDistance         `json:"nearest_resistance,omitempty"`
+	// Liquidity targets for TP calculation (SMC-based)
+	LiquidityTargets *LiquidityTargets `json:"liquidity_targets,omitempty"`
 }
 
 // GetDirection returns the direction as a string.

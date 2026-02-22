@@ -24,7 +24,7 @@ strategy:
     # Zone Type Toggles - Enable/Disable each zone detection method
     # ============================================
     # OTE (Optimal Trade Entry) - Fib retracement zones3(0.618-0.786)
-    ote_zones_enabled: FALSE
+    ote_zones_enabled: false 
 
     # HTF Order Block zones - Last opposing candle before impulse move
     order_block_zones_enabled: true

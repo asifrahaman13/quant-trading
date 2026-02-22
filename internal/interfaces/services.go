@@ -40,9 +40,6 @@ type LiquidationService interface {
 
 // ExecutionService defines the contract for execution service (Service C).
 type ExecutionService interface {
-	// AnalyzeSymbol analyzes and potentially executes trades for a single symbol.
-	AnalyzeSymbol(ctx context.Context, symbol string) *models.TradeResult
-
 	// RunAnalysisCycle runs one complete analysis cycle for all symbols.
 	RunAnalysisCycle(ctx context.Context) error
 

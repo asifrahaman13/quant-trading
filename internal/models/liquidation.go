@@ -40,11 +40,24 @@ type LiquidationZone struct {
 
 // LiquidationResult holds the result of liquidation zone analysis.
 type LiquidationResult struct {
-	Symbol       string
-	Direction    string
-	Zones        []LiquidationZone
-	Success      bool
-	CurrentPrice float64 // Current price at time of analysis
+	Symbol           string
+	Direction        string
+	Zones            []LiquidationZone
+	Success          bool
+	CurrentPrice     float64                    // Current price at time of analysis
+	LiquidityTargets *LiquidityTargetsForResult // Liquidity targets for TP calculation
+}
+
+// LiquidityTargetsForResult holds liquidity targets for display in results.
+type LiquidityTargetsForResult struct {
+	NearestSellSide *LiquidityTargetInfo // Nearest swing high above price (for long TP)
+	NearestBuySide  *LiquidityTargetInfo // Nearest swing low below price (for short TP)
+}
+
+// LiquidityTargetInfo holds info about a single liquidity target.
+type LiquidityTargetInfo struct {
+	Price       float64
+	DistancePct float64
 }
 
 // RawPOIZone represents a raw POI zone before processing.
@@ -53,6 +66,7 @@ type RawPOIZone struct {
 	ZoneHigh  float64
 	ZoneType  string
 	POICandle *Candle
+	Origin    string // Source: "OB", "OTE", "FVG", "SWING"
 }
 
 // StructureBreak represents a significant market structure break

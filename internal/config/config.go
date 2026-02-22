@@ -103,39 +103,13 @@ type MongoDBConfig struct {
 
 // RiskManagementConfig holds risk management parameters.
 type RiskManagementConfig struct {
-	StopLossPercent       float64                    `yaml:"stop_loss_percent"`
-	TakeProfitPercent     float64                    `yaml:"take_profit_percent"`
-	RiskRewardRatio       float64                    `yaml:"risk_reward_ratio"`
-	TradingFeePercent     float64                    `yaml:"trading_fee_percent"`
-	TPMultiplierBullish   float64                    `yaml:"tp_multiplier_bullish"`
-	TPMultiplierBearish   float64                    `yaml:"tp_multiplier_bearish"`
-	TPMultiplierRanged    float64                    `yaml:"tp_multiplier_ranged"`
-	AdaptiveTPMultiplier  AdaptiveTPMultiplierConfig `yaml:"adaptive_tp_multiplier"`
-	TPMultiplierByPattern map[string]PatternTPConfig `yaml:"tp_multiplier_by_pattern"`
-}
-
-// AdaptiveTPMultiplierConfig holds adaptive TP settings.
-type AdaptiveTPMultiplierConfig struct {
-	Enabled             bool              `yaml:"enabled"`
-	ATRPeriod           int               `yaml:"atr_period"`
-	MaxSLDistancePctCap float64           `yaml:"max_sl_distance_pct_cap"`
-	SkipIfSLExceedsCap  bool              `yaml:"skip_if_sl_exceeds_cap"`
-	MinSLDistancePct    float64           `yaml:"min_sl_distance_pct"`
-	DefaultMultiplier   float64           `yaml:"default_multiplier"`
-	Brackets            []TPBracketConfig `yaml:"brackets"`
-}
-
-// PatternTPConfig holds TP multiplier configuration for a pattern.
-type PatternTPConfig struct {
-	Enabled           bool              `yaml:"enabled"`
-	DefaultMultiplier float64           `yaml:"default_multiplier"`
-	Brackets          []TPBracketConfig `yaml:"brackets"`
-}
-
-// TPBracketConfig defines a TP multiplier bracket.
-type TPBracketConfig struct {
-	MaxSLDistancePct float64 `yaml:"max_sl_distance_pct"`
-	TPMultiplier     float64 `yaml:"tp_multiplier"`
+	// SMC-based TP calculation using liquidity targets
+	MinRiskRewardRatio float64 `yaml:"min_risk_reward_ratio"` // Minimum R:R to take trade
+	MaxSLDistancePct   float64 `yaml:"max_sl_distance_pct"`   // Max SL distance (skip if exceeded)
+	MinSLDistancePct   float64 `yaml:"min_sl_distance_pct"`   // Min SL distance (skip if too tight)
+	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit)
+	TradingFeePercent  float64 `yaml:"trading_fee_percent"`   // Trading fee for net profit calc
+	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer beyond swing point for SL
 }
 
 // StrategyConfig holds strategy parameters.
@@ -254,8 +228,9 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHConfirmationLookback      int  `yaml:"choch_confirmation_lookback"`
 	CHOCHConfirmationRequiredCount int  `yaml:"choch_confirmation_required_count"`
 
-	CHOCHAsDirectEntry bool    `yaml:"choch_as_direct_entry"`
-	CHOCHEntryLevelPct float64 `yaml:"choch_entry_level_pct"` // Entry level between swing extreme and break candle (0.5 = 50%)
+	CHOCHAsDirectEntry   bool    `yaml:"choch_as_direct_entry"`
+	CHOCHOnlyDirectEntry bool    `yaml:"choch_only_direct_entry"` // Skip FVG/OB/TouchAndGo, only use CHOCH direct entry
+	CHOCHEntryLevelPct   float64 `yaml:"choch_entry_level_pct"`   // Entry level between swing extreme and break candle (0.5 = 50%)
 
 	// SMC Order Block Entry Configuration
 	OrderBlockEnabled                     bool    `yaml:"order_block_enabled"`
@@ -285,6 +260,7 @@ type SmartMoneyExecutionConfig struct {
 	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
 
 	ExecutionTimeframe        string                `yaml:"execution_timeframe"`
+	PriorityType              string                `yaml:"priority_type"` // "expectancy" or "fill_rate"
 	TradeCooldownEnabled      bool                  `yaml:"trade_cooldown_enabled"`
 	TradeCooldownMinutes      int                   `yaml:"trade_cooldown_minutes"`
 	TradeAmountUSDT           float64               `yaml:"trade_amount_usdt"`
@@ -566,6 +542,26 @@ func (c *Config) setDefaults() {
 	}
 	if c.OrderManager.PageSize == 0 {
 		c.OrderManager.PageSize = 100
+	}
+
+	// Risk management defaults (SMC-based TP using liquidity targets)
+	if c.RiskManagement.MinRiskRewardRatio == 0 {
+		c.RiskManagement.MinRiskRewardRatio = 2.0 // Minimum 2:1 R:R
+	}
+	if c.RiskManagement.MaxSLDistancePct == 0 {
+		c.RiskManagement.MaxSLDistancePct = 7.0 // Max 7% SL distance
+	}
+	if c.RiskManagement.MinSLDistancePct == 0 {
+		c.RiskManagement.MinSLDistancePct = 0.2 // Min 0.2% SL distance
+	}
+	if c.RiskManagement.MaxTPDistancePct == 0 {
+		c.RiskManagement.MaxTPDistancePct = 20.0 // Max 20% TP distance
+	}
+	if c.RiskManagement.TradingFeePercent == 0 {
+		c.RiskManagement.TradingFeePercent = 0.12 // 0.12% trading fee
+	}
+	if c.RiskManagement.SLBufferPercent == 0 {
+		c.RiskManagement.SLBufferPercent = 0.002 // 0.2% buffer
 	}
 
 	// Strategy defaults (execution)
