@@ -1,0 +1,352 @@
+// Package liquidation implements zone generators for the Liquidation Zone Service.
+package liquidation
+
+import (
+	"time"
+
+	"github.com/asifr/quant-trading/internal/core"
+	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/models"
+	"github.com/asifr/quant-trading/pkg/logger"
+)
+
+// Compile-time interface verification
+var (
+	_ interfaces.OTEZoneGenerator        = (*OTEZoneGeneratorImpl)(nil)
+	_ interfaces.OrderBlockZoneGenerator = (*OrderBlockZoneGeneratorImpl)(nil)
+	_ interfaces.FVGZoneGenerator        = (*FVGZoneGeneratorImpl)(nil)
+	_ interfaces.CompositeZoneGenerator  = (*CompositeZoneGeneratorImpl)(nil)
+)
+
+// =============================================================================
+// OTE Zone Generator Implementation
+// =============================================================================
+
+// OTEZoneGeneratorImpl generates OTE (Optimal Trade Entry) zones using Fib retracement.
+type OTEZoneGeneratorImpl struct {
+	fibLow  float64
+	fibHigh float64
+	logger  *logger.Logger
+}
+
+// NewOTEZoneGenerator creates a new OTE zone generator.
+func NewOTEZoneGenerator(fibLow, fibHigh float64, log *logger.Logger) *OTEZoneGeneratorImpl {
+	return &OTEZoneGeneratorImpl{
+		fibLow:  fibLow,
+		fibHigh: fibHigh,
+		logger:  log,
+	}
+}
+
+// GenerateZones generates OTE zones using Fib retracement (0.618-0.786).
+func (g *OTEZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
+	swingCfg := core.SwingConfig{
+		Lookback:                  5,
+		FilterManipulation:        true,
+		ManipulationWickThreshold: 0.65,
+		ManipulationATRMultiplier: 3.0,
+	}
+	swingHighs, swingLows := core.FindSwingPoints(candles, swingCfg)
+
+	if g.logger != nil {
+		g.logger.Debug().
+			Int("swing_highs", len(swingHighs)).
+			Int("swing_lows", len(swingLows)).
+			Str("direction", direction).
+			Msg("📊 OTE Generator: Found swing points")
+	}
+
+	var zones []models.LiquidationZone
+
+	switch direction {
+	case models.DirectionBullish:
+		zones = g.generateBullishOTEZones(swingHighs, swingLows, currentPrice)
+	case models.DirectionBearish:
+		zones = g.generateBearishOTEZones(swingHighs, swingLows, currentPrice)
+	}
+
+	return zones
+}
+
+func (g *OTEZoneGeneratorImpl) generateBullishOTEZones(swingHighs, swingLows []models.SwingPoint, currentPrice float64) []models.LiquidationZone {
+	var zones []models.LiquidationZone
+
+	for _, swingLow := range swingLows {
+		var prevSwingHigh *models.SwingPoint
+		for i := len(swingHighs) - 1; i >= 0; i-- {
+			if swingHighs[i].Index < swingLow.Index {
+				prevSwingHigh = &swingHighs[i]
+				break
+			}
+		}
+
+		if prevSwingHigh == nil {
+			continue
+		}
+
+		priceRange := prevSwingHigh.Price - swingLow.Price
+		if priceRange <= 0 {
+			continue
+		}
+
+		zoneHigh := prevSwingHigh.Price - (priceRange * g.fibLow)
+		zoneLow := prevSwingHigh.Price - (priceRange * g.fibHigh)
+
+		if zoneLow > zoneHigh {
+			zoneLow, zoneHigh = zoneHigh, zoneLow
+		}
+
+		zoneSizePercent := ((zoneHigh - zoneLow) / currentPrice) * 100
+
+		if g.logger != nil {
+			g.logger.Info().
+				Float64("swing_high", prevSwingHigh.Price).
+				Float64("swing_low", swingLow.Price).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Msg("📍 OTE SUPPORT zone")
+		}
+
+		zones = append(zones, models.LiquidationZone{
+			Low:         zoneLow,
+			High:        zoneHigh,
+			ZoneType:    models.ZoneTypeSupport,
+			Confidence:  0.85,
+			SizePercent: zoneSizePercent,
+			Origin:      "ote_fib",
+			CreatedAt:   time.Now(),
+		})
+	}
+
+	return zones
+}
+
+func (g *OTEZoneGeneratorImpl) generateBearishOTEZones(swingHighs, swingLows []models.SwingPoint, currentPrice float64) []models.LiquidationZone {
+	var zones []models.LiquidationZone
+
+	for _, swingHigh := range swingHighs {
+		var prevSwingLow *models.SwingPoint
+		for i := len(swingLows) - 1; i >= 0; i-- {
+			if swingLows[i].Index < swingHigh.Index {
+				prevSwingLow = &swingLows[i]
+				break
+			}
+		}
+
+		if prevSwingLow == nil {
+			continue
+		}
+
+		priceRange := swingHigh.Price - prevSwingLow.Price
+		if priceRange <= 0 {
+			continue
+		}
+
+		zoneLow := prevSwingLow.Price + (priceRange * g.fibLow)
+		zoneHigh := prevSwingLow.Price + (priceRange * g.fibHigh)
+
+		if zoneLow > zoneHigh {
+			zoneLow, zoneHigh = zoneHigh, zoneLow
+		}
+
+		zoneSizePercent := ((zoneHigh - zoneLow) / currentPrice) * 100
+
+		if g.logger != nil {
+			g.logger.Info().
+				Float64("swing_low", prevSwingLow.Price).
+				Float64("swing_high", swingHigh.Price).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Msg("📍 OTE RESISTANCE zone")
+		}
+
+		zones = append(zones, models.LiquidationZone{
+			Low:         zoneLow,
+			High:        zoneHigh,
+			ZoneType:    models.ZoneTypeResistance,
+			Confidence:  0.85,
+			SizePercent: zoneSizePercent,
+			Origin:      "ote_fib",
+			CreatedAt:   time.Now(),
+		})
+	}
+
+	return zones
+}
+
+// =============================================================================
+// Order Block Zone Generator Implementation
+// =============================================================================
+
+// OrderBlockZoneGeneratorImpl generates Order Block zones on the HTF.
+type OrderBlockZoneGeneratorImpl struct {
+	minCandles    int
+	maxAgeCandles int
+	minStrength   float64
+	logger        *logger.Logger
+}
+
+// NewOrderBlockZoneGenerator creates a new Order Block zone generator.
+func NewOrderBlockZoneGenerator(minCandles, maxAgeCandles int, minStrength float64, log *logger.Logger) *OrderBlockZoneGeneratorImpl {
+	return &OrderBlockZoneGeneratorImpl{
+		minCandles:    minCandles,
+		maxAgeCandles: maxAgeCandles,
+		minStrength:   minStrength,
+		logger:        log,
+	}
+}
+
+// GenerateZones generates Order Block zones on the HTF.
+func (g *OrderBlockZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
+	patternCfg := core.PatternConfig{
+		OrderBlockMinCandles:    g.minCandles,
+		OrderBlockMaxAgeCandles: g.maxAgeCandles,
+		OrderBlockMinStrength:   g.minStrength,
+	}
+
+	orderBlocks := core.DetectOrderBlocks(candles, direction, patternCfg)
+
+	var zones []models.LiquidationZone
+
+	for _, ob := range orderBlocks {
+		if ob.Strength < g.minStrength {
+			continue
+		}
+
+		zoneType := models.ZoneTypeSupport
+		if direction == models.DirectionBearish {
+			zoneType = models.ZoneTypeResistance
+		}
+
+		zoneSizePercent := ((ob.High - ob.Low) / currentPrice) * 100
+
+		if g.logger != nil {
+			g.logger.Info().
+				Float64("ob_low", ob.Low).
+				Float64("ob_high", ob.High).
+				Float64("strength", ob.Strength).
+				Int("age", ob.Age).
+				Msg("📦 HTF ORDER BLOCK zone")
+		}
+
+		zones = append(zones, models.LiquidationZone{
+			Low:         ob.Low,
+			High:        ob.High,
+			ZoneType:    zoneType,
+			Confidence:  0.90,
+			SizePercent: zoneSizePercent,
+			Origin:      "htf_order_block",
+			CreatedAt:   time.Now(),
+		})
+	}
+
+	return zones
+}
+
+// =============================================================================
+// FVG Zone Generator Implementation
+// =============================================================================
+
+// FVGZoneGeneratorImpl generates Fair Value Gap zones on the HTF.
+type FVGZoneGeneratorImpl struct {
+	minGapATRPct float64
+	logger       *logger.Logger
+}
+
+// NewFVGZoneGenerator creates a new FVG zone generator.
+func NewFVGZoneGenerator(minGapATRPct float64, log *logger.Logger) *FVGZoneGeneratorImpl {
+	return &FVGZoneGeneratorImpl{
+		minGapATRPct: minGapATRPct,
+		logger:       log,
+	}
+}
+
+// GenerateZones generates Fair Value Gap zones on the HTF.
+func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
+	fvgConfig := core.FVGConfig{
+		MinGapATRPct: g.minGapATRPct,
+		ATRPeriod:    20,
+	}
+
+	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)
+
+	var zones []models.LiquidationZone
+
+	for _, fvg := range fvgZones {
+		if direction == models.DirectionBullish && fvg.FVGType != models.DirectionBullish {
+			continue
+		}
+		if direction == models.DirectionBearish && fvg.FVGType != models.DirectionBearish {
+			continue
+		}
+
+		zoneType := models.ZoneTypeSupport
+		if direction == models.DirectionBearish {
+			zoneType = models.ZoneTypeResistance
+		}
+
+		zoneSizePercent := ((fvg.GapTop - fvg.GapBottom) / currentPrice) * 100
+
+		if g.logger != nil {
+			g.logger.Info().
+				Float64("fvg_low", fvg.GapBottom).
+				Float64("fvg_high", fvg.GapTop).
+				Float64("gap_size", fvg.GapSize).
+				Str("fvg_type", fvg.FVGType).
+				Msg("🔥 HTF FVG zone")
+		}
+
+		zones = append(zones, models.LiquidationZone{
+			Low:         fvg.GapBottom,
+			High:        fvg.GapTop,
+			ZoneType:    zoneType,
+			Confidence:  0.88,
+			SizePercent: zoneSizePercent,
+			Origin:      "htf_fvg",
+			CreatedAt:   time.Now(),
+		})
+	}
+
+	return zones
+}
+
+// =============================================================================
+// Composite Zone Generator Implementation
+// =============================================================================
+
+// CompositeZoneGeneratorImpl combines multiple zone generators.
+type CompositeZoneGeneratorImpl struct {
+	generators map[string]interfaces.ZoneGenerator
+	logger     *logger.Logger
+}
+
+// NewCompositeZoneGenerator creates a new composite zone generator.
+func NewCompositeZoneGenerator(log *logger.Logger) *CompositeZoneGeneratorImpl {
+	return &CompositeZoneGeneratorImpl{
+		generators: make(map[string]interfaces.ZoneGenerator),
+		logger:     log,
+	}
+}
+
+// AddGenerator adds a zone generator to the composite.
+func (g *CompositeZoneGeneratorImpl) AddGenerator(name string, generator interfaces.ZoneGenerator) {
+	g.generators[name] = generator
+}
+
+// GenerateAllZones generates zones from all enabled generators.
+func (g *CompositeZoneGeneratorImpl) GenerateAllZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
+	var allZones []models.LiquidationZone
+
+	for name, generator := range g.generators {
+		zones := generator.GenerateZones(candles, direction, currentPrice)
+		if g.logger != nil {
+			g.logger.Debug().
+				Str("generator", name).
+				Int("zones_generated", len(zones)).
+				Msg("Zone generator completed")
+		}
+		allZones = append(allZones, zones...)
+	}
+
+	return allZones
+}

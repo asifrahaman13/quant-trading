@@ -1518,6 +1518,11 @@ func calculateFVGStopLoss(fvg FVGZone, direction string) float64 {
 	}
 }
 
+// DetectOrderBlocks identifies Order Blocks in the candle data (exported for liquidation service)
+func DetectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig) []OrderBlock {
+	return detectOrderBlocks(candles, direction, cfg)
+}
+
 // detectOrderBlocks identifies Order Blocks in the candle data
 func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig) []OrderBlock {
 	var orderBlocks []OrderBlock

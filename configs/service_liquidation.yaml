@@ -20,9 +20,25 @@ strategy:
     fib_retracement_low: 0.618   # Fib level for zone low (61.8%)
     fib_retracement_high: 0.786  # Fib level for zone high (78.6%)
 
-  # Service B: 1H Liquidity Zones (Higher Timeframe Context)
+    # ============================================
+    # Zone Type Toggles - Enable/Disable each zone detection method
+    # ============================================
+    # OTE (Optimal Trade Entry) - Fib retracement zones3(0.618-0.786)
+    ote_zones_enabled: FALSE
+
+    # HTF Order Block zones - Last opposing candle before impulse move
+    order_block_zones_enabled: true
+    order_block_min_candles: 3        # Minimum candles for valid O15
+    order_block_max_age_candles: 50   # Maximum age of OB in candles
+    order_block_min_strength: 0.3     # Minimum strength score
+
+    # HTF Fair Value Gap zones - Price imbalances
+    fvg_zones_enabled: true
+    fvg_min_gap_atr_pct: 0.30         # Minimum gap size as % of ATR (30%)
+
+  # Service B: 4H Liquidity Zones (Higher Timeframe Context)
   smart_money_execution:
-    # Service B generates 1H liquidity zones
+    # Service B generates 4H liquidity zones
     # Service C uses 5m CHOCH + Order Block within these zones
     liquidity_zones_enabled: true
 

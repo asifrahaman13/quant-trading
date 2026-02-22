@@ -184,6 +184,19 @@ type SmartMoneyLiquidationConfig struct {
 	ZoneTolerance      float64 `yaml:"zone_tolerance"`
 	FibRetracementLow  float64 `yaml:"fib_retracement_low"`
 	FibRetracementHigh float64 `yaml:"fib_retracement_high"`
+
+	// Zone Type Toggles - enable/disable each zone detection method
+	OTEZonesEnabled        bool `yaml:"ote_zones_enabled"`         // Fib retracement zones (0.618-0.786)
+	OrderBlockZonesEnabled bool `yaml:"order_block_zones_enabled"` // HTF Order Block zones
+	FVGZonesEnabled        bool `yaml:"fvg_zones_enabled"`         // HTF Fair Value Gap zones
+
+	// Order Block settings for HTF zone detection
+	OrderBlockMinCandles    int     `yaml:"order_block_min_candles"`     // Minimum candles for valid OB
+	OrderBlockMaxAgeCandles int     `yaml:"order_block_max_age_candles"` // Maximum age of OB in candles
+	OrderBlockMinStrength   float64 `yaml:"order_block_min_strength"`    // Minimum strength score
+
+	// FVG settings for HTF zone detection
+	FVGMinGapATRPct float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR
 }
 
 // SmartMoneyExecutionConfig holds execution settings.
@@ -611,6 +624,28 @@ func (c *Config) setDefaults() {
 	}
 	if c.Strategy.SmartMoneyLiquidation.FibRetracementHigh == 0 {
 		c.Strategy.SmartMoneyLiquidation.FibRetracementHigh = 0.786
+	}
+
+	// Zone type defaults - OTE enabled by default for backward compatibility
+	// Note: bool defaults to false, so we only need to document the behavior
+	// OTEZonesEnabled: defaults to false (must be explicitly enabled)
+	// OrderBlockZonesEnabled: defaults to false (must be explicitly enabled)
+	// FVGZonesEnabled: defaults to false (must be explicitly enabled)
+
+	// HTF Order Block defaults for liquidation zones
+	if c.Strategy.SmartMoneyLiquidation.OrderBlockMinCandles == 0 {
+		c.Strategy.SmartMoneyLiquidation.OrderBlockMinCandles = 3
+	}
+	if c.Strategy.SmartMoneyLiquidation.OrderBlockMaxAgeCandles == 0 {
+		c.Strategy.SmartMoneyLiquidation.OrderBlockMaxAgeCandles = 50
+	}
+	if c.Strategy.SmartMoneyLiquidation.OrderBlockMinStrength == 0 {
+		c.Strategy.SmartMoneyLiquidation.OrderBlockMinStrength = 0.3
+	}
+
+	// HTF FVG defaults for liquidation zones
+	if c.Strategy.SmartMoneyLiquidation.FVGMinGapATRPct == 0 {
+		c.Strategy.SmartMoneyLiquidation.FVGMinGapATRPct = 0.30
 	}
 
 	// Liquidity invalidation defaults - only set percentage if not configured

@@ -40,6 +40,19 @@ type LiquidationConfig struct {
 	ManipulationATRMultiplier float64
 	MaxWorkers                int
 	ZoneManagement            config.ZoneManagementConfig
+
+	// Zone Type Toggles
+	OTEZonesEnabled        bool // Fib retracement zones (0.618-0.786)
+	OrderBlockZonesEnabled bool // HTF Order Block zones
+	HTFFVGZonesEnabled     bool // HTF Fair Value Gap zones
+
+	// HTF Order Block settings
+	OrderBlockMinCandles    int
+	OrderBlockMaxAgeCandles int
+	OrderBlockMinStrength   float64
+
+	// HTF FVG settings
+	HTFFVGMinGapATRPct float64
 }
 
 // Type aliases for backward compatibility - data structs are now in models package
@@ -59,13 +72,14 @@ type ZoneManager struct {
 
 // Service is the Liquidation Zone Service (Service B).
 type Service struct {
-	config       LiquidationConfig
-	exchangeName string // Name of the exchange this service is running for
-	symbols      []string
-	redis        *repository.RedisRepository
-	api          interfaces.MarketDataProvider // Use centralized interface
-	logger       *logger.Logger
-	zoneManager  *ZoneManager
+	config        LiquidationConfig
+	exchangeName  string // Name of the exchange this service is running for
+	symbols       []string
+	redis         *repository.RedisRepository
+	api           interfaces.MarketDataProvider // Use centralized interface
+	logger        *logger.Logger
+	zoneManager   *ZoneManager
+	zoneGenerator interfaces.CompositeZoneGenerator // Composite zone generator
 }
 
 // Compile-time interface verification
@@ -150,6 +164,19 @@ func NewServiceWithExchange(
 		ManipulationATRMultiplier: cfg.Redis.ManipulationATRMultiplier,
 		MaxWorkers:                cfg.Redis.MaxWorkers,
 		ZoneManagement:            cfg.Redis.ZoneManagement,
+
+		// Zone Type Toggles
+		OTEZonesEnabled:        cfg.Strategy.SmartMoneyLiquidation.OTEZonesEnabled,
+		OrderBlockZonesEnabled: cfg.Strategy.SmartMoneyLiquidation.OrderBlockZonesEnabled,
+		HTFFVGZonesEnabled:     cfg.Strategy.SmartMoneyLiquidation.FVGZonesEnabled,
+
+		// HTF Order Block settings
+		OrderBlockMinCandles:    cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinCandles,
+		OrderBlockMaxAgeCandles: cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxAgeCandles,
+		OrderBlockMinStrength:   cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinStrength,
+
+		// HTF FVG settings
+		HTFFVGMinGapATRPct: cfg.Strategy.SmartMoneyLiquidation.FVGMinGapATRPct,
 	}
 
 	// Sanity: fib levels must be within (0,1) and low < high; otherwise fall back to defaults.
@@ -160,9 +187,18 @@ func NewServiceWithExchange(
 		liqCfg.FibRetracementHigh = 0.786
 	}
 
-	fvgStatus := "❌ disabled"
-	if liqCfg.FVGZonesEnabled {
-		fvgStatus = "✅ enabled"
+	// Build zone type status strings
+	oteStatus := "❌"
+	if liqCfg.OTEZonesEnabled {
+		oteStatus = "✅"
+	}
+	obStatus := "❌"
+	if liqCfg.OrderBlockZonesEnabled {
+		obStatus = "✅"
+	}
+	fvgStatus := "❌"
+	if liqCfg.HTFFVGZonesEnabled {
+		fvgStatus = "✅"
 	}
 
 	log.Info().
@@ -171,8 +207,33 @@ func NewServiceWithExchange(
 		Int("symbols", len(symbols)).
 		Int("liquidation_ttl", liqCfg.LiquidationTTL).
 		Int("max_candles", liqCfg.MaxCandles).
+		Str("ote_zones", oteStatus).
+		Str("order_block_zones", obStatus).
 		Str("fvg_zones", fvgStatus).
 		Msg("🚀 Liquidation Service (Service B) initialized")
+
+	// Initialize composite zone generator with enabled generators
+	zoneGen := NewCompositeZoneGenerator(log)
+
+	if liqCfg.OTEZonesEnabled {
+		oteGen := NewOTEZoneGenerator(liqCfg.FibRetracementLow, liqCfg.FibRetracementHigh, log)
+		zoneGen.AddGenerator("ote", oteGen)
+	}
+
+	if liqCfg.OrderBlockZonesEnabled {
+		obGen := NewOrderBlockZoneGenerator(
+			liqCfg.OrderBlockMinCandles,
+			liqCfg.OrderBlockMaxAgeCandles,
+			liqCfg.OrderBlockMinStrength,
+			log,
+		)
+		zoneGen.AddGenerator("order_block", obGen)
+	}
+
+	if liqCfg.HTFFVGZonesEnabled {
+		fvgGen := NewFVGZoneGenerator(liqCfg.HTFFVGMinGapATRPct, log)
+		zoneGen.AddGenerator("fvg", fvgGen)
+	}
 
 	return &Service{
 		config:       liqCfg,
@@ -185,6 +246,7 @@ func NewServiceWithExchange(
 			symbolDirections: make(map[string]string),
 			invalidatedZones: make(map[string][]InvalidatedZone),
 		},
+		zoneGenerator: zoneGen,
 	}, nil
 }
 
@@ -438,7 +500,7 @@ func (s *Service) findLiquidationZones(
 // When CHOCH occurs:
 // - The extreme swing point marks the START of the new trend
 // - We find swing highs/lows that formed AFTER the extreme point
-// - We generate Fib retracement zones from these swings, just like normal zone generation
+// - We generate zones based on enabled zone types (OTE, Order Block, FVG)
 func (s *Service) generateCHOCHBasedLiquidationZones(candles models.CandleSlice, chochResult *repository.HTFCHOCHData, symbol string) []LiquidationZone {
 	log := s.logger.WithSymbol(symbol)
 
@@ -456,6 +518,9 @@ func (s *Service) generateCHOCHBasedLiquidationZones(candles models.CandleSlice,
 		Float64("extreme_price", extremePrice).
 		Int("extreme_idx", extremeIdx).
 		Float64("current_price", currentPrice).
+		Bool("ote_enabled", s.config.OTEZonesEnabled).
+		Bool("ob_enabled", s.config.OrderBlockZonesEnabled).
+		Bool("fvg_enabled", s.config.HTFFVGZonesEnabled).
 		Msg("🔄 Generating CHOCH-based liquidation zones from extreme point")
 
 	// Get candles AFTER the extreme point (the new trend)
@@ -471,171 +536,15 @@ func (s *Service) generateCHOCHBasedLiquidationZones(candles models.CandleSlice,
 		return nil
 	}
 
-	// Find swing points in the new trend (after extreme)
-	swingCfg := core.SwingConfig{
-		Lookback:                  5,
-		FilterManipulation:        true,
-		ManipulationWickThreshold: 0.65,
-		ManipulationATRMultiplier: 3.0,
-	}
-	swingHighs, swingLows := core.FindSwingPoints(newTrendCandles, swingCfg)
+	// Use the composite zone generator to generate all enabled zone types
+	allZones := s.zoneGenerator.GenerateAllZones(newTrendCandles, chochResult.NewDirection, currentPrice)
 
 	log.Info().
-		Int("swing_highs", len(swingHighs)).
-		Int("swing_lows", len(swingLows)).
-		Str("new_direction", chochResult.NewDirection).
-		Msg("📊 CHOCH: Found swing points in new trend")
-
-	// Log all swing points for debugging
-	for i, sh := range swingHighs {
-		log.Debug().
-			Int("idx", i).
-			Int("candle_idx", sh.Index).
-			Float64("price", sh.Price).
-			Msg("  📈 Swing High")
-	}
-	for i, sl := range swingLows {
-		log.Debug().
-			Int("idx", i).
-			Int("candle_idx", sl.Index).
-			Float64("price", sl.Price).
-			Msg("  📉 Swing Low")
-	}
-
-	var zones []LiquidationZone
-
-	switch chochResult.NewDirection {
-	case models.DirectionBullish:
-		// Bullish trend: Generate SUPPORT zones
-		// For each swing low, find the previous swing high and create Fib zone
-		// Support zone = Fib retracement from swing HIGH down to swing LOW
-		for _, swingLow := range swingLows {
-			// Find the swing high BEFORE this swing low (to calculate the range)
-			var prevSwingHigh *models.SwingPoint
-			for i := len(swingHighs) - 1; i >= 0; i-- {
-				if swingHighs[i].Index < swingLow.Index {
-					prevSwingHigh = &swingHighs[i]
-					break
-				}
-			}
-
-			if prevSwingHigh == nil {
-				// No swing high found before this swing low, skip
-				log.Debug().
-					Int("swing_low_idx", swingLow.Index).
-					Float64("swing_low_price", swingLow.Price).
-					Msg("⚠️ No swing high found before swing low, skipping")
-				continue
-			}
-
-			// Calculate Fib retracement zone
-			// For SUPPORT: zone is between swing high and swing low
-			// Fib 0.618-0.786 measured from swing HIGH downward
-			priceRange := prevSwingHigh.Price - swingLow.Price
-			if priceRange <= 0 {
-				continue
-			}
-
-			// Zone is at Fib levels from the swing HIGH downward
-			zoneHigh := prevSwingHigh.Price - (priceRange * s.config.FibRetracementLow) // 0.618 from high
-			zoneLow := prevSwingHigh.Price - (priceRange * s.config.FibRetracementHigh) // 0.786 from high
-
-			if zoneLow > zoneHigh {
-				zoneLow, zoneHigh = zoneHigh, zoneLow
-			}
-
-			zoneSizePercent := ((zoneHigh - zoneLow) / currentPrice) * 100
-
-			log.Info().
-				Float64("swing_high", prevSwingHigh.Price).
-				Float64("swing_low", swingLow.Price).
-				Float64("price_range", priceRange).
-				Float64("zone_low", zoneLow).
-				Float64("zone_high", zoneHigh).
-				Float64("fib_low", s.config.FibRetracementLow).
-				Float64("fib_high", s.config.FibRetracementHigh).
-				Msg("📍 CHOCH SUPPORT zone: SwingHigh→SwingLow with Fib")
-
-			zones = append(zones, LiquidationZone{
-				Low:         zoneLow,
-				High:        zoneHigh,
-				ZoneType:    models.ZoneTypeSupport,
-				Confidence:  0.90,
-				SizePercent: zoneSizePercent,
-				Origin:      "choch_swing_fib",
-				CreatedAt:   time.Now(),
-			})
-		}
-
-	case models.DirectionBearish:
-		// Bearish trend: Generate RESISTANCE zones
-		// For each swing high, find the previous swing low and create Fib zone
-		// Resistance zone = Fib retracement from swing LOW up to swing HIGH
-		for _, swingHigh := range swingHighs {
-			// Find the swing low BEFORE this swing high (to calculate the range)
-			var prevSwingLow *models.SwingPoint
-			for i := len(swingLows) - 1; i >= 0; i-- {
-				if swingLows[i].Index < swingHigh.Index {
-					prevSwingLow = &swingLows[i]
-					break
-				}
-			}
-
-			if prevSwingLow == nil {
-				// No swing low found before this swing high, skip
-				log.Debug().
-					Int("swing_high_idx", swingHigh.Index).
-					Float64("swing_high_price", swingHigh.Price).
-					Msg("⚠️ No swing low found before swing high, skipping")
-				continue
-			}
-
-			// Calculate Fib retracement zone
-			// For RESISTANCE: zone is between swing low and swing high
-			// Fib 0.618-0.786 measured from swing LOW upward
-			priceRange := swingHigh.Price - prevSwingLow.Price
-			if priceRange <= 0 {
-				continue
-			}
-
-			// Zone is at Fib levels from the swing LOW upward
-			zoneLow := prevSwingLow.Price + (priceRange * s.config.FibRetracementLow)   // 0.618 from low
-			zoneHigh := prevSwingLow.Price + (priceRange * s.config.FibRetracementHigh) // 0.786 from low
-
-			if zoneLow > zoneHigh {
-				zoneLow, zoneHigh = zoneHigh, zoneLow
-			}
-
-			zoneSizePercent := ((zoneHigh - zoneLow) / currentPrice) * 100
-
-			log.Info().
-				Float64("swing_low", prevSwingLow.Price).
-				Float64("swing_high", swingHigh.Price).
-				Float64("price_range", priceRange).
-				Float64("zone_low", zoneLow).
-				Float64("zone_high", zoneHigh).
-				Float64("fib_low", s.config.FibRetracementLow).
-				Float64("fib_high", s.config.FibRetracementHigh).
-				Msg("📍 CHOCH RESISTANCE zone: SwingLow→SwingHigh with Fib")
-
-			zones = append(zones, LiquidationZone{
-				Low:         zoneLow,
-				High:        zoneHigh,
-				ZoneType:    models.ZoneTypeResistance,
-				Confidence:  0.90,
-				SizePercent: zoneSizePercent,
-				Origin:      "choch_swing_fib",
-				CreatedAt:   time.Now(),
-			})
-		}
-	}
-
-	log.Info().
-		Int("zones_generated", len(zones)).
+		Int("total_zones", len(allZones)).
 		Str("new_direction", chochResult.NewDirection).
 		Msg("✅ Generated CHOCH-based liquidation zones")
 
-	return zones
+	return allZones
 }
 
 // buildFibonacciRetracementPOIZones builds fib retracement POI zones:

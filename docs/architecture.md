@@ -137,40 +137,92 @@ analysis:
 ### Architecture
 - **Entry Point**: `cmd/service_liquidation/main.go`
 - **Core Service**: `internal/services/liquidation/service.go`
+- **Zone Generators**: `internal/services/liquidation/zone_generators.go`
+- **Interfaces**: `internal/interfaces/services.go` (ZoneGenerator interfaces)
 - **Core Algorithms**:
   - POI zone creation: `internal/core/poi_zones.go`
-  - Fibonacci retracement analysis
+  - Order Block detection: `internal/core/pattern_detection.go`
   - Fair Value Gap detection: `internal/core/fvg_analysis.go`
 
 ### SMC Responsibilities
 - **4H Liquidity Context**: Read market direction from Service A
 - **Institutional Zone Identification**: Create POI zones where institutions are likely to react
-- **Fibonacci-Based Zones**: Support/resistance levels at key Fibonacci retracement levels (23.6%, 38.2%, 50%, 61.8%, 78.6%)
+- **Multi-Type Zone Generation**: Support for OTE (Fib), Order Block, and FVG zones (each toggleable)
 - **Zone Validation**: Ensure minimum zone width and maximum zone count per symbol
 - **Dynamic Zone Management**: Optional invalidation of outdated zones (currently disabled)
 
-### Zone Creation Algorithm
-```go
-For Trending Markets:
-1. Identify significant swing moves (>1% range)
-2. Calculate Fibonacci retracement levels between swing extremes
-3. Create support zones (bullish bias) or resistance zones (bearish bias)
-4. Validate zone width (minimum 0.5%) and count (maximum 5 per symbol)
+### Zone Generator Architecture (v4.0)
 
-For Ranged Markets:
-1. Use swing-based wick zones at support/resistance levels
-2. Focus on respected swing highs and lows
+The liquidation service uses a modular, interface-based zone generation system:
+
 ```
+CompositeZoneGenerator
+├── OTEZoneGenerator (Fibonacci retracement zones)
+├── OrderBlockZoneGenerator (HTF Order Block zones)
+└── FVGZoneGenerator (HTF Fair Value Gap zones)
+```
+
+**Interfaces** (`internal/interfaces/services.go`):
+```go
+type ZoneGenerator interface {
+    GenerateZones(candles []models.Candle, direction string, cfg ZoneGeneratorConfig) []models.LiquidationZone
+}
+
+type CompositeZoneGenerator interface {
+    AddGenerator(generator ZoneGenerator)
+    GenerateAllZones(candles []models.Candle, direction string, cfg ZoneGeneratorConfig) []models.LiquidationZone
+}
+```
+
+### Zone Types
+
+#### 1. OTE Zones (Optimal Trade Entry - Fibonacci)
+- **Purpose**: Premium/discount zones based on Fibonacci retracement
+- **Levels**: 0.618 - 0.786 (configurable via `fib_low` and `fib_high`)
+- **Toggle**: `ote_zones_enabled: true`
+
+#### 2. Order Block Zones
+- **Purpose**: Last opposing candle before a strong impulse move
+- **Detection**: Uses `core.DetectOrderBlocks()` with configurable parameters
+- **Toggle**: `order_block_zones_enabled: true`
+- **Config**:
+  - `order_block_min_candles: 3` (minimum candles for impulse)
+  - `order_block_max_age_candles: 50` (maximum age)
+  - `order_block_min_strength: 0.3` (minimum strength threshold)
+
+#### 3. FVG Zones (Fair Value Gap)
+- **Purpose**: Price imbalances where institutions may return
+- **Detection**: Uses `core.FindFairValueGaps()` with ATR-based filtering
+- **Toggle**: `fvg_zones_enabled: true`
+- **Config**: `fvg_min_gap_atr_pct: 0.30` (30% of ATR minimum gap)
 
 ### Configuration (`configs/service_liquidation.yaml`)
 ```yaml
+smart_money_liquidation:
+  # Zone Type Toggles
+  ote_zones_enabled: true
+  order_block_zones_enabled: true
+  fvg_zones_enabled: true
+  
+  # OTE (Fibonacci) Settings
+  fib_low: 0.618
+  fib_high: 0.786
+  
+  # Order Block Settings
+  order_block_min_candles: 3
+  order_block_max_age_candles: 50
+  order_block_min_strength: 0.3
+  
+  # FVG Settings
+  fvg_min_gap_atr_pct: 0.30
+
 poi_zones:
   fibonacci_levels: [0.236, 0.382, 0.5, 0.618, 0.786]
   min_zone_width_pct: 0.5
   max_zones_per_symbol: 5
   zone_ttl_hours: 48
 zone_invalidation:
-  enabled: false              # Currently disabled for static zone management
+  enabled: false
 ```
 
 ### Redis Output Format
@@ -181,14 +233,24 @@ zone_invalidation:
   "zones": [
     {
       "type": "resistance",
+      "zone_type": "ote",
       "high": 45000.0,
       "low": 44500.0,
-      "fibonacci_level": 61.8,
-      "origin_candle": {
-        "timestamp": "2026-02-07T08:00:00Z",
-        "high": 45200.0,
-        "low": 44800.0
-      }
+      "fibonacci_level": 61.8
+    },
+    {
+      "type": "resistance",
+      "zone_type": "order_block",
+      "high": 44800.0,
+      "low": 44600.0,
+      "strength": 0.75
+    },
+    {
+      "type": "resistance",
+      "zone_type": "fvg",
+      "high": 44700.0,
+      "low": 44550.0,
+      "gap_size_atr_pct": 0.45
     }
   ],
   "timestamp": "2026-02-07T10:00:00Z"

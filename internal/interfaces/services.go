@@ -68,7 +68,7 @@ type OrderManagerService interface {
 // TrailingSLCalculator defines the contract for trailing stop loss calculations.
 type TrailingSLCalculator interface {
 	// CalculateTrailingSL calculates a new trailing stop loss based on swing points.
-	// Returns the new SL price and whether an update should be made.
+	// Returns the new SL price, progress percentage toward TP, and whether an update should be made.
 	CalculateTrailingSL(
 		ctx context.Context,
 		symbol string,
@@ -77,7 +77,7 @@ type TrailingSLCalculator interface {
 		currentPrice float64,
 		currentSL float64,
 		currentTP float64,
-	) (newSL float64, shouldUpdate bool, err error)
+	) (newSL float64, progressPct float64, shouldUpdate bool, err error)
 }
 
 // PositionTracker defines the contract for tracking and managing positions.
@@ -220,4 +220,53 @@ type FVGEntryCalculator interface {
 // FVGStopLossCalculator calculates stop loss for an FVG entry.
 type FVGStopLossCalculator interface {
 	Calculate(fvg models.FVGZone, direction string, protectedSwing float64, buffer float64) float64
+}
+
+// =============================================================================
+// Liquidation Zone Generator Interfaces
+// =============================================================================
+
+// ZoneGeneratorConfig holds configuration for zone generation.
+type ZoneGeneratorConfig struct {
+	// OTE (Fib retracement) settings
+	FibRetracementLow  float64
+	FibRetracementHigh float64
+
+	// Order Block settings
+	OrderBlockMinCandles    int
+	OrderBlockMaxAgeCandles int
+	OrderBlockMinStrength   float64
+
+	// FVG settings
+	FVGMinGapATRPct float64
+}
+
+// ZoneGenerator generates liquidation zones from candle data.
+type ZoneGenerator interface {
+	// GenerateZones generates zones for the given direction.
+	GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone
+}
+
+// OTEZoneGenerator generates OTE (Optimal Trade Entry) zones using Fib retracement.
+type OTEZoneGenerator interface {
+	ZoneGenerator
+}
+
+// OrderBlockZoneGenerator generates Order Block zones on the HTF.
+type OrderBlockZoneGenerator interface {
+	ZoneGenerator
+}
+
+// FVGZoneGenerator generates Fair Value Gap zones on the HTF.
+type FVGZoneGenerator interface {
+	ZoneGenerator
+}
+
+// CompositeZoneGenerator combines multiple zone generators.
+type CompositeZoneGenerator interface {
+	// AddGenerator adds a zone generator to the composite.
+	AddGenerator(name string, generator ZoneGenerator)
+
+	// GenerateAllZones generates zones from all enabled generators.
+	GenerateAllZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone
 }

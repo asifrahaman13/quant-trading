@@ -34,6 +34,7 @@ func NewTrailingSLCalculator(
 }
 
 // CalculateTrailingSL calculates a new trailing stop loss based on swing points.
+// Returns: newSL, progressPct, shouldUpdate, error
 func (c *TrailingSLCalculator) CalculateTrailingSL(
 	ctx context.Context,
 	symbol string,
@@ -42,9 +43,9 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	currentPrice float64,
 	currentSL float64,
 	currentTP float64,
-) (newSL float64, shouldUpdate bool, err error) {
+) (newSL float64, progressPct float64, shouldUpdate bool, err error) {
 	// Calculate progress towards TP
-	progressPct := c.calculateProgressToTP(side, avgPrice, currentPrice, currentTP)
+	progressPct = c.calculateProgressToTP(side, avgPrice, currentPrice, currentTP)
 
 	// Check activation threshold
 	activationPct := c.cfg.ActivationProfitPct
@@ -58,7 +59,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 			Float64("progress_pct", progressPct*100).
 			Float64("activation_pct", activationPct*100).
 			Msg("Position not yet at activation threshold")
-		return 0, false, nil
+		return 0, progressPct, false, nil
 	}
 
 	// Fetch candles
@@ -73,7 +74,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 
 	candles, err := c.api.GetKlines(ctx, symbol, timeframe, lookback)
 	if err != nil {
-		return 0, false, err
+		return 0, progressPct, false, err
 	}
 
 	if len(candles) < 20 {
@@ -81,7 +82,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 			Str("symbol", symbol).
 			Int("candles", len(candles)).
 			Msg("Not enough candles for trailing SL calculation")
-		return 0, false, nil
+		return 0, progressPct, false, nil
 	}
 
 	// Find swing points
@@ -108,7 +109,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	}
 
 	if newSL == 0 {
-		return 0, false, nil
+		return 0, progressPct, false, nil
 	}
 
 	// Check if new SL is better (only_improve)
@@ -120,7 +121,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 					Float64("current_sl", currentSL).
 					Float64("new_sl", newSL).
 					Msg("New SL not better than current for short")
-				return 0, false, nil
+				return 0, progressPct, false, nil
 			}
 		} else {
 			if newSL <= currentSL {
@@ -129,12 +130,12 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 					Float64("current_sl", currentSL).
 					Float64("new_sl", newSL).
 					Msg("New SL not better than current for long")
-				return 0, false, nil
+				return 0, progressPct, false, nil
 			}
 		}
 	}
 
-	return newSL, true, nil
+	return newSL, progressPct, true, nil
 }
 
 // calculateProgressToTP calculates the progress towards take profit.

@@ -71,11 +71,17 @@ func FindSwingPoints(candles CandleSlice, cfg SwingConfig) (swingHighs, swingLow
 		currentLow := effectiveLows[i]
 
 		// Check for swing high
+		// A swing high is the highest point in the lookback window
+		// If equal highs exist, the FIRST one (leftmost) in the window is the swing high
 		isSwingHigh := true
 		for j := -cfg.Lookback; j <= cfg.Lookback; j++ {
-			if j != 0 && currentHigh <= effectiveHighs[i+j] {
-				isSwingHigh = false
-				break
+			if j != 0 {
+				neighborHigh := effectiveHighs[i+j]
+				// Fail if neighbor is strictly higher, OR if neighbor is equal but comes before (j < 0)
+				if neighborHigh > currentHigh || (neighborHigh == currentHigh && j < 0) {
+					isSwingHigh = false
+					break
+				}
 			}
 		}
 		if isSwingHigh {
@@ -83,11 +89,17 @@ func FindSwingPoints(candles CandleSlice, cfg SwingConfig) (swingHighs, swingLow
 		}
 
 		// Check for swing low
+		// A swing low is the lowest point in the lookback window
+		// If equal lows exist, the FIRST one (leftmost) in the window is the swing low
 		isSwingLow := true
 		for j := -cfg.Lookback; j <= cfg.Lookback; j++ {
-			if j != 0 && currentLow >= effectiveLows[i+j] {
-				isSwingLow = false
-				break
+			if j != 0 {
+				neighborLow := effectiveLows[i+j]
+				// Fail if neighbor is strictly lower, OR if neighbor is equal but comes before (j < 0)
+				if neighborLow < currentLow || (neighborLow == currentLow && j < 0) {
+					isSwingLow = false
+					break
+				}
 			}
 		}
 		if isSwingLow {

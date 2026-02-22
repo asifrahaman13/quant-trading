@@ -345,7 +345,7 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 
 		// Use TrailingSLCalculator for the calculation
 		calculator := NewTrailingSLCalculator(cfg, s.api, s.log)
-		newSL, shouldUpdate, err := calculator.CalculateTrailingSL(
+		newSL, progressPct, shouldUpdate, err := calculator.CalculateTrailingSL(
 			ctx, symbol, side, avgPrice, currentPrice, currentSL, currentTP,
 		)
 		if err != nil {
@@ -374,7 +374,7 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 			Side:         side,
 			AvgPrice:     avgPrice,
 			CurrentPrice: currentPrice,
-			ProgressPct:  0, // Calculated internally by calculator
+			ProgressPct:  progressPct * 100, // Convert to percentage
 			OldSL:        currentSL,
 			NewSL:        newSL,
 		})
