@@ -163,14 +163,24 @@ type SmartMoneyLiquidationConfig struct {
 	OTEZonesEnabled        bool `yaml:"ote_zones_enabled"`         // Fib retracement zones (0.618-0.786)
 	OrderBlockZonesEnabled bool `yaml:"order_block_zones_enabled"` // HTF Order Block zones
 	FVGZonesEnabled        bool `yaml:"fvg_zones_enabled"`         // HTF Fair Value Gap zones
+	SwingZonesEnabled      bool `yaml:"swing_zones_enabled"`       // Swing-based zones for ranged markets
+	EQHLZonesEnabled       bool `yaml:"eqhl_zones_enabled"`        // Equal Highs/Lows liquidity zones
 
 	// Order Block settings for HTF zone detection
-	OrderBlockMinCandles    int     `yaml:"order_block_min_candles"`     // Minimum candles for valid OB
-	OrderBlockMaxAgeCandles int     `yaml:"order_block_max_age_candles"` // Maximum age of OB in candles
-	OrderBlockMinStrength   float64 `yaml:"order_block_min_strength"`    // Minimum strength score
+	OrderBlockMinCandles       int     `yaml:"order_block_min_candles"`       // Minimum candles for valid OB
+	OrderBlockMaxAgeCandles    int     `yaml:"order_block_max_age_candles"`   // Maximum age of OB in candles
+	OrderBlockMinStrength      float64 `yaml:"order_block_min_strength"`      // Minimum strength score
+	OrderBlockMinImpulsive     int     `yaml:"order_block_min_impulsive"`     // Minimum consecutive impulsive candles (default: 2)
+	OrderBlockMaxLookback      int     `yaml:"order_block_max_lookback"`      // Maximum candles to look back for OB (default: 30)
+	OrderBlockDisplacementMult float64 `yaml:"order_block_displacement_mult"` // Displacement multiplier (default: 1.5)
 
 	// FVG settings for HTF zone detection
 	FVGMinGapATRPct float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR
+
+	// Equal Highs/Lows settings
+	EQHLMinCandles int     `yaml:"eqhl_min_candles"` // Minimum candles with equal highs/lows (default: 3)
+	EQHLTolerance  float64 `yaml:"eqhl_tolerance"`   // Price tolerance for "equal" (default: 0.001 = 0.1%)
+	EQHLZoneBuffer float64 `yaml:"eqhl_zone_buffer"` // Buffer above/below equal level (default: 0.02 = 2%)
 }
 
 // SmartMoneyExecutionConfig holds execution settings.

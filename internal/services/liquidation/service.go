@@ -45,14 +45,24 @@ type LiquidationConfig struct {
 	OTEZonesEnabled        bool // Fib retracement zones (0.618-0.786)
 	OrderBlockZonesEnabled bool // HTF Order Block zones
 	HTFFVGZonesEnabled     bool // HTF Fair Value Gap zones
+	SwingZonesEnabled      bool // Swing-based zones for ranged markets
+	EQHLZonesEnabled       bool // Equal Highs/Lows liquidity zones
 
 	// HTF Order Block settings
-	OrderBlockMinCandles    int
-	OrderBlockMaxAgeCandles int
-	OrderBlockMinStrength   float64
+	OrderBlockMinCandles       int
+	OrderBlockMaxAgeCandles    int
+	OrderBlockMinStrength      float64
+	OrderBlockMinImpulsive     int     // Minimum consecutive impulsive candles
+	OrderBlockMaxLookback      int     // Maximum candles to look back for OB
+	OrderBlockDisplacementMult float64 // Displacement multiplier (impulsive move must be >= this * OB body)
 
 	// HTF FVG settings
 	HTFFVGMinGapATRPct float64
+
+	// Equal Highs/Lows settings
+	EQHLMinCandles int     // Minimum candles with equal highs/lows
+	EQHLTolerance  float64 // Price tolerance for "equal" (e.g., 0.001 = 0.1%)
+	EQHLZoneBuffer float64 // Buffer above/below equal level (e.g., 0.02 = 2%)
 }
 
 // Type aliases for backward compatibility - data structs are now in models package
@@ -169,14 +179,24 @@ func NewServiceWithExchange(
 		OTEZonesEnabled:        cfg.Strategy.SmartMoneyLiquidation.OTEZonesEnabled,
 		OrderBlockZonesEnabled: cfg.Strategy.SmartMoneyLiquidation.OrderBlockZonesEnabled,
 		HTFFVGZonesEnabled:     cfg.Strategy.SmartMoneyLiquidation.FVGZonesEnabled,
+		SwingZonesEnabled:      cfg.Strategy.SmartMoneyLiquidation.SwingZonesEnabled,
+		EQHLZonesEnabled:       cfg.Strategy.SmartMoneyLiquidation.EQHLZonesEnabled,
 
 		// HTF Order Block settings
-		OrderBlockMinCandles:    cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinCandles,
-		OrderBlockMaxAgeCandles: cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxAgeCandles,
-		OrderBlockMinStrength:   cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinStrength,
+		OrderBlockMinCandles:       cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinCandles,
+		OrderBlockMaxAgeCandles:    cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxAgeCandles,
+		OrderBlockMinStrength:      cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinStrength,
+		OrderBlockMinImpulsive:     cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinImpulsive,
+		OrderBlockMaxLookback:      cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxLookback,
+		OrderBlockDisplacementMult: cfg.Strategy.SmartMoneyLiquidation.OrderBlockDisplacementMult,
 
 		// HTF FVG settings
 		HTFFVGMinGapATRPct: cfg.Strategy.SmartMoneyLiquidation.FVGMinGapATRPct,
+
+		// Equal Highs/Lows settings
+		EQHLMinCandles: cfg.Strategy.SmartMoneyLiquidation.EQHLMinCandles,
+		EQHLTolerance:  cfg.Strategy.SmartMoneyLiquidation.EQHLTolerance,
+		EQHLZoneBuffer: cfg.Strategy.SmartMoneyLiquidation.EQHLZoneBuffer,
 	}
 
 	// Sanity: fib levels must be within (0,1) and low < high; otherwise fall back to defaults.
@@ -1079,6 +1099,10 @@ func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
 			zoneSource = "OTE"
 		case "SWING":
 			zoneSource = "SWING"
+		case "EQH":
+			zoneSource = "EQH"
+		case "EQL":
+			zoneSource = "EQL"
 		case "":
 			zoneSource = "unknown"
 		}
@@ -1127,21 +1151,23 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 	var rawZones []RawPOIZone
 
 	if direction == models.DirectionRanged {
-		// For ranged markets, use validated swing-based POI zones
-		poiZones := core.CreatePOIZonesFromSwings(
-			candles, validSwingHighs, validSwingLows,
-			s.config.RangedMaxResistanceZones,
-			s.config.RangedMaxSupportZones,
-			direction,
-		)
-		for _, pz := range poiZones {
-			rawZones = append(rawZones, RawPOIZone{
-				ZoneLow:   pz.ZoneLow,
-				ZoneHigh:  pz.ZoneHigh,
-				ZoneType:  pz.ZoneType,
-				POICandle: pz.POICandle,
-				Origin:    "SWING",
-			})
+		// For ranged markets, use validated swing-based POI zones - only if enabled
+		if s.config.SwingZonesEnabled {
+			poiZones := core.CreatePOIZonesFromSwings(
+				candles, validSwingHighs, validSwingLows,
+				s.config.RangedMaxResistanceZones,
+				s.config.RangedMaxSupportZones,
+				direction,
+			)
+			for _, pz := range poiZones {
+				rawZones = append(rawZones, RawPOIZone{
+					ZoneLow:   pz.ZoneLow,
+					ZoneHigh:  pz.ZoneHigh,
+					ZoneType:  pz.ZoneType,
+					POICandle: pz.POICandle,
+					Origin:    "SWING",
+				})
+			}
 		}
 	} else {
 		// For trending markets, generate zones based on enabled zone types
@@ -1162,8 +1188,14 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 
 		// Order Block zones - only if enabled
 		if s.config.OrderBlockZonesEnabled {
-			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, validSwingHighs, validSwingLows, direction)
+			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction)
 			rawZones = append(rawZones, orderBlockZones...)
+		}
+
+		// Equal Highs/Lows zones - only if enabled
+		if s.config.EQHLZonesEnabled {
+			eqhlZones := s.buildEqualHighsLowsZones(candles, direction)
+			rawZones = append(rawZones, eqhlZones...)
 		}
 
 		// Apply final zone limits after combining all sources
@@ -1338,20 +1370,23 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 	var rawZones []RawPOIZone
 
 	if direction == models.DirectionRanged {
-		poiZones := core.CreatePOIZonesFromSwings(
-			candles, swingHighs, swingLows,
-			s.config.RangedMaxResistanceZones,
-			s.config.RangedMaxSupportZones,
-			direction,
-		)
-		for _, pz := range poiZones {
-			rawZones = append(rawZones, RawPOIZone{
-				ZoneLow:   pz.ZoneLow,
-				ZoneHigh:  pz.ZoneHigh,
-				ZoneType:  pz.ZoneType,
-				POICandle: pz.POICandle,
-				Origin:    "SWING",
-			})
+		// For ranged markets, use swing-based POI zones - only if enabled
+		if s.config.SwingZonesEnabled {
+			poiZones := core.CreatePOIZonesFromSwings(
+				candles, swingHighs, swingLows,
+				s.config.RangedMaxResistanceZones,
+				s.config.RangedMaxSupportZones,
+				direction,
+			)
+			for _, pz := range poiZones {
+				rawZones = append(rawZones, RawPOIZone{
+					ZoneLow:   pz.ZoneLow,
+					ZoneHigh:  pz.ZoneHigh,
+					ZoneType:  pz.ZoneType,
+					POICandle: pz.POICandle,
+					Origin:    "SWING",
+				})
+			}
 		}
 	} else {
 		// For trending markets, generate zones based on enabled zone types
@@ -1367,8 +1402,14 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 
 		// Order Block zones - only if enabled
 		if s.config.OrderBlockZonesEnabled {
-			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, swingHighs, swingLows, direction)
+			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction)
 			rawZones = append(rawZones, orderBlockZones...)
+		}
+
+		// Equal Highs/Lows zones - only if enabled
+		if s.config.EQHLZonesEnabled {
+			eqhlZones := s.buildEqualHighsLowsZones(candles, direction)
+			rawZones = append(rawZones, eqhlZones...)
 		}
 
 		// Apply final zone limits after combining all sources
@@ -1565,7 +1606,7 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []models.SwingPoint, c
 
 // buildOrderBlockLiquidityZones identifies order block zones
 // Order Block = the last opposing candle before consecutive impulsive candles
-func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, validSwingHighs, validSwingLows []models.SwingPoint, direction string) []RawPOIZone {
+func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction string) []RawPOIZone {
 	s.logger.Debug().
 		Str("direction", direction).
 		Msg("🎯 Building Order Block liquidity zones")
@@ -1600,67 +1641,154 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, vali
 
 // findOrderBlockFromImpulsiveMove finds the order block by looking for consecutive impulsive candles
 // and returning the opposite candle right before them
+// Returns the MOST RECENT (closest to current price) order block
 func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, impulsiveColor string) *RawPOIZone {
 	if len(candles) < 3 {
 		return nil
 	}
 
-	minConsecutive := 2 // Minimum consecutive candles to consider impulsive
+	// Get config values with defaults
+	minConsecutive := s.config.OrderBlockMinImpulsive
+	if minConsecutive < 2 {
+		minConsecutive = 2 // Default minimum
+	}
 
-	// Scan from the end backwards to find the most recent impulsive move
-	for i := len(candles) - 1; i >= minConsecutive; i-- {
-		consecutiveCount := 0
+	maxLookback := s.config.OrderBlockMaxLookback
+	if maxLookback <= 0 {
+		maxLookback = 30 // Default: look back 30 candles
+	}
 
-		// Count consecutive impulsive candles ending at position i
-		for j := i; j >= 0; j-- {
-			isImpulsive := false
-			if impulsiveColor == "red" && candles[j].Close < candles[j].Open {
-				isImpulsive = true
-			} else if impulsiveColor == "green" && candles[j].Close > candles[j].Open {
-				isImpulsive = true
-			}
+	displacementMult := s.config.OrderBlockDisplacementMult
+	if displacementMult <= 0 {
+		displacementMult = 1.5 // Default: displacement must be 1.5x OB body
+	}
 
-			if isImpulsive {
-				consecutiveCount++
-			} else {
-				break
-			}
+	// Start from the LAST candle and find where the most recent impulsive move ENDS
+	// We want the impulsive move that is closest to current price
+	lastIdx := len(candles) - 1
+
+	// Calculate the earliest index to look back to
+	earliestIdx := lastIdx - maxLookback
+	if earliestIdx < 0 {
+		earliestIdx = 0
+	}
+
+	s.logger.Debug().
+		Int("min_consecutive", minConsecutive).
+		Int("max_lookback", maxLookback).
+		Float64("displacement_mult", displacementMult).
+		Int("last_idx", lastIdx).
+		Int("earliest_idx", earliestIdx).
+		Str("impulsive_color", impulsiveColor).
+		Msg("🔍 Searching for Order Block")
+
+	// Find the end of the most recent impulsive sequence
+	// Scan backwards from the last candle to find consecutive impulsive candles
+	impulsiveEndIdx := -1
+	for i := lastIdx; i >= earliestIdx; i-- {
+		isImpulsive := false
+		if impulsiveColor == "red" && candles[i].Close < candles[i].Open {
+			isImpulsive = true
+		} else if impulsiveColor == "green" && candles[i].Close > candles[i].Open {
+			isImpulsive = true
 		}
 
-		if consecutiveCount >= minConsecutive {
-			// Found impulsive move! The candle before it is the order block
-			obCandleIdx := i - consecutiveCount
-			if obCandleIdx < 0 {
-				continue
+		if isImpulsive {
+			if impulsiveEndIdx == -1 {
+				impulsiveEndIdx = i // Mark the end of impulsive sequence
 			}
+		} else {
+			// Found a non-impulsive candle
+			if impulsiveEndIdx != -1 {
+				// We had an impulsive sequence, now count how many
+				impulsiveStartIdx := i + 1 // First impulsive candle
+				consecutiveCount := impulsiveEndIdx - i
 
-			obCandle := candles[obCandleIdx]
+				if consecutiveCount >= minConsecutive {
+					// Potential OB found! The candle at index i is the order block candidate
+					obCandleIdx := i
+					obCandle := candles[obCandleIdx]
 
-			// Verify it's the opposite color
-			isOpposite := false
-			if impulsiveColor == "red" && obCandle.Close > obCandle.Open {
-				isOpposite = true // Green candle before red impulsive move
-			} else if impulsiveColor == "green" && obCandle.Close < obCandle.Open {
-				isOpposite = true // Red candle before green impulsive move
-			}
+					// Verify it's the opposite color
+					isOpposite := false
+					if impulsiveColor == "red" && obCandle.Close > obCandle.Open {
+						isOpposite = true // Green candle before red impulsive move
+					} else if impulsiveColor == "green" && obCandle.Close < obCandle.Open {
+						isOpposite = true // Red candle before green impulsive move
+					}
 
-			if isOpposite {
-				s.logger.Debug().
-					Int("ob_candle_idx", obCandleIdx).
-					Float64("ob_open", obCandle.Open).
-					Float64("ob_close", obCandle.Close).
-					Int("consecutive_impulsive", consecutiveCount).
-					Str("impulsive_color", impulsiveColor).
-					Msg("✅ Order Block found: opposite candle before impulsive move")
+					if isOpposite {
+						// Calculate OB candle RANGE (High - Low), not just body
+						obRange := obCandle.High - obCandle.Low
 
-				return s.createOrderBlockZoneFromCandle(obCandle, "")
+						// Calculate total displacement (impulsive move size)
+						var displacementSize float64
+						if impulsiveColor == "red" {
+							// Bearish displacement: highest high to lowest low of impulsive candles
+							highestPoint := candles[impulsiveStartIdx].High
+							lowestPoint := candles[impulsiveEndIdx].Low
+							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
+								if candles[j].High > highestPoint {
+									highestPoint = candles[j].High
+								}
+								if candles[j].Low < lowestPoint {
+									lowestPoint = candles[j].Low
+								}
+							}
+							displacementSize = highestPoint - lowestPoint
+						} else {
+							// Bullish displacement: lowest low to highest high of impulsive candles
+							lowestPoint := candles[impulsiveStartIdx].Low
+							highestPoint := candles[impulsiveEndIdx].High
+							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
+								if candles[j].Low < lowestPoint {
+									lowestPoint = candles[j].Low
+								}
+								if candles[j].High > highestPoint {
+									highestPoint = candles[j].High
+								}
+							}
+							displacementSize = highestPoint - lowestPoint
+						}
+
+						// Check if displacement is sufficient (>= multiplier * OB range)
+						requiredDisplacement := obRange * displacementMult
+
+						if displacementSize >= requiredDisplacement {
+							s.logger.Debug().
+								Int("ob_candle_idx", obCandleIdx).
+								Float64("ob_high", obCandle.High).
+								Float64("ob_low", obCandle.Low).
+								Float64("ob_range", obRange).
+								Float64("displacement_size", displacementSize).
+								Float64("required_displacement", requiredDisplacement).
+								Float64("displacement_ratio", displacementSize/obRange).
+								Int("consecutive_impulsive", consecutiveCount).
+								Int("candles_from_end", lastIdx-obCandleIdx).
+								Str("impulsive_color", impulsiveColor).
+								Msg("✅ Order Block found with valid DISPLACEMENT")
+
+							return s.createOrderBlockZoneFromCandle(obCandle, "")
+						} else {
+							s.logger.Debug().
+								Float64("ob_range", obRange).
+								Float64("displacement_size", displacementSize).
+								Float64("required_displacement", requiredDisplacement).
+								Float64("displacement_ratio", displacementSize/obRange).
+								Msg("❌ Insufficient displacement - skipping this OB candidate")
+						}
+					}
+				}
+				// Reset and keep looking for another impulsive sequence
+				impulsiveEndIdx = -1
 			}
 		}
 	}
 
 	s.logger.Debug().
 		Str("impulsive_color", impulsiveColor).
-		Msg("❌ No order block found - no impulsive move with opposite candle before it")
+		Int("searched_candles", lastIdx-earliestIdx+1).
+		Msg("❌ No order block found within lookback range")
 
 	return nil
 }
@@ -1683,6 +1811,153 @@ func (s *Service) createOrderBlockZoneFromCandle(candle models.Candle, zoneType 
 		POICandle: &candle,
 		Origin:    "OB",
 	}
+}
+
+// buildEqualHighsLowsZones finds clusters of equal highs or equal lows (liquidity pools)
+// For bearish: find equal highs → zone from high to buffer% above (buy stops)
+// For bullish: find equal lows → zone from low to buffer% below (sell stops)
+func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction string) []RawPOIZone {
+	var zones []RawPOIZone
+
+	minCandles := s.config.EQHLMinCandles
+	if minCandles < 2 {
+		minCandles = 3 // Default minimum
+	}
+
+	tolerance := s.config.EQHLTolerance
+	if tolerance <= 0 {
+		tolerance = 0.001 // Default 0.1%
+	}
+
+	buffer := s.config.EQHLZoneBuffer
+	if buffer <= 0 {
+		buffer = 0.02 // Default 2%
+	}
+
+	switch direction {
+	case models.DirectionBearish:
+		// Find equal highs - liquidity above (buy stops)
+		eqHighs := s.findEqualHighs(candles, minCandles, tolerance)
+		for _, eqHigh := range eqHighs {
+			zone := &RawPOIZone{
+				ZoneLow:  eqHigh,
+				ZoneHigh: eqHigh * (1 + buffer),
+				ZoneType: models.ZoneTypeResistance,
+				Origin:   "EQH",
+			}
+			zones = append(zones, *zone)
+			s.logger.Debug().
+				Float64("equal_high", eqHigh).
+				Float64("zone_low", zone.ZoneLow).
+				Float64("zone_high", zone.ZoneHigh).
+				Msg("✅ Equal Highs zone found")
+		}
+
+	case models.DirectionBullish:
+		// Find equal lows - liquidity below (sell stops)
+		eqLows := s.findEqualLows(candles, minCandles, tolerance)
+		for _, eqLow := range eqLows {
+			zone := &RawPOIZone{
+				ZoneLow:  eqLow * (1 - buffer),
+				ZoneHigh: eqLow,
+				ZoneType: models.ZoneTypeSupport,
+				Origin:   "EQL",
+			}
+			zones = append(zones, *zone)
+			s.logger.Debug().
+				Float64("equal_low", eqLow).
+				Float64("zone_low", zone.ZoneLow).
+				Float64("zone_high", zone.ZoneHigh).
+				Msg("✅ Equal Lows zone found")
+		}
+	}
+
+	return zones
+}
+
+// findEqualHighs finds clusters of candles with equal highs
+func (s *Service) findEqualHighs(candles models.CandleSlice, minCandles int, tolerance float64) []float64 {
+	var equalHighs []float64
+
+	if len(candles) < minCandles {
+		return equalHighs
+	}
+
+	// Scan through candles looking for clusters of equal highs
+	// Start from recent candles and work backwards
+	for i := len(candles) - 1; i >= minCandles-1; i-- {
+		baseHigh := candles[i].High
+		matchCount := 1
+		sumHighs := baseHigh
+
+		// Look backwards for matching highs
+		for j := i - 1; j >= 0 && j >= i-20; j-- { // Look back up to 20 candles
+			priceDiff := math.Abs(candles[j].High-baseHigh) / baseHigh
+			if priceDiff <= tolerance {
+				matchCount++
+				sumHighs += candles[j].High
+			}
+		}
+
+		if matchCount >= minCandles {
+			avgHigh := sumHighs / float64(matchCount)
+			// Avoid duplicates - check if we already have a similar level
+			isDuplicate := false
+			for _, existing := range equalHighs {
+				if math.Abs(existing-avgHigh)/avgHigh <= tolerance*2 {
+					isDuplicate = true
+					break
+				}
+			}
+			if !isDuplicate {
+				equalHighs = append(equalHighs, avgHigh)
+			}
+		}
+	}
+
+	return equalHighs
+}
+
+// findEqualLows finds clusters of candles with equal lows
+func (s *Service) findEqualLows(candles models.CandleSlice, minCandles int, tolerance float64) []float64 {
+	var equalLows []float64
+
+	if len(candles) < minCandles {
+		return equalLows
+	}
+
+	// Scan through candles looking for clusters of equal lows
+	for i := len(candles) - 1; i >= minCandles-1; i-- {
+		baseLow := candles[i].Low
+		matchCount := 1
+		sumLows := baseLow
+
+		// Look backwards for matching lows
+		for j := i - 1; j >= 0 && j >= i-20; j-- { // Look back up to 20 candles
+			priceDiff := math.Abs(candles[j].Low-baseLow) / baseLow
+			if priceDiff <= tolerance {
+				matchCount++
+				sumLows += candles[j].Low
+			}
+		}
+
+		if matchCount >= minCandles {
+			avgLow := sumLows / float64(matchCount)
+			// Avoid duplicates
+			isDuplicate := false
+			for _, existing := range equalLows {
+				if math.Abs(existing-avgLow)/avgLow <= tolerance*2 {
+					isDuplicate = true
+					break
+				}
+			}
+			if !isDuplicate {
+				equalLows = append(equalLows, avgLow)
+			}
+		}
+	}
+
+	return equalLows
 }
 
 // Run runs the liquidation service continuously.
