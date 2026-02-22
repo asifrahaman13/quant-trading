@@ -1872,28 +1872,40 @@ func (s *Service) sortTradesByPriority(trades []*PotentialTrade, priorityType Pr
 }
 
 // updateEntryDistances fetches fresh prices and updates EntryDistancePct for all trades.
+// Fetches prices in parallel for better performance.
 func (s *Service) updateEntryDistances(ctx context.Context, trades []*PotentialTrade) {
-	for _, trade := range trades {
-		// Fetch fresh price from API
-		ticker, err := s.api.GetTicker(ctx, trade.Symbol)
-		if err != nil {
-			s.logger.Warn().
-				Str("symbol", trade.Symbol).
-				Err(err).
-				Msg("Failed to fetch fresh price for fill rate calculation")
-			continue
-		}
-
-		currentPrice := ticker.GetLastPrice()
-		trade.EntryDistancePct = math.Abs((trade.EntryPrice-currentPrice)/currentPrice) * 100
-
-		s.logger.Debug().
-			Str("symbol", trade.Symbol).
-			Float64("entry", trade.EntryPrice).
-			Float64("current_price", currentPrice).
-			Float64("entry_dist_pct", trade.EntryDistancePct).
-			Msg("Updated entry distance for fill rate")
+	if len(trades) == 0 {
+		return
 	}
+
+	var wg sync.WaitGroup
+	for _, trade := range trades {
+		wg.Add(1)
+		go func(t *PotentialTrade) {
+			defer wg.Done()
+
+			// Fetch fresh price from API
+			ticker, err := s.api.GetTicker(ctx, t.Symbol)
+			if err != nil {
+				s.logger.Warn().
+					Str("symbol", t.Symbol).
+					Err(err).
+					Msg("Failed to fetch fresh price for fill rate calculation")
+				return
+			}
+
+			currentPrice := ticker.GetLastPrice()
+			t.EntryDistancePct = math.Abs((t.EntryPrice-currentPrice)/currentPrice) * 100
+
+			s.logger.Debug().
+				Str("symbol", t.Symbol).
+				Float64("entry", t.EntryPrice).
+				Float64("current_price", currentPrice).
+				Float64("entry_dist_pct", t.EntryDistancePct).
+				Msg("Updated entry distance for fill rate")
+		}(trade)
+	}
+	wg.Wait()
 }
 
 // AnalysisResult holds results from analyzing a single symbol
