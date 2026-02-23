@@ -192,13 +192,3 @@ func checkSwingRetracementInvalidation(zoneLow, zoneHigh float64, zoneType strin
 
 	return &LiquidityInvalidationResult{IsInvalidated: false}
 }
-
-// DefaultLiquidityInvalidationConfig returns default invalidation settings.
-func DefaultLiquidityInvalidationConfig() LiquidityInvalidationConfig {
-	return LiquidityInvalidationConfig{
-		Enabled:                 true,
-		CloseBeyondEnabled:      true,
-		SwingRetracementEnabled: true,
-		SwingRetracementPct:     0.60, // 60%
-	}
-}

@@ -7,37 +7,43 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-func TestDefaultPatternConfig(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
-
-	if !cfg.CHOCHEnabled {
-		t.Error("DefaultPatternConfig().CHOCHEnabled = false, want true")
-	}
-	if cfg.CHOCHTimeframe != "5m" {
-		t.Errorf("DefaultPatternConfig().CHOCHTimeframe = %s, want 5m", cfg.CHOCHTimeframe)
-	}
-	if cfg.CHOCHCandles != 50 {
-		t.Errorf("DefaultPatternConfig().CHOCHCandles = %d, want 50", cfg.CHOCHCandles)
-	}
-	if !cfg.OrderBlockEnabled {
-		t.Error("DefaultPatternConfig().OrderBlockEnabled = false, want true")
-	}
-	if cfg.OrderBlockMinCandles != 3 {
-		t.Errorf("DefaultPatternConfig().OrderBlockMinCandles = %d, want 3", cfg.OrderBlockMinCandles)
-	}
-	if cfg.FVGEnabled {
-		t.Error("DefaultPatternConfig().FVGEnabled = true, want false")
-	}
-	if cfg.TouchAndGoEnabled {
-		t.Error("DefaultPatternConfig().TouchAndGoEnabled = true, want false")
-	}
-	if cfg.SLBufferPercent != 0.002 {
-		t.Errorf("DefaultPatternConfig().SLBufferPercent = %f, want 0.002", cfg.SLBufferPercent)
+// testPatternConfig returns a pattern config with all required values set for testing
+func testPatternConfig() core.PatternConfig {
+	return core.PatternConfig{
+		CHOCHEnabled:                          true,
+		CHOCHTimeframe:                        "5m",
+		CHOCHCandles:                          50,
+		CHOCHAnalysisCandles:                  25,
+		CHOCHSwingLookback:                    2,
+		CHOCHRequireLiquidationZoneTouch:      true,
+		CHOCHMaxAgeCandles:                    5,
+		CHOCHConfirmationEnabled:              true,
+		CHOCHConfirmationLookback:             5,
+		CHOCHConfirmationRequiredCount:        3,
+		CHOCHEntryLevelPct:                    0.35,
+		OrderBlockEnabled:                     true,
+		OrderBlockRequireLiquidationZoneTouch: false,
+		OrderBlockEntryLevelPct:               0.50,
+		OrderBlockMinImpulsive:                2,
+		OrderBlockMaxLookback:                 30,
+		OrderBlockDisplacementMult:            1.5,
+		FVGEnabled:                            false,
+		FVGRequireLiquidationZoneTouch:        false,
+		FVGEntryLevelPct:                      0.10,
+		FVGSelectionStrategy:                  "last",
+		FVGMinGapATRPct:                       0.30,
+		SLBufferPercent:                       0.002,
+		LiquidityInvalidation: core.LiquidityInvalidationConfig{
+			Enabled:                 true,
+			CloseBeyondEnabled:      true,
+			SwingRetracementEnabled: true,
+			SwingRetracementPct:     0.60,
+		},
 	}
 }
 
 func TestDetectCHOCHPattern_Disabled(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 	cfg.CHOCHEnabled = false
 
 	candles := createTestCandles(50)
@@ -51,7 +57,7 @@ func TestDetectCHOCHPattern_Disabled(t *testing.T) {
 }
 
 func TestDetectCHOCHPattern_InsufficientCandles(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 	cfg.CHOCHAnalysisCandles = 25
 
 	candles := createTestCandles(10)
@@ -65,7 +71,7 @@ func TestDetectCHOCHPattern_InsufficientCandles(t *testing.T) {
 }
 
 func TestDetectCHOCHRaw_BullishHTF(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 	cfg.CHOCHAnalysisCandles = 15
 	cfg.CHOCHSwingLookback = 2
 	cfg.CHOCHMaxAgeCandles = 10
@@ -77,7 +83,7 @@ func TestDetectCHOCHRaw_BullishHTF(t *testing.T) {
 }
 
 func TestDetectOrderBlockPattern_Disabled(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 	cfg.OrderBlockEnabled = false
 
 	candles := createTestCandles(50)
@@ -90,7 +96,7 @@ func TestDetectOrderBlockPattern_Disabled(t *testing.T) {
 }
 
 func TestDetectOrderBlockPattern_InsufficientCandles(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 
 	candles := createTestCandles(5)
 
@@ -102,7 +108,7 @@ func TestDetectOrderBlockPattern_InsufficientCandles(t *testing.T) {
 }
 
 func TestDetectFVGPattern_Disabled(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 	cfg.FVGEnabled = false
 
 	candles := createTestCandles(50)
@@ -115,7 +121,7 @@ func TestDetectFVGPattern_Disabled(t *testing.T) {
 }
 
 func TestDetectFVGPattern_InsufficientCandles(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 	cfg.FVGEnabled = true
 
 	candles := createTestCandles(5)
@@ -124,34 +130,6 @@ func TestDetectFVGPattern_InsufficientCandles(t *testing.T) {
 
 	if result != nil {
 		t.Error("DetectFVGPattern with insufficient candles should return nil")
-	}
-}
-
-func TestDetectTouchAndGoPattern_Disabled(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
-	cfg.TouchAndGoEnabled = false
-
-	candles := createTestCandles(50)
-
-	result := core.DetectTouchAndGoPattern(candles, core.DirectionLong, 100, 110, cfg)
-
-	if result != nil {
-		t.Error("DetectTouchAndGoPattern with disabled config should return nil")
-	}
-}
-
-func TestDetectTouchAndGoPattern_InsufficientCandles(t *testing.T) {
-	cfg := core.DefaultPatternConfig()
-	cfg.TouchAndGoEnabled = true
-	cfg.TouchAndGoLookback = 4
-	cfg.TouchAndGoRespectLookback = 10
-
-	candles := createTestCandles(10)
-
-	result := core.DetectTouchAndGoPattern(candles, core.DirectionLong, 100, 110, cfg)
-
-	if result != nil {
-		t.Error("DetectTouchAndGoPattern with insufficient candles should return nil")
 	}
 }
 
@@ -164,9 +142,6 @@ func TestPatternTypeConstants(t *testing.T) {
 	}
 	if core.PatternFVG != models.PatternFVG {
 		t.Errorf("PatternFVG = %s, want %s", core.PatternFVG, models.PatternFVG)
-	}
-	if core.PatternTouchAndGo != models.PatternTouchAndGo {
-		t.Errorf("PatternTouchAndGo = %s, want %s", core.PatternTouchAndGo, models.PatternTouchAndGo)
 	}
 }
 
@@ -182,7 +157,7 @@ func TestDirectionConstants(t *testing.T) {
 // Benchmark tests
 func BenchmarkDetectCHOCHRaw(b *testing.B) {
 	candles := createTestCandles(100)
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -192,7 +167,7 @@ func BenchmarkDetectCHOCHRaw(b *testing.B) {
 
 func BenchmarkDetectOrderBlockPattern(b *testing.B) {
 	candles := createTestCandles(100)
-	cfg := core.DefaultPatternConfig()
+	cfg := testPatternConfig()
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

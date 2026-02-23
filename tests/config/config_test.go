@@ -8,42 +8,22 @@ import (
 	"github.com/asifr/quant-trading/internal/config"
 )
 
-func TestLoad_ValidConfig(t *testing.T) {
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "config.yaml")
-
-	configContent := `
+// minimalConfigYAML contains only the truly required shared config values
+const minimalConfigYAML = `
 redis:
   host: "localhost"
   port: 6379
-  db: 0
   key_prefix: "test"
-  direction_ttl: 3600
-  liquidation_ttl: 3600
-  analysis_interval_seconds: 300
-  analysis_timeframe: "4h"
-  max_workers: 10
-
-mongodb:
-  enabled: false
-  host: "localhost"
-  port: 27017
-  database: "test_db"
-
-market:
-  timeframe: "5m"
-  symbols:
-    - "BTCUSDT"
-    - "ETHUSDT"
-
-risk_management:
-  leverage: 10
 
 logging:
   level: "INFO"
 `
 
-	if err := os.WriteFile(configPath, []byte(configContent), 0644); err != nil {
+func TestLoad_ValidConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	configPath := filepath.Join(tmpDir, "config.yaml")
+
+	if err := os.WriteFile(configPath, []byte(minimalConfigYAML), 0644); err != nil {
 		t.Fatalf("Failed to write test config: %v", err)
 	}
 
@@ -60,12 +40,6 @@ logging:
 	}
 	if cfg.Redis.KeyPrefix != "test" {
 		t.Errorf("Redis.KeyPrefix = %s, want test", cfg.Redis.KeyPrefix)
-	}
-	if cfg.RiskManagement.Leverage != 10 {
-		t.Errorf("RiskManagement.Leverage = %d, want 10", cfg.RiskManagement.Leverage)
-	}
-	if len(cfg.Market.Symbols) != 2 {
-		t.Errorf("Market.Symbols length = %d, want 2", len(cfg.Market.Symbols))
 	}
 }
 
@@ -96,56 +70,31 @@ redis:
 	}
 }
 
-func TestLoad_WithSharedConfig(t *testing.T) {
+func TestLoad_MissingRequiredValues(t *testing.T) {
 	tmpDir := t.TempDir()
+	configPath := filepath.Join(tmpDir, "config.yaml")
 
-	sharedContent := `
+	// Missing redis.key_prefix
+	incompleteContent := `
 redis:
-  host: "shared-host"
+  host: "localhost"
   port: 6379
-  key_prefix: "shared"
 
-market:
-  timeframe: "4h"
-
-risk_management:
-  leverage: 5
+logging:
+  level: "INFO"
 `
-	sharedPath := filepath.Join(tmpDir, "shared.yaml")
-	if err := os.WriteFile(sharedPath, []byte(sharedContent), 0644); err != nil {
-		t.Fatalf("Failed to write shared config: %v", err)
+
+	if err := os.WriteFile(configPath, []byte(incompleteContent), 0644); err != nil {
+		t.Fatalf("Failed to write test config: %v", err)
 	}
 
-	serviceContent := `
-redis:
-  host: "service-host"
-  key_prefix: "service"
+	defer func() {
+		if r := recover(); r == nil {
+			t.Error("Load() should panic for missing required values")
+		}
+	}()
 
-risk_management:
-  leverage: 20
-`
-	servicePath := filepath.Join(tmpDir, "service.yaml")
-	if err := os.WriteFile(servicePath, []byte(serviceContent), 0644); err != nil {
-		t.Fatalf("Failed to write service config: %v", err)
-	}
-
-	cfg, err := config.Load(servicePath)
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-
-	if cfg.Redis.Host != "service-host" {
-		t.Errorf("Redis.Host = %s, want service-host (override)", cfg.Redis.Host)
-	}
-	if cfg.Redis.KeyPrefix != "service" {
-		t.Errorf("Redis.KeyPrefix = %s, want service (override)", cfg.Redis.KeyPrefix)
-	}
-	if cfg.Redis.Port != 6379 {
-		t.Errorf("Redis.Port = %d, want 6379 (from shared)", cfg.Redis.Port)
-	}
-	if cfg.RiskManagement.Leverage != 20 {
-		t.Errorf("RiskManagement.Leverage = %d, want 20 (override)", cfg.RiskManagement.Leverage)
-	}
+	config.Load(configPath)
 }
 
 func TestConfig_GetEnabledExchanges(t *testing.T) {

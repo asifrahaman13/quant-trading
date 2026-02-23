@@ -92,9 +92,6 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 
 	interval := time.Duration(s.cfg.IntervalMinutes) * time.Minute
-	if interval <= 0 {
-		interval = 5 * time.Minute
-	}
 
 	s.log.Info().
 		Int("interval_minutes", s.cfg.IntervalMinutes).
@@ -144,18 +141,8 @@ func (s *Service) RunCycle(ctx context.Context) {
 // cancelStaleOrders cancels orders that have been open too long.
 func (s *Service) cancelStaleOrders(ctx context.Context) int {
 	cancelAfter := time.Duration(s.cfg.CancelAfterMinutes) * time.Minute
-	if cancelAfter <= 0 {
-		cancelAfter = 90 * time.Minute
-	}
-
 	maxPages := s.cfg.MaxPages
-	if maxPages <= 0 {
-		maxPages = 5
-	}
 	pageSize := s.cfg.PageSize
-	if pageSize <= 0 {
-		pageSize = 100
-	}
 
 	cancelled := 0
 	checked := 0
@@ -314,16 +301,10 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 			continue
 		}
 
-		// Fetch candles for this symbol
+		// Fetch candles for this symbol - NO defaults, must be set in config
 		symbol := s.api.ConvertPairToSymbol(pair)
 		timeframe := cfg.Timeframe
-		if timeframe == "" {
-			timeframe = "5m"
-		}
 		lookback := cfg.CandleLookback
-		if lookback <= 0 {
-			lookback = 100
-		}
 
 		candles, err := s.api.GetKlines(ctx, symbol, timeframe, lookback)
 		if err != nil {

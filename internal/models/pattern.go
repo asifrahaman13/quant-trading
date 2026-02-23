@@ -8,13 +8,6 @@ const (
 	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
 	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
 	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
-
-	// Legacy patterns - ALL DISABLED for pure SMC
-	PatternSwingPoint     PatternType = "swing_point"     // DISABLED
-	PatternBreakoutCandle PatternType = "breakout_candle" // DISABLED
-	PatternDisplacement   PatternType = "displacement"    // DISABLED
-	PatternSMCBlindLimit  PatternType = "smc_blind_limit" // DISABLED
-	PatternTouchAndGo     PatternType = "touch_and_go"    // SMC Tap and Go
 )
 
 // TradeDirection represents trade direction.
@@ -73,17 +66,17 @@ type PatternConfig struct {
 
 	// If enabled, use CHOCH break candle as direct entry (no need for OB/FVG)
 	CHOCHAsDirectEntry   bool
-	CHOCHOnlyDirectEntry bool    // Skip FVG/OB/TouchAndGo entirely, only use CHOCH direct entry
+	CHOCHOnlyDirectEntry bool    // Skip FVG/OB entirely, only use CHOCH direct entry
 	CHOCHEntryLevelPct   float64 // Entry level between swing extreme and break candle (0.5 = 50%)
 
 	// SMC Order Block Entry - ENABLED
+	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled                     bool
 	OrderBlockRequireLiquidationZoneTouch bool    // Order Block MUST be within liquidation zone
-	OrderBlockMinCandles                  int     // Minimum candles for valid order block (3+ candles)
-	OrderBlockMaxAgeCandles               int     // Maximum age of order block in candles
-	OrderBlockValidation                  bool    // Enable order block quality validation
 	OrderBlockEntryLevelPct               float64 // Entry level within order block (0.5 = 50% mitigation)
-	OrderBlockMinStrength                 float64 // Minimum strength score for valid order block
+	OrderBlockMinImpulsive                int     // Minimum consecutive impulsive candles after OB
+	OrderBlockMaxLookback                 int     // Maximum candles to look back for OB
+	OrderBlockDisplacementMult            float64 // Displacement must be >= this * OB candle range
 
 	// SMC Fair Value Gap Entry - ALTERNATIVE
 	FVGEnabled                     bool    // Enable FVG pattern detection
@@ -91,12 +84,6 @@ type PatternConfig struct {
 	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
 	FVGSelectionStrategy           string  // "first" for oldest FVG, "last" for newest FVG
 	FVGMinGapATRPct                float64 // Minimum gap size as % of ATR (0.30 = 30%)
-
-	// SMC Touch and Go Entry - TAP PATTERN
-	TouchAndGoEnabled         bool    // Enable Touch and Go pattern detection
-	TouchAndGoLookback        int     // Number of candles to look back for tap pattern
-	TouchAndGoMinWickPct      float64 // Minimum wick percentage for valid tap
-	TouchAndGoRespectLookback int     // N candles before tap must respect zone
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig

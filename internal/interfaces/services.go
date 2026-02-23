@@ -123,20 +123,15 @@ type PatternConfig struct {
 	CHOCHConfirmationRequiredCount        int
 	OrderBlockEnabled                     bool
 	OrderBlockRequireLiquidationZoneTouch bool
-	OrderBlockMinCandles                  int
-	OrderBlockMaxAgeCandles               int
-	OrderBlockValidation                  bool
-	OrderBlockMinStrength                 float64
 	OrderBlockEntryLevelPct               float64
+	OrderBlockMinImpulsive                int
+	OrderBlockMaxLookback                 int
+	OrderBlockDisplacementMult            float64
 	FVGEnabled                            bool
 	FVGRequireLiquidationZoneTouch        bool
 	FVGEntryLevelPct                      float64
 	FVGSelectionStrategy                  string
 	FVGMinGapATRPct                       float64
-	TouchAndGoEnabled                     bool
-	TouchAndGoLookback                    int
-	TouchAndGoMinWickPct                  float64
-	TouchAndGoRespectLookback             int
 	SLBufferPercent                       float64
 }
 
@@ -230,9 +225,9 @@ type ZoneGeneratorConfig struct {
 	FibRetracementHigh float64
 
 	// Order Block settings
-	OrderBlockMinCandles    int
-	OrderBlockMaxAgeCandles int
-	OrderBlockMinStrength   float64
+	OrderBlockMinImpulsive     int
+	OrderBlockMaxLookback      int
+	OrderBlockDisplacementMult float64
 
 	// FVG settings
 	FVGMinGapATRPct float64

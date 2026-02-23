@@ -522,4 +522,3 @@ market:
     - ZKPUSDT
   # Global safety minimum for trade sizing (in USDT).
   min_trade_size: 6.0
-

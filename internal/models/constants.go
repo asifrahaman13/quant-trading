@@ -8,6 +8,12 @@ const (
 	DirectionUnknown = "unknown"
 )
 
+// CandleColor constants for candle type (bullish/bearish)
+const (
+	CandleColorBullish = "bullish" // Green candle: Close > Open
+	CandleColorBearish = "bearish" // Red candle: Close < Open
+)
+
 // TradeSide constants for trade direction
 const (
 	TradeSideLong  = "long"

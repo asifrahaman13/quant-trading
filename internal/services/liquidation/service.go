@@ -49,9 +49,6 @@ type LiquidationConfig struct {
 	EQHLZonesEnabled       bool // Equal Highs/Lows liquidity zones
 
 	// HTF Order Block settings
-	OrderBlockMinCandles       int
-	OrderBlockMaxAgeCandles    int
-	OrderBlockMinStrength      float64
 	OrderBlockMinImpulsive     int     // Minimum consecutive impulsive candles
 	OrderBlockMaxLookback      int     // Maximum candles to look back for OB
 	OrderBlockDisplacementMult float64 // Displacement multiplier (impulsive move must be >= this * OB body)
@@ -184,9 +181,6 @@ func NewServiceWithExchange(
 		EQHLZonesEnabled:       cfg.Strategy.SmartMoneyLiquidation.EQHLZonesEnabled,
 
 		// HTF Order Block settings
-		OrderBlockMinCandles:       cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinCandles,
-		OrderBlockMaxAgeCandles:    cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxAgeCandles,
-		OrderBlockMinStrength:      cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinStrength,
 		OrderBlockMinImpulsive:     cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinImpulsive,
 		OrderBlockMaxLookback:      cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxLookback,
 		OrderBlockDisplacementMult: cfg.Strategy.SmartMoneyLiquidation.OrderBlockDisplacementMult,
@@ -244,9 +238,9 @@ func NewServiceWithExchange(
 
 	if liqCfg.OrderBlockZonesEnabled {
 		obGen := NewOrderBlockZoneGenerator(
-			liqCfg.OrderBlockMinCandles,
-			liqCfg.OrderBlockMaxAgeCandles,
-			liqCfg.OrderBlockMinStrength,
+			liqCfg.OrderBlockMinImpulsive,
+			liqCfg.OrderBlockMaxLookback,
+			liqCfg.OrderBlockDisplacementMult,
 			log,
 		)
 		zoneGen.AddGenerator("order_block", obGen)
@@ -1716,16 +1710,16 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 
 	switch direction {
 	case models.DirectionBearish:
-		// Find consecutive RED candles, then the GREEN candle before them is the OB
-		zone := s.findOrderBlockFromImpulsiveMove(candles, "red")
+		// Find consecutive bearish (red) candles, then the bullish (green) candle before them is the OB
+		zone := s.findOrderBlockFromImpulsiveMove(candles, models.CandleColorBearish)
 		if zone != nil {
 			zone.ZoneType = models.ZoneTypeResistance
 			zones = append(zones, *zone)
 		}
 
 	case models.DirectionBullish:
-		// Find consecutive GREEN candles, then the RED candle before them is the OB
-		zone := s.findOrderBlockFromImpulsiveMove(candles, "green")
+		// Find consecutive bullish (green) candles, then the bearish (red) candle before them is the OB
+		zone := s.findOrderBlockFromImpulsiveMove(candles, models.CandleColorBullish)
 		if zone != nil {
 			zone.ZoneType = models.ZoneTypeSupport
 			zones = append(zones, *zone)
@@ -1741,28 +1735,18 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 }
 
 // findOrderBlockFromImpulsiveMove finds the order block by looking for consecutive impulsive candles
-// and returning the opposite candle right before them
-// Returns the MOST RECENT (closest to current price) order block
+// and returning the opposite candle right before them.
+// impulsiveColor should be models.CandleColorBullish or models.CandleColorBearish.
+// Returns the MOST RECENT (closest to current price) order block.
 func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, impulsiveColor string) *RawPOIZone {
 	if len(candles) < 3 {
 		return nil
 	}
 
-	// Get config values with defaults
+	// Get config values - NO defaults, must be set in config
 	minConsecutive := s.config.OrderBlockMinImpulsive
-	if minConsecutive < 2 {
-		minConsecutive = 2 // Default minimum
-	}
-
 	maxLookback := s.config.OrderBlockMaxLookback
-	if maxLookback <= 0 {
-		maxLookback = 30 // Default: look back 30 candles
-	}
-
 	displacementMult := s.config.OrderBlockDisplacementMult
-	if displacementMult <= 0 {
-		displacementMult = 1.5 // Default: displacement must be 1.5x OB body
-	}
 
 	// Start from the LAST candle and find where the most recent impulsive move ENDS
 	// We want the impulsive move that is closest to current price
@@ -1783,18 +1767,27 @@ func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, im
 		Str("impulsive_color", impulsiveColor).
 		Msg("🔍 Searching for Order Block")
 
+	// Helper to check if candle matches the impulsive color
+	isImpulsiveCandle := func(c models.Candle) bool {
+		if impulsiveColor == models.CandleColorBearish {
+			return c.IsBearish()
+		}
+		return c.IsBullish()
+	}
+
+	// Helper to check if candle is opposite color (the OB candle)
+	isOppositeCandle := func(c models.Candle) bool {
+		if impulsiveColor == models.CandleColorBearish {
+			return c.IsBullish() // Green candle before red impulsive move
+		}
+		return c.IsBearish() // Red candle before green impulsive move
+	}
+
 	// Find the end of the most recent impulsive sequence
 	// Scan backwards from the last candle to find consecutive impulsive candles
 	impulsiveEndIdx := -1
 	for i := lastIdx; i >= earliestIdx; i-- {
-		isImpulsive := false
-		if impulsiveColor == "red" && candles[i].Close < candles[i].Open {
-			isImpulsive = true
-		} else if impulsiveColor == "green" && candles[i].Close > candles[i].Open {
-			isImpulsive = true
-		}
-
-		if isImpulsive {
+		if isImpulsiveCandle(candles[i]) {
 			if impulsiveEndIdx == -1 {
 				impulsiveEndIdx = i // Mark the end of impulsive sequence
 			}
@@ -1811,20 +1804,13 @@ func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, im
 					obCandle := candles[obCandleIdx]
 
 					// Verify it's the opposite color
-					isOpposite := false
-					if impulsiveColor == "red" && obCandle.Close > obCandle.Open {
-						isOpposite = true // Green candle before red impulsive move
-					} else if impulsiveColor == "green" && obCandle.Close < obCandle.Open {
-						isOpposite = true // Red candle before green impulsive move
-					}
-
-					if isOpposite {
+					if isOppositeCandle(obCandle) {
 						// Calculate OB candle RANGE (High - Low), not just body
 						obRange := obCandle.High - obCandle.Low
 
 						// Calculate total displacement (impulsive move size)
 						var displacementSize float64
-						if impulsiveColor == "red" {
+						if impulsiveColor == models.CandleColorBearish {
 							// Bearish displacement: highest high to lowest low of impulsive candles
 							highestPoint := candles[impulsiveStartIdx].High
 							lowestPoint := candles[impulsiveEndIdx].Low
@@ -1979,25 +1965,11 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction string) []RawPOIZone {
 	var zones []RawPOIZone
 
+	// Get config values - NO defaults, must be set in config
 	minCandles := s.config.EQHLMinCandles
-	if minCandles < 2 {
-		minCandles = 3 // Default minimum
-	}
-
 	tolerance := s.config.EQHLTolerance
-	if tolerance <= 0 {
-		tolerance = 0.001 // Default 0.1%
-	}
-
 	buffer := s.config.EQHLZoneBuffer
-	if buffer <= 0 {
-		buffer = 0.02 // Default 2%
-	}
-
 	lookbackWindow := s.config.EQHLLookbackWindow
-	if lookbackWindow < 1 {
-		lookbackWindow = 3 // Default lookback window
-	}
 
 	switch direction {
 	case models.DirectionBearish:

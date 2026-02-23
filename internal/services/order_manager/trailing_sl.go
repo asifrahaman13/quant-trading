@@ -47,11 +47,8 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	// Calculate progress towards TP
 	progressPct = c.calculateProgressToTP(side, avgPrice, currentPrice, currentTP)
 
-	// Check activation threshold
+	// Check activation threshold - NO defaults, must be set in config
 	activationPct := c.cfg.ActivationProfitPct
-	if activationPct <= 0 {
-		activationPct = 0.3
-	}
 
 	if progressPct < activationPct {
 		c.log.Debug().
@@ -62,15 +59,9 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 		return 0, progressPct, false, nil
 	}
 
-	// Fetch candles
+	// Fetch candles - NO defaults, must be set in config
 	timeframe := c.cfg.Timeframe
-	if timeframe == "" {
-		timeframe = "5m"
-	}
 	lookback := c.cfg.CandleLookback
-	if lookback <= 0 {
-		lookback = 100
-	}
 
 	candles, err := c.api.GetKlines(ctx, symbol, timeframe, lookback)
 	if err != nil {
@@ -85,22 +76,16 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 		return 0, progressPct, false, nil
 	}
 
-	// Find swing points
+	// Find swing points - NO defaults, must be set in config
 	swingLookback := c.cfg.SwingLookback
-	if swingLookback <= 0 {
-		swingLookback = 5
-	}
 
 	swingCfg := models.SwingConfig{
 		Lookback: swingLookback,
 	}
 	swingHighs, swingLows := core.FindSwingPoints(candles, swingCfg)
 
-	// Calculate new SL based on position side
+	// Calculate new SL based on position side - NO defaults, must be set in config
 	slBuffer := c.cfg.SLBufferPct
-	if slBuffer <= 0 {
-		slBuffer = 0.002
-	}
 
 	if side == "short" || side == "sell" {
 		newSL = c.calculateShortTrailingSL(swingHighs, slBuffer)

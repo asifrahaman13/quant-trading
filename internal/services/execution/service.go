@@ -158,9 +158,6 @@ func NewServiceForExchange(
 	smc := cfg.Strategy.SmartMoneyExecution
 	risk := cfg.RiskManagement
 
-	// Parse pattern config - Pure SMC only
-	patternCfg := core.DefaultPatternConfig()
-
 	// Debug log function for pattern detection
 	debugLogFunc := func(msg string, fields map[string]any) {
 		ev := log.Debug().Str("component", "pattern")
@@ -170,44 +167,41 @@ func NewServiceForExchange(
 		ev.Msg(msg)
 	}
 
-	// Override with config values where available
-	patternCfg.CHOCHEnabled = smc.CHOCHEnabled
-	patternCfg.CHOCHTimeframe = smc.CHOCHTimeframe
-	patternCfg.CHOCHCandles = smc.CHOCHCandles
-	patternCfg.CHOCHAnalysisCandles = smc.CHOCHAnalysisCandles
-	patternCfg.CHOCHSwingLookback = smc.CHOCHSwingLookback
-	patternCfg.CHOCHRequireLiquidationZoneTouch = smc.CHOCHRequireLiquidationZoneTouch
-	patternCfg.CHOCHAsDirectEntry = smc.CHOCHAsDirectEntry
-	patternCfg.CHOCHOnlyDirectEntry = smc.CHOCHOnlyDirectEntry
-	patternCfg.CHOCHEntryLevelPct = smc.CHOCHEntryLevelPct
-	patternCfg.CHOCHMaxAgeCandles = smc.CHOCHMaxAgeCandles
-	patternCfg.CHOCHConfirmationEnabled = smc.CHOCHConfirmationEnabled
-	patternCfg.CHOCHConfirmationLookback = smc.CHOCHConfirmationLookback
-	patternCfg.CHOCHConfirmationRequiredCount = smc.CHOCHConfirmationRequiredCount
-	patternCfg.OrderBlockEnabled = smc.OrderBlockEnabled
-	patternCfg.OrderBlockRequireLiquidationZoneTouch = smc.OrderBlockRequireLiquidationZoneTouch
-	patternCfg.OrderBlockMinCandles = smc.OrderBlockMinCandles
-	patternCfg.OrderBlockMaxAgeCandles = smc.OrderBlockMaxAgeCandles
-	patternCfg.OrderBlockValidation = smc.OrderBlockValidationRequired
-	patternCfg.OrderBlockMinStrength = smc.OrderBlockMinStrength
-	patternCfg.OrderBlockEntryLevelPct = smc.OrderBlockEntryLevelPct
-	patternCfg.FVGEnabled = smc.FVGEnabled
-	patternCfg.FVGRequireLiquidationZoneTouch = smc.FVGRequireLiquidationZoneTouch
-	patternCfg.FVGEntryLevelPct = smc.FVGEntryLevelPct
-	patternCfg.FVGSelectionStrategy = smc.FVGSelectionStrategy
-	patternCfg.FVGMinGapATRPct = smc.FVGMinGapATRPct
-	patternCfg.TouchAndGoEnabled = smc.TouchAndGoEnabled
-	patternCfg.TouchAndGoLookback = smc.TouchAndGoLookback
-	patternCfg.TouchAndGoMinWickPct = smc.TouchAndGoMinWickPct
-	patternCfg.TouchAndGoRespectLookback = smc.TouchAndGoRespectLookback
-	patternCfg.SLBufferPercent = smc.SLBufferPercent
-	patternCfg.LiquidityInvalidation = core.LiquidityInvalidationConfig{
-		Enabled:                 smc.LiquidityInvalidationEnabled,
-		CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
-		SwingRetracementEnabled: smc.LiquiditySwingRetracementEnabled,
-		SwingRetracementPct:     smc.LiquiditySwingRetracementPct,
+	// Build pattern config directly from config values - NO defaults
+	patternCfg := core.PatternConfig{
+		CHOCHEnabled:                          smc.CHOCHEnabled,
+		CHOCHTimeframe:                        smc.CHOCHTimeframe,
+		CHOCHCandles:                          smc.CHOCHCandles,
+		CHOCHAnalysisCandles:                  smc.CHOCHAnalysisCandles,
+		CHOCHSwingLookback:                    smc.CHOCHSwingLookback,
+		CHOCHRequireLiquidationZoneTouch:      smc.CHOCHRequireLiquidationZoneTouch,
+		CHOCHAsDirectEntry:                    smc.CHOCHAsDirectEntry,
+		CHOCHOnlyDirectEntry:                  smc.CHOCHOnlyDirectEntry,
+		CHOCHEntryLevelPct:                    smc.CHOCHEntryLevelPct,
+		CHOCHMaxAgeCandles:                    smc.CHOCHMaxAgeCandles,
+		CHOCHConfirmationEnabled:              smc.CHOCHConfirmationEnabled,
+		CHOCHConfirmationLookback:             smc.CHOCHConfirmationLookback,
+		CHOCHConfirmationRequiredCount:        smc.CHOCHConfirmationRequiredCount,
+		OrderBlockEnabled:                     smc.OrderBlockEnabled,
+		OrderBlockRequireLiquidationZoneTouch: smc.OrderBlockRequireLiquidationZoneTouch,
+		OrderBlockEntryLevelPct:               smc.OrderBlockEntryLevelPct,
+		OrderBlockMinImpulsive:                smc.OrderBlockMinImpulsive,
+		OrderBlockMaxLookback:                 smc.OrderBlockMaxLookback,
+		OrderBlockDisplacementMult:            smc.OrderBlockDisplacementMult,
+		FVGEnabled:                            smc.FVGEnabled,
+		FVGRequireLiquidationZoneTouch:        smc.FVGRequireLiquidationZoneTouch,
+		FVGEntryLevelPct:                      smc.FVGEntryLevelPct,
+		FVGSelectionStrategy:                  smc.FVGSelectionStrategy,
+		FVGMinGapATRPct:                       smc.FVGMinGapATRPct,
+		SLBufferPercent:                       smc.SLBufferPercent,
+		LiquidityInvalidation: core.LiquidityInvalidationConfig{
+			Enabled:                 smc.LiquidityInvalidationEnabled,
+			CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
+			SwingRetracementEnabled: smc.LiquiditySwingRetracementEnabled,
+			SwingRetracementPct:     smc.LiquiditySwingRetracementPct,
+		},
+		DebugLog: debugLogFunc,
 	}
-	patternCfg.DebugLog = debugLogFunc
 
 	// Parse SL type
 	slType := SLTypeBehindCandle
@@ -390,12 +384,9 @@ func (s *Service) calculateSLTP(
 		return 0, 0, 0, 0, fmt.Sprintf("sl_too_wide:%.2f%%>%.2f%%", slDistancePct, s.config.MaxSLDistancePct), true
 	}
 
-	// Find TP from liquidity targets
+	// Find TP from liquidity targets - NO defaults, must be set in config
 	var tpTarget *repository.LiquidityTarget
 	minRR := s.config.MinRiskRewardRatio
-	if minRR <= 0 {
-		minRR = 2.0 // Default 2:1 R:R
-	}
 
 	if liquidityTargets != nil {
 		if direction == models.TradeSideLong {
@@ -461,11 +452,8 @@ func (s *Service) calculateSLTP(
 				minRR, (slDistance/entryPrice)*100, sellCount, buyCount, nearestSellDist, nearestBuyDist), true
 		}
 
-		// Use default R:R multiplier to calculate TP
+		// Use default R:R multiplier to calculate TP - NO defaults, must be set in config
 		defaultRR := s.config.DefaultTPRiskRewardMultiple
-		if defaultRR <= 0 {
-			defaultRR = 3.0 // Fallback default
-		}
 
 		tpDistance := slDistance * defaultRR
 		if direction == models.TradeSideLong {
@@ -590,16 +578,6 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 		}
 		fvgRange := pattern.StructureHigh - pattern.StructureLow
 		return pattern.StructureLow + (fvgRange * 0.5), true
-	case core.PatternTouchAndGo:
-		// Touch and Go: Use the entry price from pattern (tap candle close)
-		if pattern.EntryPrice > 0 {
-			return pattern.EntryPrice, true
-		}
-		// Fallback to pattern candle close
-		if pattern.PatternCandle != nil {
-			return pattern.PatternCandle.Close, true
-		}
-		return 0, false
 	default:
 		return 0, false
 	}
@@ -645,18 +623,6 @@ func convertPatternBiasToTradeDirection(patternBias string) string {
 		return models.TradeSideShort
 	default:
 		return patternBias // Return as-is for invalid values (will be caught later)
-	}
-}
-
-// convertPatternBiasToCoreTradeDirection converts pattern bias to core.TradeDirection
-func convertPatternBiasToCoreTradeDirection(patternBias string) core.TradeDirection {
-	switch patternBias {
-	case models.DirectionBullish:
-		return core.DirectionLong
-	case models.DirectionBearish:
-		return core.DirectionShort
-	default:
-		return core.DirectionLong // Default fallback
 	}
 }
 
@@ -784,7 +750,7 @@ func (s *Service) validateAndCalculateTrade(
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*PotentialTrade, *PotentialTrade) {
 	log := s.logger.WithSymbol(symbol)
 
-	// Collect limit order trade candidates (FVG/OB/TouchAndGo)
+	// Collect limit order trade candidates (FVG/OB)
 	var limitOrderTrades []*PotentialTrade
 	// Track CHOCH fallback trade candidate (only one per symbol)
 	var chochFallbackTrade *PotentialTrade
@@ -1087,32 +1053,10 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 						Msg("No order block pattern")
 				}
 			}
-
-			// Touch and Go Entry - Fallback entry tool (tap pattern)
-			if pcfg.TouchAndGoEnabled && pattern == nil {
-				pattern = core.DetectTouchAndGoPattern(candles, convertPatternBiasToCoreTradeDirection(patternBias), poiLow, poiHigh, pcfg)
-				if pattern != nil {
-					log.Info().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Float64("zone_low", poiLow).
-						Float64("zone_high", poiHigh).
-						Str("direction", string(pattern.Direction)).
-						Str("pattern", string(pattern.PatternType)).
-						Float64("entry_price", pattern.EntryPrice).
-						Time("pattern_candle_time", pattern.PatternCandle.Timestamp).
-						Msg("👆 TOUCH AND GO detected")
-				} else {
-					log.Debug().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Msg("No Touch and Go pattern")
-				}
-			}
 		}
 
 		// CHOCH Direct Entry - when CHOCHOnlyDirectEntry is true, this is the ONLY entry method
-		// Otherwise, it's a FALLBACK when no FVG/OrderBlock/TouchAndGo found
+		// Otherwise, it's a FALLBACK when no FVG/OrderBlock found
 		// This uses MARKET entry at current price with SL at latest swing
 		if (pcfg.CHOCHOnlyDirectEntry || pcfg.CHOCHAsDirectEntry) && pattern == nil && chochConfirmed && chochPattern != nil {
 			currentPrice := marketPrice.GetLastPrice()
@@ -1208,7 +1152,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 			}
 		}
 
-		// If we found a limit order pattern (FVG/OB/TouchAndGo), validate and collect it
+		// If we found a limit order pattern (FVG/OB), validate and collect it
 		if pattern != nil {
 			potentialTrade, skipReason := s.validateAndCalculateTrade(
 				symbol,

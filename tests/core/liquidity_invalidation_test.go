@@ -8,20 +8,13 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-func TestDefaultLiquidityInvalidationConfig(t *testing.T) {
-	cfg := core.DefaultLiquidityInvalidationConfig()
-
-	if !cfg.Enabled {
-		t.Error("DefaultLiquidityInvalidationConfig().Enabled = false, want true")
-	}
-	if !cfg.CloseBeyondEnabled {
-		t.Error("DefaultLiquidityInvalidationConfig().CloseBeyondEnabled = false, want true")
-	}
-	if !cfg.SwingRetracementEnabled {
-		t.Error("DefaultLiquidityInvalidationConfig().SwingRetracementEnabled = false, want true")
-	}
-	if cfg.SwingRetracementPct != 0.60 {
-		t.Errorf("DefaultLiquidityInvalidationConfig().SwingRetracementPct = %f, want 0.60", cfg.SwingRetracementPct)
+// testLiquidityInvalidationConfig returns a config with all required values set for testing
+func testLiquidityInvalidationConfig() core.LiquidityInvalidationConfig {
+	return core.LiquidityInvalidationConfig{
+		Enabled:                 true,
+		CloseBeyondEnabled:      true,
+		SwingRetracementEnabled: true,
+		SwingRetracementPct:     0.60,
 	}
 }
 
@@ -38,7 +31,7 @@ func TestCheckLiquidityZoneInvalidation_Disabled(t *testing.T) {
 }
 
 func TestCheckLiquidityZoneInvalidation_NoSubsequentCandles(t *testing.T) {
-	cfg := core.DefaultLiquidityInvalidationConfig()
+	cfg := testLiquidityInvalidationConfig()
 	candles := createTestCandles(10)
 	zoneCreatedTime := time.Now().Add(1 * time.Hour)
 
@@ -156,7 +149,7 @@ func TestCheckLiquidityZoneInvalidation_ResultDetails(t *testing.T) {
 // Benchmark tests
 func BenchmarkCheckLiquidityZoneInvalidation(b *testing.B) {
 	baseTime := time.Now()
-	cfg := core.DefaultLiquidityInvalidationConfig()
+	cfg := testLiquidityInvalidationConfig()
 
 	candles := make(models.CandleSlice, 100)
 	for i := 0; i < 100; i++ {

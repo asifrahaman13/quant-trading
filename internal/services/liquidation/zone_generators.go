@@ -180,28 +180,29 @@ func (g *OTEZoneGeneratorImpl) generateBearishOTEZones(swingHighs, swingLows []m
 
 // OrderBlockZoneGeneratorImpl generates Order Block zones on the HTF.
 type OrderBlockZoneGeneratorImpl struct {
-	minCandles    int
-	maxAgeCandles int
-	minStrength   float64
-	logger        *logger.Logger
+	minImpulsive     int
+	maxLookback      int
+	displacementMult float64
+	logger           *logger.Logger
 }
 
 // NewOrderBlockZoneGenerator creates a new Order Block zone generator.
-func NewOrderBlockZoneGenerator(minCandles, maxAgeCandles int, minStrength float64, log *logger.Logger) *OrderBlockZoneGeneratorImpl {
+func NewOrderBlockZoneGenerator(minImpulsive, maxLookback int, displacementMult float64, log *logger.Logger) *OrderBlockZoneGeneratorImpl {
 	return &OrderBlockZoneGeneratorImpl{
-		minCandles:    minCandles,
-		maxAgeCandles: maxAgeCandles,
-		minStrength:   minStrength,
-		logger:        log,
+		minImpulsive:     minImpulsive,
+		maxLookback:      maxLookback,
+		displacementMult: displacementMult,
+		logger:           log,
 	}
 }
 
 // GenerateZones generates Order Block zones on the HTF.
 func (g *OrderBlockZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
 	patternCfg := core.PatternConfig{
-		OrderBlockMinCandles:    g.minCandles,
-		OrderBlockMaxAgeCandles: g.maxAgeCandles,
-		OrderBlockMinStrength:   g.minStrength,
+		OrderBlockEnabled:          true,
+		OrderBlockMinImpulsive:     g.minImpulsive,
+		OrderBlockMaxLookback:      g.maxLookback,
+		OrderBlockDisplacementMult: g.displacementMult,
 	}
 
 	orderBlocks := core.DetectOrderBlocks(candles, direction, patternCfg)
@@ -209,10 +210,6 @@ func (g *OrderBlockZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, 
 	var zones []models.LiquidationZone
 
 	for _, ob := range orderBlocks {
-		if ob.Strength < g.minStrength {
-			continue
-		}
-
 		zoneType := models.ZoneTypeSupport
 		if direction == models.DirectionBearish {
 			zoneType = models.ZoneTypeResistance

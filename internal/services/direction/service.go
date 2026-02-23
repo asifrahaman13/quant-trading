@@ -338,13 +338,6 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 					SwingLookback: s.config.StructureChangeDetection.HTFCHOCHSwingLookback,
 					MinSwings:     s.config.StructureChangeDetection.HTFCHOCHMinSwings,
 				}
-				// Use defaults if not configured
-				if htfCHOCHCfg.SwingLookback == 0 {
-					htfCHOCHCfg.SwingLookback = 5
-				}
-				if htfCHOCHCfg.MinSwings == 0 {
-					htfCHOCHCfg.MinSwings = 3
-				}
 
 				htfCHOCH := core.DetectHTFCHOCH(cascadeCandles, result.Direction, htfCHOCHCfg)
 				if htfCHOCH != nil && htfCHOCH.HasCHOCH {
