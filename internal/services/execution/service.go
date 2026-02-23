@@ -80,10 +80,12 @@ type ExecutionConfig struct {
 	TradeAmountUSDT           float64
 
 	// SMC-based Risk Management (TP from liquidity targets)
-	MinRiskRewardRatio float64 // Minimum R:R to take trade
-	MaxSLDistancePct   float64 // Max SL distance (skip if exceeded)
-	MinSLDistancePct   float64 // Min SL distance (skip if too tight)
-	MaxTPDistancePct   float64 // Max TP distance (0 = no limit)
+	MinRiskRewardRatio          float64 // Minimum R:R to take trade
+	MaxSLDistancePct            float64 // Max SL distance (skip if exceeded)
+	MinSLDistancePct            float64 // Min SL distance (skip if too tight)
+	MaxTPDistancePct            float64 // Max TP distance (0 = no limit)
+	AllowNoLiquidityTarget      bool    // Allow trades when no liquidity target found
+	DefaultTPRiskRewardMultiple float64 // Default R:R multiplier when no liquidity target
 
 	// Trade prioritization
 	PriorityType PriorityType // "expectancy" or "fill_rate"
@@ -226,29 +228,31 @@ func NewServiceForExchange(
 	}
 
 	execCfg := ExecutionConfig{
-		Timeframe:                 smc.ExecutionTimeframe,
-		ExecutionTTL:              3600,
-		AnalysisIntervalSeconds:   cfg.Redis.ExecutionIntervalSeconds,
-		Leverage:                  cfg.Market.Leverage,
-		PatternConfig:             patternCfg,
-		SLType:                    slType,
-		SLBufferPercent:           smc.SLBufferPercent,
-		ConfirmationMarginPercent: smc.ConfirmationMarginPercent,
-		TradeAmountUSDT:           smc.TradeAmountUSDT,
-		MinRiskRewardRatio:        risk.MinRiskRewardRatio,
-		MaxSLDistancePct:          risk.MaxSLDistancePct,
-		MinSLDistancePct:          risk.MinSLDistancePct,
-		MaxTPDistancePct:          risk.MaxTPDistancePct,
-		PriorityType:              priorityType,
-		TradeBullishMarkets:       smc.TradeBullishMarkets,
-		TradeBearishMarkets:       smc.TradeBearishMarkets,
-		TradeRangedMarkets:        smc.TradeRangedMarkets,
-		RequireVerifiedZones:      smc.RequireVerifiedZones,
-		OrderType:                 orderType,
-		TradeCooldownEnabled:      smc.TradeCooldownEnabled,
-		TradeCooldownMinutes:      smc.TradeCooldownMinutes,
-		APIRateLimiting:           smc.APIRateLimiting,
-		MaxWorkers:                cfg.Redis.MaxWorkers,
+		Timeframe:                   smc.ExecutionTimeframe,
+		ExecutionTTL:                3600,
+		AnalysisIntervalSeconds:     cfg.Redis.ExecutionIntervalSeconds,
+		Leverage:                    cfg.Market.Leverage,
+		PatternConfig:               patternCfg,
+		SLType:                      slType,
+		SLBufferPercent:             smc.SLBufferPercent,
+		ConfirmationMarginPercent:   smc.ConfirmationMarginPercent,
+		TradeAmountUSDT:             smc.TradeAmountUSDT,
+		MinRiskRewardRatio:          risk.MinRiskRewardRatio,
+		MaxSLDistancePct:            risk.MaxSLDistancePct,
+		MinSLDistancePct:            risk.MinSLDistancePct,
+		MaxTPDistancePct:            risk.MaxTPDistancePct,
+		AllowNoLiquidityTarget:      risk.AllowNoLiquidityTarget,
+		DefaultTPRiskRewardMultiple: risk.DefaultTPRiskRewardMultiple,
+		PriorityType:                priorityType,
+		TradeBullishMarkets:         smc.TradeBullishMarkets,
+		TradeBearishMarkets:         smc.TradeBearishMarkets,
+		TradeRangedMarkets:          smc.TradeRangedMarkets,
+		RequireVerifiedZones:        smc.RequireVerifiedZones,
+		OrderType:                   orderType,
+		TradeCooldownEnabled:        smc.TradeCooldownEnabled,
+		TradeCooldownMinutes:        smc.TradeCooldownMinutes,
+		APIRateLimiting:             smc.APIRateLimiting,
+		MaxWorkers:                  cfg.Redis.MaxWorkers,
 	}
 
 	bullish := "✅"
@@ -435,7 +439,7 @@ func (s *Service) calculateSLTP(
 		}
 	}
 
-	// If no valid liquidity target found, skip trade
+	// If no valid liquidity target found, check if we allow default R:R based TP
 	if tpTarget == nil {
 		// Log why no target was found for debugging
 		var sellCount, buyCount int
@@ -450,8 +454,36 @@ func (s *Service) calculateSLTP(
 				nearestBuyDist = liquidityTargets.BuySideLiquidity[0].DistancePct
 			}
 		}
-		return 0, 0, 0, 0, fmt.Sprintf("no_liquidity_target:min_rr=%.1f:sl_dist=%.2f%%:sell_targets=%d:buy_targets=%d:nearest_sell=%.2f%%:nearest_buy=%.2f%%",
-			minRR, (slDistance/entryPrice)*100, sellCount, buyCount, nearestSellDist, nearestBuyDist), true
+
+		// Check if we allow trades without liquidity targets
+		if !s.config.AllowNoLiquidityTarget {
+			return 0, 0, 0, 0, fmt.Sprintf("no_liquidity_target:min_rr=%.1f:sl_dist=%.2f%%:sell_targets=%d:buy_targets=%d:nearest_sell=%.2f%%:nearest_buy=%.2f%%",
+				minRR, (slDistance/entryPrice)*100, sellCount, buyCount, nearestSellDist, nearestBuyDist), true
+		}
+
+		// Use default R:R multiplier to calculate TP
+		defaultRR := s.config.DefaultTPRiskRewardMultiple
+		if defaultRR <= 0 {
+			defaultRR = 3.0 // Fallback default
+		}
+
+		tpDistance := slDistance * defaultRR
+		if direction == models.TradeSideLong {
+			tpPrice = entryPrice + tpDistance
+		} else {
+			tpPrice = entryPrice - tpDistance
+		}
+
+		// Check max TP distance
+		tpDistPct := (tpDistance / entryPrice) * 100
+		if s.config.MaxTPDistancePct > 0 && tpDistPct > s.config.MaxTPDistancePct {
+			return 0, 0, 0, 0, fmt.Sprintf("default_tp_too_far:%.2f%%>%.2f%%", tpDistPct, s.config.MaxTPDistancePct), true
+		}
+
+		riskReward = defaultRR
+		tpSource = fmt.Sprintf("default_rr:%.1f:tp=%.4f", defaultRR, tpPrice)
+
+		return slPrice, tpPrice, slDistance, riskReward, tpSource, false
 	}
 
 	// Set TP to liquidity target

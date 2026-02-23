@@ -104,12 +104,14 @@ type MongoDBConfig struct {
 // RiskManagementConfig holds risk management parameters.
 type RiskManagementConfig struct {
 	// SMC-based TP calculation using liquidity targets
-	MinRiskRewardRatio float64 `yaml:"min_risk_reward_ratio"` // Minimum R:R to take trade
-	MaxSLDistancePct   float64 `yaml:"max_sl_distance_pct"`   // Max SL distance (skip if exceeded)
-	MinSLDistancePct   float64 `yaml:"min_sl_distance_pct"`   // Min SL distance (skip if too tight)
-	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit)
-	TradingFeePercent  float64 `yaml:"trading_fee_percent"`   // Trading fee for net profit calc
-	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer beyond swing point for SL
+	MinRiskRewardRatio          float64 `yaml:"min_risk_reward_ratio"`           // Minimum R:R to take trade
+	MaxSLDistancePct            float64 `yaml:"max_sl_distance_pct"`             // Max SL distance (skip if exceeded)
+	MinSLDistancePct            float64 `yaml:"min_sl_distance_pct"`             // Min SL distance (skip if too tight)
+	MaxTPDistancePct            float64 `yaml:"max_tp_distance_pct"`             // Max TP distance (0 = no limit)
+	TradingFeePercent           float64 `yaml:"trading_fee_percent"`             // Trading fee for net profit calc
+	SLBufferPercent             float64 `yaml:"sl_buffer_percent"`               // Buffer beyond swing point for SL
+	AllowNoLiquidityTarget      bool    `yaml:"allow_no_liquidity_target"`       // Allow trades when no liquidity target found
+	DefaultTPRiskRewardMultiple float64 `yaml:"default_tp_risk_reward_multiple"` // Default R:R multiplier when no liquidity target (e.g., 3.0)
 }
 
 // StrategyConfig holds strategy parameters.
@@ -178,9 +180,10 @@ type SmartMoneyLiquidationConfig struct {
 	FVGMinGapATRPct float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR
 
 	// Equal Highs/Lows settings
-	EQHLMinCandles int     `yaml:"eqhl_min_candles"` // Minimum candles with equal highs/lows (default: 3)
-	EQHLTolerance  float64 `yaml:"eqhl_tolerance"`   // Price tolerance for "equal" (default: 0.001 = 0.1%)
-	EQHLZoneBuffer float64 `yaml:"eqhl_zone_buffer"` // Buffer above/below equal level (default: 0.02 = 2%)
+	EQHLMinCandles     int     `yaml:"eqhl_min_candles"`     // Minimum candles with equal highs/lows (default: 3)
+	EQHLTolerance      float64 `yaml:"eqhl_tolerance"`       // Price tolerance for "equal" (default: 0.001 = 0.1%)
+	EQHLZoneBuffer     float64 `yaml:"eqhl_zone_buffer"`     // Buffer above/below equal level (default: 0.02 = 2%)
+	EQHLLookbackWindow int     `yaml:"eqhl_lookback_window"` // How many candles to look back for matching highs/lows (default: 3)
 }
 
 // SmartMoneyExecutionConfig holds execution settings.
@@ -572,6 +575,10 @@ func (c *Config) setDefaults() {
 	}
 	if c.RiskManagement.SLBufferPercent == 0 {
 		c.RiskManagement.SLBufferPercent = 0.002 // 0.2% buffer
+	}
+	// AllowNoLiquidityTarget defaults to false (no explicit default needed)
+	if c.RiskManagement.DefaultTPRiskRewardMultiple == 0 {
+		c.RiskManagement.DefaultTPRiskRewardMultiple = 3.0 // Default 3:1 R:R when no liquidity target
 	}
 
 	// Strategy defaults (execution)

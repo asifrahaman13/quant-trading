@@ -60,9 +60,10 @@ type LiquidationConfig struct {
 	HTFFVGMinGapATRPct float64
 
 	// Equal Highs/Lows settings
-	EQHLMinCandles int     // Minimum candles with equal highs/lows
-	EQHLTolerance  float64 // Price tolerance for "equal" (e.g., 0.001 = 0.1%)
-	EQHLZoneBuffer float64 // Buffer above/below equal level (e.g., 0.02 = 2%)
+	EQHLMinCandles     int     // Minimum candles with equal highs/lows
+	EQHLTolerance      float64 // Price tolerance for "equal" (e.g., 0.001 = 0.1%)
+	EQHLZoneBuffer     float64 // Buffer above/below equal level (e.g., 0.02 = 2%)
+	EQHLLookbackWindow int     // How many candles to look back for matching highs/lows
 }
 
 // Type aliases for backward compatibility - data structs are now in models package
@@ -194,9 +195,10 @@ func NewServiceWithExchange(
 		HTFFVGMinGapATRPct: cfg.Strategy.SmartMoneyLiquidation.FVGMinGapATRPct,
 
 		// Equal Highs/Lows settings
-		EQHLMinCandles: cfg.Strategy.SmartMoneyLiquidation.EQHLMinCandles,
-		EQHLTolerance:  cfg.Strategy.SmartMoneyLiquidation.EQHLTolerance,
-		EQHLZoneBuffer: cfg.Strategy.SmartMoneyLiquidation.EQHLZoneBuffer,
+		EQHLMinCandles:     cfg.Strategy.SmartMoneyLiquidation.EQHLMinCandles,
+		EQHLTolerance:      cfg.Strategy.SmartMoneyLiquidation.EQHLTolerance,
+		EQHLZoneBuffer:     cfg.Strategy.SmartMoneyLiquidation.EQHLZoneBuffer,
+		EQHLLookbackWindow: cfg.Strategy.SmartMoneyLiquidation.EQHLLookbackWindow,
 	}
 
 	// Sanity: fib levels must be within (0,1) and low < high; otherwise fall back to defaults.
@@ -1208,8 +1210,27 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 		}
 	} else {
 		// For trending markets, generate zones based on enabled zone types
+		// Priority order: Order Block → FVG → Equal Highs/Lows → OTE
 
-		// OTE (Fibonacci retracement) zones - only if enabled
+		// 1. Order Block zones (highest priority) - only if enabled
+		if s.config.OrderBlockZonesEnabled {
+			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction)
+			rawZones = append(rawZones, orderBlockZones...)
+		}
+
+		// 2. FVG zones - only if enabled
+		if s.config.HTFFVGZonesEnabled {
+			fvgZones := s.buildFVGLiquidityZones(candles, direction)
+			rawZones = append(rawZones, fvgZones...)
+		}
+
+		// 3. Equal Highs/Lows zones - only if enabled
+		if s.config.EQHLZonesEnabled {
+			eqhlZones := s.buildEqualHighsLowsZones(candles, direction)
+			rawZones = append(rawZones, eqhlZones...)
+		}
+
+		// 4. OTE (Fibonacci retracement) zones (lowest priority) - only if enabled
 		if s.config.OTEZonesEnabled {
 			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
 				candles,
@@ -1219,18 +1240,6 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 				s.config.FibRetracementLow,
 				s.config.FibRetracementHigh,
 			)...)
-		}
-
-		// Order Block zones - only if enabled
-		if s.config.OrderBlockZonesEnabled {
-			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction)
-			rawZones = append(rawZones, orderBlockZones...)
-		}
-
-		// Equal Highs/Lows zones - only if enabled
-		if s.config.EQHLZonesEnabled {
-			eqhlZones := s.buildEqualHighsLowsZones(candles, direction)
-			rawZones = append(rawZones, eqhlZones...)
 		}
 
 		// Apply final zone limits after combining all sources
@@ -1267,7 +1276,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 	return zones
 }
 
-// applyZoneLimits applies final zone limits to ensure only the most recent zones are kept
+// applyZoneLimits applies final zone limits respecting priority order: OB > FVG > EQH/EQL > OTE
 func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []RawPOIZone {
 	if len(rawZones) == 0 {
 		return rawZones
@@ -1276,9 +1285,20 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 	s.logger.Debug().
 		Str("direction", direction).
 		Int("input_zones", len(rawZones)).
-		Msg("🔢 Applying zone limits")
+		Msg("🔢 Applying zone limits with priority")
 
-	// Separate zones by type
+	// Priority order: OB > FVG > EQH/EQL > OTE
+	priorityOrder := map[string]int{
+		"OB":    1, // Highest priority
+		"FVG":   2,
+		"EQH":   3,
+		"EQL":   3, // Same priority as EQH
+		"OTE":   4,
+		"SWING": 5,
+		"":      6, // Unknown/default lowest
+	}
+
+	// Separate zones by type (support/resistance)
 	var supportZones []RawPOIZone
 	var resistanceZones []RawPOIZone
 
@@ -1296,37 +1316,47 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 		Int("resistance_zones", len(resistanceZones)).
 		Msg("🔢 Zone separation")
 
-	// Sort zones by POI candle index to keep the most recent ones
-	// (zones with higher indices are more recent)
-	sortZonesByRecency := func(zones []RawPOIZone) {
-		sort.Slice(zones, func(i, j int) bool {
-			// Handle nil poiCandle cases
-			if zones[i].POICandle == nil && zones[j].POICandle == nil {
-				return false
+	// Sort zones by priority (lower number = higher priority)
+	sortZonesByPriority := func(zones []RawPOIZone) {
+		sort.SliceStable(zones, func(i, j int) bool {
+			priI := priorityOrder[zones[i].Origin]
+			priJ := priorityOrder[zones[j].Origin]
+			if priI == 0 {
+				priI = 6 // Unknown origin gets lowest priority
 			}
-			if zones[i].POICandle == nil {
-				return false // nil comes first (older)
+			if priJ == 0 {
+				priJ = 6
 			}
-			if zones[j].POICandle == nil {
-				return true // non-nil comes later (newer)
-			}
-			// Sort by timestamp - newer timestamps come later
-			return zones[i].POICandle.Timestamp.Before(zones[j].POICandle.Timestamp)
+			return priI < priJ
 		})
 	}
 
-	sortZonesByRecency(supportZones)
-	sortZonesByRecency(resistanceZones)
+	sortZonesByPriority(supportZones)
+	sortZonesByPriority(resistanceZones)
 
-	// Apply limits based on market direction
+	// Log the sorted order for debugging
+	if len(supportZones) > 0 {
+		s.logger.Debug().
+			Str("first_support_origin", supportZones[0].Origin).
+			Int("total_support", len(supportZones)).
+			Msg("🔢 Support zones sorted by priority")
+	}
+	if len(resistanceZones) > 0 {
+		s.logger.Debug().
+			Str("first_resistance_origin", resistanceZones[0].Origin).
+			Int("total_resistance", len(resistanceZones)).
+			Msg("🔢 Resistance zones sorted by priority")
+	}
+
+	// Apply limits based on market direction - keep highest priority zones
 	var limitedZones []RawPOIZone
 
 	switch direction {
 	case models.DirectionBullish:
-		// Keep only the most recent support zones
+		// Keep only the highest priority support zones (first N after sorting)
 		originalSupportCount := len(supportZones)
 		if s.config.BullishMaxSupportZones > 0 && len(supportZones) > s.config.BullishMaxSupportZones {
-			supportZones = supportZones[len(supportZones)-s.config.BullishMaxSupportZones:]
+			supportZones = supportZones[:s.config.BullishMaxSupportZones]
 		}
 		limitedZones = append(limitedZones, supportZones...)
 		// In bullish markets, we typically don't need resistance zones, but keep them if present
@@ -1339,10 +1369,10 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 			Int("final_zones", len(limitedZones)).
 			Msg("🔢 Applied bullish zone limits")
 	case models.DirectionBearish:
-		// Keep only the most recent resistance zones
+		// Keep only the highest priority resistance zones (first N after sorting)
 		originalResistanceCount := len(resistanceZones)
 		if s.config.BearishMaxResistanceZones > 0 && len(resistanceZones) > s.config.BearishMaxResistanceZones {
-			resistanceZones = resistanceZones[len(resistanceZones)-s.config.BearishMaxResistanceZones:]
+			resistanceZones = resistanceZones[:s.config.BearishMaxResistanceZones]
 		}
 		limitedZones = append(limitedZones, resistanceZones...)
 		// In bearish markets, we typically don't need support zones, but keep them if present
@@ -1455,25 +1485,32 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 		}
 	} else {
 		// For trending markets, generate zones based on enabled zone types
+		// Priority order: Order Block → FVG → Equal Highs/Lows → OTE
 
-		// OTE (Fibonacci retracement) zones - only if enabled
-		if s.config.OTEZonesEnabled {
-			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
-				candles, swingHighs, swingLows, direction,
-				s.config.FibRetracementLow, s.config.FibRetracementHigh,
-			)...)
-		}
-
-		// Order Block zones - only if enabled
+		// 1. Order Block zones (highest priority) - only if enabled
 		if s.config.OrderBlockZonesEnabled {
 			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction)
 			rawZones = append(rawZones, orderBlockZones...)
 		}
 
-		// Equal Highs/Lows zones - only if enabled
+		// 2. FVG zones - only if enabled
+		if s.config.HTFFVGZonesEnabled {
+			fvgZones := s.buildFVGLiquidityZones(candles, direction)
+			rawZones = append(rawZones, fvgZones...)
+		}
+
+		// 3. Equal Highs/Lows zones - only if enabled
 		if s.config.EQHLZonesEnabled {
 			eqhlZones := s.buildEqualHighsLowsZones(candles, direction)
 			rawZones = append(rawZones, eqhlZones...)
+		}
+
+		// 4. OTE (Fibonacci retracement) zones (lowest priority) - only if enabled
+		if s.config.OTEZonesEnabled {
+			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
+				candles, swingHighs, swingLows, direction,
+				s.config.FibRetracementLow, s.config.FibRetracementHigh,
+			)...)
 		}
 
 		// Apply final zone limits after combining all sources
@@ -1877,6 +1914,65 @@ func (s *Service) createOrderBlockZoneFromCandle(candle models.Candle, zoneType 
 	}
 }
 
+// buildFVGLiquidityZones identifies Fair Value Gap zones
+// Returns only the MOST RECENT valid FVG zone
+func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction string) []RawPOIZone {
+	s.logger.Debug().
+		Str("direction", direction).
+		Msg("🎯 Building FVG liquidity zones")
+
+	var zones []RawPOIZone
+
+	fvgConfig := core.FVGConfig{
+		MinGapATRPct: s.config.HTFFVGMinGapATRPct,
+		ATRPeriod:    20,
+	}
+
+	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)
+
+	// Find the MOST RECENT valid FVG (highest index)
+	var mostRecentFVG *core.FVGZone
+	for i := len(fvgZones) - 1; i >= 0; i-- {
+		fvg := &fvgZones[i]
+		if direction == models.DirectionBullish && fvg.FVGType != models.DirectionBullish {
+			continue
+		}
+		if direction == models.DirectionBearish && fvg.FVGType != models.DirectionBearish {
+			continue
+		}
+		mostRecentFVG = fvg
+		break
+	}
+
+	if mostRecentFVG == nil {
+		s.logger.Debug().Msg("❌ No valid FVG found")
+		return zones
+	}
+
+	zoneType := models.ZoneTypeSupport
+	if direction == models.DirectionBearish {
+		zoneType = models.ZoneTypeResistance
+	}
+
+	zone := RawPOIZone{
+		ZoneLow:  mostRecentFVG.GapBottom,
+		ZoneHigh: mostRecentFVG.GapTop,
+		ZoneType: zoneType,
+		Origin:   "FVG",
+	}
+	zones = append(zones, zone)
+
+	s.logger.Debug().
+		Float64("fvg_low", mostRecentFVG.GapBottom).
+		Float64("fvg_high", mostRecentFVG.GapTop).
+		Float64("gap_size", mostRecentFVG.GapSize).
+		Str("fvg_type", mostRecentFVG.FVGType).
+		Int("fvg_candle_idx", mostRecentFVG.FVGCandleIdx).
+		Msg("✅ MOST RECENT FVG zone found")
+
+	return zones
+}
+
 // buildEqualHighsLowsZones finds clusters of equal highs or equal lows (liquidity pools)
 // For bearish: find equal highs → zone from high to buffer% above (buy stops)
 // For bullish: find equal lows → zone from low to buffer% below (sell stops)
@@ -1898,10 +1994,15 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 		buffer = 0.02 // Default 2%
 	}
 
+	lookbackWindow := s.config.EQHLLookbackWindow
+	if lookbackWindow < 1 {
+		lookbackWindow = 3 // Default lookback window
+	}
+
 	switch direction {
 	case models.DirectionBearish:
 		// Find equal highs - liquidity above (buy stops)
-		eqHighs := s.findEqualHighs(candles, minCandles, tolerance)
+		eqHighs := s.findEqualHighs(candles, minCandles, tolerance, lookbackWindow)
 		for _, eqHigh := range eqHighs {
 			zone := &RawPOIZone{
 				ZoneLow:  eqHigh,
@@ -1919,7 +2020,7 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 
 	case models.DirectionBullish:
 		// Find equal lows - liquidity below (sell stops)
-		eqLows := s.findEqualLows(candles, minCandles, tolerance)
+		eqLows := s.findEqualLows(candles, minCandles, tolerance, lookbackWindow)
 		for _, eqLow := range eqLows {
 			zone := &RawPOIZone{
 				ZoneLow:  eqLow * (1 - buffer),
@@ -1940,7 +2041,7 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 }
 
 // findEqualHighs finds the MOST RECENT cluster of candles with equal highs
-func (s *Service) findEqualHighs(candles models.CandleSlice, minCandles int, tolerance float64) []float64 {
+func (s *Service) findEqualHighs(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int) []float64 {
 	var equalHighs []float64
 
 	if len(candles) < minCandles {
@@ -1954,8 +2055,8 @@ func (s *Service) findEqualHighs(candles models.CandleSlice, minCandles int, tol
 		matchCount := 1
 		sumHighs := baseHigh
 
-		// Look backwards for matching highs within a window
-		for j := i - 1; j >= 0 && j >= i-20; j-- { // Look back up to 20 candles
+		// Look backwards for matching highs within the configured window
+		for j := i - 1; j >= 0 && j >= i-lookbackWindow; j-- {
 			priceDiff := math.Abs(candles[j].High-baseHigh) / baseHigh
 			if priceDiff <= tolerance {
 				matchCount++
@@ -1981,7 +2082,7 @@ func (s *Service) findEqualHighs(candles models.CandleSlice, minCandles int, tol
 }
 
 // findEqualLows finds the MOST RECENT cluster of candles with equal lows
-func (s *Service) findEqualLows(candles models.CandleSlice, minCandles int, tolerance float64) []float64 {
+func (s *Service) findEqualLows(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int) []float64 {
 	var equalLows []float64
 
 	if len(candles) < minCandles {
@@ -1995,8 +2096,8 @@ func (s *Service) findEqualLows(candles models.CandleSlice, minCandles int, tole
 		matchCount := 1
 		sumLows := baseLow
 
-		// Look backwards for matching lows within a window
-		for j := i - 1; j >= 0 && j >= i-20; j-- { // Look back up to 20 candles
+		// Look backwards for matching lows within the configured window
+		for j := i - 1; j >= 0 && j >= i-lookbackWindow; j-- {
 			priceDiff := math.Abs(candles[j].Low-baseLow) / baseLow
 			if priceDiff <= tolerance {
 				matchCount++

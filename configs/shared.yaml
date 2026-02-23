@@ -118,6 +118,16 @@ risk_management:
   
   # SL buffer beyond swing point (0.002 = 0.2%)
   sl_buffer_percent: 0.002
+  
+  # Allow trades when no liquidity target is found
+  # If true, uses default_tp_risk_reward_multiple to calculate TP
+  # If false, trades without liquidity targets are skipped
+  allow_no_liquidity_target: true
+  
+  # Default R:R multiplier when no liquidity target is found
+  # TP = Entry + (SL_distance * this_value) for longs
+  # TP = Entry - (SL_distance * this_value) for shorts
+  default_tp_risk_reward_multiple: 3.0
 
 # =========================
 # Multi-Exchange Configuration

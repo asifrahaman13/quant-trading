@@ -38,11 +38,11 @@ strategy:
     # ============================================
     choch_enabled: true
     choch_as_direct_entry: true  # If true, use CHOCH as fallback when no FVG/OB found
-    choch_only_direct_entry: false  # If true, SKIP FVG/OB/TouchAndGo entirely - only use CHOCH direct entry
+    choch_only_direct_entry: true  # If true, SKIP FVG/OB/TouchAndGo entirely - only use CHOCH direct entry
                                     # This is for pure structure trading without waiting for limit order patterns
     choch_timeframe: "5m"  # 5m for faster entry within 4H zones
-    choch_candles: 500       # ~50 hours of 5M data (same coverage as 200x15m)
-    choch_analysis_candles: 480
+    choch_candles: 300       # ~30 hours of 5M data (same coverage as 200x15m)
+    choch_analysis_candles: 290
     choch_swing_lookback: 5 # Number of candles to look back for the swing point (both side)
     choch_require_liquidation_zone_touch: true
     choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)

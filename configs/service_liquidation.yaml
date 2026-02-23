@@ -16,6 +16,13 @@ redis:
 
 strategy:
   smart_money_liquidation:
+
+    # We have purposefully set the zone tolerance to a very low value to ensure that the zones are as tight as possible.
+    # The priority is as follows:
+    # 1. Order Block zones
+    # 2. FVG zones
+    # 3. Equal Highs/Lows zones
+    # 4. Fibonacci retracement zones (Firbs from swing highs and lows)
     zone_tolerance: 0.005  # Used for non-CHOCH zones
     fib_retracement_low: 0.618   # Fib level for zone low (61.8%)
     fib_retracement_high: 0.786  # Fib level for zone high (78.6%)
@@ -43,10 +50,11 @@ strategy:
     swing_zones_enabled: false
 
     # Equal Highs/Lows zones - Liquidity pools where stop losses cluster
-    eqhl_zones_enabled: false
+    eqhl_zones_enabled: true 
     eqhl_min_candles: 3           # Minimum candles with equal highs/lows
     eqhl_tolerance: 0.001         # Price tolerance for "equal" (0.1%)
     eqhl_zone_buffer: 0.02        # Buffer above/below equal level (2%)
+    eqhl_lookback_window: 3       # How many candles to look back for matching highs/lows
 
   # Service B: 4H Liquidity Zones (Higher Timeframe Context)
   smart_money_execution:
