@@ -1,7 +1,7 @@
 # Complete Smart Money Concepts Trading Algorithm
-## CHOCH + FVG Integration + Enhanced Confirmations
+## CHOCH + FVG Integration + HTF Liquidity Targets
 
-**Complete SMC trading system with microservices architecture, implementing institutional-grade CHOCH detection, Fair Value Gap analysis, and precise SMC entry execution.**
+**Complete SMC trading system with microservices architecture, implementing institutional-grade CHOCH detection, Fair Value Gap analysis, and HTF liquidity-based take profit targeting.**
 
 ---
 
@@ -15,36 +15,43 @@
    - [HTF CHOCH Detection](#4-htf-choch-detection-change-of-character)
    - [Direction Service Configuration](#5-direction-service-configuration-reference)
 3. [Service B: Liquidity Zones (4H)](#service-b-liquidity-zone-detection-4h-timeframe)
-4. [Service C: CHOCH + FVG Execution (15M)](#service-c-smc-pattern-execution-15m-timeframe)
+   - [Zone Types](#zone-types)
+   - [Liquidity Targets for TP](#liquidity-targets-for-tp-calculation)
+4. [Service C: CHOCH + FVG Execution (5M)](#service-c-smc-pattern-execution-5m-timeframe)
    - [CHOCH Entry Level Configuration](#choch-entry-level-configuration)
    - [Zone Entry Validation](#zone-entry-validation-premiumdiscount)
    - [FVG Detection Pipeline](#fvg-detection-pipeline)
 5. [Execution CHOCH Algorithm](#choch-algorithm-execution-service---complete-rewrite-v31)
    - [Extreme Swing Point Detection](#extreme-swing-point-detection-algorithm)
 6. [FVG Algorithm](#fair-value-gap-fvg-algorithm-integration-v32)
-7. [Configuration Reference](#configuration-reference)
-8. [Technical Implementation](#technical-implementation-files)
+7. [Risk Management](#risk-management)
+   - [HTF Liquidity-Based TP](#htf-liquidity-based-tp-calculation)
+   - [Minimum Risk:Reward Enforcement](#minimum-riskreward-enforcement)
+8. [Configuration Reference](#configuration-reference)
+9. [Technical Implementation](#technical-implementation-files)
 
 ---
 
 ## SMC System Architecture
 
-**Pure SMC Strategy**: Higher Timeframe Context (4H) + Lower Timeframe Execution (15M)
+**Pure SMC Strategy**: Higher Timeframe Context (4H) + Lower Timeframe Execution (5M)
 
 ```
-4H Analysis (Service A + B):        15M Execution (Service C):
+4H Analysis (Service A + B):        5M Execution (Service C):
 ├── Market Direction Detection  →   ├── CHOCH Confirmation (Required)
 ├── HTF CHOCH Detection         →   ├── FVG Detection (60% Entry) 
-├── Liquidity Zone Identification → ├── Order Block Detection (50% Entry)
-└── Zone Validation             →   └── Precise Limit Order Execution
+├── Liquidity Zone Identification → ├── Order Block Detection (50% Entry) [Optional]
+├── Liquidity Targets (TP)      →   └── Precise Limit Order Execution
+└── Zone Validation             →   
 ```
 
 ### Core SMC Principles
 - **4H Context**: Market direction, HTF CHOCH detection, and institutional liquidity zones
-- **15M Precision**: Structure change confirmation and precise entries  
+- **5M Precision**: Structure change confirmation and precise entries  
 - **SMC Entries**: 60% FVG mitigation, 50% Order Block mitigation
 - **Institutional SL**: Behind extreme swing points (CHOCH reference)
-- **Adaptive TP**: Based on actual risk distance and pattern type
+- **HTF Liquidity TP**: Take profit at previous HTF swing highs/lows (liquidity targets)
+- **Minimum R:R Enforcement**: Trades skipped if R:R < 3.0 (configurable)
 
 ---
 
@@ -483,33 +490,54 @@ Same algorithm but with `values[j] > values[i]` condition.
 
 ## Service B: Liquidity Zone Detection (4H Timeframe)
 
-**Purpose**: Identify institutional liquidity zones where price is likely to react.
+**Purpose**: Identify institutional liquidity zones where price is likely to react, and generate liquidity targets for TP calculation.
 
-### POI (Point of Interest) Zone Algorithm
+### Zone Types
 
-**Based on**: Order flow analysis and swing structure validation
+The liquidation service supports multiple zone generation methods (each toggleable):
 
-```go
-Algorithm:
-1. Swing Structure Analysis
-   - Identify significant swing moves using validated swing points
-   - Apply swing validation (real movement confirmation)
-   - Filter swing highs: Must have BODY closes below previous swing lows
-   - Filter swing lows: Must have BODY closes above previous swing highs
+| Zone Type | Description | Config Toggle |
+|-----------|-------------|---------------|
+| **Order Block** | Last opposing candle before impulse move | `order_block_zones_enabled: true` |
+| **FVG** | Price imbalances (Fair Value Gaps) | `fvg_zones_enabled: true` |
+| **OTE** | Fibonacci retracement zones (0.618-0.786) | `ote_zones_enabled: false` |
+| **Swing** | Swing-based zones for ranged markets | `swing_zones_enabled: false` |
+| **EQH/EQL** | Equal Highs/Lows liquidity pools | `eqhl_zones_enabled: false` |
 
-2. Order Block Zone Creation
-   - Bearish: Find structure breaks below swing lows → Create resistance zones
-   - Bullish: Find structure breaks above swing highs → Create support zones
-   - Zone calculation based on Order Block formation candles
-   
-3. Zone Validation & Limits
-   - Maximum zones per symbol: 1 (most significant)
-   - Zone age limit: 180 seconds TTL
-   - Current price proximity for relevance
+### Order Block Zone Configuration
 
-4. Zone Types
-   - Support/Demand: Expected bounce zones (bullish bias)
-   - Resistance/Supply: Expected rejection zones (bearish bias)
+```yaml
+# configs/service_liquidation.yaml
+order_block_zones_enabled: true
+order_block_min_candles: 3        # Minimum candles for valid OB
+order_block_max_age_candles: 50   # Maximum age of OB in candles
+order_block_min_strength: 0.3     # Minimum strength score
+order_block_min_impulsive: 2      # Minimum consecutive impulsive candles
+order_block_max_lookback: 30      # Maximum candles to look back for OB
+order_block_displacement_mult: 2.0 # Displacement must be >= this * OB candle range
+```
+
+### FVG Zone Configuration
+
+```yaml
+fvg_zones_enabled: true
+fvg_min_gap_atr_pct: 0.30         # Minimum gap size as % of ATR (30%)
+```
+
+### Liquidity Targets for TP Calculation
+
+**Purpose**: Generate HTF swing points as take profit targets for the execution service.
+
+The liquidation service identifies:
+- **Sell-Side Liquidity**: Swing highs above current price (TP targets for long trades)
+- **Buy-Side Liquidity**: Swing lows below current price (TP targets for short trades)
+
+```
+Liquidity Target Generation:
+1. Extract swing highs/lows from direction data
+2. Filter by position relative to current price
+3. Sort by recency (most recent first)
+4. Publish to Redis for execution service consumption
 ```
 
 **Output Format**:
@@ -520,38 +548,47 @@ Algorithm:
   "zones": [
     {
       "type": "resistance",
+      "zone_type": "order_block",
       "high": 45000.0,
       "low": 44500.0,
-      "created_at": "2026-02-13T10:00:00Z"
+      "strength": 0.75
     }
-  ]
+  ],
+  "liquidity_targets": {
+    "sell_side_liquidity": [
+      {"price": 46000.0, "distance_pct": 2.5, "type": "swing_high", "index": 45}
+    ],
+    "buy_side_liquidity": [
+      {"price": 43000.0, "distance_pct": 3.2, "type": "swing_low", "index": 38}
+    ]
+  }
 }
 ```
 
 ---
 
-## Service C: SMC Pattern Execution (15M Timeframe)
+## Service C: SMC Pattern Execution (5M Timeframe)
 
-**Purpose**: Execute precise SMC entries within 4H liquidity zones using 15M structure analysis.
+**Purpose**: Execute precise SMC entries within 4H liquidity zones using 5M structure analysis.
 
 ### Pattern Detection Hierarchy
 
 **1. CHOCH (Change of Character) - REQUIRED**
 - **Purpose**: Confirms structure change and provides swing point reference  
-- **Mode**: Confirmation only (`choch_as_direct_entry: false`) - FVG/Order Block required for entry
-- **Flow**: CHOCH confirms → Look for FVG/Order Block → Precise entry
-- **Entry Level**: Configurable via `choch_entry_level_pct` (default: 0.35)
+- **Mode**: Can be used as direct entry (`choch_as_direct_entry: true`) or confirmation only
+- **Flow**: CHOCH confirms → Look for FVG/Order Block → Precise entry (or direct entry if enabled)
+- **Entry Level**: Configurable via `choch_entry_level_pct` (default: 0.50)
 
 **2. Fair Value Gap (FVG) - PRIMARY ENTRY** 
 - **Formation**: 3-candle gap structure with institutional timing
 - **Entry**: 60% mitigation of gap range (configurable via `fvg_entry_level_pct`)
 - **Priority**: First valid FVG after extreme swing point within timing window
-- **Validation**: Entry must be within optimal liquidation zone (premium/discount)
+- **Zone Overlap**: Configurable via `fvg_require_liquidation_zone_touch` (default: false)
 
-**3. Order Block - SECONDARY ENTRY**
+**3. Order Block - SECONDARY ENTRY** (Currently Disabled)
 - **Formation**: 3+ consecutive candles + displacement  
 - **Entry**: 50% mitigation of Order Block range
-- **Validation**: Must overlap with 4H liquidity zone
+- **Status**: Disabled by default (`order_block_enabled: false`)
 
 ---
 
@@ -1021,43 +1058,187 @@ strategy:
   smart_money_execution:
     # CHOCH Detection
     choch_enabled: true                          # Enable CHOCH algorithm
-    choch_candles: 350                           # Candles to fetch from API
-    choch_analysis_candles: 350                  # Candles to analyze
-    choch_max_age_candles: 7                     # Max age of first break
-    choch_swing_lookback: 15                     # Swing validation lookback
+    choch_candles: 500                           # Candles to fetch from API (~50 hours of 5M data)
+    choch_analysis_candles: 480                  # Candles to analyze
+    choch_max_age_candles: 150                   # Max age of first break (150x5m = 12.5hrs)
+    choch_swing_lookback: 5                      # Swing validation lookback (both sides)
     choch_timeframe: "5m"                        # CHOCH analysis timeframe
     
     # CHOCH Behavior
-    choch_as_direct_entry: true                  # Use CHOCH for direct entry
+    choch_as_direct_entry: true                  # Use CHOCH for direct entry (fallback when no FVG/OB)
+    choch_only_direct_entry: false               # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
     choch_entry_level_pct: 0.50                  # Entry level (50% between swing and break)
     choch_require_liquidation_zone_touch: true   # Require break in liquidity zone
+    
+    # CHOCH Break Confirmation
+    choch_confirmation_enabled: true             # Enable swing-based confirmation after break
     
     # Risk Management
     sl_type: "behind_candle"                     # Use pattern-specific SL
     sl_buffer_percent: 0.002                     # 0.2% SL buffer
 
 # configs/shared.yaml  
-shared:
-  max_workers: 50                                # Reduced worker count
-  symbols: [...]                                 # 396 cryptocurrency pairs
+risk_management:
+  min_risk_reward_ratio: 3.0                     # Minimum R:R required (TP must be >= 3x SL distance)
+  max_sl_distance_pct: 7.0                       # Maximum SL distance (skip trades beyond this)
+  min_sl_distance_pct: 0.2                       # Minimum SL distance (skip noise trades)
+  max_tp_distance_pct: 20.0                      # Maximum TP distance (skip if no target within this)
 ```
 
 ### Key Configuration Rules
 
 ```yaml
 # CRITICAL: These values must be aligned
-choch_candles: 350              # What we fetch
-choch_analysis_candles: 350     # What we analyze  
+choch_candles: 500              # What we fetch
+choch_analysis_candles: 480     # What we analyze  
 # If mismatched: choch_candles=500, analysis=450 → wastes 50 candles per symbol
 
 # Age validation prevents stale trades
-choch_max_age_candles: 7        # Max 7 candles ago for valid break
-# Too high (30+): Allows stale entries, poor timing
-# Too low (2-3): Rejects too many valid opportunities  
+choch_max_age_candles: 150      # Max 150 candles ago for valid break (12.5 hours on 5M)
+# Too high (300+): Allows stale entries, poor timing
+# Too low (10-20): Rejects too many valid opportunities  
 
 # Swing validation ensures quality
-choch_swing_lookback: 15        # 15-candle swing validation
+choch_swing_lookback: 5         # 5-candle swing validation (both sides)
 ```
+
+---
+
+## Risk Management
+
+### HTF Liquidity-Based TP Calculation
+
+**Purpose**: Set take profit at previous HTF swing points (liquidity targets) rather than fixed multipliers.
+
+The system uses institutional SMC principles for TP targeting:
+
+```
+TP Calculation Flow:
+1. Liquidation Service generates liquidity targets from 4H swing points
+2. For LONG trades: TP = nearest swing HIGH above entry (sell-side liquidity)
+3. For SHORT trades: TP = nearest swing LOW below entry (buy-side liquidity)
+4. Validate R:R meets minimum threshold (default: 3.0)
+5. Skip trade if no valid liquidity target found
+```
+
+#### Visual Example: Long Trade TP
+
+```
+                    [Swing High] ← TP Target (Sell-Side Liquidity)
+                         │
+                         │  TP Distance
+                         │
+    Entry Price ─────────┼─────────────────
+                         │
+                         │  SL Distance
+                         │
+    [Extreme Swing Low] ←┘  SL (behind protected swing)
+
+R:R = TP Distance / SL Distance
+Trade taken only if R:R >= min_risk_reward_ratio (3.0)
+```
+
+#### Visual Example: Short Trade TP
+
+```
+    [Extreme Swing High] ←┐  SL (behind protected swing)
+                         │
+                         │  SL Distance
+                         │
+    Entry Price ─────────┼─────────────────
+                         │
+                         │  TP Distance
+                         │
+                    [Swing Low] ← TP Target (Buy-Side Liquidity)
+```
+
+### Minimum Risk:Reward Enforcement
+
+**Critical Rule**: Trades are SKIPPED if the R:R ratio doesn't meet the minimum threshold.
+
+```yaml
+# configs/shared.yaml
+risk_management:
+  min_risk_reward_ratio: 3.0    # TP must be >= 3x SL distance
+  max_sl_distance_pct: 7.0      # Skip trades with SL > 7% from entry
+  min_sl_distance_pct: 0.2      # Skip noise trades with SL < 0.2%
+  max_tp_distance_pct: 20.0     # Skip if no target within 20%
+```
+
+#### Trade Skip Reasons
+
+| Reason | Description |
+|--------|-------------|
+| `no_liquidity_target` | No valid swing high/low found for TP |
+| `rr_below_minimum` | R:R ratio < min_risk_reward_ratio |
+| `sl_exceeds_cap` | SL distance > max_sl_distance_pct |
+| `sl_too_tight` | SL distance < min_sl_distance_pct |
+| `tp_too_far` | TP distance > max_tp_distance_pct |
+
+### Implementation Details
+
+```go
+// calculateSLTP in execution/service.go
+func (s *Service) calculateSLTP(
+    direction string,
+    entryPrice float64,
+    protectedSwing float64,
+    liquidityTargets *repository.LiquidityTargets,
+) (slPrice, tpPrice, riskReward float64, tpSource string, err error) {
+    
+    // 1. Calculate SL behind protected swing
+    slPrice = calculateSL(direction, protectedSwing, slBuffer)
+    slDistance := math.Abs(entryPrice - slPrice)
+    
+    // 2. Find TP from liquidity targets
+    var tpTarget *repository.LiquidityTarget
+    if direction == "long" {
+        // Find nearest swing HIGH above entry
+        for _, target := range liquidityTargets.SellSideLiquidity {
+            if target.Price > entryPrice {
+                tpTarget = &target
+                break
+            }
+        }
+    } else {
+        // Find nearest swing LOW below entry
+        for _, target := range liquidityTargets.BuySideLiquidity {
+            if target.Price < entryPrice {
+                tpTarget = &target
+                break
+            }
+        }
+    }
+    
+    // 3. Validate R:R
+    if tpTarget == nil {
+        return 0, 0, 0, "", errors.New("no_liquidity_target")
+    }
+    
+    tpDistance := math.Abs(tpTarget.Price - entryPrice)
+    riskReward = tpDistance / slDistance
+    
+    if riskReward < minRiskRewardRatio {
+        return 0, 0, 0, "", fmt.Errorf("rr_below_minimum:%.1f<%.1f", riskReward, minRiskRewardRatio)
+    }
+    
+    return slPrice, tpTarget.Price, riskReward, "liquidity_target", nil
+}
+```
+
+### Trade Prioritization
+
+When multiple valid trades are available, the system prioritizes by:
+
+```yaml
+# configs/service_execution.yaml
+priority_type: "fill_rate"  # Options: "expectancy" or "fill_rate"
+```
+
+| Priority Type | Description |
+|---------------|-------------|
+| `fill_rate` | Entry price closest to current price (higher fill probability) |
+| `expectancy` | Highest TP distance % (higher potential profit) |
 
 ---
 
@@ -1412,15 +1593,16 @@ strategy:
   smart_money_execution:
     # FVG Configuration
     fvg_enabled: true
-    fvg_require_liquidation_zone_touch: true  # Non-negotiable requirement
-    fvg_entry_level_pct: 0.60                 # 60% mitigation into FVG
-    fvg_selection_strategy: "last"            # "first" for oldest, "last" for newest FVG
+    fvg_require_liquidation_zone_touch: false    # FVG does NOT need to be in liquidation zone
+    fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
+    fvg_selection_strategy: "first"              # "first" for oldest FVG, "last" for newest FVG
+    fvg_min_gap_atr_pct: 0.70                    # Minimum gap size as % of ATR (70%)
     
     # CHOCH Integration (FVG requires CHOCH confirmation)
     choch_enabled: true
-    choch_as_direct_entry: false              # Must be false for FVG entry
-    choch_max_age_candles: 60                 # Maximum CHOCH age
-    choch_analysis_candles: 200               # Candles for 15M analysis
+    choch_as_direct_entry: true                  # Use CHOCH as fallback when no FVG found
+    choch_max_age_candles: 150                   # Maximum CHOCH age (150x5m = 12.5hrs)
+    choch_analysis_candles: 480                  # Candles for 5M analysis
 ```
 
 ### ATR Configuration in Code:
@@ -1428,7 +1610,7 @@ strategy:
 // fvg_analysis.go
 DefaultFVGConfig() FVGConfig {
     return FVGConfig{
-        MinGapATRPct: 0.30, // 30% of ATR - configurable via fvg_min_gap_atr_pct
+        MinGapATRPct: 0.30, // 30% of ATR - overridden by fvg_min_gap_atr_pct in config
         ATRPeriod:    20,   // 20-period ATR calculation
     }
 }
@@ -1459,25 +1641,38 @@ DefaultFVGConfig() FVGConfig {
 - `internal/core/fvg_analysis.go` - Core FVG detection and gap testing
 - `internal/core/fvg_detection.go` - FVG detection pipeline with modular components
 - `internal/core/pattern_detection.go` - CHOCH + FVG integration orchestrator
+- `internal/core/swing_analysis.go` - Swing point detection algorithms
 - `internal/interfaces/services.go` - FVG interfaces (Filter, Selector, Calculator, Validator)
 - `internal/models/fvg.go` - FVG data structures (FVGZone, FVGConfig, FVGEntryResult)
+- `internal/models/liquidation.go` - Liquidation zone and liquidity target models
+- `internal/repository/redis.go` - Redis data structures including LiquidityTargets
 - `internal/services/direction/service.go` - Direction detection with HTF CHOCH
-- `internal/services/liquidation/service.go` - Liquidation zone generation
+- `internal/services/liquidation/service.go` - Liquidation zone and liquidity target generation
+- `internal/services/liquidation/zone_generators.go` - Modular zone generators (OTE, OB, FVG)
+- `internal/services/execution/service.go` - Trade execution with HTF liquidity-based TP
 - `configs/service_execution.yaml` - Execution service configuration
-- `configs/shared.yaml` - Shared configuration (direction cascade, CHOCH settings)
+- `configs/service_liquidation.yaml` - Liquidation service configuration
+- `configs/shared.yaml` - Shared configuration (risk management, direction cascade, symbols)
 
 ### FVG Detection Pipeline Components:
 - `TimingFilter` - Filters FVGs by timing window (extreme swing to last closed candle)
 - `DirectionFilter` - Filters FVGs by direction alignment
-- `ZoneOverlapFilter` - Filters FVGs by liquidation zone overlap
+- `ZoneOverlapFilter` - Filters FVGs by liquidation zone overlap (when enabled)
 - `FirstFVGSelector` / `LastFVGSelector` - Selects oldest or newest FVG
 - `DefaultEntryCalculator` - Calculates entry price (60% into FVG)
 - `OptimalZoneEntryValidator` - Validates entry is within premium/discount zone
 - `CHOCHBasedStopLossCalculator` - Calculates SL behind protected swing
 
+### Liquidity Target Components:
+- `generateLiquidityTargets()` - Generates swing-based TP targets from direction data
+- `LiquidityTargets` struct - Contains sell-side and buy-side liquidity arrays
+- `LiquidityTarget` struct - Individual target with price, distance %, type, and index
+- `calculateSLTP()` - Uses liquidity targets for TP with R:R validation
+
 ### Performance Notes:
 - FVG analysis: O(n²) complexity for gap testing
 - CHOCH detection: O(n) for swing point validation
+- Liquidity target generation: O(n) for swing filtering and sorting
 - Combined: Optimized with early exits and filtered processing
 - Pipeline architecture allows easy extension and testing
 
@@ -1486,3 +1681,4 @@ DefaultFVGConfig() FVGConfig {
 ## Related Documentation
 
 - **[Architecture Overview](./architecture.md)** - System architecture and components
+- **[Multi-Exchange Support](./multi-exchange.md)** - Adding new exchanges

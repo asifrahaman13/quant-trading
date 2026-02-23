@@ -1,6 +1,6 @@
-# Quant Trading System v3.0
+# Quant Trading System v3.4
 
-A Go-based **Pure Smart Money Concept (SMC)** trading engine for cryptocurrency futures, featuring CHOCH confirmation, Order Block detection, Fair Value Gap analysis, and precise 50% mitigation entries. Supports multiple exchanges with a modular multi-exchange architecture.
+A Go-based **Pure Smart Money Concept (SMC)** trading engine for cryptocurrency futures, featuring CHOCH confirmation, Fair Value Gap analysis, and HTF liquidity-based take profit targeting. Supports multiple exchanges with a modular multi-exchange architecture.
 
 ## 🚀 Pure SMC Strategy Overview
 
@@ -10,18 +10,21 @@ A Go-based **Pure Smart Money Concept (SMC)** trading engine for cryptocurrency 
 Direction Service (4H) → Liquidation Service (4H) → Execution Service (5M)
         ↓                           ↓                              ↓
    Market Structure            POI Zones                    Pattern Detection
-   (Bullish/Bearish)          (Support/Resistance)         (CHOCH/OB/FVG)
+   (Bullish/Bearish)          (OB/FVG Zones)               (CHOCH/FVG)
+        ↓                           ↓                              ↓
+   HTF CHOCH Detection        Liquidity Targets            HTF Liquidity TP
+                              (Swing Highs/Lows)           (Min R:R 3.0)
 ```
 
 ### Core SMC Components
 
-- **Direction Service**: 4H market direction using swing structure analysis
-- **Liquidation Service**: 4H liquidity zone identification (Fibonacci-based POIs)
+- **Direction Service**: 4H market direction using swing structure analysis + HTF CHOCH detection
+- **Liquidation Service**: 4H liquidity zone identification (Order Blocks, FVGs) + Liquidity targets for TP
 - **Execution Service**: 5M SMC pattern execution with precise entries:
-  - **CHOCH (Change of Character)**: Structure change confirmation
-  - **Order Blocks**: 3-candle institutional formations (50% mitigation)
-  - **Fair Value Gaps**: Gap-based entries (50% mitigation)
-- **Order Manager Service**: Manages and cleans up stale orders
+  - **CHOCH (Change of Character)**: Structure change confirmation with Lower High/Higher Low validation
+  - **Fair Value Gaps**: Gap-based entries (60% mitigation)
+  - **Order Blocks**: 3-candle institutional formations (50% mitigation) [Optional]
+- **Order Manager Service**: Manages stale orders + Trailing Stop Loss
 
 ---
 
@@ -112,17 +115,18 @@ Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 
 ### ✅ **Pure SMC Implementation**
 
-- **4H Context**: Higher timeframe bias and institutional liquidity zones
+- **4H Context**: Higher timeframe bias, HTF CHOCH detection, and institutional liquidity zones
 - **5M Precision**: Lower timeframe structure changes and precise entries
-- **50% Mitigation**: True SMC entries at Order Block and FVG midpoints
-- **Adaptive TP**: Risk-adjusted take profits (4.0x R:R default)
+- **60% FVG Mitigation**: True SMC entries at Fair Value Gap optimal levels
+- **HTF Liquidity TP**: Take profit at previous swing highs/lows (liquidity targets)
+- **Minimum R:R Enforcement**: Trades skipped if R:R < 3.0 (configurable)
 
 ### ✅ **Advanced Pattern Detection**
 
-- **CHOCH Confirmation**: Structure change alignment with higher timeframe
-- **Order Block Recognition**: 3+ candle formations with displacement validation
-- **Fair Value Gap Analysis**: 3-candle gap structures with ATR validation
-- **Zone Overlap Validation**: Patterns must intersect with 4H liquidity zones
+- **CHOCH Confirmation**: Structure change with Lower High/Higher Low validation
+- **Fair Value Gap Analysis**: 3-candle gap structures with ATR validation (70% ATR minimum)
+- **Order Block Recognition**: 3+ candle formations with displacement validation [Optional]
+- **Zone Overlap Validation**: Configurable pattern-zone intersection requirements
 
 ### ✅ **Docker Support**
 
@@ -264,38 +268,43 @@ strategy:
   smart_money_execution:
     # Pattern Detection
     choch_enabled: true                    # Enable CHOCH confirmation  
-    choch_as_direct_entry: false           # Use CHOCH for entry vs confirmation
-    order_block_enabled: true              # Enable Order Block detection
+    choch_as_direct_entry: true            # Use CHOCH as fallback entry
+    choch_only_direct_entry: false         # Skip FVG/OB, only use CHOCH direct entry
     fvg_enabled: true                      # Enable Fair Value Gap detection
+    order_block_enabled: false             # Order Block detection [disabled]
   
     # Execution
-    execution_timeframe: "15m"             # SMC pattern timeframe
+    execution_timeframe: "5m"              # SMC pattern timeframe
     order_type: "limit"                    # "limit" (precise) or "market" (fast)
+    priority_type: "fill_rate"             # "fill_rate" or "expectancy"
   
     # Risk Management  
-    sl_type: "liquidity_zone"              # "liquidity_zone" or "behind_candle"
-    trade_amount_usdt: 10.0                # Fixed position size
-    max_sl_distance_pct_cap: 7.0           # Risk cap
+    sl_type: "behind_candle"               # "behind_candle" or "liquidity_zone"
+    sl_buffer_percent: 0.002               # 0.2% buffer beyond swing point
+    trade_amount_usdt: 90.0                # Position size in USDT
 ```
 
-### TP Multipliers (`configs/shared.yaml`)
+### Risk Management (`configs/shared.yaml`)
 
 ```yaml
 risk_management:
-  tp_multiplier_bullish: 4.0    # 4:1 R:R
-  tp_multiplier_bearish: 4.0    # 4:1 R:R
-  tp_multiplier_ranged: 4.0     # 4:1 R:R
+  # HTF Liquidity-Based TP
+  min_risk_reward_ratio: 3.0    # Minimum R:R required (skip if below)
+  max_sl_distance_pct: 7.0      # Maximum SL distance (skip if exceeded)
+  min_sl_distance_pct: 0.2      # Minimum SL distance (skip noise trades)
+  max_tp_distance_pct: 20.0     # Maximum TP distance (skip if no target)
+```
 
-  tp_multiplier_by_pattern:
-    choch:
-      enabled: true
-      default_multiplier: 4.0
-    order_block:
-      enabled: true  
-      default_multiplier: 4.0
-    fvg:
-      enabled: true
-      default_multiplier: 4.0
+### FVG Settings (`configs/service_execution.yaml`)
+
+```yaml
+strategy:
+  smart_money_execution:
+    fvg_enabled: true
+    fvg_entry_level_pct: 0.60              # 60% mitigation into FVG
+    fvg_selection_strategy: "first"        # "first" (oldest) or "last" (newest)
+    fvg_min_gap_atr_pct: 0.70              # Minimum gap size (70% of ATR)
+    fvg_require_liquidation_zone_touch: false  # Zone overlap not required
 ```
 
 ---
@@ -330,7 +339,8 @@ BINANCE_API_SECRET=your_binance_secret
 
 - **📖 [Contributing Guide](CONTRIBUTING.md)**: Development setup, commands, and Docker usage
 - **🔄 [Multi-Exchange Architecture](docs/multi-exchange.md)**: Adding new exchanges
-- **📖 [Algorithm Documentation](docs/pure-smc-algorithm.md)**: Detailed SMC implementation
+- **📖 [Algorithm Documentation](docs/algorithm.md)**: Detailed SMC implementation with HTF liquidity TP
+- **🏗️ [Architecture Overview](docs/architecture.md)**: System architecture and components
 - **⚙️ [Configuration Reference](configs/)**: All configuration options
 
 ---

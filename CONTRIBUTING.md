@@ -11,13 +11,15 @@ This guide explains how to set up your environment, run the Go services, and run
 
 ## Repo layout (Go)
 
-- `configs/shared.yaml`: shared config (redis, exchange base url, logging, market symbols, risk, mongodb, etc.)
+- `configs/shared.yaml`: shared config (redis, exchange base url, logging, market symbols, risk management, mongodb, etc.)
 - `configs/service_direction.yaml`: Direction Service overrides
-- `configs/service_liquidation.yaml`: Liquidation Service overrides
-- `configs/service_execution.yaml`: Execution Service overrides
+- `configs/service_liquidation.yaml`: Liquidation Service overrides (zone types, liquidity targets)
+- `configs/service_execution.yaml`: Execution Service overrides (CHOCH, FVG, risk management)
+- `configs/service_order_manager.yaml`: Order Manager overrides (trailing SL)
 - `cmd/service_direction`: Go Direction Service binary entry
 - `cmd/service_liquidation`: Go Liquidation Service binary entry
 - `cmd/service_execution`: Go Execution Service binary entry
+- `cmd/service_order_manager`: Go Order Manager binary entry
 - `cmd/*`: Go CLI tools (the "scripts")
 
 ### Config merging behavior
