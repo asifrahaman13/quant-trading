@@ -118,24 +118,70 @@ func parseCandleTime(t int64) time.Time {
 	return time.Unix(t, 0)
 }
 
-// GetKlines fetches historical kline/candlestick data.
+// RetryConfig holds configuration for retry behavior.
+type RetryConfig struct {
+	MaxRetries     int
+	InitialBackoff time.Duration
+	MaxBackoff     time.Duration
+	BackoffFactor  float64
+}
+
+// DefaultRetryConfig returns the default retry configuration.
+func DefaultRetryConfig() RetryConfig {
+	return RetryConfig{
+		MaxRetries:     3,
+		InitialBackoff: 100 * time.Millisecond,
+		MaxBackoff:     2 * time.Second,
+		BackoffFactor:  2.0,
+	}
+}
+
+// withRetry executes a function with retry logic and exponential backoff.
+func withRetry[T any](ctx context.Context, cfg RetryConfig, operation func() (T, error)) (T, error) {
+	var zero T
+	var lastErr error
+	backoff := cfg.InitialBackoff
+
+	for attempt := 0; attempt < cfg.MaxRetries; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return zero, ctx.Err()
+			case <-time.After(backoff):
+			}
+			// Increase backoff for next attempt
+			backoff = time.Duration(float64(backoff) * cfg.BackoffFactor)
+			if backoff > cfg.MaxBackoff {
+				backoff = cfg.MaxBackoff
+			}
+		}
+
+		result, err := operation()
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+	}
+
+	return zero, fmt.Errorf("after %d retries: %w", cfg.MaxRetries, lastErr)
+}
+
+// GetKlines fetches historical kline/candlestick data with retry logic.
 // Uses public.coindcx.com/market_data/candlesticks endpoint.
 func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, limit int) (core.CandleSlice, error) {
+	return withRetry(ctx, DefaultRetryConfig(), func() (core.CandleSlice, error) {
+		return api.getKlinesOnce(ctx, symbol, interval, limit)
+	})
+}
+
+// getKlinesOnce performs a single attempt to fetch kline data.
+func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval string, limit int) (core.CandleSlice, error) {
 	pair := api.ConvertSymbolToPair(symbol)
 
 	// Convert interval to CoinDCX resolution format
-	// CoinDCX candlestick endpoint accepts `resolution` as minutes (e.g. 60, 120, 240)
-	// plus some string resolutions like 1D/1W.
 	resolutionMap := map[string]string{
-		"1m":  "1",
-		"5m":  "5",
-		"15m": "15",
-		"30m": "30",
-		"1h":  "60",
-		"2h":  "120",
-		"4h":  "240",
-		"1d":  "1D",
-		"1w":  "1W",
+		"1m": "1", "5m": "5", "15m": "15", "30m": "30",
+		"1h": "60", "2h": "120", "4h": "240", "1d": "1D", "1w": "1W",
 	}
 
 	resolution, ok := resolutionMap[interval]
@@ -145,18 +191,9 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 
 	// Calculate time range
 	endTime := time.Now().Unix()
-
-	// Estimate start time based on interval and limit
 	intervalMinutes := map[string]int{
-		"1m":  1,
-		"5m":  5,
-		"15m": 15,
-		"30m": 30,
-		"1h":  60,
-		"2h":  120,
-		"4h":  240,
-		"1d":  1440,
-		"1w":  10080,
+		"1m": 1, "5m": 5, "15m": 15, "30m": 30,
+		"1h": 60, "2h": 120, "4h": 240, "1d": 1440, "1w": 10080,
 	}
 	minutes := intervalMinutes[interval]
 	if minutes == 0 {
@@ -164,7 +201,6 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 	}
 	startTime := endTime - int64(limit*minutes*60)
 
-	// Build URL - use public.coindcx.com for candlesticks endpoint
 	url := fmt.Sprintf("https://public.coindcx.com/market_data/candlesticks?pair=%s&from=%d&to=%d&resolution=%s&pcode=f",
 		pair, startTime, endTime, resolution)
 
@@ -172,7 +208,6 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
-
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := api.client.Do(req)
@@ -190,7 +225,6 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	// Check response status
 	if response.Status != "ok" {
 		return nil, fmt.Errorf("API returned error status: %s", response.Status)
 	}
@@ -199,7 +233,6 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 		return nil, fmt.Errorf("empty data in response")
 	}
 
-	// Convert to CandleSlice
 	candles := make(core.CandleSlice, len(response.Data))
 	for i, k := range response.Data {
 		candles[i] = core.Candle{
@@ -212,7 +245,6 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 		}
 	}
 
-	// Sort by timestamp (oldest first)
 	sort.Slice(candles, func(i, j int) bool {
 		return candles[i].Timestamp.Before(candles[j].Timestamp)
 	})
@@ -230,12 +262,16 @@ func (t *TickerData) GetLastPrice() float64 {
 	return t.LastPrice
 }
 
-// GetTicker fetches the current ticker price for a symbol.
+// GetTicker fetches the current ticker price for a symbol with retry logic.
 func (api *CoinDCXAPI) GetTicker(ctx context.Context, symbol string) (*TickerData, error) {
-	// Match Python behavior:
-	// - Uses /exchange/v1/derivatives/futures/data/trades?pair=B-... and takes latest trade price
-	pair := api.ConvertSymbolToPair(symbol)
+	return withRetry(ctx, DefaultRetryConfig(), func() (*TickerData, error) {
+		return api.getTickerOnce(ctx, symbol)
+	})
+}
 
+// getTickerOnce performs a single attempt to fetch ticker data.
+func (api *CoinDCXAPI) getTickerOnce(ctx context.Context, symbol string) (*TickerData, error) {
+	pair := api.ConvertSymbolToPair(symbol)
 	url := fmt.Sprintf("%s/exchange/v1/derivatives/futures/data/trades?pair=%s", api.baseURL, pair)
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -254,7 +290,6 @@ func (api *CoinDCXAPI) GetTicker(ctx context.Context, symbol string) (*TickerDat
 		return nil, fmt.Errorf("trades API returned status %d", resp.StatusCode)
 	}
 
-	// Response is an array of recent trades; Python uses the LAST element.
 	var trades []map[string]interface{}
 	if err := json.NewDecoder(resp.Body).Decode(&trades); err != nil {
 		return nil, fmt.Errorf("failed to parse trades response: %w", err)
@@ -372,9 +407,15 @@ func parseMillisField(v interface{}) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// GetFuturesOrders fetches futures orders for a given status/side.
-// Mirrors the Python snippet: POST /exchange/v1/derivatives/futures/orders
+// GetFuturesOrders fetches futures orders for a given status/side with retry logic.
 func (api *CoinDCXAPI) GetFuturesOrders(ctx context.Context, status, side string, page, size int) ([]FuturesOrder, error) {
+	return withRetry(ctx, DefaultRetryConfig(), func() ([]FuturesOrder, error) {
+		return api.getFuturesOrdersOnce(ctx, status, side, page, size)
+	})
+}
+
+// getFuturesOrdersOnce performs a single attempt to fetch futures orders.
+func (api *CoinDCXAPI) getFuturesOrdersOnce(ctx context.Context, status, side string, page, size int) ([]FuturesOrder, error) {
 	body := map[string]interface{}{
 		"status":                     "open",
 		"side":                       strings.ToLower(side),
@@ -433,9 +474,16 @@ func (api *CoinDCXAPI) GetFuturesOrders(ctx context.Context, status, side string
 	return out, nil
 }
 
-// CancelFuturesOrder cancels a futures order by id.
-// Mirrors the Python snippet: POST /exchange/v1/derivatives/futures/orders/cancel
+// CancelFuturesOrder cancels a futures order by id with retry logic.
 func (api *CoinDCXAPI) CancelFuturesOrder(ctx context.Context, id string) error {
+	_, err := withRetry(ctx, DefaultRetryConfig(), func() (struct{}, error) {
+		return struct{}{}, api.cancelFuturesOrderOnce(ctx, id)
+	})
+	return err
+}
+
+// cancelFuturesOrderOnce performs a single attempt to cancel a futures order.
+func (api *CoinDCXAPI) cancelFuturesOrderOnce(ctx context.Context, id string) error {
 	body := map[string]interface{}{
 		"id": id,
 	}
@@ -453,7 +501,7 @@ func (api *CoinDCXAPI) CancelFuturesOrder(ctx context.Context, id string) error 
 	return nil
 }
 
-// PlaceOrder places a new order on the exchange.
+// PlaceOrder places a new order on the exchange with retry logic.
 func (api *CoinDCXAPI) PlaceOrder(
 	ctx context.Context,
 	symbol string,
@@ -465,15 +513,9 @@ func (api *CoinDCXAPI) PlaceOrder(
 	takeProfit float64,
 	leverage int,
 ) (*OrderResult, error) {
-	// NOTE: For full parity with Python, this must call the authenticated
-	// futures create order endpoint:
-	// POST /exchange/v1/derivatives/futures/orders/create
-	//
-	// Python also performs symbol-specific rounding using markets_details.json.
 	pair := api.ConvertSymbolToPair(symbol)
 
 	// Best-effort step/precision rounding (matches Python strategy).
-	// If markets_details can't be loaded, we proceed with raw values.
 	if api.marketInfo != nil {
 		if md, err := api.marketInfo.get(symbol); err == nil {
 			qStep := md.Instrument.QuantityIncrement
@@ -487,7 +529,6 @@ func (api *CoinDCXAPI) PlaceOrder(
 					Float64("quantity_step", qStep).
 					Msg("Applied quantity rounding")
 			}
-			// Price precision based on price_increment
 			pInc := md.Instrument.PriceIncrement
 			if pInc > 0 {
 				dec := decimalsFromIncrement(pInc)
@@ -517,6 +558,30 @@ func (api *CoinDCXAPI) PlaceOrder(
 		apiOrderType = strings.ToLower(orderType) + "_order"
 	}
 
+	// Validation before retry
+	if apiOrderType == "limit_order" {
+		if quantity >= 9500.0 {
+			return nil, fmt.Errorf("quantity %f exceeds max 9500.0 for limit orders", quantity)
+		}
+		if price <= 0 {
+			return nil, fmt.Errorf("price is required for limit orders")
+		}
+	}
+
+	return withRetry(ctx, DefaultRetryConfig(), func() (*OrderResult, error) {
+		return api.placeOrderOnce(ctx, symbol, pair, price, side, apiOrderType, quantity, stopLoss, takeProfit, leverage)
+	})
+}
+
+// placeOrderOnce performs a single attempt to place an order.
+func (api *CoinDCXAPI) placeOrderOnce(
+	ctx context.Context,
+	symbol, pair string,
+	price float64,
+	side, apiOrderType string,
+	quantity, stopLoss, takeProfit float64,
+	leverage int,
+) (*OrderResult, error) {
 	orderObj := map[string]interface{}{
 		"side":           strings.ToLower(side),
 		"pair":           pair,
@@ -528,26 +593,16 @@ func (api *CoinDCXAPI) PlaceOrder(
 		"post_only":      false,
 	}
 
-	// Python: With 1x leverage and USDT balance, specify USDT margin currency
 	if leverage == 1 {
 		orderObj["margin_currency_short_name"] = "USDT"
 	}
 
-	// LIMIT-only fields
 	if apiOrderType == "limit_order" {
-		// Python validates: quantity < 9500.0 for limit orders
-		if quantity >= 9500.0 {
-			return nil, fmt.Errorf("quantity %f exceeds max 9500.0 for limit orders", quantity)
-		}
-		if price <= 0 {
-			return nil, fmt.Errorf("price is required for limit orders")
-		}
 		orderObj["price"] = strconv.FormatFloat(price, 'f', -1, 64)
 		orderObj["stop_price"] = strconv.FormatFloat(price, 'f', -1, 64)
 		orderObj["time_in_force"] = "good_till_cancel"
 	}
 
-	// TP/SL
 	if stopLoss > 0 {
 		orderObj["stop_loss_price"] = stopLoss
 	}
@@ -582,13 +637,11 @@ func (api *CoinDCXAPI) PlaceOrder(
 		return nil, fmt.Errorf("read place_order response: %w", err)
 	}
 
-	// CoinDCX sometimes returns an object, sometimes an array.
 	var raw interface{}
 	if err := json.Unmarshal(bodyBytes, &raw); err != nil {
 		return nil, fmt.Errorf("parse place_order response: %w", err)
 	}
 
-	// Best-effort extraction of order id.
 	orderID := ""
 	switch v := raw.(type) {
 	case map[string]interface{}:
@@ -605,7 +658,6 @@ func (api *CoinDCXAPI) PlaceOrder(
 		}
 	}
 
-	// We return a minimal result; caller will store Raw to Redis (like Python).
 	return &OrderResult{
 		OrderID:  orderID,
 		Symbol:   symbol,
@@ -617,10 +669,15 @@ func (api *CoinDCXAPI) PlaceOrder(
 	}, nil
 }
 
-// GetOpenPositions returns all open positions.
+// GetOpenPositions returns all open positions with retry logic.
 func (api *CoinDCXAPI) GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error) {
-	// Mirrors Python get_open_positions():
-	// POST /exchange/v1/derivatives/futures/positions with authenticated JSON body.
+	return withRetry(ctx, DefaultRetryConfig(), func() ([]map[string]interface{}, error) {
+		return api.getOpenPositionsOnce(ctx)
+	})
+}
+
+// getOpenPositionsOnce performs a single attempt to fetch open positions.
+func (api *CoinDCXAPI) getOpenPositionsOnce(ctx context.Context) ([]map[string]interface{}, error) {
 	body := map[string]interface{}{
 		"margin_currency_short_name": []string{"USDT"},
 	}
@@ -642,10 +699,8 @@ func (api *CoinDCXAPI) GetOpenPositions(ctx context.Context) ([]map[string]inter
 	return out, nil
 }
 
-// CreatePositionTPSL creates or updates take profit and stop loss for an existing position.
+// CreatePositionTPSL creates or updates take profit and stop loss for an existing position with retry logic.
 // Uses the /exchange/v1/derivatives/futures/positions/create_tpsl endpoint.
-// Only market orders are supported (take_profit_market, stop_market).
-// pair: The trading pair (e.g., "B-PENGU_USDT" or "PENGUUSDT") for price precision lookup.
 func (api *CoinDCXAPI) CreatePositionTPSL(ctx context.Context, positionID string, pair string, takeProfit, stopLoss float64) (*interfaces.TPSLResult, error) {
 	if positionID == "" {
 		return nil, fmt.Errorf("position ID is required")
@@ -675,12 +730,18 @@ func (api *CoinDCXAPI) CreatePositionTPSL(ctx context.Context, positionID string
 		}
 	}
 
+	return withRetry(ctx, DefaultRetryConfig(), func() (*interfaces.TPSLResult, error) {
+		return api.createPositionTPSLOnce(ctx, positionID, pair, takeProfit, stopLoss)
+	})
+}
+
+// createPositionTPSLOnce performs a single attempt to create position TP/SL.
+func (api *CoinDCXAPI) createPositionTPSLOnce(ctx context.Context, positionID string, pair string, takeProfit, stopLoss float64) (*interfaces.TPSLResult, error) {
 	body := map[string]interface{}{
 		"timestamp": time.Now().UnixMilli(),
 		"id":        positionID,
 	}
 
-	// Add take profit if specified
 	if takeProfit > 0 {
 		body["take_profit"] = map[string]interface{}{
 			"stop_price": strconv.FormatFloat(takeProfit, 'f', -1, 64),
@@ -688,7 +749,6 @@ func (api *CoinDCXAPI) CreatePositionTPSL(ctx context.Context, positionID string
 		}
 	}
 
-	// Add stop loss if specified
 	if stopLoss > 0 {
 		body["stop_loss"] = map[string]interface{}{
 			"stop_price": strconv.FormatFloat(stopLoss, 'f', -1, 64),
@@ -722,7 +782,6 @@ func (api *CoinDCXAPI) CreatePositionTPSL(ctx context.Context, positionID string
 		return nil, fmt.Errorf("create_tpsl status %d: %s", resp.StatusCode, msg)
 	}
 
-	// Parse the response
 	var rawResp map[string]interface{}
 	if err := json.Unmarshal(bodyBytes, &rawResp); err != nil {
 		return nil, fmt.Errorf("parse create_tpsl response: %w", err)
@@ -730,24 +789,20 @@ func (api *CoinDCXAPI) CreatePositionTPSL(ctx context.Context, positionID string
 
 	result := &interfaces.TPSLResult{}
 
-	// Parse take_profit response
 	if tpData, ok := rawResp["take_profit"].(map[string]interface{}); ok {
 		tpResult := &interfaces.TPSLOrderResult{Raw: tpData}
-
-		// Check if it's an error response
 		if success, ok := tpData["success"].(bool); ok && !success {
 			tpResult.Success = false
 			if errMsg, ok := tpData["error"].(string); ok {
 				tpResult.Error = errMsg
 			}
 		} else {
-			// Successful creation
 			tpResult.Success = true
 			if id, ok := tpData["id"].(string); ok {
 				tpResult.ID = id
 			}
-			if pair, ok := tpData["pair"].(string); ok {
-				tpResult.Pair = pair
+			if p, ok := tpData["pair"].(string); ok {
+				tpResult.Pair = p
 			}
 			if side, ok := tpData["side"].(string); ok {
 				tpResult.Side = side
@@ -768,24 +823,20 @@ func (api *CoinDCXAPI) CreatePositionTPSL(ctx context.Context, positionID string
 		result.TakeProfit = tpResult
 	}
 
-	// Parse stop_loss response
 	if slData, ok := rawResp["stop_loss"].(map[string]interface{}); ok {
 		slResult := &interfaces.TPSLOrderResult{Raw: slData}
-
-		// Check if it's an error response
 		if success, ok := slData["success"].(bool); ok && !success {
 			slResult.Success = false
 			if errMsg, ok := slData["error"].(string); ok {
 				slResult.Error = errMsg
 			}
 		} else {
-			// Successful creation
 			slResult.Success = true
 			if id, ok := slData["id"].(string); ok {
 				slResult.ID = id
 			}
-			if pair, ok := slData["pair"].(string); ok {
-				slResult.Pair = pair
+			if p, ok := slData["pair"].(string); ok {
+				slResult.Pair = p
 			}
 			if side, ok := slData["side"].(string); ok {
 				slResult.Side = side
@@ -814,8 +865,15 @@ func (api *CoinDCXAPI) CreatePositionTPSL(ctx context.Context, positionID string
 	return result, nil
 }
 
-// GetFuturesWallets retrieves futures wallet balances
+// GetFuturesWallets retrieves futures wallet balances with retry logic.
 func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
+	return withRetry(ctx, DefaultRetryConfig(), func() ([]map[string]interface{}, error) {
+		return api.getFuturesWalletsOnce(ctx)
+	})
+}
+
+// getFuturesWalletsOnce performs a single attempt to fetch futures wallets.
+func (api *CoinDCXAPI) getFuturesWalletsOnce(ctx context.Context) ([]map[string]interface{}, error) {
 	body := map[string]interface{}{
 		"timestamp": time.Now().UnixMilli(),
 		"stage":     "all",
@@ -845,9 +903,15 @@ type instrumentResponse struct {
 	Instrument models.InstrumentData `json:"instrument"`
 }
 
-// GetInstrumentData fetches market instrument details for a symbol.
-// This is a public endpoint that doesn't require authentication.
+// GetInstrumentData fetches market instrument details for a symbol with retry logic.
 func (api *CoinDCXAPI) GetInstrumentData(ctx context.Context, symbol string) (*models.InstrumentDataWrapper, error) {
+	return withRetry(ctx, DefaultRetryConfig(), func() (*models.InstrumentDataWrapper, error) {
+		return api.getInstrumentDataOnce(ctx, symbol)
+	})
+}
+
+// getInstrumentDataOnce performs a single attempt to fetch instrument data.
+func (api *CoinDCXAPI) getInstrumentDataOnce(ctx context.Context, symbol string) (*models.InstrumentDataWrapper, error) {
 	pair := api.ConvertSymbolToPair(symbol)
 	url := fmt.Sprintf("%s/exchange/v1/derivatives/futures/data/instrument?pair=%s&margin_currency_short_name=USDT",
 		api.baseURL, pair)
