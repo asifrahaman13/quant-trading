@@ -1141,39 +1141,35 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 
 					// Verify it's the opposite color
 					if isOppositeCandle(obCandle) {
-						// Calculate OB candle range
-						obRange := obCandle.High - obCandle.Low
+						// Calculate OB candle body size
+						obBody := math.Abs(obCandle.Close - obCandle.Open)
 
-						// Calculate total displacement
+						// Calculate actual directional displacement from OB candle
+						// For bearish: measure from OB Low to lowest point of impulsive move
+						// For bullish: measure from OB High to highest point of impulsive move
 						var displacementSize float64
 						if impulsiveColor == models.CandleColorBearish {
-							highestPoint := candles[impulsiveStartIdx].High
-							lowestPoint := candles[impulsiveEndIdx].Low
-							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
-								if candles[j].High > highestPoint {
-									highestPoint = candles[j].High
-								}
-								if candles[j].Low < lowestPoint {
-									lowestPoint = candles[j].Low
-								}
-							}
-							displacementSize = highestPoint - lowestPoint
-						} else {
+							// Bearish displacement: from OB candle's Low to lowest Low of impulsive candles
 							lowestPoint := candles[impulsiveStartIdx].Low
-							highestPoint := candles[impulsiveEndIdx].High
 							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
 								if candles[j].Low < lowestPoint {
 									lowestPoint = candles[j].Low
 								}
+							}
+							displacementSize = obCandle.Low - lowestPoint
+						} else {
+							// Bullish displacement: from OB candle's High to highest High of impulsive candles
+							highestPoint := candles[impulsiveStartIdx].High
+							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
 								if candles[j].High > highestPoint {
 									highestPoint = candles[j].High
 								}
 							}
-							displacementSize = highestPoint - lowestPoint
+							displacementSize = highestPoint - obCandle.High
 						}
 
-						// Check if displacement is sufficient
-						requiredDisplacement := obRange * displacementMult
+						// Check if displacement is sufficient (movement >= multiplier * OB body)
+						requiredDisplacement := obBody * displacementMult
 						if displacementSize >= requiredDisplacement {
 							// Order Block zone is the candle body
 							zoneLow := math.Min(obCandle.Open, obCandle.Close)
@@ -1185,7 +1181,7 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 								High:      zoneHigh,
 								Low:       zoneLow,
 								Direction: direction,
-								Strength:  displacementSize / obRange,
+								Strength:  displacementSize / obBody,
 								IsValid:   true,
 								Age:       lastIdx - obCandleIdx,
 							}
@@ -1196,7 +1192,7 @@ func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig)
 								"ob_idx":             obCandleIdx,
 								"ob_high":            zoneHigh,
 								"ob_low":             zoneLow,
-								"displacement_ratio": displacementSize / obRange,
+								"displacement_ratio": displacementSize / obBody,
 								"consecutive":        consecutiveCount,
 							})
 						}

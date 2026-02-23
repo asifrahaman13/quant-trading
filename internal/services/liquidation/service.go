@@ -1805,51 +1805,45 @@ func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, im
 
 					// Verify it's the opposite color
 					if isOppositeCandle(obCandle) {
-						// Calculate OB candle RANGE (High - Low), not just body
-						obRange := obCandle.High - obCandle.Low
+						// Calculate OB candle body size
+						obBody := math.Abs(obCandle.Close - obCandle.Open)
 
-						// Calculate total displacement (impulsive move size)
+						// Calculate actual directional displacement from OB candle
+						// For bearish: measure from OB Low to lowest point of impulsive move
+						// For bullish: measure from OB High to highest point of impulsive move
 						var displacementSize float64
 						if impulsiveColor == models.CandleColorBearish {
-							// Bearish displacement: highest high to lowest low of impulsive candles
-							highestPoint := candles[impulsiveStartIdx].High
-							lowestPoint := candles[impulsiveEndIdx].Low
-							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
-								if candles[j].High > highestPoint {
-									highestPoint = candles[j].High
-								}
-								if candles[j].Low < lowestPoint {
-									lowestPoint = candles[j].Low
-								}
-							}
-							displacementSize = highestPoint - lowestPoint
-						} else {
-							// Bullish displacement: lowest low to highest high of impulsive candles
+							// Bearish displacement: from OB candle's Low to lowest Low of impulsive candles
 							lowestPoint := candles[impulsiveStartIdx].Low
-							highestPoint := candles[impulsiveEndIdx].High
 							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
 								if candles[j].Low < lowestPoint {
 									lowestPoint = candles[j].Low
 								}
+							}
+							displacementSize = obCandle.Low - lowestPoint
+						} else {
+							// Bullish displacement: from OB candle's High to highest High of impulsive candles
+							highestPoint := candles[impulsiveStartIdx].High
+							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
 								if candles[j].High > highestPoint {
 									highestPoint = candles[j].High
 								}
 							}
-							displacementSize = highestPoint - lowestPoint
+							displacementSize = highestPoint - obCandle.High
 						}
 
-						// Check if displacement is sufficient (>= multiplier * OB range)
-						requiredDisplacement := obRange * displacementMult
+						// Check if displacement is sufficient (movement >= multiplier * OB body)
+						requiredDisplacement := obBody * displacementMult
 
 						if displacementSize >= requiredDisplacement {
 							s.logger.Debug().
 								Int("ob_candle_idx", obCandleIdx).
 								Float64("ob_high", obCandle.High).
 								Float64("ob_low", obCandle.Low).
-								Float64("ob_range", obRange).
+								Float64("ob_body", obBody).
 								Float64("displacement_size", displacementSize).
 								Float64("required_displacement", requiredDisplacement).
-								Float64("displacement_ratio", displacementSize/obRange).
+								Float64("displacement_ratio", displacementSize/obBody).
 								Int("consecutive_impulsive", consecutiveCount).
 								Int("candles_from_end", lastIdx-obCandleIdx).
 								Str("impulsive_color", impulsiveColor).
@@ -1858,10 +1852,10 @@ func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, im
 							return s.createOrderBlockZoneFromCandle(obCandle, "")
 						} else {
 							s.logger.Debug().
-								Float64("ob_range", obRange).
+								Float64("ob_body", obBody).
 								Float64("displacement_size", displacementSize).
 								Float64("required_displacement", requiredDisplacement).
-								Float64("displacement_ratio", displacementSize/obRange).
+								Float64("displacement_ratio", displacementSize/obBody).
 								Msg("❌ Insufficient displacement - skipping this OB candidate")
 						}
 					}
