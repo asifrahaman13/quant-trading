@@ -27,6 +27,7 @@ func testPatternConfig() core.PatternConfig {
 		OrderBlockMinImpulsive:                2,
 		OrderBlockMaxLookback:                 30,
 		OrderBlockDisplacementMult:            1.5,
+		OrderBlockMaxOppositeInMove:           1,
 		FVGEnabled:                            false,
 		FVGRequireLiquidationZoneTouch:        false,
 		FVGEntryLevelPct:                      0.10,

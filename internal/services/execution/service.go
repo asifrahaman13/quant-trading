@@ -188,6 +188,7 @@ func NewServiceForExchange(
 		OrderBlockMinImpulsive:                smc.OrderBlockMinImpulsive,
 		OrderBlockMaxLookback:                 smc.OrderBlockMaxLookback,
 		OrderBlockDisplacementMult:            smc.OrderBlockDisplacementMult,
+		OrderBlockMaxOppositeInMove:           smc.OrderBlockMaxOppositeInMove,
 		FVGEnabled:                            smc.FVGEnabled,
 		FVGRequireLiquidationZoneTouch:        smc.FVGRequireLiquidationZoneTouch,
 		FVGEntryLevelPct:                      smc.FVGEntryLevelPct,

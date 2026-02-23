@@ -52,9 +52,10 @@ strategy:
     order_block_enabled: false 
     order_block_require_liquidation_zone_touch: false  # Order Block does NOT need to be in liquidation zone
     order_block_entry_level_pct: 0.50  # 50% mitigation (entry within OB body)
-    order_block_min_impulsive: 2       # Minimum consecutive impulsive candles after OB
+    order_block_min_impulsive: 2       # Minimum impulsive candles in the move
     order_block_max_lookback: 30       # Maximum candles to look back for OB
-    order_block_displacement_mult: 1.5 # Displacement must be >= this * OB candle range
+    order_block_displacement_mult: 1.5 # Displacement must be >= this * OB body
+    order_block_max_opposite_in_move: 1 # Max opposite candles allowed within impulsive move
 
     # Alternative: Fair Value Gap (ENABLED for additional entry opportunities)
     fvg_enabled: true

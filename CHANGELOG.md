@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Comprehensive test suite in `tests/` directory
 - Docker development environment with hot-reload (Air)
 - IST timezone support for development containers
+- **Order Block opposite candle tolerance**: New `order_block_max_opposite_in_move` config parameter allows N opposite candles within an impulsive move sequence (default: 1)
+
+### Changed
+- **Order Block displacement calculation**: Now measures directional movement from OB candle body (not full range) to the extreme point of the impulsive move
+  - Bearish OB: Displacement = OB Low → Lowest point of impulsive sequence
+  - Bullish OB: Displacement = OB High → Highest point of impulsive sequence
+  - This prevents wick-inflated ranges from causing false positives
+- **Order Block impulsive sequence detection**: Rewritten to allow configurable opposite candles within the move, making detection more robust for real market conditions
+- Standardized candle color handling with `CandleColorBullish` and `CandleColorBearish` constants
+- Removed all hardcoded default values from code - all config values must be explicitly set in YAML files
 
 ### Fixed
 - Air hot-reload configuration for Docker volumes

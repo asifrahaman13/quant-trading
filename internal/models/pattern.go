@@ -74,9 +74,10 @@ type PatternConfig struct {
 	OrderBlockEnabled                     bool
 	OrderBlockRequireLiquidationZoneTouch bool    // Order Block MUST be within liquidation zone
 	OrderBlockEntryLevelPct               float64 // Entry level within order block (0.5 = 50% mitigation)
-	OrderBlockMinImpulsive                int     // Minimum consecutive impulsive candles after OB
+	OrderBlockMinImpulsive                int     // Minimum impulsive candles in the move
 	OrderBlockMaxLookback                 int     // Maximum candles to look back for OB
-	OrderBlockDisplacementMult            float64 // Displacement must be >= this * OB candle range
+	OrderBlockDisplacementMult            float64 // Displacement must be >= this * OB body
+	OrderBlockMaxOppositeInMove           int     // Max opposite candles allowed within impulsive move
 
 	// SMC Fair Value Gap Entry - ALTERNATIVE
 	FVGEnabled                     bool    // Enable FVG pattern detection

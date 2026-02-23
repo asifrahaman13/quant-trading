@@ -49,9 +49,10 @@ type LiquidationConfig struct {
 	EQHLZonesEnabled       bool // Equal Highs/Lows liquidity zones
 
 	// HTF Order Block settings
-	OrderBlockMinImpulsive     int     // Minimum consecutive impulsive candles
-	OrderBlockMaxLookback      int     // Maximum candles to look back for OB
-	OrderBlockDisplacementMult float64 // Displacement multiplier (impulsive move must be >= this * OB body)
+	OrderBlockMinImpulsive      int     // Minimum impulsive candles in the move
+	OrderBlockMaxLookback       int     // Maximum candles to look back for OB
+	OrderBlockDisplacementMult  float64 // Displacement multiplier (impulsive move must be >= this * OB body)
+	OrderBlockMaxOppositeInMove int     // Max opposite candles allowed within impulsive move
 
 	// HTF FVG settings
 	HTFFVGMinGapATRPct float64
@@ -181,9 +182,10 @@ func NewServiceWithExchange(
 		EQHLZonesEnabled:       cfg.Strategy.SmartMoneyLiquidation.EQHLZonesEnabled,
 
 		// HTF Order Block settings
-		OrderBlockMinImpulsive:     cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinImpulsive,
-		OrderBlockMaxLookback:      cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxLookback,
-		OrderBlockDisplacementMult: cfg.Strategy.SmartMoneyLiquidation.OrderBlockDisplacementMult,
+		OrderBlockMinImpulsive:      cfg.Strategy.SmartMoneyLiquidation.OrderBlockMinImpulsive,
+		OrderBlockMaxLookback:       cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxLookback,
+		OrderBlockDisplacementMult:  cfg.Strategy.SmartMoneyLiquidation.OrderBlockDisplacementMult,
+		OrderBlockMaxOppositeInMove: cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxOppositeInMove,
 
 		// HTF FVG settings
 		HTFFVGMinGapATRPct: cfg.Strategy.SmartMoneyLiquidation.FVGMinGapATRPct,
@@ -241,6 +243,7 @@ func NewServiceWithExchange(
 			liqCfg.OrderBlockMinImpulsive,
 			liqCfg.OrderBlockMaxLookback,
 			liqCfg.OrderBlockDisplacementMult,
+			liqCfg.OrderBlockMaxOppositeInMove,
 			log,
 		)
 		zoneGen.AddGenerator("order_block", obGen)
@@ -1744,9 +1747,10 @@ func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, im
 	}
 
 	// Get config values - NO defaults, must be set in config
-	minConsecutive := s.config.OrderBlockMinImpulsive
+	minImpulsive := s.config.OrderBlockMinImpulsive
 	maxLookback := s.config.OrderBlockMaxLookback
 	displacementMult := s.config.OrderBlockDisplacementMult
+	maxOppositeInMove := s.config.OrderBlockMaxOppositeInMove
 
 	// Start from the LAST candle and find where the most recent impulsive move ENDS
 	// We want the impulsive move that is closest to current price
@@ -1759,9 +1763,10 @@ func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, im
 	}
 
 	s.logger.Debug().
-		Int("min_consecutive", minConsecutive).
+		Int("min_impulsive", minImpulsive).
 		Int("max_lookback", maxLookback).
 		Float64("displacement_mult", displacementMult).
+		Int("max_opposite_in_move", maxOppositeInMove).
 		Int("last_idx", lastIdx).
 		Int("earliest_idx", earliestIdx).
 		Str("impulsive_color", impulsiveColor).
@@ -1783,87 +1788,114 @@ func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, im
 		return c.IsBearish() // Red candle before green impulsive move
 	}
 
-	// Find the end of the most recent impulsive sequence
-	// Scan backwards from the last candle to find consecutive impulsive candles
-	impulsiveEndIdx := -1
-	for i := lastIdx; i >= earliestIdx; i-- {
-		if isImpulsiveCandle(candles[i]) {
-			if impulsiveEndIdx == -1 {
-				impulsiveEndIdx = i // Mark the end of impulsive sequence
-			}
-		} else {
-			// Found a non-impulsive candle
-			if impulsiveEndIdx != -1 {
-				// We had an impulsive sequence, now count how many
-				impulsiveStartIdx := i + 1 // First impulsive candle
-				consecutiveCount := impulsiveEndIdx - i
+	// Find impulsive sequences allowing for some opposite candles within the move
+	// We scan backwards looking for impulsive moves
+	for i := lastIdx; i >= earliestIdx+minImpulsive; i-- {
+		// Try to find an impulsive sequence ending at or near index i
+		if !isImpulsiveCandle(candles[i]) {
+			continue
+		}
 
-				if consecutiveCount >= minConsecutive {
-					// Potential OB found! The candle at index i is the order block candidate
-					obCandleIdx := i
-					obCandle := candles[obCandleIdx]
+		// Found an impulsive candle, now scan backwards to find the full sequence
+		impulsiveEndIdx := i
+		impulsiveStartIdx := i
+		impulsiveCount := 1
+		oppositeCount := 0
 
-					// Verify it's the opposite color
-					if isOppositeCandle(obCandle) {
-						// Calculate OB candle body size
-						obBody := math.Abs(obCandle.Close - obCandle.Open)
-
-						// Calculate actual directional displacement from OB candle
-						// For bearish: measure from OB Low to lowest point of impulsive move
-						// For bullish: measure from OB High to highest point of impulsive move
-						var displacementSize float64
-						if impulsiveColor == models.CandleColorBearish {
-							// Bearish displacement: from OB candle's Low to lowest Low of impulsive candles
-							lowestPoint := candles[impulsiveStartIdx].Low
-							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
-								if candles[j].Low < lowestPoint {
-									lowestPoint = candles[j].Low
-								}
-							}
-							displacementSize = obCandle.Low - lowestPoint
-						} else {
-							// Bullish displacement: from OB candle's High to highest High of impulsive candles
-							highestPoint := candles[impulsiveStartIdx].High
-							for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
-								if candles[j].High > highestPoint {
-									highestPoint = candles[j].High
-								}
-							}
-							displacementSize = highestPoint - obCandle.High
-						}
-
-						// Check if displacement is sufficient (movement >= multiplier * OB body)
-						requiredDisplacement := obBody * displacementMult
-
-						if displacementSize >= requiredDisplacement {
-							s.logger.Debug().
-								Int("ob_candle_idx", obCandleIdx).
-								Float64("ob_high", obCandle.High).
-								Float64("ob_low", obCandle.Low).
-								Float64("ob_body", obBody).
-								Float64("displacement_size", displacementSize).
-								Float64("required_displacement", requiredDisplacement).
-								Float64("displacement_ratio", displacementSize/obBody).
-								Int("consecutive_impulsive", consecutiveCount).
-								Int("candles_from_end", lastIdx-obCandleIdx).
-								Str("impulsive_color", impulsiveColor).
-								Msg("✅ Order Block found with valid DISPLACEMENT")
-
-							return s.createOrderBlockZoneFromCandle(obCandle, "")
-						} else {
-							s.logger.Debug().
-								Float64("ob_body", obBody).
-								Float64("displacement_size", displacementSize).
-								Float64("required_displacement", requiredDisplacement).
-								Float64("displacement_ratio", displacementSize/obBody).
-								Msg("❌ Insufficient displacement - skipping this OB candidate")
-						}
-					}
+		for j := i - 1; j >= earliestIdx; j-- {
+			if isImpulsiveCandle(candles[j]) {
+				impulsiveCount++
+				impulsiveStartIdx = j
+			} else {
+				// Opposite candle within the move
+				if oppositeCount < maxOppositeInMove {
+					oppositeCount++
+					impulsiveStartIdx = j // Include this candle in the sequence range
+				} else {
+					// Too many opposite candles, sequence ends here
+					break
 				}
-				// Reset and keep looking for another impulsive sequence
-				impulsiveEndIdx = -1
 			}
 		}
+
+		// Check if we have enough impulsive candles
+		if impulsiveCount < minImpulsive {
+			continue
+		}
+
+		// The OB candle is the one before the impulsive sequence starts
+		obCandleIdx := impulsiveStartIdx - 1
+		if obCandleIdx < 0 {
+			continue
+		}
+
+		obCandle := candles[obCandleIdx]
+
+		// Verify it's the opposite color
+		if !isOppositeCandle(obCandle) {
+			continue
+		}
+
+		// Calculate OB candle body size
+		obBody := math.Abs(obCandle.Close - obCandle.Open)
+		if obBody == 0 {
+			continue // Skip doji candles
+		}
+
+		// Calculate actual directional displacement from OB candle
+		// For bearish: measure from OB Low to lowest point of impulsive move
+		// For bullish: measure from OB High to highest point of impulsive move
+		var displacementSize float64
+		if impulsiveColor == models.CandleColorBearish {
+			// Bearish displacement: from OB candle's Low to lowest Low of impulsive candles
+			lowestPoint := candles[impulsiveStartIdx].Low
+			for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
+				if candles[j].Low < lowestPoint {
+					lowestPoint = candles[j].Low
+				}
+			}
+			displacementSize = obCandle.Low - lowestPoint
+		} else {
+			// Bullish displacement: from OB candle's High to highest High of impulsive candles
+			highestPoint := candles[impulsiveStartIdx].High
+			for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
+				if candles[j].High > highestPoint {
+					highestPoint = candles[j].High
+				}
+			}
+			displacementSize = highestPoint - obCandle.High
+		}
+
+		// Check if displacement is sufficient (movement >= multiplier * OB body)
+		requiredDisplacement := obBody * displacementMult
+
+		if displacementSize >= requiredDisplacement {
+			s.logger.Debug().
+				Int("ob_candle_idx", obCandleIdx).
+				Float64("ob_high", obCandle.High).
+				Float64("ob_low", obCandle.Low).
+				Float64("ob_body", obBody).
+				Float64("displacement_size", displacementSize).
+				Float64("required_displacement", requiredDisplacement).
+				Float64("displacement_ratio", displacementSize/obBody).
+				Int("impulsive_count", impulsiveCount).
+				Int("opposite_in_move", oppositeCount).
+				Int("candles_from_end", lastIdx-obCandleIdx).
+				Str("impulsive_color", impulsiveColor).
+				Msg("✅ Order Block found with valid DISPLACEMENT")
+
+			return s.createOrderBlockZoneFromCandle(obCandle, "")
+		}
+
+		s.logger.Debug().
+			Float64("ob_body", obBody).
+			Float64("displacement_size", displacementSize).
+			Float64("required_displacement", requiredDisplacement).
+			Float64("displacement_ratio", displacementSize/obBody).
+			Msg("❌ Insufficient displacement - skipping this OB candidate")
+
+		// Skip past this sequence to avoid duplicate detections
+		i = obCandleIdx
 	}
 
 	s.logger.Debug().

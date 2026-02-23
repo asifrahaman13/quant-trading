@@ -509,12 +509,60 @@ The liquidation service supports multiple zone generation methods (each toggleab
 ```yaml
 # configs/service_liquidation.yaml
 order_block_zones_enabled: true
-order_block_min_candles: 3        # Minimum candles for valid OB
-order_block_max_age_candles: 50   # Maximum age of OB in candles
-order_block_min_strength: 0.3     # Minimum strength score
-order_block_min_impulsive: 2      # Minimum consecutive impulsive candles
-order_block_max_lookback: 30      # Maximum candles to look back for OB
-order_block_displacement_mult: 2.0 # Displacement must be >= this * OB candle range
+order_block_min_candles: 3           # Minimum candles for valid OB
+order_block_max_age_candles: 50      # Maximum age of OB in candles
+order_block_min_strength: 0.3        # Minimum strength score
+order_block_min_impulsive: 2         # Minimum impulsive candles in the move
+order_block_max_lookback: 30         # Maximum candles to look back for OB
+order_block_displacement_mult: 2.0   # Displacement must be >= this * OB body size
+order_block_max_opposite_in_move: 1  # Max opposite candles allowed within impulsive move
+```
+
+### Order Block Detection Algorithm
+
+The Order Block detection algorithm identifies the **last opposite candle before a violent (impulsive) move**. This is a core SMC concept where institutional orders are placed.
+
+#### Algorithm Logic:
+
+```
+1. Scan backwards from current candle looking for impulsive sequences
+2. An impulsive sequence consists of:
+   - At least `order_block_min_impulsive` candles of the same direction (bullish/bearish)
+   - Up to `order_block_max_opposite_in_move` opposite candles are tolerated within the sequence
+3. The Order Block is the opposite-colored candle immediately before the impulsive sequence
+4. Validate displacement: The move from OB body to extreme point must be >= OB body * displacement_mult
+```
+
+#### Displacement Calculation:
+
+The displacement measures the **directional movement** from the Order Block candle:
+
+- **Bearish OB (bullish candle before bearish move)**:
+  - Displacement = OB candle Low → Lowest point of impulsive move
+  - Required: displacement >= OB body size × displacement_mult
+
+- **Bullish OB (bearish candle before bullish move)**:
+  - Displacement = OB candle High → Highest point of impulsive move
+  - Required: displacement >= OB body size × displacement_mult
+
+**Note**: The displacement is measured from the OB candle's **body** (not the full range including wicks), ensuring we capture actual directional movement rather than wick-inflated ranges.
+
+#### Opposite Candle Tolerance:
+
+The `order_block_max_opposite_in_move` parameter allows for imperfect impulsive moves. In real markets, an impulsive move may contain 1-2 opposite candles without invalidating the overall momentum:
+
+```
+Example with max_opposite_in_move = 1:
+
+Valid impulsive sequence (bearish):
+  🟢 (OB) → 🔴 → 🔴 → 🟢 → 🔴 → 🔴
+            ↑    ↑    ↑    ↑    ↑
+         impulsive  opposite  impulsive (still valid - only 1 opposite)
+
+Invalid sequence:
+  🟢 (OB) → 🔴 → 🟢 → 🟢 → 🔴
+            ↑    ↑    ↑
+         impulsive  2 opposite candles (exceeds limit - sequence ends)
 ```
 
 ### FVG Zone Configuration
@@ -586,8 +634,10 @@ Liquidity Target Generation:
 - **Zone Overlap**: Configurable via `fvg_require_liquidation_zone_touch` (default: false)
 
 **3. Order Block - SECONDARY ENTRY** (Currently Disabled)
-- **Formation**: 3+ consecutive candles + displacement  
-- **Entry**: 50% mitigation of Order Block range
+- **Formation**: Opposite candle before impulsive move with displacement validation
+- **Entry**: 50% mitigation of Order Block body (configurable via `order_block_entry_level_pct`)
+- **Impulsive Move**: Requires `order_block_min_impulsive` candles (default: 2), allows up to `order_block_max_opposite_in_move` opposite candles within the sequence (default: 1)
+- **Displacement**: Movement from OB body to extreme point must be >= OB body × `order_block_displacement_mult`
 - **Status**: Disabled by default (`order_block_enabled: false`)
 
 ---
@@ -1073,6 +1123,15 @@ strategy:
     # CHOCH Break Confirmation
     choch_confirmation_enabled: true             # Enable swing-based confirmation after break
     
+    # Order Block Entry (Alternative to FVG)
+    order_block_enabled: false                   # Enable Order Block pattern detection
+    order_block_require_liquidation_zone_touch: false  # OB must be in liquidation zone
+    order_block_entry_level_pct: 0.50            # 50% mitigation (entry within OB body)
+    order_block_min_impulsive: 2                 # Minimum impulsive candles in the move
+    order_block_max_lookback: 30                 # Maximum candles to look back for OB
+    order_block_displacement_mult: 1.5           # Displacement must be >= this * OB body
+    order_block_max_opposite_in_move: 1          # Max opposite candles allowed within impulsive move
+    
     # Risk Management
     sl_type: "behind_candle"                     # Use pattern-specific SL
     sl_buffer_percent: 0.002                     # 0.2% SL buffer
@@ -1100,6 +1159,11 @@ choch_max_age_candles: 150      # Max 150 candles ago for valid break (12.5 hour
 
 # Swing validation ensures quality
 choch_swing_lookback: 5         # 5-candle swing validation (both sides)
+
+# Order Block impulsive move tolerance
+order_block_max_opposite_in_move: 1  # Allow 1 opposite candle within impulsive sequence
+# Set to 0 for strictly consecutive impulsive candles
+# Set to 2+ for more lenient detection in choppy markets
 ```
 
 ---

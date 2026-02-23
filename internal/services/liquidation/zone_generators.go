@@ -180,29 +180,32 @@ func (g *OTEZoneGeneratorImpl) generateBearishOTEZones(swingHighs, swingLows []m
 
 // OrderBlockZoneGeneratorImpl generates Order Block zones on the HTF.
 type OrderBlockZoneGeneratorImpl struct {
-	minImpulsive     int
-	maxLookback      int
-	displacementMult float64
-	logger           *logger.Logger
+	minImpulsive      int
+	maxLookback       int
+	displacementMult  float64
+	maxOppositeInMove int
+	logger            *logger.Logger
 }
 
 // NewOrderBlockZoneGenerator creates a new Order Block zone generator.
-func NewOrderBlockZoneGenerator(minImpulsive, maxLookback int, displacementMult float64, log *logger.Logger) *OrderBlockZoneGeneratorImpl {
+func NewOrderBlockZoneGenerator(minImpulsive, maxLookback int, displacementMult float64, maxOppositeInMove int, log *logger.Logger) *OrderBlockZoneGeneratorImpl {
 	return &OrderBlockZoneGeneratorImpl{
-		minImpulsive:     minImpulsive,
-		maxLookback:      maxLookback,
-		displacementMult: displacementMult,
-		logger:           log,
+		minImpulsive:      minImpulsive,
+		maxLookback:       maxLookback,
+		displacementMult:  displacementMult,
+		maxOppositeInMove: maxOppositeInMove,
+		logger:            log,
 	}
 }
 
 // GenerateZones generates Order Block zones on the HTF.
 func (g *OrderBlockZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
 	patternCfg := core.PatternConfig{
-		OrderBlockEnabled:          true,
-		OrderBlockMinImpulsive:     g.minImpulsive,
-		OrderBlockMaxLookback:      g.maxLookback,
-		OrderBlockDisplacementMult: g.displacementMult,
+		OrderBlockEnabled:           true,
+		OrderBlockMinImpulsive:      g.minImpulsive,
+		OrderBlockMaxLookback:       g.maxLookback,
+		OrderBlockDisplacementMult:  g.displacementMult,
+		OrderBlockMaxOppositeInMove: g.maxOppositeInMove,
 	}
 
 	orderBlocks := core.DetectOrderBlocks(candles, direction, patternCfg)

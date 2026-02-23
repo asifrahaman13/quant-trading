@@ -172,9 +172,10 @@ type SmartMoneyLiquidationConfig struct {
 	EQHLZonesEnabled       bool `yaml:"eqhl_zones_enabled"`        // Equal Highs/Lows liquidity zones
 
 	// Order Block settings for HTF zone detection
-	OrderBlockMinImpulsive     int     `yaml:"order_block_min_impulsive"`     // Minimum consecutive impulsive candles (default: 2)
-	OrderBlockMaxLookback      int     `yaml:"order_block_max_lookback"`      // Maximum candles to look back for OB (default: 30)
-	OrderBlockDisplacementMult float64 `yaml:"order_block_displacement_mult"` // Displacement multiplier (default: 1.5)
+	OrderBlockMinImpulsive      int     `yaml:"order_block_min_impulsive"`        // Minimum impulsive candles in the move
+	OrderBlockMaxLookback       int     `yaml:"order_block_max_lookback"`         // Maximum candles to look back for OB
+	OrderBlockDisplacementMult  float64 `yaml:"order_block_displacement_mult"`    // Displacement multiplier
+	OrderBlockMaxOppositeInMove int     `yaml:"order_block_max_opposite_in_move"` // Max opposite candles allowed within impulsive move
 
 	// FVG settings for HTF zone detection
 	FVGMinGapATRPct float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR
@@ -222,10 +223,11 @@ type SmartMoneyExecutionConfig struct {
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled                     bool    `yaml:"order_block_enabled"`
 	OrderBlockRequireLiquidationZoneTouch bool    `yaml:"order_block_require_liquidation_zone_touch"`
-	OrderBlockEntryLevelPct               float64 `yaml:"order_block_entry_level_pct"`   // Entry level within OB (0.5 = 50% mitigation)
-	OrderBlockMinImpulsive                int     `yaml:"order_block_min_impulsive"`     // Minimum consecutive impulsive candles after OB
-	OrderBlockMaxLookback                 int     `yaml:"order_block_max_lookback"`      // Maximum candles to look back for OB
-	OrderBlockDisplacementMult            float64 `yaml:"order_block_displacement_mult"` // Displacement must be >= this * OB candle range
+	OrderBlockEntryLevelPct               float64 `yaml:"order_block_entry_level_pct"`      // Entry level within OB (0.5 = 50% mitigation)
+	OrderBlockMinImpulsive                int     `yaml:"order_block_min_impulsive"`        // Minimum impulsive candles in the move
+	OrderBlockMaxLookback                 int     `yaml:"order_block_max_lookback"`         // Maximum candles to look back for OB
+	OrderBlockDisplacementMult            float64 `yaml:"order_block_displacement_mult"`    // Displacement must be >= this * OB body
+	OrderBlockMaxOppositeInMove           int     `yaml:"order_block_max_opposite_in_move"` // Max opposite candles allowed within impulsive move
 
 	// SMC Fair Value Gap Entry Configuration
 	FVGEnabled                     bool    `yaml:"fvg_enabled"`
