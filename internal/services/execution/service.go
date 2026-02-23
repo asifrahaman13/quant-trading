@@ -231,7 +231,7 @@ func NewServiceForExchange(
 		Timeframe:                   smc.ExecutionTimeframe,
 		ExecutionTTL:                3600,
 		AnalysisIntervalSeconds:     cfg.Redis.ExecutionIntervalSeconds,
-		Leverage:                    cfg.Market.Leverage,
+		Leverage:                    cfg.RiskManagement.Leverage,
 		PatternConfig:               patternCfg,
 		SLType:                      slType,
 		SLBufferPercent:             smc.SLBufferPercent,

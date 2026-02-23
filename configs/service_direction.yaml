@@ -2,6 +2,9 @@ redis:
   # Service A (Direction) overrides
   direction_ttl: 30000
   analysis_interval_seconds: 600
+  
+  # Timeframe for direction analysis
+  analysis_timeframe: "4h"
 
   min_swings_required: 2
   subsequence_threshold_pct: 50.0
@@ -11,3 +14,53 @@ redis:
   manipulation_wick_threshold: 0.65
   manipulation_atr_multiplier: 3.0
 
+  # Structure change detection (real-time break monitoring)
+  structure_change_detection:
+    enabled: true
+    # Monitor significant swing levels for breaks
+    significant_swing_lookback: 50      # Monitor swings from last 50 candles
+    break_significance_pct: 0.3         # Must break by >0.3% to be significant
+    confirmation_candles: 3             # Wait 3 candles for confirmation
+    
+    # HTF CHOCH (Change of Character) detection for 4H timeframe
+    # When CHOCH occurs, liquidation zones are marked from the extreme swing point
+    htf_choch_enabled: true
+    htf_choch_swing_lookback: 5         # Lookback for swing point detection
+    htf_choch_min_swings: 3             # Minimum swings required for CHOCH detection
+    
+    # Transition mode settings
+    transition_mode:
+      enabled: true
+      max_transition_candles: 10        # Maximum candles to stay in transition
+      confidence_reduction: 0.4         # Reduce confidence by 40% during transition
+      require_double_confirmation: true # Need 2+ cascade levels during transition
+    
+    # Structure memory and context
+    structure_memory_candles: 20        # Remember last 20 candles of structure context
+
+  # Zone invalidation and regeneration
+  zone_management:
+    structure_change_handling:
+      enabled: true
+      # Zone invalidation rules when structure changes
+      invalidate_previous_zones: true
+      # Focus on recent price action after structure change  
+      post_change_lookback: 30          # Generate zones from last 30 candles
+      include_breakout_zone: true       # Include breakout area as new zone
+      breakout_zone_confidence: 0.8     # High confidence for breakout zones
+
+  # Cascading direction detection:
+  # Each entry is: [validation_candles, swing_point_lookback]
+  # Service A tries each row until it finds a conclusive direction.
+  direction_detection_cascade:
+    - [186, 5]
+    # - [120, 5]
+    # - [80, 5]
+    # - [70, 5]
+    # - [50, 5]
+    # - [30, 5]
+
+  # Liquidity filtering mode (quality vs quantity of POI zones).
+  # - permissive: keep more zones
+  # - strict: keep fewer/higher-quality zones
+  liquidity_mode: "permissive"

@@ -103,6 +103,9 @@ type MongoDBConfig struct {
 
 // RiskManagementConfig holds risk management parameters.
 type RiskManagementConfig struct {
+	// Position sizing
+	Leverage int `yaml:"leverage"` // Default leverage for position sizing
+
 	// SMC-based TP calculation using liquidity targets
 	MinRiskRewardRatio          float64 `yaml:"min_risk_reward_ratio"`           // Minimum R:R to take trade
 	MaxSLDistancePct            float64 `yaml:"max_sl_distance_pct"`             // Max SL distance (skip if exceeded)
@@ -341,7 +344,6 @@ type TrailingStopConfig struct {
 // MarketConfig holds market-related settings.
 type MarketConfig struct {
 	Timeframe    string   `yaml:"timeframe"`
-	Leverage     int      `yaml:"leverage"`
 	Symbols      []string `yaml:"symbols"`
 	MinTradeSize float64  `yaml:"min_trade_size"`
 }
@@ -558,6 +560,9 @@ func (c *Config) setDefaults() {
 	}
 
 	// Risk management defaults (SMC-based TP using liquidity targets)
+	if c.RiskManagement.Leverage == 0 {
+		c.RiskManagement.Leverage = 1 // Default 1x leverage
+	}
 	if c.RiskManagement.MinRiskRewardRatio == 0 {
 		c.RiskManagement.MinRiskRewardRatio = 2.0 // Minimum 2:1 R:R
 	}

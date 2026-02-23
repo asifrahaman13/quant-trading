@@ -32,10 +32,12 @@ mongodb:
 
 market:
   timeframe: "5m"
-  leverage: 10
   symbols:
     - "BTCUSDT"
     - "ETHUSDT"
+
+risk_management:
+  leverage: 10
 
 logging:
   level: "INFO"
@@ -59,8 +61,8 @@ logging:
 	if cfg.Redis.KeyPrefix != "test" {
 		t.Errorf("Redis.KeyPrefix = %s, want test", cfg.Redis.KeyPrefix)
 	}
-	if cfg.Market.Leverage != 10 {
-		t.Errorf("Market.Leverage = %d, want 10", cfg.Market.Leverage)
+	if cfg.RiskManagement.Leverage != 10 {
+		t.Errorf("RiskManagement.Leverage = %d, want 10", cfg.RiskManagement.Leverage)
 	}
 	if len(cfg.Market.Symbols) != 2 {
 		t.Errorf("Market.Symbols length = %d, want 2", len(cfg.Market.Symbols))
@@ -105,6 +107,8 @@ redis:
 
 market:
   timeframe: "4h"
+
+risk_management:
   leverage: 5
 `
 	sharedPath := filepath.Join(tmpDir, "shared.yaml")
@@ -117,7 +121,7 @@ redis:
   host: "service-host"
   key_prefix: "service"
 
-market:
+risk_management:
   leverage: 20
 `
 	servicePath := filepath.Join(tmpDir, "service.yaml")
@@ -139,8 +143,8 @@ market:
 	if cfg.Redis.Port != 6379 {
 		t.Errorf("Redis.Port = %d, want 6379 (from shared)", cfg.Redis.Port)
 	}
-	if cfg.Market.Leverage != 20 {
-		t.Errorf("Market.Leverage = %d, want 20 (override)", cfg.Market.Leverage)
+	if cfg.RiskManagement.Leverage != 20 {
+		t.Errorf("RiskManagement.Leverage = %d, want 20 (override)", cfg.RiskManagement.Leverage)
 	}
 }
 

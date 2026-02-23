@@ -20,62 +20,8 @@ redis:
   password: null  # set if your Redis requires AUTH
   key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
 
-  # Analysis timeframe used by Service A (direction) + Service B (liquidation zones).
-  analysis_timeframe: "4h"
-
   # Worker pool configuration for concurrent processing
   max_workers: 400
-
-  # Structure change detection (real-time break monitoring)
-  structure_change_detection:
-    enabled: true
-    # Monitor significant swing levels for breaks
-    significant_swing_lookback: 50      # Monitor swings from last 50 candles
-    break_significance_pct: 0.3         # Must break by >0.3% to be significant
-    confirmation_candles: 3             # Wait 3 candles for confirmation
-    
-    # HTF CHOCH (Change of Character) detection for 4H timeframe
-    # When CHOCH occurs, liquidation zones are marked from the extreme swing point
-    htf_choch_enabled: true
-    htf_choch_swing_lookback: 5         # Lookback for swing point detection
-    htf_choch_min_swings: 3             # Minimum swings required for CHOCH detection
-    
-    # Transition mode settings
-    transition_mode:
-      enabled: true
-      max_transition_candles: 10        # Maximum candles to stay in transition
-      confidence_reduction: 0.4         # Reduce confidence by 40% during transition
-      require_double_confirmation: true # Need 2+ cascade levels during transition
-    
-    # Structure memory and context
-    structure_memory_candles: 20        # Remember last 20 candles of structure context
-
-  # Zone invalidation and regeneration
-  zone_management:
-    structure_change_handling:
-      enabled: true
-      # Zone invalidation rules when structure changes
-      invalidate_previous_zones: true
-      # Focus on recent price action after structure change  
-      post_change_lookback: 30          # Generate zones from last 30 candles
-      include_breakout_zone: true       # Include breakout area as new zone
-      breakout_zone_confidence: 0.8     # High confidence for breakout zones
-
-  # Cascading direction detection:
-  # Each entry is: [validation_candles, swing_point_lookback]
-  # Service A tries each row until it finds a conclusive direction.
-  direction_detection_cascade:
-    - [186, 5]
-    # - [120, 5]
-    # - [80, 5]
-    # - [70, 5]
-    # - [50, 5]
-    # - [30, 5]
-
-  # Liquidity filtering mode (quality vs quantity of POI zones).
-  # - permissive: keep more zones
-  # - strict: keep fewer/higher-quality zones
-  liquidity_mode: "permissive"
 
 mongodb:
   # =========================
@@ -88,46 +34,6 @@ mongodb:
   database: "smart_money_trading"
   username: null
   password: null
-
-risk_management:
-  # =========================
-  # SMC-Focused Risk Management
-  # =========================
-  # TP is calculated based on HTF liquidity targets (previous swing highs/lows)
-  # Trade is skipped if the R:R doesn't meet the minimum threshold
-  
-  # Minimum Risk:Reward ratio required to take a trade
-  # TP must be at least this multiple of SL distance
-  # Example: 2.0 means TP distance must be >= 2x SL distance
-  min_risk_reward_ratio: 3.0
-  
-  # Maximum SL distance as percentage of entry price
-  # Trades with SL beyond this are skipped
-  max_sl_distance_pct: 7.0
-  
-  # Minimum SL distance as percentage of entry price
-  # Trades with SL tighter than this are skipped (likely noise)
-  min_sl_distance_pct: 0.2
-  
-  # Skip trade if no valid liquidity target found within this distance (%)
-  # Set to 0 to disable (will use any available target)
-  max_tp_distance_pct: 20.0
-  
-  # Trading fee percentage (used for net profit calculation)
-  trading_fee_percent: 0.12
-  
-  # SL buffer beyond swing point (0.002 = 0.2%)
-  sl_buffer_percent: 0.002
-  
-  # Allow trades when no liquidity target is found
-  # If true, uses default_tp_risk_reward_multiple to calculate TP
-  # If false, trades without liquidity targets are skipped
-  allow_no_liquidity_target: true
-  
-  # Default R:R multiplier when no liquidity target is found
-  # TP = Entry + (SL_distance * this_value) for longs
-  # TP = Entry - (SL_distance * this_value) for shorts
-  default_tp_risk_reward_multiple: 3.0
 
 # =========================
 # Multi-Exchange Configuration
@@ -172,11 +78,6 @@ market:
   # =========================
   # Market (shared)
   # =========================
-  # Service A & B: 4H timeframe for direction and liquidity zones
-  # Service C: 15m timeframe for CHOCH + entry patterns
-  timeframe: "4h"  # Service A & B use 4H for direction and liquidity zones
-  # Default leverage used by execution/position sizing logic.
-  leverage: 1
   # The universe of symbols the services will iterate over.
   # Keep this list aligned with what your exchange account supports.
   symbols:

@@ -106,3 +106,46 @@ api_rate_limiting:
   requests_per_second: 400
   # Burst capacity - allows short bursts above the rate limit
   burst_capacity: 400
+
+risk_management:
+  # =========================
+  # SMC-Focused Risk Management
+  # =========================
+  # TP is calculated based on HTF liquidity targets (previous swing highs/lows)
+  # Trade is skipped if the R:R doesn't meet the minimum threshold
+  
+  # Default leverage for position sizing
+  leverage: 1
+  
+  # Minimum Risk:Reward ratio required to take a trade
+  # TP must be at least this multiple of SL distance
+  # Example: 2.0 means TP distance must be >= 2x SL distance
+  min_risk_reward_ratio: 3.0
+  
+  # Maximum SL distance as percentage of entry price
+  # Trades with SL beyond this are skipped
+  max_sl_distance_pct: 7.0
+  
+  # Minimum SL distance as percentage of entry price
+  # Trades with SL tighter than this are skipped (likely noise)
+  min_sl_distance_pct: 0.2
+  
+  # Skip trade if no valid liquidity target found within this distance (%)
+  # Set to 0 to disable (will use any available target)
+  max_tp_distance_pct: 20.0
+  
+  # Trading fee percentage (used for net profit calculation)
+  trading_fee_percent: 0.12
+  
+  # SL buffer beyond swing point (0.002 = 0.2%)
+  sl_buffer_percent: 0.002
+  
+  # Allow trades when no liquidity target is found
+  # If true, uses default_tp_risk_reward_multiple to calculate TP
+  # If false, trades without liquidity targets are skipped
+  allow_no_liquidity_target: true
+  
+  # Default R:R multiplier when no liquidity target is found
+  # TP = Entry + (SL_distance * this_value) for longs
+  # TP = Entry - (SL_distance * this_value) for shorts
+  default_tp_risk_reward_multiple: 3.0

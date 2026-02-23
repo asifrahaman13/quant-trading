@@ -2,6 +2,9 @@ redis:
   # Service B (Liquidation) overrides
   liquidation_ttl: 180000
   analysis_interval_seconds: 600
+  
+  # Timeframe for liquidation zone analysis
+  analysis_timeframe: "4h"
 
   ranged_max_resistance_zones: 1
   ranged_max_support_zones: 1
