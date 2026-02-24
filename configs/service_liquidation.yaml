@@ -34,7 +34,7 @@ strategy:
     # Zone Type Toggles - Enable/Disable each zone detection method
     # ============================================
     # OTE (Optimal Trade Entry) - Fib retracement zones3(0.618-0.786)
-    ote_zones_enabled: false 
+    ote_zones_enabled: true 
 
     # HTF Order Block zones - Last opposing candle before impulse move
     order_block_zones_enabled: true
@@ -51,7 +51,7 @@ strategy:
     fvg_min_gap_atr_pct: 0.30         # Minimum gap size as % of ATR (30%)
 
     # Swing-based zones for ranged markets
-    swing_zones_enabled: false
+    swing_zones_enabled: true
 
     # Equal Highs/Lows zones - Liquidity pools where stop losses cluster
     eqhl_zones_enabled: true 

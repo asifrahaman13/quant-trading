@@ -195,6 +195,11 @@ func NewServiceForExchange(
 		FVGEntryLevelPct:                      smc.FVGEntryLevelPct,
 		FVGSelectionStrategy:                  smc.FVGSelectionStrategy,
 		FVGMinGapATRPct:                       smc.FVGMinGapATRPct,
+		AggressiveEntryEnabled:                smc.AggressiveEntryEnabled,
+		AggressiveEntryLevelPct:               smc.AggressiveEntryLevelPct,
+		AggressiveMinGapATRPct:                smc.AggressiveMinGapATRPct,
+		AggressiveMaxLookback:                 smc.AggressiveMaxLookback,
+		AggressiveSelectionStrategy:           smc.AggressiveSelectionStrategy,
 		SLBufferPercent:                       smc.SLBufferPercent,
 		LiquidityInvalidation: core.LiquidityInvalidationConfig{
 			Enabled:                 smc.LiquidityInvalidationEnabled,
@@ -357,14 +362,12 @@ func (s *Service) calculateSLTP(
 
 	// Calculate SL
 	if s.config.SLType == SLTypeBehindCandle && patternSLPrice > 0 {
-		if direction == models.TradeSideLong {
-			slPrice = patternSLPrice * (1 - buffer)
-		} else {
-			slPrice = patternSLPrice * (1 + buffer)
-		}
+		// Pattern SL already has buffer applied in pattern detection
+		// Use it directly without applying buffer again
+		slPrice = patternSLPrice
 		slDistance = math.Abs(entryPrice - slPrice)
 	} else {
-		// Zone-based SL
+		// Zone-based SL - apply buffer here
 		if direction == models.TradeSideLong {
 			slPrice = zoneLow * (1 - buffer)
 		} else {
@@ -578,6 +581,14 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 }
 
 func (s *Service) determineEntryPrice(symbol string, direction string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
+	// If pattern.EntryPrice is 0, it means market entry is forced (e.g., CHOCH direct entry)
+	if pattern.EntryPrice == 0 && pattern.PatternType == core.PatternCHOCH {
+		s.logger.WithSymbol(symbol).Info().
+			Float64("market", marketPrice).
+			Msg("Using MARKET order entry (CHOCH direct entry)")
+		return marketPrice, OrderTypeMarket
+	}
+
 	if s.config.OrderType != OrderTypeLimit {
 		return marketPrice, OrderTypeMarket
 	}
@@ -994,16 +1005,40 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 			chochResult = nil // No CHOCH result available
 		}
 
-		// Skip zone if CHOCH is required but not confirmed
-		if !chochConfirmed {
+		// Priority 1: Aggressive FVG Entry - does NOT require CHOCH confirmation
+		// Check this BEFORE the CHOCH skip so it runs for all zones
+		if !pcfg.CHOCHOnlyDirectEntry && pcfg.AggressiveEntryEnabled && pattern == nil {
+			pattern = core.DetectAggressiveFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol)
+			if pattern != nil {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(pattern.Direction)).
+					Str("pattern", string(pattern.PatternType)).
+					Float64("entry_price", pattern.EntryPrice).
+					Float64("gap_top", pattern.StructureHigh).
+					Float64("gap_bottom", pattern.StructureLow).
+					Msg("⚡ AGGRESSIVE FVG detected (no CHOCH required)")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No aggressive FVG pattern")
+			}
+		}
+
+		// Skip zone if CHOCH is required but not confirmed AND no aggressive pattern found
+		if !chochConfirmed && pattern == nil {
 			continue
 		}
 
 		// If CHOCHOnlyDirectEntry is enabled, skip all other pattern detection
 		// and go straight to CHOCH direct entry
 		if !pcfg.CHOCHOnlyDirectEntry {
-			// FVG Entry - PRIMARY entry tool (configurable % mitigation of gap)
-			if pcfg.FVGEnabled && pattern == nil {
+			// Priority 2: FVG Entry (requires CHOCH confirmation)
+			if pcfg.FVGEnabled && pattern == nil && chochConfirmed {
 				pattern = core.DetectFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol)
 				if pattern != nil {
 					log.Info().
@@ -1025,8 +1060,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 				}
 			}
 
-			// Order Block Entry - SECONDARY entry tool (50% mitigation)
-			if pcfg.OrderBlockEnabled && pattern == nil {
+			// Priority 3: Order Block Entry (requires CHOCH confirmation)
+			if pcfg.OrderBlockEnabled && pattern == nil && chochConfirmed {
 				pattern = core.DetectOrderBlockPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
 				if pattern != nil {
 					log.Info().

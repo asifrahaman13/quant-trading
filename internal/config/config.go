@@ -236,6 +236,15 @@ type SmartMoneyExecutionConfig struct {
 	FVGSelectionStrategy           string  `yaml:"fvg_selection_strategy"` // "first" for oldest FVG, "last" for newest FVG
 	FVGMinGapATRPct                float64 `yaml:"fvg_min_gap_atr_pct"`    // Minimum gap size as % of ATR (0.30 = 30%)
 
+	// Aggressive Entry Configuration
+	// Aggressive entry: When price crosses liquidation zone and forms FVG, enter at FVG level
+	// Does NOT require CHOCH confirmation - purely based on zone cross + FVG formation
+	AggressiveEntryEnabled      bool    `yaml:"aggressive_entry_enabled"`
+	AggressiveEntryLevelPct     float64 `yaml:"aggressive_entry_level_pct"`    // Entry level within FVG (0.50 = 50% of gap)
+	AggressiveMinGapATRPct      float64 `yaml:"aggressive_min_gap_atr_pct"`    // Minimum gap size as % of ATR
+	AggressiveMaxLookback       int     `yaml:"aggressive_max_lookback"`       // Max candles to look back for FVG after zone cross
+	AggressiveSelectionStrategy string  `yaml:"aggressive_selection_strategy"` // "first" or "last" FVG
+
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidationEnabled     bool    `yaml:"liquidity_invalidation_enabled"`
 	LiquidityCloseBeyondEnabled      bool    `yaml:"liquidity_close_beyond_enabled"`

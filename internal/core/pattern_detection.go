@@ -20,9 +20,10 @@ type OrderBlock = models.OrderBlock
 
 // Pattern type constants - re-exported from models for backward compatibility
 const (
-	PatternCHOCH      = models.PatternCHOCH
-	PatternOrderBlock = models.PatternOrderBlock
-	PatternFVG        = models.PatternFVG
+	PatternCHOCH         = models.PatternCHOCH
+	PatternOrderBlock    = models.PatternOrderBlock
+	PatternFVG           = models.PatternFVG
+	PatternAggressiveFVG = models.PatternAggressiveFVG
 )
 
 // Trade direction constants - re-exported from models for backward compatibility
@@ -1452,4 +1453,264 @@ func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 	}
 
 	return nil
+}
+
+// DetectAggressiveFVGPattern detects FVG patterns after price crosses a liquidation zone.
+// This is an "aggressive" entry that does NOT require CHOCH confirmation.
+// Algorithm:
+// 1. Check if price has crossed the liquidation zone (entered and exited)
+// 2. Look for FVG formation after the zone cross
+// 3. Entry at configurable % of the FVG gap
+// 4. SL at the latest valid swing point before the FVG
+//
+// Parameters:
+// - candles: price data
+// - direction: trade direction based on HTF bias (long/short)
+// - zoneLow, zoneHigh: liquidation zone boundaries
+// - cfg: pattern configuration
+// - symbol: for debug logging
+func DetectAggressiveFVGPattern(
+	candles CandleSlice,
+	direction string,
+	zoneLow, zoneHigh float64,
+	cfg PatternConfig,
+	symbol string,
+) *PatternResult {
+	if !cfg.AggressiveEntryEnabled {
+		return nil
+	}
+
+	if len(candles) < 10 {
+		debug(cfg, "Aggressive FVG rejected: insufficient candles", map[string]any{
+			"symbol":   symbol,
+			"candles":  len(candles),
+			"required": 10,
+		})
+		return nil
+	}
+
+	// Convert direction to internal format
+	var internalDir string
+	var tradeDirection models.TradeDirection
+	switch direction {
+	case models.TradeSideLong:
+		internalDir = models.DirectionBullish
+		tradeDirection = models.DirectionLong
+	case models.TradeSideShort:
+		internalDir = models.DirectionBearish
+		tradeDirection = models.DirectionShort
+	default:
+		internalDir = direction
+		if direction == models.DirectionBullish {
+			tradeDirection = models.DirectionLong
+		} else {
+			tradeDirection = models.DirectionShort
+		}
+	}
+
+	// Step 1: Find where price crossed the liquidation zone
+	// For bearish (short): price should have gone UP into resistance zone and then dropped
+	// For bullish (long): price should have gone DOWN into support zone and then bounced
+	zoneCrossIdx := findZoneCrossIndex(candles, zoneLow, zoneHigh, internalDir, cfg)
+	if zoneCrossIdx < 0 {
+		debug(cfg, "Aggressive FVG rejected: no zone cross found", map[string]any{
+			"symbol":    symbol,
+			"direction": internalDir,
+			"zone_low":  zoneLow,
+			"zone_high": zoneHigh,
+		})
+		return nil
+	}
+
+	debug(cfg, "Aggressive FVG: zone cross detected", map[string]any{
+		"symbol":         symbol,
+		"zone_cross_idx": zoneCrossIdx,
+		"direction":      internalDir,
+		"zone_low":       zoneLow,
+		"zone_high":      zoneHigh,
+	})
+
+	// Step 2: Look for FVG formation AFTER the zone cross
+	// Use the aggressive-specific FVG config
+	fvgConfig := FVGConfig{
+		MinGapATRPct: cfg.AggressiveMinGapATRPct,
+		ATRPeriod:    20,
+	}
+
+	// Only search for FVGs after the zone cross, within the lookback limit
+	searchStart := zoneCrossIdx
+	searchEnd := len(candles)
+	if cfg.AggressiveMaxLookback > 0 && searchEnd-searchStart > cfg.AggressiveMaxLookback {
+		searchEnd = searchStart + cfg.AggressiveMaxLookback
+	}
+
+	if searchEnd > len(candles) {
+		searchEnd = len(candles)
+	}
+
+	// Get candles from zone cross onwards
+	if searchStart >= len(candles)-3 {
+		debug(cfg, "Aggressive FVG rejected: not enough candles after zone cross", map[string]any{
+			"symbol":       symbol,
+			"zone_cross":   zoneCrossIdx,
+			"total":        len(candles),
+			"search_start": searchStart,
+		})
+		return nil
+	}
+
+	searchCandles := candles[searchStart:searchEnd]
+	if len(searchCandles) < 3 {
+		return nil
+	}
+
+	// Find FVGs in the search range
+	fvgZones := FindFairValueGaps(searchCandles, internalDir, fvgConfig)
+	if len(fvgZones) == 0 {
+		debug(cfg, "Aggressive FVG rejected: no FVG found after zone cross", map[string]any{
+			"symbol":       symbol,
+			"search_start": searchStart,
+			"search_end":   searchEnd,
+			"direction":    internalDir,
+		})
+		return nil
+	}
+
+	// Filter FVGs by direction
+	fvgZones = FilterFVGByDirection(fvgZones, internalDir)
+	if len(fvgZones) == 0 {
+		debug(cfg, "Aggressive FVG rejected: no FVG matching direction", map[string]any{
+			"symbol":    symbol,
+			"direction": internalDir,
+		})
+		return nil
+	}
+
+	// Select FVG based on strategy
+	var selectedFVG *FVGZone
+	if cfg.AggressiveSelectionStrategy == "first" {
+		selectedFVG = &fvgZones[0]
+	} else {
+		selectedFVG = &fvgZones[len(fvgZones)-1]
+	}
+
+	// Step 3: Calculate entry price at configured % of FVG gap
+	entryLevelPct := cfg.AggressiveEntryLevelPct
+	entryPrice := selectedFVG.GapBottom + (selectedFVG.GapTop-selectedFVG.GapBottom)*entryLevelPct
+
+	// Step 4: Calculate SL using the latest valid swing point before the FVG
+	// Adjust FVG index to be relative to original candles array
+	fvgIdxInOriginal := searchStart + selectedFVG.FVGCandleIdx
+	beforeIdx := fvgIdxInOriginal - 1
+	if beforeIdx < cfg.CHOCHSwingLookback {
+		beforeIdx = cfg.CHOCHSwingLookback
+	}
+
+	var slPrice float64
+	buffer := cfg.SLBufferPercent
+
+	switch tradeDirection {
+	case models.DirectionLong:
+		// For long: find latest swing LOW that is BELOW entry price
+		swing, found := findLatestValidSwingLowForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+		if !found {
+			debug(cfg, "Aggressive FVG rejected: no valid swing low for SL", map[string]any{
+				"symbol":      symbol,
+				"entry_price": entryPrice,
+				"before_idx":  beforeIdx,
+			})
+			return nil
+		}
+		slPrice = swing.Price * (1 - buffer)
+	case models.DirectionShort:
+		// For short: find latest swing HIGH that is ABOVE entry price
+		swing, found := findLatestValidSwingHighForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+		if !found {
+			debug(cfg, "Aggressive FVG rejected: no valid swing high for SL", map[string]any{
+				"symbol":      symbol,
+				"entry_price": entryPrice,
+				"before_idx":  beforeIdx,
+			})
+			return nil
+		}
+		slPrice = swing.Price * (1 + buffer)
+	}
+
+	// Get the FVG candle (in original array)
+	fvgCandle := &candles[fvgIdxInOriginal]
+
+	debug(cfg, "✅ Aggressive FVG pattern detected", map[string]any{
+		"symbol":      symbol,
+		"direction":   tradeDirection,
+		"entry_price": entryPrice,
+		"sl_price":    slPrice,
+		"gap_top":     selectedFVG.GapTop,
+		"gap_bottom":  selectedFVG.GapBottom,
+		"fvg_idx":     fvgIdxInOriginal,
+		"zone_cross":  zoneCrossIdx,
+	})
+
+	return &PatternResult{
+		Direction:      tradeDirection,
+		PatternType:    PatternAggressiveFVG,
+		PatternSLPrice: slPrice,
+		PatternCandle:  fvgCandle,
+		EntryPrice:     entryPrice,
+		StructureHigh:  selectedFVG.GapTop,
+		StructureLow:   selectedFVG.GapBottom,
+	}
+}
+
+// findZoneCrossIndex finds the candle index where price crossed the liquidation zone.
+// For bearish: price went UP into resistance and then dropped (looking for short entry)
+// For bullish: price went DOWN into support and then bounced (looking for long entry)
+func findZoneCrossIndex(candles CandleSlice, zoneLow, zoneHigh float64, direction string, cfg PatternConfig) int {
+	if len(candles) < 5 {
+		return -1
+	}
+
+	// Look for zone cross in recent candles (not too old)
+	maxLookback := cfg.AggressiveMaxLookback
+	if maxLookback <= 0 {
+		maxLookback = 50
+	}
+
+	startIdx := len(candles) - maxLookback
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	switch direction {
+	case models.DirectionBearish:
+		// For bearish/short: look for price that touched/crossed resistance zone from below
+		// and then started moving down
+		for i := startIdx; i < len(candles)-2; i++ {
+			candle := &candles[i]
+			// Check if candle touched or crossed into the resistance zone
+			if candle.High >= zoneLow {
+				// Check if subsequent candles show rejection (price moving down)
+				nextCandle := &candles[i+1]
+				if nextCandle.Close < candle.Close && nextCandle.Close < zoneHigh {
+					return i
+				}
+			}
+		}
+
+	case models.DirectionBullish:
+		// For bullish/long: look for price that touched/crossed support zone from above
+		// and then started moving up
+		for i := startIdx; i < len(candles)-2; i++ {
+			candle := &candles[i]
+			// Check if candle touched or crossed into the support zone
+			if candle.Low <= zoneHigh {
+				// Check if subsequent candles show rejection (price moving up)
+				nextCandle := &candles[i+1]
+				if nextCandle.Close > candle.Close && nextCandle.Close > zoneLow {
+					return i
+				}
+			}
+		}
+	}
+
+	return -1
 }

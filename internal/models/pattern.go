@@ -5,9 +5,10 @@ type PatternType string
 
 const (
 	// Pure SMC Patterns Only
-	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
-	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
-	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
+	PatternCHOCH         PatternType = "choch"          // MANDATORY: Change of Character (Confirmation)
+	PatternOrderBlock    PatternType = "order_block"    // OPTIONAL: Order Block Entry Tool
+	PatternFVG           PatternType = "fvg"            // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
+	PatternAggressiveFVG PatternType = "aggressive_fvg" // OPTIONAL: Aggressive FVG Entry (no CHOCH required)
 )
 
 // TradeDirection represents trade direction.
@@ -85,6 +86,13 @@ type PatternConfig struct {
 	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
 	FVGSelectionStrategy           string  // "first" for oldest FVG, "last" for newest FVG
 	FVGMinGapATRPct                float64 // Minimum gap size as % of ATR (0.30 = 30%)
+
+	// Aggressive Entry - FVG after zone cross (no CHOCH required)
+	AggressiveEntryEnabled      bool    // Enable aggressive FVG entry
+	AggressiveEntryLevelPct     float64 // Entry level within FVG (0.50 = 50% of gap)
+	AggressiveMinGapATRPct      float64 // Minimum gap size as % of ATR
+	AggressiveMaxLookback       int     // Max candles to look back for FVG after zone cross
+	AggressiveSelectionStrategy string  // "first" or "last" FVG
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig
