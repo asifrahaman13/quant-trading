@@ -683,7 +683,6 @@ func findFirstSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) 
 	return FindFirstSwingLowBefore(candles, beforeIdx, lookback)
 }
 
-
 // DetermineCurrentStructureDetailed provides detailed structure analysis for CHOCH
 func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) MarketStructure {
 	// Find swing highs and lows using the configured lookback
