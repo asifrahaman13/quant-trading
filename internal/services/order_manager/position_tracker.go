@@ -5,7 +5,7 @@ import (
 	"strconv"
 
 	"github.com/asifr/quant-trading/internal/interfaces"
-	"github.com/asifr/quant-trading/pkg/logger"
+	"github.com/asifr/quant-trading/internal/logger"
 )
 
 // PositionTracker implements interfaces.PositionTracker.

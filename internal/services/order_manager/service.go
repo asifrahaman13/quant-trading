@@ -9,9 +9,9 @@ import (
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
-	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // Service implements Service D: Order Manager (cancel stale open orders + trailing SL).

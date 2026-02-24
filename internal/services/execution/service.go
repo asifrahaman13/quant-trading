@@ -3,6 +3,7 @@ package execution
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -14,9 +15,9 @@ import (
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
-	"github.com/asifr/quant-trading/pkg/logger"
 	"github.com/google/uuid"
 	"golang.org/x/time/rate"
 )
@@ -44,11 +45,11 @@ const (
 type PotentialTrade struct {
 	Symbol           string
 	Pattern          *models.PatternResult
-	Zone             repository.LiquidationZoneData
+	Zone             models.LiquidationZoneCacheData
 	ZoneIdx          int
 	MarketStructure  string
 	MarketPrice      interfaces.TickerResult
-	LiquidityTargets *repository.LiquidityTargets
+	LiquidityTargets *models.LiquidityTargetsCacheData
 	OrderType        OrderType // Limit or Market
 	IsCHOCHFallback  bool      // True if this is a CHOCH direct entry fallback
 
@@ -350,7 +351,7 @@ func (s *Service) calculateSLTP(
 	entryPrice float64,
 	zoneLow, zoneHigh float64,
 	patternSLPrice float64,
-	liquidityTargets *repository.LiquidityTargets,
+	liquidityTargets *models.LiquidityTargetsCacheData,
 ) (slPrice, tpPrice, slDistance, riskReward float64, tpSource string, skip bool) {
 	buffer := s.config.SLBufferPercent
 
@@ -386,7 +387,7 @@ func (s *Service) calculateSLTP(
 	}
 
 	// Find TP from liquidity targets - NO defaults, must be set in config
-	var tpTarget *repository.LiquidityTarget
+	var tpTarget *models.LiquidityTargetData
 	minRR := s.config.MinRiskRewardRatio
 
 	if liquidityTargets != nil {
@@ -484,19 +485,11 @@ func (s *Service) calculateSLTP(
 	return slPrice, tpPrice, slDistance, riskReward, tpSource, false
 }
 
-func getPatternTimestamp(pattern *models.PatternResult) time.Time {
-	if pattern.PatternCandle != nil {
-		return pattern.PatternCandle.Timestamp
-	}
-	// Fallback to current time for patterns without specific candles (like FVG without CHOCH)
-	return time.Now()
-}
-
-func candleToCandleData(c *models.Candle) *repository.CandleData {
+func candleToCandleData(c *models.Candle) *models.CandleCacheData {
 	if c == nil {
 		return nil
 	}
-	return &repository.CandleData{
+	return &models.CandleCacheData{
 		Timestamp: c.Timestamp.Format(time.RFC3339),
 		Open:      c.Open,
 		High:      c.High,
@@ -665,11 +658,11 @@ func validateSLTPVsEntry(direction string, entryPrice, slPrice, tpPrice float64)
 func (s *Service) validateAndCalculateTrade(
 	symbol string,
 	pattern *models.PatternResult,
-	zone repository.LiquidationZoneData,
+	zone models.LiquidationZoneCacheData,
 	zoneIdx int,
 	marketStructure string,
 	marketPrice interfaces.TickerResult,
-	liquidityTargets *repository.LiquidityTargets,
+	liquidityTargets *models.LiquidityTargetsCacheData,
 	isCHOCHFallback bool,
 ) (*PotentialTrade, string) {
 	log := s.logger.WithSymbol(symbol)
@@ -757,7 +750,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 	var chochFallbackTrade *PotentialTrade
 
 	// Get zone data
-	zoneData, err := s.redis.GetLiquidationFull(ctx, symbol)
+	zoneData, err := s.getLiquidationFull(ctx, symbol)
 	if err != nil || zoneData == nil {
 		log.Debug().Msg("No liquidation data in Redis (skipping)")
 		return nil, nil
@@ -794,7 +787,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 
 	// Per-symbol cooldown: if we recently placed an order for this symbol, skip it.
 	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
-		active, err := s.redis.IsTradeCooldownActive(ctx, symbol)
+		active, err := s.isTradeCooldownActive(ctx, symbol)
 		if err != nil {
 			log.Warn().Err(err).Msg("Failed to check trade cooldown (continuing)")
 		} else if active {
@@ -1198,11 +1191,11 @@ func (s *Service) executeTrade(
 	ctx context.Context,
 	symbol string,
 	pattern *models.PatternResult,
-	zone repository.LiquidationZoneData,
+	zone models.LiquidationZoneCacheData,
 	zoneIdx int,
 	marketStructure string,
 	marketPrice interfaces.TickerResult,
-	liquidityTargets *repository.LiquidityTargets,
+	liquidityTargets *models.LiquidityTargetsCacheData,
 ) bool {
 	log := s.logger.WithSymbol(symbol)
 
@@ -1499,7 +1492,7 @@ func (s *Service) executeTrade(
 	)
 
 	// Create signal record regardless of order success/failure
-	signal := repository.Signal{
+	signal := models.Signal{
 		Symbol:     symbol,
 		Direction:  direction,
 		Pattern:    string(pattern.PatternType),
@@ -1514,7 +1507,6 @@ func (s *Service) executeTrade(
 		StructureLow:    pattern.StructureLow,
 		StructureRange:  pattern.StructureHigh - pattern.StructureLow,
 		MarketStructure: marketStructure,
-		Timestamp:       getPatternTimestamp(pattern),
 	}
 
 	if err != nil {
@@ -1523,7 +1515,7 @@ func (s *Service) executeTrade(
 		signal.OrderError = err.Error()
 
 		// Save the failed signal
-		if signalErr := s.mongo.SaveSignal(ctx, signal); signalErr != nil {
+		if signalErr := s.saveSignal(ctx, signal); signalErr != nil {
 			log.Error().Err(signalErr).Msg("Failed to save signal (order failed)")
 		}
 
@@ -1550,7 +1542,7 @@ func (s *Service) executeTrade(
 	signal.OrderID = orderResult.GetOrderID()
 
 	// Save the successful signal
-	if signalErr := s.mongo.SaveSignal(ctx, signal); signalErr != nil {
+	if signalErr := s.saveSignal(ctx, signal); signalErr != nil {
 		log.Error().Err(signalErr).Msg("Failed to save signal (order placed)")
 	}
 
@@ -1563,7 +1555,7 @@ func (s *Service) executeTrade(
 		Msg("✅ Order placed")
 
 	// Save execution data
-	execData := &repository.ExecutionData{
+	execData := &models.ExecutionCacheData{
 		Symbol:           symbol,
 		Direction:        direction,
 		OrderID:          orderResult.GetOrderID(),
@@ -1581,7 +1573,7 @@ func (s *Service) executeTrade(
 		OrderResult:      orderResult.GetRaw(),
 	}
 
-	if err := s.redis.SetExecution(ctx, symbol, execData, s.config.ExecutionTTL); err != nil {
+	if err := s.setExecution(ctx, symbol, execData); err != nil {
 		log.Error().Err(err).Msg("Failed to save execution data")
 	}
 
@@ -1615,7 +1607,7 @@ func (s *Service) executeTrade(
 			// keep full exchange response for debugging / parity
 			"order_result": execData.OrderResult,
 		}
-		if err := s.mongo.SaveOrderExecution(ctx, tradeRecord); err != nil {
+		if err := s.saveOrderExecution(ctx, tradeRecord); err != nil {
 			log.Error().Err(err).Msg("Failed to save trade to MongoDB")
 		} else {
 			log.Info().Str("order_id", orderID).Msg("✅ Trade saved to MongoDB")
@@ -1625,7 +1617,7 @@ func (s *Service) executeTrade(
 	// Set per-symbol cooldown after a successful order placement.
 	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
 		ttl := time.Duration(s.config.TradeCooldownMinutes) * time.Minute
-		if err := s.redis.SetTradeCooldown(ctx, symbol, ttl); err != nil {
+		if err := s.setTradeCooldown(ctx, symbol, ttl); err != nil {
 			log.Warn().Err(err).Int("cooldown_minutes", s.config.TradeCooldownMinutes).Msg("Failed to set trade cooldown")
 		} else {
 			log.Info().Int("cooldown_minutes", s.config.TradeCooldownMinutes).Msg("🧊 Trade cooldown set")
@@ -1655,7 +1647,7 @@ func getSwingPointInfo(pattern *models.PatternResult) map[string]interface{} {
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
 func (s *Service) getActiveSymbols(ctx context.Context) []string {
-	symbols, err := s.redis.GetActiveLiquidationSymbols(ctx)
+	symbols, err := s.getActiveLiquidationSymbols(ctx)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to get active symbols")
 		return nil
@@ -1663,7 +1655,7 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 
 	var activeSymbols []string
 	for _, symbol := range symbols {
-		zoneData, err := s.redis.GetLiquidationFull(ctx, symbol)
+		zoneData, err := s.getLiquidationFull(ctx, symbol)
 		if err != nil || zoneData == nil {
 			continue
 		}
@@ -2098,4 +2090,89 @@ func (s *Service) debugListAllOpenOrders(ctx context.Context) {
 				Msg("🔍 DEBUG: Open order details")
 		}
 	}
+}
+
+// getLiquidationFull retrieves liquidation data from Redis.
+func (s *Service) getLiquidationFull(ctx context.Context, symbol string) (*models.LiquidationCacheDataFull, error) {
+	key := s.redis.BuildKey("liquidation", symbol)
+	data, err := s.redis.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if data == "" {
+		return nil, nil
+	}
+	var result models.LiquidationCacheDataFull
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// setExecution stores execution data in Redis.
+func (s *Service) setExecution(ctx context.Context, symbol string, data *models.ExecutionCacheData) error {
+	key := s.redis.BuildKey("execution", symbol)
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal execution data")
+		return err
+	}
+	return s.redis.Set(ctx, key, string(jsonData), time.Duration(s.config.ExecutionTTL)*time.Second)
+}
+
+// isTradeCooldownActive checks if a trade cooldown is active for a symbol.
+func (s *Service) isTradeCooldownActive(ctx context.Context, symbol string) (bool, error) {
+	key := s.redis.BuildKey("trade_cooldown", symbol)
+	return s.redis.Exists(ctx, key)
+}
+
+// setTradeCooldown sets a trade cooldown for a symbol.
+func (s *Service) setTradeCooldown(ctx context.Context, symbol string, ttl time.Duration) error {
+	if ttl <= 0 {
+		return nil
+	}
+	key := s.redis.BuildKey("trade_cooldown", symbol)
+	return s.redis.Set(ctx, key, time.Now().UTC().Format(time.RFC3339), ttl)
+}
+
+// saveSignal saves a trading signal to MongoDB.
+func (s *Service) saveSignal(ctx context.Context, signal models.Signal) error {
+	if !s.mongo.IsEnabled() {
+		return nil
+	}
+	signal.CreatedAt = time.Now().UTC()
+	if signal.Timestamp.IsZero() {
+		signal.Timestamp = signal.CreatedAt
+	}
+	_, err := s.mongo.InsertOne(ctx, "signals", signal)
+	return err
+}
+
+// saveOrderExecution saves an order execution record to MongoDB.
+func (s *Service) saveOrderExecution(ctx context.Context, orderData map[string]interface{}) error {
+	if !s.mongo.IsEnabled() {
+		return nil
+	}
+	orderData["saved_at"] = time.Now().UTC()
+	orderData["version"] = "1.0"
+	_, err := s.mongo.InsertOne(ctx, "orders", orderData)
+	return err
+}
+
+// getActiveLiquidationSymbols returns all symbols with active liquidation zones.
+func (s *Service) getActiveLiquidationSymbols(ctx context.Context) ([]string, error) {
+	pattern := s.redis.BuildKey("liquidation", "*")
+	keys, err := s.redis.Keys(ctx, pattern)
+	if err != nil {
+		return nil, err
+	}
+
+	prefix := s.redis.BuildKey("liquidation") + ":"
+	var symbols []string
+	for _, key := range keys {
+		if len(key) > len(prefix) {
+			symbols = append(symbols, key[len(prefix):])
+		}
+	}
+	return symbols, nil
 }

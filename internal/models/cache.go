@@ -1,0 +1,176 @@
+package models
+
+import "time"
+
+// DirectionCacheData represents the direction analysis result stored in cache.
+type DirectionCacheData struct {
+	Symbol          string             `json:"symbol"`
+	Direction       string             `json:"direction"`
+	Timestamp       string             `json:"timestamp"`
+	Timeframe       string             `json:"timeframe"`
+	CandlesAnalyzed int                `json:"candles_analyzed"`
+	FilteredHighs   []SwingPointData   `json:"filtered_highs"`
+	FilteredLows    []SwingPointData   `json:"filtered_lows"`
+	LastCandle      *CandleCacheData   `json:"last_candle,omitempty"`
+	HTFCHOCHResult  *HTFCHOCHCacheData `json:"htf_choch_result,omitempty"`
+}
+
+// HTFCHOCHCacheData represents HTF CHOCH detection result for cache.
+type HTFCHOCHCacheData struct {
+	HasCHOCH          bool           `json:"has_choch"`
+	PreviousDirection string         `json:"previous_direction"`
+	NewDirection      string         `json:"new_direction"`
+	ExtremeSwingPoint SwingPointData `json:"extreme_swing_point"`
+	BrokenSwingPoint  SwingPointData `json:"broken_swing_point"`
+	BreakCandleIdx    int            `json:"break_candle_idx"`
+	BreakPrice        float64        `json:"break_price"`
+	LiquidationOrigin float64        `json:"liquidation_origin"`
+}
+
+// SwingPointData represents a swing point for cache storage.
+type SwingPointData struct {
+	Index int     `json:"index"`
+	Price float64 `json:"price"`
+}
+
+// CandleCacheData represents OHLCV candle data for cache storage.
+type CandleCacheData struct {
+	Timestamp string  `json:"timestamp"`
+	Open      float64 `json:"open"`
+	High      float64 `json:"high"`
+	Low       float64 `json:"low"`
+	Close     float64 `json:"close"`
+	Volume    float64 `json:"volume"`
+}
+
+// LiquidationCacheData represents liquidation zone data stored in cache.
+type LiquidationCacheData struct {
+	Symbol            string                     `json:"symbol"`
+	Direction         interface{}                `json:"direction"`
+	Timestamp         string                     `json:"timestamp"`
+	Timeframe         string                     `json:"timeframe"`
+	POIZones          interface{}                `json:"liquidation_zones"`
+	ServiceVersion    string                     `json:"service_version,omitempty"`
+	FVGZones          interface{}                `json:"fvg_zones,omitempty"`
+	CurrentPrice      float64                    `json:"current_price,omitempty"`
+	NearestSupport    *ZoneDistanceData          `json:"nearest_support,omitempty"`
+	NearestResistance *ZoneDistanceData          `json:"nearest_resistance,omitempty"`
+	Locked            bool                       `json:"locked,omitempty"`
+	ManualOverride    bool                       `json:"manual_override,omitempty"`
+	LiquidityTargets  *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"`
+}
+
+// LiquidityTargetsCacheData represents HTF swing points as TP targets.
+type LiquidityTargetsCacheData struct {
+	SellSideLiquidity []LiquidityTargetData `json:"sell_side_liquidity,omitempty"`
+	BuySideLiquidity  []LiquidityTargetData `json:"buy_side_liquidity,omitempty"`
+}
+
+// LiquidityTargetData represents a single liquidity target.
+type LiquidityTargetData struct {
+	Price       float64 `json:"price"`
+	Index       int     `json:"index"`
+	Type        string  `json:"type"`
+	Distance    float64 `json:"distance"`
+	DistancePct float64 `json:"distance_pct"`
+}
+
+// LiquidationZoneCacheData represents a single liquidation zone.
+type LiquidationZoneCacheData struct {
+	Low             float64          `json:"low"`
+	High            float64          `json:"high"`
+	RawLow          float64          `json:"raw_low"`
+	RawHigh         float64          `json:"raw_high"`
+	Type            string           `json:"type"`
+	SizePercent     float64          `json:"size_percent"`
+	Direction       string           `json:"direction"`
+	Confidence      float64          `json:"confidence"`
+	CandlesAnalyzed int              `json:"candles_analyzed"`
+	LastPrice       float64          `json:"last_price"`
+	OriginCandle    *CandleCacheData `json:"origin_candle,omitempty"`
+}
+
+// ZoneDistanceData represents distance calculation from current price to a zone.
+type ZoneDistanceData struct {
+	Type            string  `json:"type"`
+	Distance        float64 `json:"distance"`
+	DistancePercent float64 `json:"distance_pct"`
+	ZoneLow         float64 `json:"zone_low"`
+	ZoneHigh        float64 `json:"zone_high"`
+}
+
+// LiquidationCacheDataFull represents full liquidation data with zones parsed.
+type LiquidationCacheDataFull struct {
+	Symbol            string                     `json:"symbol"`
+	Direction         interface{}                `json:"direction"`
+	LiquidationZones  []LiquidationZoneCacheData `json:"liquidation_zones"`
+	Timestamp         string                     `json:"timestamp"`
+	Timeframe         string                     `json:"timeframe"`
+	ServiceVersion    string                     `json:"service_version,omitempty"`
+	Locked            bool                       `json:"locked,omitempty"`
+	ManualOverride    bool                       `json:"manual_override,omitempty"`
+	CurrentPrice      float64                    `json:"current_price,omitempty"`
+	NearestSupport    *ZoneDistanceData          `json:"nearest_support,omitempty"`
+	NearestResistance *ZoneDistanceData          `json:"nearest_resistance,omitempty"`
+	LiquidityTargets  *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"`
+}
+
+// GetDirection returns the direction as a string.
+func (l *LiquidationCacheDataFull) GetDirection() string {
+	if l.Direction == nil {
+		return DirectionRanged
+	}
+	if dirStr, ok := l.Direction.(string); ok {
+		return dirStr
+	}
+	if dirMap, ok := l.Direction.(map[string]interface{}); ok {
+		if dir, exists := dirMap["direction"]; exists {
+			if dirStr, ok := dir.(string); ok {
+				return dirStr
+			}
+		}
+	}
+	return DirectionRanged
+}
+
+// ExecutionCacheData represents trade execution data stored in cache.
+type ExecutionCacheData struct {
+	Symbol           string           `json:"symbol"`
+	Direction        string           `json:"direction"`
+	OrderID          string           `json:"order_id,omitempty"`
+	OrderType        string           `json:"order_type,omitempty"`
+	EntryPrice       float64          `json:"entry_price"`
+	SLPrice          float64          `json:"sl_price"`
+	TPPrice          float64          `json:"tp_price"`
+	Quantity         float64          `json:"quantity"`
+	Timestamp        string           `json:"timestamp"`
+	PatternCandle    *CandleCacheData `json:"pattern_candle,omitempty"`
+	SLDistance       float64          `json:"sl_distance"`
+	SLDistancePct    float64          `json:"sl_distance_pct"`
+	TPMultiplierUsed float64          `json:"tp_multiplier_used"`
+	TPMultiplierSrc  string           `json:"tp_multiplier_source"`
+	OrderResult      interface{}      `json:"order_result,omitempty"`
+}
+
+// Signal represents a trading signal for persistence.
+type Signal struct {
+	ID              string    `bson:"_id,omitempty" json:"id"`
+	Symbol          string    `bson:"symbol" json:"symbol"`
+	Direction       string    `bson:"direction" json:"direction"`
+	Pattern         string    `bson:"pattern" json:"pattern"`
+	EntryPrice      float64   `bson:"entry_price" json:"entry_price"`
+	StopLoss        float64   `bson:"stop_loss" json:"stop_loss"`
+	TakeProfit      float64   `bson:"take_profit" json:"take_profit"`
+	ZoneType        string    `bson:"zone_type" json:"zone_type"`
+	ZoneLow         float64   `bson:"zone_low" json:"zone_low"`
+	ZoneHigh        float64   `bson:"zone_high" json:"zone_high"`
+	StructureHigh   float64   `bson:"structure_high,omitempty" json:"structure_high,omitempty"`
+	StructureLow    float64   `bson:"structure_low,omitempty" json:"structure_low,omitempty"`
+	StructureRange  float64   `bson:"structure_range,omitempty" json:"structure_range,omitempty"`
+	MarketStructure string    `bson:"market_structure" json:"market_structure"`
+	OrderStatus     string    `bson:"order_status" json:"order_status"`
+	OrderError      string    `bson:"order_error,omitempty" json:"order_error,omitempty"`
+	OrderID         string    `bson:"order_id,omitempty" json:"order_id,omitempty"`
+	Timestamp       time.Time `bson:"timestamp" json:"timestamp"`
+	CreatedAt       time.Time `bson:"created_at" json:"created_at"`
+}

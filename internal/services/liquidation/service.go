@@ -3,6 +3,7 @@ package liquidation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -13,9 +14,9 @@ import (
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
-	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // LiquidationConfig holds configuration for liquidation zone analysis.
@@ -275,8 +276,20 @@ func (s *Service) Close() error {
 }
 
 // getDirectionData gets direction data from Redis (Service A output).
-func (s *Service) getDirectionData(ctx context.Context, symbol string) (*repository.DirectionData, error) {
-	return s.redis.GetDirection(ctx, symbol)
+func (s *Service) getDirectionData(ctx context.Context, symbol string) (*models.DirectionCacheData, error) {
+	key := s.redis.BuildKey("direction", symbol)
+	data, err := s.redis.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if data == "" {
+		return nil, nil
+	}
+	var result models.DirectionCacheData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
 }
 
 // AnalyzeSymbol analyzes liquidation zones for a single symbol.
@@ -497,7 +510,7 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 func (s *Service) findLiquidationZones(
 	candles models.CandleSlice,
 	direction string,
-	directionData *repository.DirectionData,
+	directionData *models.DirectionCacheData,
 	symbol string,
 ) []LiquidationZone {
 	s.logger.Debug().Str("symbol", symbol).Str("direction", direction).Msg("🎯 ENTERING findLiquidationZones")
@@ -760,11 +773,11 @@ func (s *Service) buildLiquidationZone(
 func (s *Service) publishLiquidationData(
 	ctx context.Context,
 	symbol string,
-	directionData *repository.DirectionData,
+	directionData *models.DirectionCacheData,
 	zones []LiquidationZone,
 ) error {
 	// Check if existing data is locked (manual override protection)
-	existingData, err := s.redis.GetLiquidationFull(ctx, symbol)
+	existingData, err := s.getLiquidationFull(ctx, symbol)
 	isLocked := false
 	var existingZones []LiquidationZone
 	var existingManualOverride bool
@@ -781,7 +794,7 @@ func (s *Service) publishLiquidationData(
 
 			// Convert existing zones back to our format for distance calculation
 			for _, zone := range existingData.LiquidationZones {
-				// Convert repository.CandleData to models.CandleData
+				// Convert models.CandleCacheData to models.CandleData
 				var originCandle *models.CandleData
 				if zone.OriginCandle != nil {
 					originCandle = &models.CandleData{
@@ -854,12 +867,12 @@ func (s *Service) publishLiquidationData(
 	}
 
 	// Convert zones to the format needed for distance calculation
-	var liquidationZones []repository.LiquidationZoneData
+	var liquidationZones []models.LiquidationZoneCacheData
 	for _, zone := range zones {
-		// Convert models.CandleData to repository.CandleData
-		var originCandle *repository.CandleData
+		// Convert models.CandleData to models.CandleCacheData
+		var originCandle *models.CandleCacheData
 		if zone.OriginCandle != nil {
-			originCandle = &repository.CandleData{
+			originCandle = &models.CandleCacheData{
 				Timestamp: zone.OriginCandle.Timestamp,
 				Open:      zone.OriginCandle.Open,
 				High:      zone.OriginCandle.High,
@@ -868,7 +881,7 @@ func (s *Service) publishLiquidationData(
 				Volume:    zone.OriginCandle.Volume,
 			}
 		}
-		liquidationZones = append(liquidationZones, repository.LiquidationZoneData{
+		liquidationZones = append(liquidationZones, models.LiquidationZoneCacheData{
 			Low:             zone.Low,
 			High:            zone.High,
 			RawLow:          zone.RawLow,
@@ -884,7 +897,7 @@ func (s *Service) publishLiquidationData(
 	}
 
 	// Calculate distances to nearest zones
-	nearestSupport, nearestResistance := repository.CalculateZoneDistances(currentPrice, liquidationZones)
+	nearestSupport, nearestResistance := s.calculateZoneDistances(currentPrice, liquidationZones)
 
 	// Generate liquidity targets for TP calculation
 	liquidityTargets := s.generateLiquidityTargets(directionData, currentPrice)
@@ -918,7 +931,7 @@ func (s *Service) publishLiquidationData(
 	locked := isLocked
 	manualOverride := existingManualOverride
 
-	liquidationData := &repository.LiquidationData{
+	liquidationData := &models.LiquidationCacheData{
 		Symbol:    symbol,
 		Direction: directionDataMap,
 		// Match Python's datetime.now().isoformat() (no timezone, microsecond-ish)
@@ -934,7 +947,7 @@ func (s *Service) publishLiquidationData(
 		LiquidityTargets:  liquidityTargets,
 	}
 
-	if err := s.redis.SetLiquidation(ctx, symbol, liquidationData, s.config.LiquidationTTL); err != nil {
+	if err := s.setLiquidation(ctx, symbol, liquidationData); err != nil {
 		return err
 	}
 
@@ -1390,7 +1403,7 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 }
 
 // generateNormalLiquidationZonesFromDirectionData uses existing logic with direction data
-func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *repository.DirectionData) []LiquidationZone {
+func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *models.DirectionCacheData) []LiquidationZone {
 	s.logger.Info().Msg("DIRECTIONDATA: generateNormalLiquidationZonesFromDirectionData called")
 	// Convert filtered swings from direction data
 	swingHighs := make([]models.SwingPoint, len(directionData.FilteredHighs))
@@ -2163,14 +2176,14 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 // - Not too old (unrealistic target)
 // - Not too new (might be noise)
 // - Actually has liquidity pooled (stop losses accumulated)
-func (s *Service) generateLiquidityTargets(directionData *repository.DirectionData, currentPrice float64) *repository.LiquidityTargets {
+func (s *Service) generateLiquidityTargets(directionData *models.DirectionCacheData, currentPrice float64) *models.LiquidityTargetsCacheData {
 	if directionData == nil || currentPrice <= 0 {
 		return nil
 	}
 
-	targets := &repository.LiquidityTargets{
-		SellSideLiquidity: []repository.LiquidityTarget{},
-		BuySideLiquidity:  []repository.LiquidityTarget{},
+	targets := &models.LiquidityTargetsCacheData{
+		SellSideLiquidity: []models.LiquidityTargetData{},
+		BuySideLiquidity:  []models.LiquidityTargetData{},
 	}
 
 	// Generate sell-side liquidity targets (swing highs above current price)
@@ -2179,7 +2192,7 @@ func (s *Service) generateLiquidityTargets(directionData *repository.DirectionDa
 		if high.Price > currentPrice {
 			distance := high.Price - currentPrice
 			distancePct := (distance / currentPrice) * 100
-			targets.SellSideLiquidity = append(targets.SellSideLiquidity, repository.LiquidityTarget{
+			targets.SellSideLiquidity = append(targets.SellSideLiquidity, models.LiquidityTargetData{
 				Price:       high.Price,
 				Index:       high.Index,
 				Type:        "swing_high",
@@ -2195,7 +2208,7 @@ func (s *Service) generateLiquidityTargets(directionData *repository.DirectionDa
 		if low.Price < currentPrice {
 			distance := currentPrice - low.Price
 			distancePct := (distance / currentPrice) * 100
-			targets.BuySideLiquidity = append(targets.BuySideLiquidity, repository.LiquidityTarget{
+			targets.BuySideLiquidity = append(targets.BuySideLiquidity, models.LiquidityTargetData{
 				Price:       low.Price,
 				Index:       low.Index,
 				Type:        "swing_low",
@@ -2234,4 +2247,90 @@ func (s *Service) generateLiquidityTargets(directionData *repository.DirectionDa
 		Msg("🎯 Generated liquidity targets (sorted by recency, most recent first)")
 
 	return targets
+}
+
+// getLiquidationFull retrieves liquidation data from Redis.
+func (s *Service) getLiquidationFull(ctx context.Context, symbol string) (*models.LiquidationCacheDataFull, error) {
+	key := s.redis.BuildKey("liquidation", symbol)
+	data, err := s.redis.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if data == "" {
+		return nil, nil
+	}
+	var result models.LiquidationCacheDataFull
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// setLiquidation stores liquidation data in Redis.
+func (s *Service) setLiquidation(ctx context.Context, symbol string, data *models.LiquidationCacheData) error {
+	key := s.redis.BuildKey("liquidation", symbol)
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal liquidation data")
+		return err
+	}
+	return s.redis.Set(ctx, key, string(jsonData), time.Duration(s.config.LiquidationTTL)*time.Second)
+}
+
+// calculateZoneDistances calculates distance from current price to nearest support and resistance zones.
+func (s *Service) calculateZoneDistances(currentPrice float64, zones []models.LiquidationZoneCacheData) (*models.ZoneDistanceData, *models.ZoneDistanceData) {
+	if currentPrice <= 0 || len(zones) == 0 {
+		return nil, nil
+	}
+
+	var nearestSupport *models.ZoneDistanceData
+	var nearestResistance *models.ZoneDistanceData
+	var minSupportDistance = math.Inf(1)
+	var minResistanceDistance = math.Inf(1)
+
+	for _, zone := range zones {
+		var distance float64
+		var distancePct float64
+
+		switch zone.Type {
+		case models.ZoneTypeSupport:
+			if currentPrice >= zone.High {
+				distance = currentPrice - zone.High
+			} else {
+				distance = zone.Low - currentPrice
+			}
+			distancePct = (distance / currentPrice) * 100
+
+			if distance < minSupportDistance {
+				minSupportDistance = distance
+				nearestSupport = &models.ZoneDistanceData{
+					Type:            models.ZoneTypeSupport,
+					Distance:        distance,
+					DistancePercent: distancePct,
+					ZoneLow:         zone.Low,
+					ZoneHigh:        zone.High,
+				}
+			}
+		case models.ZoneTypeResistance:
+			if currentPrice <= zone.Low {
+				distance = zone.Low - currentPrice
+			} else {
+				distance = currentPrice - zone.High
+			}
+			distancePct = (distance / currentPrice) * 100
+
+			if distance < minResistanceDistance {
+				minResistanceDistance = distance
+				nearestResistance = &models.ZoneDistanceData{
+					Type:            models.ZoneTypeResistance,
+					Distance:        distance,
+					DistancePercent: distancePct,
+					ZoneLow:         zone.Low,
+					ZoneHigh:        zone.High,
+				}
+			}
+		}
+	}
+
+	return nearestSupport, nearestResistance
 }

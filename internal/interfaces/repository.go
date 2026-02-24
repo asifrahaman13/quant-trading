@@ -4,168 +4,83 @@ package interfaces
 import (
 	"context"
 	"time"
+
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-// Repository defines the contract for data storage operations.
-// This enables swapping between Redis, in-memory, or other storage backends.
-type Repository interface {
-	DirectionRepository
-	LiquidationRepository
-	ExecutionRepository
-	TradeCooldownRepository
+// =============================================================================
+// Generic Repository Interfaces
+// =============================================================================
+
+// KeyValueRepository defines generic key-value storage operations.
+type KeyValueRepository interface {
+	// Get retrieves a value by key.
+	Get(ctx context.Context, key string) (string, error)
+
+	// Set stores a value with optional TTL.
+	Set(ctx context.Context, key string, value string, ttl time.Duration) error
+
+	// Delete removes a key.
+	Delete(ctx context.Context, key string) error
+
+	// Exists checks if a key exists.
+	Exists(ctx context.Context, key string) (bool, error)
+
+	// Keys returns all keys matching a pattern.
+	Keys(ctx context.Context, pattern string) ([]string, error)
+
+	// BuildKey builds a key with the configured prefix.
+	BuildKey(parts ...string) string
+
+	// GetKeyPrefix returns the configured key prefix.
+	GetKeyPrefix() string
+
+	// Close closes the connection.
 	Close() error
+
+	// Ping tests the connection.
 	Ping(ctx context.Context) error
 }
 
-// DirectionRepository defines methods for direction data storage.
-type DirectionRepository interface {
-	// GetDirection retrieves direction data for a symbol.
-	GetDirection(ctx context.Context, symbol string) (*DirectionData, error)
+// DocumentRepository defines generic document storage operations.
+type DocumentRepository interface {
+	// InsertOne inserts a single document.
+	InsertOne(ctx context.Context, collection string, document interface{}) (*mongo.InsertOneResult, error)
 
-	// SetDirection stores direction data for a symbol with TTL.
-	SetDirection(ctx context.Context, symbol string, data *DirectionData, ttlSeconds int) error
+	// InsertMany inserts multiple documents.
+	InsertMany(ctx context.Context, collection string, documents []interface{}) (*mongo.InsertManyResult, error)
 
-	// GetAllDirections retrieves all direction data.
-	GetAllDirections(ctx context.Context) ([]DirectionData, error)
+	// FindOne finds a single document.
+	FindOne(ctx context.Context, collection string, filter interface{}) *mongo.SingleResult
 
-	// GetActiveDirectionSymbols returns all symbols with active direction data.
-	GetActiveDirectionSymbols(ctx context.Context) ([]string, error)
-}
+	// Find finds multiple documents.
+	Find(ctx context.Context, collection string, filter interface{}, opts ...*options.FindOptions) (*mongo.Cursor, error)
 
-// LiquidationRepository defines methods for liquidation zone data storage.
-type LiquidationRepository interface {
-	// GetLiquidation retrieves liquidation data for a symbol.
-	GetLiquidation(ctx context.Context, symbol string) (*LiquidationData, error)
+	// UpdateOne updates a single document.
+	UpdateOne(ctx context.Context, collection string, filter interface{}, update interface{}) (*mongo.UpdateResult, error)
 
-	// SetLiquidation stores liquidation data for a symbol with TTL.
-	SetLiquidation(ctx context.Context, symbol string, data *LiquidationData, ttlSeconds int) error
+	// UpdateMany updates multiple documents.
+	UpdateMany(ctx context.Context, collection string, filter interface{}, update interface{}) (*mongo.UpdateResult, error)
 
-	// GetLiquidationFull retrieves liquidation data with zones fully parsed.
-	GetLiquidationFull(ctx context.Context, symbol string) (*LiquidationDataFull, error)
+	// DeleteOne deletes a single document.
+	DeleteOne(ctx context.Context, collection string, filter interface{}) (*mongo.DeleteResult, error)
 
-	// GetActiveLiquidationSymbols returns all symbols with active liquidation zones.
-	GetActiveLiquidationSymbols(ctx context.Context) ([]string, error)
-}
+	// DeleteMany deletes multiple documents.
+	DeleteMany(ctx context.Context, collection string, filter interface{}) (*mongo.DeleteResult, error)
 
-// ExecutionRepository defines methods for execution data storage.
-type ExecutionRepository interface {
-	// GetExecution retrieves execution data for a symbol.
-	GetExecution(ctx context.Context, symbol string) (*ExecutionData, error)
+	// Count returns the number of documents matching a filter.
+	Count(ctx context.Context, collection string, filter interface{}) (int64, error)
 
-	// SetExecution stores execution data for a symbol with TTL.
-	SetExecution(ctx context.Context, symbol string, data *ExecutionData, ttlSeconds int) error
+	// IsEnabled returns whether the repository is enabled.
+	IsEnabled() bool
 
-	// GetActiveExecutionSymbols returns all symbols with active execution data.
-	GetActiveExecutionSymbols(ctx context.Context) ([]string, error)
-}
+	// GetDB returns the underlying database.
+	GetDB() *mongo.Database
 
-// TradeCooldownRepository defines methods for trade cooldown management.
-type TradeCooldownRepository interface {
-	// IsTradeCooldownActive returns true if a cooldown is active for the symbol.
-	IsTradeCooldownActive(ctx context.Context, symbol string) (bool, error)
+	// GetCollection returns a collection by name.
+	GetCollection(name string) *mongo.Collection
 
-	// SetTradeCooldown sets a cooldown with a TTL for the symbol.
-	SetTradeCooldown(ctx context.Context, symbol string, ttl time.Duration) error
-}
-
-// DirectionData represents the direction analysis result.
-type DirectionData struct {
-	Symbol          string       `json:"symbol"`
-	Direction       string       `json:"direction"`
-	Timestamp       string       `json:"timestamp"`
-	Timeframe       string       `json:"timeframe"`
-	CandlesAnalyzed int          `json:"candles_analyzed"`
-	FilteredHighs   []SwingPoint `json:"filtered_highs"`
-	FilteredLows    []SwingPoint `json:"filtered_lows"`
-	LastCandle      *CandleData  `json:"last_candle,omitempty"`
-}
-
-// SwingPoint represents a swing point with index and price.
-type SwingPoint struct {
-	Index int     `json:"index"`
-	Price float64 `json:"price"`
-}
-
-// CandleData represents OHLCV candle data.
-type CandleData struct {
-	Timestamp string  `json:"timestamp"`
-	Open      float64 `json:"open"`
-	High      float64 `json:"high"`
-	Low       float64 `json:"low"`
-	Close     float64 `json:"close"`
-	Volume    float64 `json:"volume"`
-}
-
-// LiquidationData represents liquidation zone data.
-type LiquidationData struct {
-	Symbol            string        `json:"symbol"`
-	Direction         interface{}   `json:"direction"`
-	Timestamp         string        `json:"timestamp"`
-	Timeframe         string        `json:"timeframe"`
-	POIZones          interface{}   `json:"liquidation_zones"`
-	ServiceVersion    string        `json:"service_version,omitempty"`
-	FVGZones          interface{}   `json:"fvg_zones,omitempty"`
-	CurrentPrice      float64       `json:"current_price,omitempty"`
-	NearestSupport    *ZoneDistance `json:"nearest_support,omitempty"`
-	NearestResistance *ZoneDistance `json:"nearest_resistance,omitempty"`
-	Locked            bool          `json:"locked,omitempty"`
-	ManualOverride    bool          `json:"manual_override,omitempty"`
-}
-
-// LiquidationDataFull represents full liquidation data with zones parsed.
-type LiquidationDataFull struct {
-	Symbol            string                `json:"symbol"`
-	Direction         interface{}           `json:"direction"`
-	LiquidationZones  []LiquidationZoneData `json:"liquidation_zones"`
-	Timestamp         string                `json:"timestamp"`
-	Timeframe         string                `json:"timeframe"`
-	ServiceVersion    string                `json:"service_version,omitempty"`
-	Locked            bool                  `json:"locked,omitempty"`
-	ManualOverride    bool                  `json:"manual_override,omitempty"`
-	CurrentPrice      float64               `json:"current_price,omitempty"`
-	NearestSupport    *ZoneDistance         `json:"nearest_support,omitempty"`
-	NearestResistance *ZoneDistance         `json:"nearest_resistance,omitempty"`
-}
-
-// LiquidationZoneData represents a single liquidation zone.
-type LiquidationZoneData struct {
-	Low             float64     `json:"low"`
-	High            float64     `json:"high"`
-	RawLow          float64     `json:"raw_low"`
-	RawHigh         float64     `json:"raw_high"`
-	Type            string      `json:"type"`
-	SizePercent     float64     `json:"size_percent"`
-	Direction       string      `json:"direction"`
-	Confidence      float64     `json:"confidence"`
-	CandlesAnalyzed int         `json:"candles_analyzed"`
-	LastPrice       float64     `json:"last_price"`
-	OriginCandle    *CandleData `json:"origin_candle,omitempty"`
-}
-
-// ZoneDistance represents distance calculation from current price to a zone.
-type ZoneDistance struct {
-	Type            string  `json:"type"`
-	Distance        float64 `json:"distance"`
-	DistancePercent float64 `json:"distance_pct"`
-	ZoneLow         float64 `json:"zone_low"`
-	ZoneHigh        float64 `json:"zone_high"`
-}
-
-// ExecutionData represents trade execution data.
-type ExecutionData struct {
-	Symbol           string      `json:"symbol"`
-	Direction        string      `json:"direction"`
-	OrderID          string      `json:"order_id,omitempty"`
-	OrderType        string      `json:"order_type,omitempty"`
-	EntryPrice       float64     `json:"entry_price"`
-	SLPrice          float64     `json:"sl_price"`
-	TPPrice          float64     `json:"tp_price"`
-	Quantity         float64     `json:"quantity"`
-	Timestamp        string      `json:"timestamp"`
-	PatternCandle    *CandleData `json:"pattern_candle,omitempty"`
-	SLDistance       float64     `json:"sl_distance"`
-	SLDistancePct    float64     `json:"sl_distance_pct"`
-	TPMultiplierUsed float64     `json:"tp_multiplier_used"`
-	TPMultiplierSrc  string      `json:"tp_multiplier_source"`
-	OrderResult      interface{} `json:"order_result,omitempty"`
+	// Close closes the connection.
+	Close(ctx context.Context) error
 }
