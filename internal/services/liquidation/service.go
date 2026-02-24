@@ -1856,27 +1856,17 @@ func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, im
 		}
 
 		// Calculate actual directional displacement from OB candle
-		// For bearish: measure from OB Low to lowest point of impulsive move
-		// For bullish: measure from OB High to highest point of impulsive move
+		// For bearish: measure from OB Low to the CLOSE of the last impulsive candle
+		// For bullish: measure from OB High to the CLOSE of the last impulsive candle
 		var displacementSize float64
 		if impulsiveColor == models.CandleColorBearish {
-			// Bearish displacement: from OB candle's Low to lowest Low of impulsive candles
-			lowestPoint := candles[impulsiveStartIdx].Low
-			for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
-				if candles[j].Low < lowestPoint {
-					lowestPoint = candles[j].Low
-				}
-			}
-			displacementSize = obCandle.Low - lowestPoint
+			// Bearish displacement: from OB candle's Low to Close of last impulsive candle
+			lastImpulsiveClose := candles[impulsiveEndIdx].Close
+			displacementSize = obCandle.Low - lastImpulsiveClose
 		} else {
-			// Bullish displacement: from OB candle's High to highest High of impulsive candles
-			highestPoint := candles[impulsiveStartIdx].High
-			for j := impulsiveStartIdx; j <= impulsiveEndIdx; j++ {
-				if candles[j].High > highestPoint {
-					highestPoint = candles[j].High
-				}
-			}
-			displacementSize = highestPoint - obCandle.High
+			// Bullish displacement: from OB candle's High to Close of last impulsive candle
+			lastImpulsiveClose := candles[impulsiveEndIdx].Close
+			displacementSize = lastImpulsiveClose - obCandle.High
 		}
 
 		// Check if displacement is sufficient (movement >= multiplier * OB body)
