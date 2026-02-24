@@ -1314,69 +1314,6 @@ func (s *Service) executeTrade(
 				return false
 			}
 		}
-
-		// CoinDCX limit-order qty cap parity with Python client (9500).
-		// If the position sizing requires more than the exchange allows for LIMIT, fallback to MARKET.
-		if quantity >= 9500.0 {
-			log.Warn().
-				Int("zone", zoneIdx).
-				Str("zone_type", zone.Type).
-				Str("pattern", string(pattern.PatternType)).
-				Str("direction", direction).
-				Float64("limit_entry", entryPrice).
-				Float64("market_entry", marketPrice.GetLastPrice()).
-				Float64("qty", quantity).
-				Msg("LIMIT qty exceeds CoinDCX cap (9500); falling back to MARKET")
-
-			entryPrice = marketPrice.GetLastPrice()
-			orderType = OrderTypeMarket
-
-			if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
-				log.Info().
-					Int("zone", zoneIdx).
-					Str("zone_type", zone.Type).
-					Float64("zone_low", zone.Low).
-					Float64("zone_high", zone.High).
-					Str("direction", direction).
-					Float64("entry", entryPrice).
-					Msg("⏭️ SKIPPING: MARKET entry price invalid vs zone after qty fallback")
-				return false
-			}
-
-			// Recalculate SL/TP and quantity using market entry.
-			slPrice, tpPrice, slDistance, riskReward, tpSource, skip = s.calculateSLTP(
-				direction,
-				entryPrice,
-				zone.Low,
-				zone.High,
-				pattern.PatternSLPrice,
-				liquidityTargets,
-			)
-			if skip {
-				log.Info().
-					Str("reason", tpSource).
-					Msg("⏭️ SKIPPING: Risk management check failed (after qty fallback)")
-				return false
-			}
-			quantity = s.config.TradeAmountUSDT / entryPrice
-			if quantity < 0.001 {
-				quantity = 0.001
-			}
-			// Now orderType is market, so qty cap no longer applies, but SL/TP must still be valid.
-			if err := validateSLTPVsEntry(direction, entryPrice, slPrice, tpPrice); err != nil {
-				log.Info().
-					Int("zone", zoneIdx).
-					Str("zone_type", zone.Type).
-					Str("pattern", string(pattern.PatternType)).
-					Str("direction", direction).
-					Float64("entry", entryPrice).
-					Float64("sl", slPrice).
-					Float64("tp", tpPrice).
-					Err(err).
-					Msg("⏭️ SKIPPING: invalid SL/TP relative to entry (after qty fallback)")
-				return false
-			}
-		}
 	}
 
 	// Final guardrail (applies to both MARKET and LIMIT after any fallback):

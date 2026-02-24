@@ -26,7 +26,7 @@ strategy:
     # ============================================
     choch_enabled: true
     choch_as_direct_entry: true  # If true, use CHOCH as fallback when no FVG/OB found
-    choch_only_direct_entry: true  # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
+    choch_only_direct_entry: false  # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
                                     # This is for pure structure trading without waiting for limit order patterns
     choch_timeframe: "5m"  # 5m for faster entry within 4H zones
     choch_candles: 300       # ~30 hours of 5M data (same coverage as 200x15m)

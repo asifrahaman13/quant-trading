@@ -211,7 +211,7 @@ type FVGEntryCalculator interface {
 
 // FVGStopLossCalculator calculates stop loss for an FVG entry.
 type FVGStopLossCalculator interface {
-	Calculate(fvg models.FVGZone, direction string, protectedSwing float64, buffer float64) float64
+	Calculate(fvg models.FVGZone, direction string, entryPrice float64, buffer float64) float64
 }
 
 // =============================================================================
