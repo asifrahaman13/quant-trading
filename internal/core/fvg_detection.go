@@ -15,7 +15,7 @@ var (
 	_ interfaces.FVGSelector           = (*LastFVGSelector)(nil)
 	_ interfaces.FVGEntryCalculator    = (*DefaultEntryCalculator)(nil)
 	_ interfaces.FVGEntryValidator     = (*OptimalZoneEntryValidator)(nil)
-	_ interfaces.FVGStopLossCalculator = (*CHOCHBasedStopLossCalculator)(nil)
+	_ interfaces.FVGStopLossCalculator = (*SwingBasedStopLossCalculator)(nil)
 )
 
 // --- Filter Implementations ---
@@ -121,20 +121,72 @@ func (v *OptimalZoneEntryValidator) IsValid(entryPrice float64, direction string
 
 // --- Stop Loss Implementations ---
 
-// CHOCHBasedStopLossCalculator calculates SL based on CHOCH extreme swing.
-type CHOCHBasedStopLossCalculator struct{}
+// SwingBasedStopLossCalculator calculates SL based on the latest valid swing point before the FVG candle.
+// For Long: finds latest swing LOW that is BELOW entry price
+// For Short: finds latest swing HIGH that is ABOVE entry price
+// No fallbacks - if no valid swing point exists, returns 0 (pattern should be rejected).
+type SwingBasedStopLossCalculator struct {
+	Candles  CandleSlice
+	Lookback int
+}
 
-func (c *CHOCHBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction string, protectedSwing float64, buffer float64) float64 {
-	if protectedSwing > 0 {
-		switch direction {
-		case models.DirectionBullish, models.TradeSideLong:
-			return protectedSwing * (1 - buffer)
-		default:
-			return protectedSwing * (1 + buffer)
+func (c *SwingBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction string, entryPrice float64, buffer float64) float64 {
+	// Find the latest valid swing point BEFORE the FVG candle
+	beforeIdx := fvg.FVGCandleIdx - 1
+	if beforeIdx < c.Lookback {
+		return 0 // Not enough candles before FVG
+	}
+
+	switch direction {
+	case models.DirectionBullish, models.TradeSideLong:
+		// For long: find latest swing LOW that is BELOW entry price
+		swing, found := findLatestValidSwingLow(c.Candles, beforeIdx, c.Lookback, entryPrice)
+		if !found {
+			return 0 // No valid swing found - reject pattern
+		}
+		return swing.Price * (1 - buffer)
+	default:
+		// For short: find latest swing HIGH that is ABOVE entry price
+		swing, found := findLatestValidSwingHigh(c.Candles, beforeIdx, c.Lookback, entryPrice)
+		if !found {
+			return 0 // No valid swing found - reject pattern
+		}
+		return swing.Price * (1 + buffer)
+	}
+}
+
+// findLatestValidSwingLow finds the most recent swing low that is BELOW the entry price
+func findLatestValidSwingLow(candles CandleSlice, beforeOrAtIdx, lookback int, entryPrice float64) (SwingPoint, bool) {
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingLow(candles, i, lookback) {
+			swingPrice := candles[i].Low
+			// Validate: swing low must be BELOW entry price for a valid long SL
+			if swingPrice < entryPrice {
+				return SwingPoint{Index: i, Price: swingPrice, Type: "low"}, true
+			}
 		}
 	}
-	// Fallback to FVG-based SL
-	return calculateFVGStopLoss(fvg, direction)
+	return SwingPoint{}, false
+}
+
+// findLatestValidSwingHigh finds the most recent swing high that is ABOVE the entry price
+func findLatestValidSwingHigh(candles CandleSlice, beforeOrAtIdx, lookback int, entryPrice float64) (SwingPoint, bool) {
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingHigh(candles, i, lookback) {
+			swingPrice := candles[i].High
+			// Validate: swing high must be ABOVE entry price for a valid short SL
+			if swingPrice > entryPrice {
+				return SwingPoint{Index: i, Price: swingPrice, Type: "high"}, true
+			}
+		}
+	}
+	return SwingPoint{}, false
 }
 
 // --- Pipeline ---
@@ -153,7 +205,10 @@ func NewFVGDetectionPipeline(cfg PatternConfig, chochResult *CHOCHResult, candle
 	pipeline := &FVGDetectionPipeline{
 		EntryCalculator: &DefaultEntryCalculator{},
 		EntryValidator:  &OptimalZoneEntryValidator{},
-		SLCalculator:    &CHOCHBasedStopLossCalculator{},
+		SLCalculator: &SwingBasedStopLossCalculator{
+			Candles:  candles,
+			Lookback: cfg.CHOCHSwingLookback,
+		},
 	}
 
 	// Add timing filter if CHOCH exists
@@ -208,13 +263,7 @@ func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zon
 		}
 	}
 
-	// Get protected swing from CHOCH result
-	var protectedSwing float64
-	if chochResult != nil && chochResult.HasCHOCH {
-		protectedSwing = chochResult.ProtectedSwing
-	}
-
-	// Try to find a valid FVG with valid entry
+	// Try to find a valid FVG with valid entry AND valid SL
 	for _, fvg := range filtered {
 		entryPrice := p.EntryCalculator.Calculate(fvg, cfg.FVGEntryLevelPct)
 
@@ -222,7 +271,13 @@ func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zon
 			continue
 		}
 
-		slPrice := p.SLCalculator.Calculate(fvg, direction, protectedSwing, cfg.SLBufferPercent)
+		// Calculate SL using entry price to validate swing is on correct side
+		slPrice := p.SLCalculator.Calculate(fvg, direction, entryPrice, cfg.SLBufferPercent)
+
+		// Reject FVG if no valid swing point found for SL (no fallbacks)
+		if slPrice == 0 {
+			continue
+		}
 
 		return &models.FVGEntryResult{
 			FVG:        fvg,

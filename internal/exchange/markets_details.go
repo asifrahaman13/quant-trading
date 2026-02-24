@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/asifr/quant-trading/pkg/logger"
+	"github.com/asifr/quant-trading/internal/logger"
 )
 
 type marketDetailsCache struct {

@@ -3,6 +3,7 @@ package direction
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -13,9 +14,9 @@ import (
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
-	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // DirectionConfig holds configuration for direction analysis.
@@ -403,23 +404,23 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 
 // publishDirection publishes direction data to Redis.
 func (s *Service) publishDirection(ctx context.Context, symbol string, result CascadeResult) error {
-	// Convert swing points to repository format
-	filteredHighs := make([]repository.SwingPoint, len(result.FilteredHighs))
+	// Convert swing points to cache format
+	filteredHighs := make([]models.SwingPointData, len(result.FilteredHighs))
 	for i, sp := range result.FilteredHighs {
-		filteredHighs[i] = repository.SwingPoint{Index: sp.Index, Price: sp.Price}
+		filteredHighs[i] = models.SwingPointData{Index: sp.Index, Price: sp.Price}
 	}
 
-	filteredLows := make([]repository.SwingPoint, len(result.FilteredLows))
+	filteredLows := make([]models.SwingPointData, len(result.FilteredLows))
 	for i, sp := range result.FilteredLows {
-		filteredLows[i] = repository.SwingPoint{Index: sp.Index, Price: sp.Price}
+		filteredLows[i] = models.SwingPointData{Index: sp.Index, Price: sp.Price}
 	}
 
 	// Build candle data for last candle
-	var lastCandle *repository.CandleData
+	var lastCandle *models.CandleCacheData
 	if len(result.Candles) > 0 {
 		last := result.Candles.Last()
 		if last != nil {
-			lastCandle = &repository.CandleData{
+			lastCandle = &models.CandleCacheData{
 				Timestamp: last.Timestamp.Format(time.RFC3339),
 				Open:      last.Open,
 				High:      last.High,
@@ -430,7 +431,7 @@ func (s *Service) publishDirection(ctx context.Context, symbol string, result Ca
 		}
 	}
 
-	data := &repository.DirectionData{
+	data := &models.DirectionCacheData{
 		Symbol:          symbol,
 		Direction:       result.Direction,
 		Timestamp:       time.Now().Format(time.RFC3339),
@@ -443,15 +444,15 @@ func (s *Service) publishDirection(ctx context.Context, symbol string, result Ca
 
 	// Add HTF CHOCH result if detected
 	if result.HTFCHOCHResult != nil && result.HTFCHOCHResult.HasCHOCH {
-		data.HTFCHOCHResult = &repository.HTFCHOCHData{
+		data.HTFCHOCHResult = &models.HTFCHOCHCacheData{
 			HasCHOCH:          result.HTFCHOCHResult.HasCHOCH,
 			PreviousDirection: result.HTFCHOCHResult.PreviousDirection,
 			NewDirection:      result.HTFCHOCHResult.NewDirection,
-			ExtremeSwingPoint: repository.SwingPoint{
+			ExtremeSwingPoint: models.SwingPointData{
 				Index: result.HTFCHOCHResult.ExtremeSwingPoint.Index,
 				Price: result.HTFCHOCHResult.ExtremeSwingPoint.Price,
 			},
-			BrokenSwingPoint: repository.SwingPoint{
+			BrokenSwingPoint: models.SwingPointData{
 				Index: result.HTFCHOCHResult.BrokenSwingPoint.Index,
 				Price: result.HTFCHOCHResult.BrokenSwingPoint.Price,
 			},
@@ -461,7 +462,8 @@ func (s *Service) publishDirection(ctx context.Context, symbol string, result Ca
 		}
 	}
 
-	if err := s.redis.SetDirection(ctx, symbol, data, s.config.DirectionTTL); err != nil {
+	// Serialize and store using generic repository
+	if err := s.setDirection(ctx, symbol, data); err != nil {
 		return err
 	}
 
@@ -477,6 +479,17 @@ func (s *Service) publishDirection(ctx context.Context, symbol string, result Ca
 	)
 
 	return nil
+}
+
+// setDirection stores direction data in Redis.
+func (s *Service) setDirection(ctx context.Context, symbol string, data *models.DirectionCacheData) error {
+	key := s.redis.BuildKey("direction", symbol)
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal direction data")
+		return err
+	}
+	return s.redis.Set(ctx, key, string(jsonData), time.Duration(s.config.DirectionTTL)*time.Second)
 }
 
 // RunAnalysisCycle runs one complete analysis cycle for all symbols.

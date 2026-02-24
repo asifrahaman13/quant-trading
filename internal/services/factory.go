@@ -6,12 +6,12 @@ import (
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/multiexchange"
 	"github.com/asifr/quant-trading/internal/services/direction"
 	"github.com/asifr/quant-trading/internal/services/execution"
 	"github.com/asifr/quant-trading/internal/services/liquidation"
 	"github.com/asifr/quant-trading/internal/services/order_manager"
-	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // DirectionServiceFactory creates direction services for each exchange.

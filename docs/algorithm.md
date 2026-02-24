@@ -24,11 +24,14 @@
 5. [Execution CHOCH Algorithm](#choch-algorithm-execution-service---complete-rewrite-v31)
    - [Extreme Swing Point Detection](#extreme-swing-point-detection-algorithm)
 6. [FVG Algorithm](#fair-value-gap-fvg-algorithm-integration-v32)
-7. [Risk Management](#risk-management)
+7. [Stop Loss and Take Profit Placement](#stop-loss-and-take-profit-placement)
+   - [Stop Loss Rules by Entry Type](#stop-loss-rules-by-entry-type)
+   - [Take Profit Placement](#take-profit-placement)
+8. [Risk Management](#risk-management)
    - [HTF Liquidity-Based TP](#htf-liquidity-based-tp-calculation)
    - [Minimum Risk:Reward Enforcement](#minimum-riskreward-enforcement)
-8. [Configuration Reference](#configuration-reference)
-9. [Technical Implementation](#technical-implementation-files)
+9. [Configuration Reference](#configuration-reference)
+10. [Technical Implementation](#technical-implementation-files)
 
 ---
 
@@ -1031,28 +1034,222 @@ result.BreakPrice = firstBreakCandle.Close       // First break price
 
 ---
 
-## Stop Loss Placement
+## Stop Loss and Take Profit Placement
 
-### SMC Stop Loss Rules
+### Overview
 
-Stop loss is placed behind the **EXTREME swing point** (not the target swing being broken):
+The system uses a **tight structural stop loss** strategy where SL is placed at the latest **valid** swing point before the entry pattern. This ensures:
+1. **Structural Protection**: SL is behind a meaningful swing point
+2. **Tight Risk**: Uses the nearest valid swing, not distant extreme swings
+3. **No Fallbacks**: If no valid swing exists, the pattern is rejected
 
-- **Bearish CHOCH**: SL behind HIGHEST swing point (extreme swing)
-- **Bullish CHOCH**: SL behind LOWEST swing point (extreme swing)
+### Stop Loss Rules by Entry Type
 
-This follows the SMC principle: SL should be behind the most significant structural level.
+All entry types follow the same principle: **SL at the latest valid swing point before the pattern**.
 
-### Implementation
+| Entry Type | Direction | SL Location | Validation |
+|------------|-----------|-------------|------------|
+| **FVG** | Long | Latest swing LOW before FVG candle | Must be < entry price |
+| **FVG** | Short | Latest swing HIGH before FVG candle | Must be > entry price |
+| **Order Block** | Long | Latest swing LOW before OB candle | Must be < entry price |
+| **Order Block** | Short | Latest swing HIGH before OB candle | Must be > entry price |
+| **CHOCH Direct** | Long | Latest swing LOW before break candle | Must be < break price |
+| **CHOCH Direct** | Short | Latest swing HIGH before break candle | Must be > break price |
+
+**Key Principle**: The swing point must be on the correct side of the entry price:
+- **Long trades**: SL swing must be **BELOW** entry (protecting downside)
+- **Short trades**: SL swing must be **ABOVE** entry (protecting upside)
+
+### Stop Loss Algorithm
 
 ```go
-result.ProtectedSwing = extremeSwingPoint.Price
-result.SwingIndex = extremeSwingPoint.Index
-result.SwingType = func() string {
-    if htfDirection == "bullish" {
-        return "swing_low"   // Extreme was lowest swing - SL below it
+// For Long (Bullish) trades:
+// Find latest swing LOW that is BELOW entry price
+func findLatestValidSwingLowForSL(candles, beforeIdx, lookback, entryPrice) (SwingPoint, bool) {
+    for i := beforeIdx; i >= lookback; i-- {
+        if IsSwingLow(candles, i, lookback) {
+            swingPrice := candles[i].Low
+            // Validate: swing low must be BELOW entry price
+            if swingPrice < entryPrice {
+                return SwingPoint{Index: i, Price: swingPrice}, true
+            }
+        }
     }
-    return "swing_high"      // Extreme was highest swing - SL above it
-}()
+    return SwingPoint{}, false  // No valid swing found - reject pattern
+}
+
+// For Short (Bearish) trades:
+// Find latest swing HIGH that is ABOVE entry price
+func findLatestValidSwingHighForSL(candles, beforeIdx, lookback, entryPrice) (SwingPoint, bool) {
+    for i := beforeIdx; i >= lookback; i-- {
+        if IsSwingHigh(candles, i, lookback) {
+            swingPrice := candles[i].High
+            // Validate: swing high must be ABOVE entry price
+            if swingPrice > entryPrice {
+                return SwingPoint{Index: i, Price: swingPrice}, true
+            }
+        }
+    }
+    return SwingPoint{}, false  // No valid swing found - reject pattern
+}
+```
+
+### Stop Loss Buffer
+
+A configurable buffer is applied to the swing price to prevent stop hunting:
+
+```yaml
+# configs/service_execution.yaml
+sl_buffer_percent: 0.002  # 0.2% buffer
+```
+
+**Final SL Calculation:**
+- **Long**: `SL = SwingLow × (1 - sl_buffer_percent)`
+- **Short**: `SL = SwingHigh × (1 + sl_buffer_percent)`
+
+### Visual Examples
+
+#### FVG Entry - Long Trade
+
+```
+                                    Entry Price (60% into FVG)
+                                         │
+    ┌─────────────────────────────────────┼─────────────────────┐
+    │                                     │                     │
+    │         [FVG Zone]                  ●                     │
+    │                                     │                     │
+    └─────────────────────────────────────┼─────────────────────┘
+                                          │
+                                          │
+              [Swing Low] ← SL placed here (must be BELOW entry)
+                   │
+                   ▼
+              SL = SwingLow × (1 - buffer)
+```
+
+#### Order Block Entry - Short Trade
+
+```
+              SL = SwingHigh × (1 + buffer)
+                   ▲
+                   │
+              [Swing High] ← SL placed here (must be ABOVE entry)
+                                          │
+                                          │
+    ┌─────────────────────────────────────┼─────────────────────┐
+    │                                     │                     │
+    │         [Order Block]               ●                     │
+    │                                     │                     │
+    └─────────────────────────────────────┼─────────────────────┘
+                                          │
+                                    Entry Price (50% into OB)
+```
+
+#### CHOCH Direct Entry - Long Trade
+
+```
+                                    Break Price (entry at market)
+                                         │
+    ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─┼─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─
+                                         │  Broken Level
+                                         │
+                                         │
+              [Swing Low] ← SL placed here (must be BELOW break price)
+                   │
+                   ▼
+              SL = SwingLow × (1 - buffer)
+```
+
+### Pattern Rejection
+
+If no valid swing point is found, the pattern is **rejected** (no fallbacks):
+
+```go
+// FVG Entry
+slPrice := slCalculator.Calculate(fvg, direction, entryPrice, buffer)
+if slPrice == 0 {
+    continue  // Reject FVG - no valid swing for SL
+}
+
+// Order Block Entry
+swing, found := findLatestValidSwingLowForSL(candles, ob.StartIdx-1, lookback, entryPrice)
+if !found {
+    continue  // Reject Order Block - no valid swing for SL
+}
+
+// CHOCH Direct Entry
+if chochResult.LatestSwingPrice == 0 {
+    return nil  // Reject CHOCH - no valid swing for SL
+}
+```
+
+### Take Profit Placement
+
+Take profit is set at **HTF liquidity targets** (swing highs/lows from 4H timeframe):
+
+| Direction | TP Target | Description |
+|-----------|-----------|-------------|
+| **Long** | Nearest swing HIGH above entry | Sell-side liquidity |
+| **Short** | Nearest swing LOW below entry | Buy-side liquidity |
+
+#### TP Calculation Flow
+
+```
+1. Liquidation Service generates liquidity targets from 4H swing points
+2. For LONG trades: TP = nearest swing HIGH above entry (sell-side liquidity)
+3. For SHORT trades: TP = nearest swing LOW below entry (buy-side liquidity)
+4. Validate R:R meets minimum threshold (default: 3.0)
+5. If no valid target found and allow_no_liquidity_target=true:
+   → Use default R:R multiple (default_tp_risk_reward_multiple: 3.0)
+6. Otherwise skip trade
+```
+
+#### TP Configuration
+
+```yaml
+# configs/service_execution.yaml
+risk_management:
+  min_risk_reward_ratio: 3.0              # Minimum R:R required
+  max_tp_distance_pct: 20.0               # Maximum TP distance
+  allow_no_liquidity_target: true         # Allow trades without HTF target
+  default_tp_risk_reward_multiple: 3.0    # Default R:R when no target found
+```
+
+### Risk:Reward Validation
+
+Trades are only executed if R:R meets the minimum threshold:
+
+```go
+riskReward = tpDistance / slDistance
+
+if riskReward < minRiskRewardRatio {
+    return skip  // Trade rejected: R:R too low
+}
+```
+
+### Configuration Summary
+
+```yaml
+# configs/service_execution.yaml
+strategy:
+  smart_money_execution:
+    # Stop Loss Settings
+    sl_type: "behind_candle"              # Use pattern-specific SL
+    sl_buffer_percent: 0.002              # 0.2% buffer beyond swing
+    
+    # Swing Detection for SL
+    choch_swing_lookback: 5               # Candles on each side for swing detection
+
+risk_management:
+    # SL Distance Limits
+    max_sl_distance_pct: 7.0              # Skip trades with SL > 7%
+    min_sl_distance_pct: 0.2              # Skip noise trades with SL < 0.2%
+    
+    # TP Settings
+    min_risk_reward_ratio: 3.0            # Minimum R:R required
+    max_tp_distance_pct: 20.0             # Maximum TP distance
+    allow_no_liquidity_target: true       # Allow default R:R based TP
+    default_tp_risk_reward_multiple: 3.0  # Default R:R when no HTF target
 ```
 
 ---

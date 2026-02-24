@@ -6,8 +6,8 @@ import (
 
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
-	"github.com/asifr/quant-trading/pkg/logger"
 )
 
 // Compile-time interface verification

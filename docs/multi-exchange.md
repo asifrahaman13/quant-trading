@@ -159,7 +159,7 @@ import (
     "github.com/asifr/quant-trading/internal/exchange"
     "github.com/asifr/quant-trading/internal/multiexchange"
     "github.com/asifr/quant-trading/internal/services/direction"
-    "github.com/asifr/quant-trading/pkg/logger"
+    "github.com/asifr/quant-trading/internal/logger"
 )
 
 func main() {
@@ -215,7 +215,7 @@ import (
     "github.com/asifr/quant-trading/internal/core"
     "github.com/asifr/quant-trading/internal/interfaces"
     "github.com/asifr/quant-trading/internal/models"
-    "github.com/asifr/quant-trading/pkg/logger"
+    "github.com/asifr/quant-trading/internal/logger"
 )
 
 // KrakenAPI implements the Kraken exchange API

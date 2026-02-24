@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Order Block opposite candle tolerance**: New `order_block_max_opposite_in_move` config parameter allows N opposite candles within an impulsive move sequence (default: 1)
 
 ### Changed
+- **Stop Loss placement algorithm (BREAKING)**: SL is now placed at the latest **valid** swing point before the entry pattern, not the extreme swing point
+  - For Long trades: SL at latest swing LOW that is BELOW entry price
+  - For Short trades: SL at latest swing HIGH that is ABOVE entry price
+  - Applies to all entry types: FVG, Order Block, and CHOCH Direct Entry
+  - Patterns are rejected if no valid swing point exists (no fallbacks)
+- **CHOCH Confirmation algorithm**: Made more lenient - confirming swing (LH/HL) can now be before OR after the CHOCH break, not just after
 - **Order Block displacement calculation**: Now measures directional movement from OB candle body (not full range) to the extreme point of the impulsive move
   - Bearish OB: Displacement = OB Low → Lowest point of impulsive sequence
   - Bullish OB: Displacement = OB High → Highest point of impulsive sequence
@@ -26,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Air hot-reload configuration for Docker volumes
 - VCS build errors in containerized development
 - Go 1.24 compatibility for Air tool
+
+### Documentation
+- Added comprehensive "Stop Loss and Take Profit Placement" section to `docs/algorithm.md`
+- Updated Table of Contents with new SL/TP section
 
 ## [3.0.0] - 2026-02-17
 

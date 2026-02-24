@@ -7,7 +7,7 @@ import (
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/interfaces"
-	"github.com/asifr/quant-trading/pkg/logger"
+	"github.com/asifr/quant-trading/internal/logger"
 )
 
 // ExchangeInstance represents a configured exchange with its API and metadata.

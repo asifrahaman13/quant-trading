@@ -20,9 +20,10 @@ type OrderBlock = models.OrderBlock
 
 // Pattern type constants - re-exported from models for backward compatibility
 const (
-	PatternCHOCH      = models.PatternCHOCH
-	PatternOrderBlock = models.PatternOrderBlock
-	PatternFVG        = models.PatternFVG
+	PatternCHOCH         = models.PatternCHOCH
+	PatternOrderBlock    = models.PatternOrderBlock
+	PatternFVG           = models.PatternFVG
+	PatternAggressiveFVG = models.PatternAggressiveFVG
 )
 
 // Trade direction constants - re-exported from models for backward compatibility
@@ -168,10 +169,15 @@ func DetectCHOCHPattern(
 		"pattern_ts":       patternCandle.Timestamp.Format(time.RFC3339),
 	})
 
-	// Use LatestSwingPrice for entry/SL (tighter risk), fallback to ProtectedSwing if not set
+	// Use LatestSwingPrice for SL - no fallbacks, reject if not found
 	slPrice := chochResult.LatestSwingPrice
 	if slPrice == 0 {
-		slPrice = chochResult.ProtectedSwing
+		debug(cfg, "CHOCH REJECTED: no latest swing point found for SL", map[string]any{
+			"prev_structure": chochResult.PrevStructure,
+			"new_structure":  chochResult.NewStructure,
+			"break_price":    chochResult.BreakPrice,
+		})
+		return nil
 	}
 
 	return &PatternResult{
@@ -218,31 +224,30 @@ func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg PatternConfig,
 	return detectCHOCH(candles, htfDirection, cfg, symbol)
 }
 
-// validateCHOCHConfirmation checks if the CHOCH is confirmed by a failed attempt to exceed the extreme swing
-// For bearish: After break below swing low, price must form a swing high that FAILS to exceed the highest swing high
-// For bullish: After break above swing high, price must form a swing low that FAILS to go below the lowest swing low
-// This confirms that buyers/sellers are losing power and the reversal is real
+// validateCHOCHConfirmation checks if the CHOCH is confirmed by a failed attempt to exceed the extreme swing.
+// The confirming swing (LH/HL) can be BEFORE or AFTER the CHOCH break - it just needs to exist in the structure.
+// For bearish: There must be a swing high that FAILS to exceed the extreme swing high (Lower High)
+// For bullish: There must be a swing low that FAILS to go below the extreme swing low (Higher Low)
+// This confirms that buyers/sellers are losing power and the reversal is real.
 func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, extremeSwingPrice float64, htfDirection string, cfg PatternConfig, symbol string) bool {
-	// Check if we have enough candles after the break for confirmation
-	candlesAfterBreak := len(candles) - breakIdx - 1
-	if candlesAfterBreak < cfg.CHOCHSwingLookback*2+1 {
-		debug(cfg, "Not enough candles after break for swing confirmation", map[string]any{
-			"symbol":              symbol,
-			"break_idx":           breakIdx,
-			"total_candles":       len(candles),
-			"candles_after_break": candlesAfterBreak,
-			"required":            cfg.CHOCHSwingLookback*2 + 1,
+	// Need minimum candles for swing detection
+	minRequired := cfg.CHOCHSwingLookback*2 + 1
+	if len(candles) < minRequired {
+		debug(cfg, "Not enough candles for swing confirmation", map[string]any{
+			"symbol":        symbol,
+			"total_candles": len(candles),
+			"required":      minRequired,
 		})
-		return false // Need enough candles to form a swing point
+		return false
 	}
 
-	// Search for a swing point after the break that confirms the reversal
-	// We look from breakIdx+1 to the second-to-last candle (need lookback on both sides)
-	searchStart := breakIdx + 1 + cfg.CHOCHSwingLookback
+	// Search for a confirming swing point ANYWHERE in the candle range (before or after break)
+	// We look from the first valid swing position to the last valid swing position
+	searchStart := cfg.CHOCHSwingLookback
 	searchEnd := len(candles) - cfg.CHOCHSwingLookback
 
 	if htfDirection == models.DirectionBearish {
-		// For bearish CHOCH: Look for a swing HIGH after the break that is LOWER than the extreme swing high
+		// For bearish CHOCH: Look for ANY swing HIGH that is LOWER than the extreme swing high
 		// This confirms buyers failed to push price higher (lower high = bearish confirmation)
 		for i := searchStart; i < searchEnd; i++ {
 			isSwingHigh := true
@@ -260,47 +265,40 @@ func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, extremeSwingPr
 			}
 
 			if isSwingHigh {
-				// Found a swing high after the break - check if it's lower than the extreme
+				// Found a swing high - check if it's lower than the extreme
 				if currentHigh < extremeSwingPrice {
-					debug(cfg, "✅ CHOCH Confirmation: Lower High formed after break", map[string]any{
-						"symbol":              symbol,
-						"htf_direction":       htfDirection,
-						"break_idx":           breakIdx,
-						"new_swing_high_idx":  i,
-						"new_swing_high":      currentHigh,
-						"extreme_swing_high":  extremeSwingPrice,
-						"confirmation":        "LOWER_HIGH",
-						"confirmation_passed": true,
+					position := "before"
+					if i > breakIdx {
+						position = "after"
+					}
+					debug(cfg, "CHOCH Confirmation: Lower High found", map[string]any{
+						"symbol":             symbol,
+						"htf_direction":      htfDirection,
+						"break_idx":          breakIdx,
+						"swing_high_idx":     i,
+						"swing_high":         currentHigh,
+						"extreme_swing_high": extremeSwingPrice,
+						"confirmation":       "LOWER_HIGH",
+						"position":           position,
 					})
 					return true
-				} else {
-					// Swing high exceeded or equaled the extreme - buyers still strong
-					debug(cfg, "❌ CHOCH Confirmation Failed: Swing high exceeded extreme", map[string]any{
-						"symbol":              symbol,
-						"htf_direction":       htfDirection,
-						"break_idx":           breakIdx,
-						"new_swing_high_idx":  i,
-						"new_swing_high":      currentHigh,
-						"extreme_swing_high":  extremeSwingPrice,
-						"confirmation_passed": false,
-					})
-					return false
 				}
 			}
 		}
 
-		// No swing high found after break yet
-		debug(cfg, "⏳ CHOCH Confirmation: No swing high formed yet after break", map[string]any{
-			"symbol":        symbol,
-			"htf_direction": htfDirection,
-			"break_idx":     breakIdx,
-			"search_start":  searchStart,
-			"search_end":    searchEnd,
+		// No lower high found anywhere
+		debug(cfg, "CHOCH Confirmation Failed: No Lower High found in structure", map[string]any{
+			"symbol":             symbol,
+			"htf_direction":      htfDirection,
+			"break_idx":          breakIdx,
+			"extreme_swing_high": extremeSwingPrice,
+			"search_start":       searchStart,
+			"search_end":         searchEnd,
 		})
 		return false
 
 	} else {
-		// For bullish CHOCH: Look for a swing LOW after the break that is HIGHER than the extreme swing low
+		// For bullish CHOCH: Look for ANY swing LOW that is HIGHER than the extreme swing low
 		// This confirms sellers failed to push price lower (higher low = bullish confirmation)
 		for i := searchStart; i < searchEnd; i++ {
 			isSwingLow := true
@@ -318,42 +316,35 @@ func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, extremeSwingPr
 			}
 
 			if isSwingLow {
-				// Found a swing low after the break - check if it's higher than the extreme
+				// Found a swing low - check if it's higher than the extreme
 				if currentLow > extremeSwingPrice {
-					debug(cfg, "✅ CHOCH Confirmation: Higher Low formed after break", map[string]any{
-						"symbol":              symbol,
-						"htf_direction":       htfDirection,
-						"break_idx":           breakIdx,
-						"new_swing_low_idx":   i,
-						"new_swing_low":       currentLow,
-						"extreme_swing_low":   extremeSwingPrice,
-						"confirmation":        "HIGHER_LOW",
-						"confirmation_passed": true,
+					position := "before"
+					if i > breakIdx {
+						position = "after"
+					}
+					debug(cfg, "CHOCH Confirmation: Higher Low found", map[string]any{
+						"symbol":            symbol,
+						"htf_direction":     htfDirection,
+						"break_idx":         breakIdx,
+						"swing_low_idx":     i,
+						"swing_low":         currentLow,
+						"extreme_swing_low": extremeSwingPrice,
+						"confirmation":      "HIGHER_LOW",
+						"position":          position,
 					})
 					return true
-				} else {
-					// Swing low went below or equaled the extreme - sellers still strong
-					debug(cfg, "❌ CHOCH Confirmation Failed: Swing low went below extreme", map[string]any{
-						"symbol":              symbol,
-						"htf_direction":       htfDirection,
-						"break_idx":           breakIdx,
-						"new_swing_low_idx":   i,
-						"new_swing_low":       currentLow,
-						"extreme_swing_low":   extremeSwingPrice,
-						"confirmation_passed": false,
-					})
-					return false
 				}
 			}
 		}
 
-		// No swing low found after break yet
-		debug(cfg, "⏳ CHOCH Confirmation: No swing low formed yet after break", map[string]any{
-			"symbol":        symbol,
-			"htf_direction": htfDirection,
-			"break_idx":     breakIdx,
-			"search_start":  searchStart,
-			"search_end":    searchEnd,
+		// No higher low found anywhere
+		debug(cfg, "CHOCH Confirmation Failed: No Higher Low found in structure", map[string]any{
+			"symbol":            symbol,
+			"htf_direction":     htfDirection,
+			"break_idx":         breakIdx,
+			"extreme_swing_low": extremeSwingPrice,
+			"search_start":      searchStart,
+			"search_end":        searchEnd,
 		})
 		return false
 	}
@@ -586,48 +577,45 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg PatternConfig, sy
 			result.BreakCandleIdxs = []int{firstBreakIdx} // Only the first break matters
 
 			// Find the LATEST swing point before or at the break candle for tighter entry/SL
-			// For bullish: find latest swing LOW before break (for long entry SL)
-			// For bearish: find latest swing HIGH before break (for short entry SL)
+			// For bullish: find latest swing LOW before break (for long entry SL) - must be BELOW break price
+			// For bearish: find latest swing HIGH before break (for short entry SL) - must be ABOVE break price
+			// No fallbacks - if no valid swing found, LatestSwingPrice stays 0 and pattern will be rejected
 			if htfDirection == models.DirectionBullish {
-				latestSwing, found := findLatestSwingLowBeforeOrAt(candles, firstBreakIdx, cfg.CHOCHSwingLookback)
+				// For long: swing LOW must be BELOW break price
+				latestSwing, found := findLatestValidSwingLowForSL(candles, firstBreakIdx, cfg.CHOCHSwingLookback, candle.Close)
 				if found {
 					result.LatestSwingPrice = latestSwing.Price
 					result.LatestSwingIndex = latestSwing.Index
-					debug(cfg, "✅ Found LATEST swing LOW before break candle", map[string]any{
-						"symbol":              symbol,
-						"latest_swing_price":  latestSwing.Price,
-						"latest_swing_index":  latestSwing.Index,
-						"extreme_swing_price": extremeSwingPoint.Price,
-						"break_candle_idx":    firstBreakIdx,
+					debug(cfg, "Found LATEST valid swing LOW before break candle", map[string]any{
+						"symbol":             symbol,
+						"latest_swing_price": latestSwing.Price,
+						"latest_swing_index": latestSwing.Index,
+						"break_price":        candle.Close,
+						"break_candle_idx":   firstBreakIdx,
 					})
 				} else {
-					// Fallback to extreme swing if no latest found
-					result.LatestSwingPrice = extremeSwingPoint.Price
-					result.LatestSwingIndex = extremeSwingPoint.Index
-					debug(cfg, "⚠️ No latest swing LOW found, using extreme swing", map[string]any{
-						"symbol":              symbol,
-						"extreme_swing_price": extremeSwingPoint.Price,
+					debug(cfg, "No valid swing LOW found before break (must be below break price)", map[string]any{
+						"symbol":      symbol,
+						"break_price": candle.Close,
 					})
 				}
 			} else {
-				latestSwing, found := findLatestSwingHighBeforeOrAt(candles, firstBreakIdx, cfg.CHOCHSwingLookback)
+				// For short: swing HIGH must be ABOVE break price
+				latestSwing, found := findLatestValidSwingHighForSL(candles, firstBreakIdx, cfg.CHOCHSwingLookback, candle.Close)
 				if found {
 					result.LatestSwingPrice = latestSwing.Price
 					result.LatestSwingIndex = latestSwing.Index
-					debug(cfg, "✅ Found LATEST swing HIGH before break candle", map[string]any{
-						"symbol":              symbol,
-						"latest_swing_price":  latestSwing.Price,
-						"latest_swing_index":  latestSwing.Index,
-						"extreme_swing_price": extremeSwingPoint.Price,
-						"break_candle_idx":    firstBreakIdx,
+					debug(cfg, "Found LATEST valid swing HIGH before break candle", map[string]any{
+						"symbol":             symbol,
+						"latest_swing_price": latestSwing.Price,
+						"latest_swing_index": latestSwing.Index,
+						"break_price":        candle.Close,
+						"break_candle_idx":   firstBreakIdx,
 					})
 				} else {
-					// Fallback to extreme swing if no latest found
-					result.LatestSwingPrice = extremeSwingPoint.Price
-					result.LatestSwingIndex = extremeSwingPoint.Index
-					debug(cfg, "⚠️ No latest swing HIGH found, using extreme swing", map[string]any{
-						"symbol":              symbol,
-						"extreme_swing_price": extremeSwingPoint.Price,
+					debug(cfg, "No valid swing HIGH found before break (must be above break price)", map[string]any{
+						"symbol":      symbol,
+						"break_price": candle.Close,
 					})
 				}
 			}
@@ -919,8 +907,69 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 		}
 
 		if orderBlockOverlaps {
-			// Calculate entry price at 50% of order block
+			// Calculate entry price at configured % of order block
 			entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
+
+			// Calculate stop loss: find latest VALID swing point BEFORE the Order Block candle
+			// For Long: swing LOW must be BELOW entry price
+			// For Short: swing HIGH must be ABOVE entry price
+			// No fallbacks - if no valid swing point exists, reject the pattern
+			var slPrice float64
+			beforeIdx := ob.StartIdx - 1
+			if beforeIdx < cfg.CHOCHSwingLookback {
+				debug(cfg, "Order Block REJECTED: not enough candles before OB for swing detection", map[string]any{
+					"direction":  direction,
+					"ob_idx":     ob.StartIdx,
+					"before_idx": beforeIdx,
+					"lookback":   cfg.CHOCHSwingLookback,
+				})
+				continue
+			}
+
+			buffer := cfg.SLBufferPercent
+			if direction == models.DirectionBullish {
+				// For long: find latest swing LOW that is BELOW entry price
+				swing, found := findLatestValidSwingLowForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+				if !found {
+					debug(cfg, "Order Block REJECTED: no valid swing low found before OB (must be below entry)", map[string]any{
+						"direction":   direction,
+						"ob_idx":      ob.StartIdx,
+						"before_idx":  beforeIdx,
+						"entry_price": entryPrice,
+					})
+					continue
+				}
+				slPrice = swing.Price * (1 - buffer)
+				debug(cfg, "Order Block SL: using latest valid swing low before OB", map[string]any{
+					"direction":   direction,
+					"swing_price": swing.Price,
+					"swing_idx":   swing.Index,
+					"entry_price": entryPrice,
+					"sl_price":    slPrice,
+					"buffer":      buffer,
+				})
+			} else {
+				// For short: find latest swing HIGH that is ABOVE entry price
+				swing, found := findLatestValidSwingHighForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+				if !found {
+					debug(cfg, "Order Block REJECTED: no valid swing high found before OB (must be above entry)", map[string]any{
+						"direction":   direction,
+						"ob_idx":      ob.StartIdx,
+						"before_idx":  beforeIdx,
+						"entry_price": entryPrice,
+					})
+					continue
+				}
+				slPrice = swing.Price * (1 + buffer)
+				debug(cfg, "Order Block SL: using latest valid swing high before OB", map[string]any{
+					"direction":   direction,
+					"swing_price": swing.Price,
+					"swing_idx":   swing.Index,
+					"entry_price": entryPrice,
+					"sl_price":    slPrice,
+					"buffer":      buffer,
+				})
+			}
 
 			debug(cfg, "Order Block pattern detected", map[string]any{
 				"direction":     direction,
@@ -933,35 +982,8 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 				"zone_low":      poiLow,
 				"zone_high":     poiHigh,
 				"overlap_valid": true,
+				"sl_price":      slPrice,
 			})
-
-			// Calculate stop loss: use CHOCH extreme swing point if available, otherwise Order Block range
-			var slPrice float64
-			if chochResult != nil && chochResult.HasCHOCH && chochResult.ProtectedSwing > 0 {
-				// Use CHOCH extreme swing point for SL (SMC principle)
-				buffer := cfg.SLBufferPercent // Use configurable buffer instead of hardcoded
-				if direction == models.DirectionBullish {
-					slPrice = chochResult.ProtectedSwing * (1 - buffer)
-				} else {
-					slPrice = chochResult.ProtectedSwing * (1 + buffer)
-				}
-				debug(cfg, "Order Block SL: using CHOCH extreme swing point", map[string]any{
-					"direction":           direction,
-					"choch_extreme_swing": chochResult.ProtectedSwing,
-					"sl_price":            slPrice,
-					"buffer":              buffer,
-					"smc_principle":       "SL behind extreme swing, not Order Block range",
-				})
-			} else {
-				// Fallback to Order Block range SL
-				slPrice = calculateOrderBlockStopLoss(ob, direction)
-				debug(cfg, "Order Block SL: using Order Block range (no CHOCH)", map[string]any{
-					"direction": direction,
-					"ob_high":   ob.High,
-					"ob_low":    ob.Low,
-					"sl_price":  slPrice,
-				})
-			}
 
 			return &PatternResult{
 				PatternType:    PatternOrderBlock,
@@ -1047,27 +1069,40 @@ func normalizeDirection(direction string) string {
 	}
 }
 
-func calculateFVGStopLoss(fvg FVGZone, direction string) float64 {
-	// Use swing point for stop loss (SMC principle)
-	buffer := 0.001 // Small 0.1% buffer beyond swing point
-
-	if direction == models.DirectionBullish {
-		// For bullish FVG, use swing low that initiated the move
-		if fvg.SwingLow > 0 {
-			return fvg.SwingLow * (1 - buffer)
+// findLatestValidSwingLowForSL finds the most recent swing low that is BELOW the entry price.
+// This ensures the SL is valid for a long position (SL must be below entry).
+func findLatestValidSwingLowForSL(candles CandleSlice, beforeOrAtIdx, lookback int, entryPrice float64) (SwingPoint, bool) {
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
 		}
-		// Fallback to gap-based SL if swing not available
-		fallbackSL := fvg.GapBottom - (fvg.GapSize * 0.1)
-		return fallbackSL
-	} else {
-		// For bearish FVG, use swing high that initiated the move
-		if fvg.SwingHigh > 0 {
-			return fvg.SwingHigh * (1 + buffer)
+		if IsSwingLow(candles, i, lookback) {
+			swingPrice := candles[i].Low
+			// Validate: swing low must be BELOW entry price for a valid long SL
+			if swingPrice < entryPrice {
+				return SwingPoint{Index: i, Price: swingPrice, Type: "low"}, true
+			}
 		}
-		// Fallback to gap-based SL if swing not available
-		fallbackSL := fvg.GapTop + (fvg.GapSize * 0.1)
-		return fallbackSL
 	}
+	return SwingPoint{}, false
+}
+
+// findLatestValidSwingHighForSL finds the most recent swing high that is ABOVE the entry price.
+// This ensures the SL is valid for a short position (SL must be above entry).
+func findLatestValidSwingHighForSL(candles CandleSlice, beforeOrAtIdx, lookback int, entryPrice float64) (SwingPoint, bool) {
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingHigh(candles, i, lookback) {
+			swingPrice := candles[i].High
+			// Validate: swing high must be ABOVE entry price for a valid short SL
+			if swingPrice > entryPrice {
+				return SwingPoint{Index: i, Price: swingPrice, Type: "high"}, true
+			}
+		}
+	}
+	return SwingPoint{}, false
 }
 
 // DetectOrderBlocks identifies Order Blocks in the candle data (exported for liquidation service)
@@ -1245,14 +1280,6 @@ func isOrderBlockInZone(ob OrderBlock, poiLow, poiHigh float64) bool {
 	return ob.Low <= poiHigh && ob.High >= poiLow
 }
 
-func calculateOrderBlockStopLoss(ob OrderBlock, direction string) float64 {
-	buffer := (ob.High - ob.Low) * 0.05
-	if direction == models.DirectionBullish {
-		return ob.Low - buffer
-	}
-	return ob.High + buffer
-}
-
 // HTFCHOCHConfig holds configuration for Higher Timeframe CHOCH detection
 type HTFCHOCHConfig struct {
 	SwingLookback int // Lookback for swing point detection (default: 5 for 4H)
@@ -1426,4 +1453,264 @@ func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 	}
 
 	return nil
+}
+
+// DetectAggressiveFVGPattern detects FVG patterns after price crosses a liquidation zone.
+// This is an "aggressive" entry that does NOT require CHOCH confirmation.
+// Algorithm:
+// 1. Check if price has crossed the liquidation zone (entered and exited)
+// 2. Look for FVG formation after the zone cross
+// 3. Entry at configurable % of the FVG gap
+// 4. SL at the latest valid swing point before the FVG
+//
+// Parameters:
+// - candles: price data
+// - direction: trade direction based on HTF bias (long/short)
+// - zoneLow, zoneHigh: liquidation zone boundaries
+// - cfg: pattern configuration
+// - symbol: for debug logging
+func DetectAggressiveFVGPattern(
+	candles CandleSlice,
+	direction string,
+	zoneLow, zoneHigh float64,
+	cfg PatternConfig,
+	symbol string,
+) *PatternResult {
+	if !cfg.AggressiveEntryEnabled {
+		return nil
+	}
+
+	if len(candles) < 10 {
+		debug(cfg, "Aggressive FVG rejected: insufficient candles", map[string]any{
+			"symbol":   symbol,
+			"candles":  len(candles),
+			"required": 10,
+		})
+		return nil
+	}
+
+	// Convert direction to internal format
+	var internalDir string
+	var tradeDirection models.TradeDirection
+	switch direction {
+	case models.TradeSideLong:
+		internalDir = models.DirectionBullish
+		tradeDirection = models.DirectionLong
+	case models.TradeSideShort:
+		internalDir = models.DirectionBearish
+		tradeDirection = models.DirectionShort
+	default:
+		internalDir = direction
+		if direction == models.DirectionBullish {
+			tradeDirection = models.DirectionLong
+		} else {
+			tradeDirection = models.DirectionShort
+		}
+	}
+
+	// Step 1: Find where price crossed the liquidation zone
+	// For bearish (short): price should have gone UP into resistance zone and then dropped
+	// For bullish (long): price should have gone DOWN into support zone and then bounced
+	zoneCrossIdx := findZoneCrossIndex(candles, zoneLow, zoneHigh, internalDir, cfg)
+	if zoneCrossIdx < 0 {
+		debug(cfg, "Aggressive FVG rejected: no zone cross found", map[string]any{
+			"symbol":    symbol,
+			"direction": internalDir,
+			"zone_low":  zoneLow,
+			"zone_high": zoneHigh,
+		})
+		return nil
+	}
+
+	debug(cfg, "Aggressive FVG: zone cross detected", map[string]any{
+		"symbol":         symbol,
+		"zone_cross_idx": zoneCrossIdx,
+		"direction":      internalDir,
+		"zone_low":       zoneLow,
+		"zone_high":      zoneHigh,
+	})
+
+	// Step 2: Look for FVG formation AFTER the zone cross
+	// Use the aggressive-specific FVG config
+	fvgConfig := FVGConfig{
+		MinGapATRPct: cfg.AggressiveMinGapATRPct,
+		ATRPeriod:    20,
+	}
+
+	// Only search for FVGs after the zone cross, within the lookback limit
+	searchStart := zoneCrossIdx
+	searchEnd := len(candles)
+	if cfg.AggressiveMaxLookback > 0 && searchEnd-searchStart > cfg.AggressiveMaxLookback {
+		searchEnd = searchStart + cfg.AggressiveMaxLookback
+	}
+
+	if searchEnd > len(candles) {
+		searchEnd = len(candles)
+	}
+
+	// Get candles from zone cross onwards
+	if searchStart >= len(candles)-3 {
+		debug(cfg, "Aggressive FVG rejected: not enough candles after zone cross", map[string]any{
+			"symbol":       symbol,
+			"zone_cross":   zoneCrossIdx,
+			"total":        len(candles),
+			"search_start": searchStart,
+		})
+		return nil
+	}
+
+	searchCandles := candles[searchStart:searchEnd]
+	if len(searchCandles) < 3 {
+		return nil
+	}
+
+	// Find FVGs in the search range
+	fvgZones := FindFairValueGaps(searchCandles, internalDir, fvgConfig)
+	if len(fvgZones) == 0 {
+		debug(cfg, "Aggressive FVG rejected: no FVG found after zone cross", map[string]any{
+			"symbol":       symbol,
+			"search_start": searchStart,
+			"search_end":   searchEnd,
+			"direction":    internalDir,
+		})
+		return nil
+	}
+
+	// Filter FVGs by direction
+	fvgZones = FilterFVGByDirection(fvgZones, internalDir)
+	if len(fvgZones) == 0 {
+		debug(cfg, "Aggressive FVG rejected: no FVG matching direction", map[string]any{
+			"symbol":    symbol,
+			"direction": internalDir,
+		})
+		return nil
+	}
+
+	// Select FVG based on strategy
+	var selectedFVG *FVGZone
+	if cfg.AggressiveSelectionStrategy == "first" {
+		selectedFVG = &fvgZones[0]
+	} else {
+		selectedFVG = &fvgZones[len(fvgZones)-1]
+	}
+
+	// Step 3: Calculate entry price at configured % of FVG gap
+	entryLevelPct := cfg.AggressiveEntryLevelPct
+	entryPrice := selectedFVG.GapBottom + (selectedFVG.GapTop-selectedFVG.GapBottom)*entryLevelPct
+
+	// Step 4: Calculate SL using the latest valid swing point before the FVG
+	// Adjust FVG index to be relative to original candles array
+	fvgIdxInOriginal := searchStart + selectedFVG.FVGCandleIdx
+	beforeIdx := fvgIdxInOriginal - 1
+	if beforeIdx < cfg.CHOCHSwingLookback {
+		beforeIdx = cfg.CHOCHSwingLookback
+	}
+
+	var slPrice float64
+	buffer := cfg.SLBufferPercent
+
+	switch tradeDirection {
+	case models.DirectionLong:
+		// For long: find latest swing LOW that is BELOW entry price
+		swing, found := findLatestValidSwingLowForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+		if !found {
+			debug(cfg, "Aggressive FVG rejected: no valid swing low for SL", map[string]any{
+				"symbol":      symbol,
+				"entry_price": entryPrice,
+				"before_idx":  beforeIdx,
+			})
+			return nil
+		}
+		slPrice = swing.Price * (1 - buffer)
+	case models.DirectionShort:
+		// For short: find latest swing HIGH that is ABOVE entry price
+		swing, found := findLatestValidSwingHighForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+		if !found {
+			debug(cfg, "Aggressive FVG rejected: no valid swing high for SL", map[string]any{
+				"symbol":      symbol,
+				"entry_price": entryPrice,
+				"before_idx":  beforeIdx,
+			})
+			return nil
+		}
+		slPrice = swing.Price * (1 + buffer)
+	}
+
+	// Get the FVG candle (in original array)
+	fvgCandle := &candles[fvgIdxInOriginal]
+
+	debug(cfg, "✅ Aggressive FVG pattern detected", map[string]any{
+		"symbol":      symbol,
+		"direction":   tradeDirection,
+		"entry_price": entryPrice,
+		"sl_price":    slPrice,
+		"gap_top":     selectedFVG.GapTop,
+		"gap_bottom":  selectedFVG.GapBottom,
+		"fvg_idx":     fvgIdxInOriginal,
+		"zone_cross":  zoneCrossIdx,
+	})
+
+	return &PatternResult{
+		Direction:      tradeDirection,
+		PatternType:    PatternAggressiveFVG,
+		PatternSLPrice: slPrice,
+		PatternCandle:  fvgCandle,
+		EntryPrice:     entryPrice,
+		StructureHigh:  selectedFVG.GapTop,
+		StructureLow:   selectedFVG.GapBottom,
+	}
+}
+
+// findZoneCrossIndex finds the candle index where price crossed the liquidation zone.
+// For bearish: price went UP into resistance and then dropped (looking for short entry)
+// For bullish: price went DOWN into support and then bounced (looking for long entry)
+func findZoneCrossIndex(candles CandleSlice, zoneLow, zoneHigh float64, direction string, cfg PatternConfig) int {
+	if len(candles) < 5 {
+		return -1
+	}
+
+	// Look for zone cross in recent candles (not too old)
+	maxLookback := cfg.AggressiveMaxLookback
+	if maxLookback <= 0 {
+		maxLookback = 50
+	}
+
+	startIdx := len(candles) - maxLookback
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	switch direction {
+	case models.DirectionBearish:
+		// For bearish/short: look for price that touched/crossed resistance zone from below
+		// and then started moving down
+		for i := startIdx; i < len(candles)-2; i++ {
+			candle := &candles[i]
+			// Check if candle touched or crossed into the resistance zone
+			if candle.High >= zoneLow {
+				// Check if subsequent candles show rejection (price moving down)
+				nextCandle := &candles[i+1]
+				if nextCandle.Close < candle.Close && nextCandle.Close < zoneHigh {
+					return i
+				}
+			}
+		}
+
+	case models.DirectionBullish:
+		// For bullish/long: look for price that touched/crossed support zone from above
+		// and then started moving up
+		for i := startIdx; i < len(candles)-2; i++ {
+			candle := &candles[i]
+			// Check if candle touched or crossed into the support zone
+			if candle.Low <= zoneHigh {
+				// Check if subsequent candles show rejection (price moving up)
+				nextCandle := &candles[i+1]
+				if nextCandle.Close > candle.Close && nextCandle.Close > zoneLow {
+					return i
+				}
+			}
+		}
+	}
+
+	return -1
 }

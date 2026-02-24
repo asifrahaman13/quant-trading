@@ -249,221 +249,104 @@ func (m *MockFuturesOrder) GetOrderType() string      { return m.OrderType }
 func (m *MockFuturesOrder) GetCreatedAt() interface{} { return m.CreatedAt }
 func (m *MockFuturesOrder) GetUpdatedAt() interface{} { return m.UpdatedAt }
 
-// MockRepository is a mock implementation of the Repository interface.
-type MockRepository struct {
-	mu sync.RWMutex
-
-	// Direction data storage
-	DirectionData map[string]*interfaces.DirectionData
-
-	// Liquidation data storage
-	LiquidationData     map[string]*interfaces.LiquidationData
-	LiquidationDataFull map[string]*interfaces.LiquidationDataFull
-
-	// Execution data storage
-	ExecutionData map[string]*interfaces.ExecutionData
-
-	// Trade cooldown storage
-	TradeCooldowns map[string]time.Time
+// MockRedisRepository is a mock implementation of the KeyValueRepository interface.
+type MockRedisRepository struct {
+	mu        sync.RWMutex
+	data      map[string]string
+	keyPrefix string
 
 	// Error injection
-	GetDirectionError   error
-	SetDirectionError   error
-	GetLiquidationError error
-	SetLiquidationError error
-	GetExecutionError   error
-	SetExecutionError   error
-	CooldownError       error
-	PingError           error
+	GetError    error
+	SetError    error
+	DeleteError error
+	ExistsError error
+	KeysError   error
+	PingError   error
 }
 
-// NewMockRepository creates a new mock repository.
-func NewMockRepository() *MockRepository {
-	return &MockRepository{
-		DirectionData:       make(map[string]*interfaces.DirectionData),
-		LiquidationData:     make(map[string]*interfaces.LiquidationData),
-		LiquidationDataFull: make(map[string]*interfaces.LiquidationDataFull),
-		ExecutionData:       make(map[string]*interfaces.ExecutionData),
-		TradeCooldowns:      make(map[string]time.Time),
+// NewMockRedisRepository creates a new mock Redis repository.
+func NewMockRedisRepository(keyPrefix string) *MockRedisRepository {
+	return &MockRedisRepository{
+		data:      make(map[string]string),
+		keyPrefix: keyPrefix,
 	}
 }
 
-// GetDirection implements DirectionRepository.
-func (m *MockRepository) GetDirection(ctx context.Context, symbol string) (*interfaces.DirectionData, error) {
+func (m *MockRedisRepository) Get(ctx context.Context, key string) (string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-
-	if m.GetDirectionError != nil {
-		return nil, m.GetDirectionError
+	if m.GetError != nil {
+		return "", m.GetError
 	}
-	return m.DirectionData[symbol], nil
+	return m.data[key], nil
 }
 
-// SetDirection implements DirectionRepository.
-func (m *MockRepository) SetDirection(ctx context.Context, symbol string, data *interfaces.DirectionData, ttlSeconds int) error {
+func (m *MockRedisRepository) Set(ctx context.Context, key string, value string, ttl time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if m.SetDirectionError != nil {
-		return m.SetDirectionError
+	if m.SetError != nil {
+		return m.SetError
 	}
-	m.DirectionData[symbol] = data
+	m.data[key] = value
 	return nil
 }
 
-// GetAllDirections implements DirectionRepository.
-func (m *MockRepository) GetAllDirections(ctx context.Context) ([]interfaces.DirectionData, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	var result []interfaces.DirectionData
-	for _, data := range m.DirectionData {
-		if data != nil {
-			result = append(result, *data)
-		}
-	}
-	return result, nil
-}
-
-// GetActiveDirectionSymbols implements DirectionRepository.
-func (m *MockRepository) GetActiveDirectionSymbols(ctx context.Context) ([]string, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	var symbols []string
-	for symbol := range m.DirectionData {
-		symbols = append(symbols, symbol)
-	}
-	return symbols, nil
-}
-
-// GetLiquidation implements LiquidationRepository.
-func (m *MockRepository) GetLiquidation(ctx context.Context, symbol string) (*interfaces.LiquidationData, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if m.GetLiquidationError != nil {
-		return nil, m.GetLiquidationError
-	}
-	return m.LiquidationData[symbol], nil
-}
-
-// SetLiquidation implements LiquidationRepository.
-func (m *MockRepository) SetLiquidation(ctx context.Context, symbol string, data *interfaces.LiquidationData, ttlSeconds int) error {
+func (m *MockRedisRepository) Delete(ctx context.Context, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if m.SetLiquidationError != nil {
-		return m.SetLiquidationError
+	if m.DeleteError != nil {
+		return m.DeleteError
 	}
-	m.LiquidationData[symbol] = data
+	delete(m.data, key)
 	return nil
 }
 
-// GetLiquidationFull implements LiquidationRepository.
-func (m *MockRepository) GetLiquidationFull(ctx context.Context, symbol string) (*interfaces.LiquidationDataFull, error) {
+func (m *MockRedisRepository) Exists(ctx context.Context, key string) (bool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-
-	if m.GetLiquidationError != nil {
-		return nil, m.GetLiquidationError
+	if m.ExistsError != nil {
+		return false, m.ExistsError
 	}
-	return m.LiquidationDataFull[symbol], nil
+	_, exists := m.data[key]
+	return exists, nil
 }
 
-// GetActiveLiquidationSymbols implements LiquidationRepository.
-func (m *MockRepository) GetActiveLiquidationSymbols(ctx context.Context) ([]string, error) {
+func (m *MockRedisRepository) Keys(ctx context.Context, pattern string) ([]string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-
-	var symbols []string
-	for symbol := range m.LiquidationData {
-		symbols = append(symbols, symbol)
+	if m.KeysError != nil {
+		return nil, m.KeysError
 	}
-	return symbols, nil
+	var keys []string
+	for k := range m.data {
+		keys = append(keys, k)
+	}
+	return keys, nil
 }
 
-// GetExecution implements ExecutionRepository.
-func (m *MockRepository) GetExecution(ctx context.Context, symbol string) (*interfaces.ExecutionData, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if m.GetExecutionError != nil {
-		return nil, m.GetExecutionError
+func (m *MockRedisRepository) BuildKey(parts ...string) string {
+	key := m.keyPrefix
+	for _, part := range parts {
+		key = key + ":" + part
 	}
-	return m.ExecutionData[symbol], nil
+	return key
 }
 
-// SetExecution implements ExecutionRepository.
-func (m *MockRepository) SetExecution(ctx context.Context, symbol string, data *interfaces.ExecutionData, ttlSeconds int) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *MockRedisRepository) GetKeyPrefix() string {
+	return m.keyPrefix
+}
 
-	if m.SetExecutionError != nil {
-		return m.SetExecutionError
-	}
-	m.ExecutionData[symbol] = data
+func (m *MockRedisRepository) Close() error {
 	return nil
 }
 
-// GetActiveExecutionSymbols implements ExecutionRepository.
-func (m *MockRepository) GetActiveExecutionSymbols(ctx context.Context) ([]string, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	var symbols []string
-	for symbol := range m.ExecutionData {
-		symbols = append(symbols, symbol)
-	}
-	return symbols, nil
-}
-
-// IsTradeCooldownActive implements TradeCooldownRepository.
-func (m *MockRepository) IsTradeCooldownActive(ctx context.Context, symbol string) (bool, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if m.CooldownError != nil {
-		return false, m.CooldownError
-	}
-
-	expiry, exists := m.TradeCooldowns[symbol]
-	if !exists {
-		return false, nil
-	}
-	return time.Now().Before(expiry), nil
-}
-
-// SetTradeCooldown implements TradeCooldownRepository.
-func (m *MockRepository) SetTradeCooldown(ctx context.Context, symbol string, ttl time.Duration) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if m.CooldownError != nil {
-		return m.CooldownError
-	}
-
-	m.TradeCooldowns[symbol] = time.Now().Add(ttl)
-	return nil
-}
-
-// Close implements Repository.
-func (m *MockRepository) Close() error {
-	return nil
-}
-
-// Ping implements Repository.
-func (m *MockRepository) Ping(ctx context.Context) error {
+func (m *MockRedisRepository) Ping(ctx context.Context) error {
 	return m.PingError
 }
 
 // Reset clears all stored data.
-func (m *MockRepository) Reset() {
+func (m *MockRedisRepository) Reset() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.DirectionData = make(map[string]*interfaces.DirectionData)
-	m.LiquidationData = make(map[string]*interfaces.LiquidationData)
-	m.LiquidationDataFull = make(map[string]*interfaces.LiquidationDataFull)
-	m.ExecutionData = make(map[string]*interfaces.ExecutionData)
-	m.TradeCooldowns = make(map[string]time.Time)
+	m.data = make(map[string]string)
 }
