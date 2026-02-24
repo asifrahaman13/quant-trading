@@ -683,17 +683,6 @@ func findFirstSwingLowPriorTo(candles CandleSlice, beforeIdx int, lookback int) 
 	return FindFirstSwingLowBefore(candles, beforeIdx, lookback)
 }
 
-// findLatestSwingHighBeforeOrAt is deprecated - use FindLatestSwingHighBeforeOrAt instead.
-// Kept for backward compatibility.
-func findLatestSwingHighBeforeOrAt(candles CandleSlice, beforeOrAtIdx int, lookback int) (SwingPoint, bool) {
-	return FindLatestSwingHighBeforeOrAt(candles, beforeOrAtIdx, lookback)
-}
-
-// findLatestSwingLowBeforeOrAt is deprecated - use FindLatestSwingLowBeforeOrAt instead.
-// Kept for backward compatibility.
-func findLatestSwingLowBeforeOrAt(candles CandleSlice, beforeOrAtIdx int, lookback int) (SwingPoint, bool) {
-	return FindLatestSwingLowBeforeOrAt(candles, beforeOrAtIdx, lookback)
-}
 
 // DetermineCurrentStructureDetailed provides detailed structure analysis for CHOCH
 func DetermineCurrentStructureDetailed(candles CandleSlice, swingLookback int) MarketStructure {

@@ -28,15 +28,15 @@ strategy:
     choch_as_direct_entry: false  # If true, use CHOCH as fallback when no FVG/OB found
     choch_only_direct_entry: false  # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
                                     # This is for pure structure trading without waiting for limit order patterns
-    choch_timeframe: "5m"  # 5m for faster entry within 4H zones
-    choch_candles: 300       # ~30 hours of 5M data (same coverage as 200x15m)
-    choch_analysis_candles: 290
-    choch_swing_lookback: 5 # Number of candles to look back for the swing point (both side)
+    choch_timeframe: "1m"  # 1m for faster entry within 4H zones
+    choch_candles: 1000       # ~25 hours of 1M data (same as 300x5m)
+    choch_analysis_candles: 950
+    choch_swing_lookback: 10 # Number of ca5ndles to look back for the swing point (both side) - 25x1m = same as 5x5m
     choch_require_liquidation_zone_touch: true
     choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
     
     # **CHOCH Validation - Age Limit**
-    choch_max_age_candles: 100                # Maximum age of CHOCH break in candles (100x5m = 10hrs, same as 100x15m)
+    choch_max_age_candles: 500                # Maximum age of CHOCH break in candles (500x1m = ~8hrs, same as 100x5m)
     
     # **CHOCH Break Confirmation Settings**
     # When enabled, requires a "lower high" (bearish) or "higher low" (bullish) to form after the break
@@ -70,7 +70,7 @@ strategy:
     # Aggressive entry detects FVG formation after price crosses the liquidation zone.
     # This is a more aggressive entry that does NOT require CHOCH confirmation.
     # Use when you want faster entries at the cost of lower confirmation.
-    aggressive_entry_enabled: true           # Enable aggressive FVG entry (disabled by default)
+    aggressive_entry_enabled: false           # Enable aggressive FVG entry (disabled by default)
     aggressive_entry_level_pct: 0.50          # Entry at 50% of FVG gap
     aggressive_min_gap_atr_pct: 0.50          # Minimum gap size as % of ATR (more lenient than regular FVG)
     aggressive_max_lookback: 30               # Max candles to look back for FVG after zone cross
@@ -79,7 +79,7 @@ strategy:
     # ============================================
     # SMC Execution Settings
     # ============================================
-    execution_timeframe: "5m"  # 5m for CHOCH and entry patterns
+    execution_timeframe: "1m"  # 1m for CHOCH and entry patterns
     order_type: "limit"  # Always limit orders for SMC precision
     
     # Trade prioritization: "expectancy" (highest TP%) or "fill_rate" (entry price closest to current price)
@@ -90,7 +90,7 @@ strategy:
     sl_buffer_percent: 0.001  # 0.2% buffer beyond swing point (configurable for all patterns)
 
     # Position sizing and cooldown
-    trade_amount_usdt: 90.0
+    trade_amount_usdt: 480.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 

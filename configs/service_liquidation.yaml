@@ -43,7 +43,7 @@ strategy:
     order_block_min_strength: 0.3     # Minimum strength score
     order_block_min_impulsive: 2      # Minimum impulsive candles in the move
     order_block_max_lookback: 30      # Maximum candles to look back for OB
-    order_block_displacement_mult: 2.0 # Displacement must be >= this * OB body
+    order_block_displacement_mult: 2.5 # Displacement must be >= this * OB body
     order_block_max_opposite_in_move: 1 # Max opposite candles allowed within impulsive move
 
     # HTF Fair Value Gap zones - Price imbalances

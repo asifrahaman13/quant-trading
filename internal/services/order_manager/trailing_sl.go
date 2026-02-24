@@ -88,9 +88,9 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	slBuffer := c.cfg.SLBufferPct
 
 	if side == "short" || side == "sell" {
-		newSL = c.calculateShortTrailingSL(swingHighs, slBuffer)
+		newSL = c.calculateShortTrailingSL(swingHighs, slBuffer, currentPrice)
 	} else {
-		newSL = c.calculateLongTrailingSL(swingLows, slBuffer)
+		newSL = c.calculateLongTrailingSL(swingLows, slBuffer, currentPrice)
 	}
 
 	if newSL == 0 {
@@ -154,17 +154,35 @@ func (c *TrailingSLCalculator) calculateProgressToTP(
 }
 
 // calculateShortTrailingSL calculates trailing SL for short positions.
+// For short: SL must be ABOVE current price, find lowest swing high that is above current price
 func (c *TrailingSLCalculator) calculateShortTrailingSL(
 	swingHighs []models.SwingPoint,
 	slBuffer float64,
+	currentPrice float64,
 ) float64 {
 	if len(swingHighs) == 0 {
 		return 0
 	}
 
-	// Find the lowest swing high (tightest SL for short)
-	lowestSwingHigh := swingHighs[0]
-	for _, sh := range swingHighs[1:] {
+	// Filter swing highs that are ABOVE current price (valid for short SL)
+	var validSwingHighs []models.SwingPoint
+	for _, sh := range swingHighs {
+		if sh.Price > currentPrice {
+			validSwingHighs = append(validSwingHighs, sh)
+		}
+	}
+
+	if len(validSwingHighs) == 0 {
+		c.log.Debug().
+			Float64("current_price", currentPrice).
+			Int("total_swing_highs", len(swingHighs)).
+			Msg("No swing highs above current price for short trailing SL")
+		return 0
+	}
+
+	// Find the lowest swing high (tightest SL for short) among valid ones
+	lowestSwingHigh := validSwingHighs[0]
+	for _, sh := range validSwingHighs[1:] {
 		if sh.Price < lowestSwingHigh.Price {
 			lowestSwingHigh = sh
 		}
@@ -174,24 +192,44 @@ func (c *TrailingSLCalculator) calculateShortTrailingSL(
 	c.log.Debug().
 		Float64("lowest_swing_high", lowestSwingHigh.Price).
 		Int("swing_index", lowestSwingHigh.Index).
+		Float64("current_price", currentPrice).
 		Float64("new_sl", newSL).
+		Int("valid_swing_highs", len(validSwingHighs)).
 		Msg("Calculated trailing SL for short position")
 
 	return newSL
 }
 
 // calculateLongTrailingSL calculates trailing SL for long positions.
+// For long: SL must be BELOW current price, find highest swing low that is below current price
 func (c *TrailingSLCalculator) calculateLongTrailingSL(
 	swingLows []models.SwingPoint,
 	slBuffer float64,
+	currentPrice float64,
 ) float64 {
 	if len(swingLows) == 0 {
 		return 0
 	}
 
-	// Find the highest swing low (tightest SL for long)
-	highestSwingLow := swingLows[0]
-	for _, sl := range swingLows[1:] {
+	// Filter swing lows that are BELOW current price (valid for long SL)
+	var validSwingLows []models.SwingPoint
+	for _, sl := range swingLows {
+		if sl.Price < currentPrice {
+			validSwingLows = append(validSwingLows, sl)
+		}
+	}
+
+	if len(validSwingLows) == 0 {
+		c.log.Debug().
+			Float64("current_price", currentPrice).
+			Int("total_swing_lows", len(swingLows)).
+			Msg("No swing lows below current price for long trailing SL")
+		return 0
+	}
+
+	// Find the highest swing low (tightest SL for long) among valid ones
+	highestSwingLow := validSwingLows[0]
+	for _, sl := range validSwingLows[1:] {
 		if sl.Price > highestSwingLow.Price {
 			highestSwingLow = sl
 		}
@@ -201,7 +239,9 @@ func (c *TrailingSLCalculator) calculateLongTrailingSL(
 	c.log.Debug().
 		Float64("highest_swing_low", highestSwingLow.Price).
 		Int("swing_index", highestSwingLow.Index).
+		Float64("current_price", currentPrice).
 		Float64("new_sl", newSL).
+		Int("valid_swing_lows", len(validSwingLows)).
 		Msg("Calculated trailing SL for long position")
 
 	return newSL
