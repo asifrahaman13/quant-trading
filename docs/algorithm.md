@@ -1034,18 +1034,118 @@ result.BreakPrice = firstBreakCandle.Close       // First break price
 
 ---
 
-## Stop Loss and Take Profit Placement
+## Entry, Stop Loss, and Take Profit
 
 ### Overview
 
-The system uses a **tight structural stop loss** strategy where SL is placed at the latest **valid** swing point before the entry pattern. This ensures:
-1. **Structural Protection**: SL is behind a meaningful swing point
-2. **Tight Risk**: Uses the nearest valid swing, not distant extreme swings
-3. **No Fallbacks**: If no valid swing exists, the pattern is rejected
+The system uses **limit orders** for precise entry at optimal price levels, with **structural stop losses** placed at valid swing points and **take profits** at HTF liquidity targets. This ensures:
 
-### Stop Loss Rules by Entry Type
+1. **Optimal Entry**: Enter at discount (longs) or premium (shorts) within institutional zones
+2. **Structural Protection**: SL is behind a meaningful swing point
+3. **Tight Risk**: Uses the nearest valid swing, not distant extreme swings
+4. **No Fallbacks**: If no valid entry/SL exists, the pattern is rejected
+
+---
+
+### Entry Price Calculation
+
+#### Entry Price Rules by Entry Type
+
+| Entry Type | Direction | Entry Formula | Order Type |
+|------------|-----------|---------------|------------|
+| **FVG** | Long | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Buy |
+| **FVG** | Short | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Sell |
+| **Order Block** | Long | OB.Low + (OB.High - OB.Low) × EntryLevelPct | Limit Buy |
+| **Order Block** | Short | OB.Low + (OB.High - OB.Low) × EntryLevelPct | Limit Sell |
+| **CHOCH Direct** | Long | Current market price (immediate entry) | Market Buy |
+| **CHOCH Direct** | Short | Current market price (immediate entry) | Market Sell |
+| **Aggressive FVG** | Long | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Buy |
+| **Aggressive FVG** | Short | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Sell |
+
+**Key Principle**: Entry price must be within the optimal zone:
+- **Long trades**: Entry must be ≤ Zone High (buying at discount)
+- **Short trades**: Entry must be ≥ Zone Low (selling at premium)
+
+#### FVG Entry Price Algorithm
+
+```go
+// Calculate entry price at configured percentage into the FVG gap
+// Default: 60% mitigation (configurable via fvg_entry_level_pct)
+func calculateFVGEntryPrice(fvg FVGZone, entryLevelPct float64) float64 {
+    gapSize := fvg.GapTop - fvg.GapBottom
+    return fvg.GapBottom + (gapSize * entryLevelPct)
+}
+
+// Example: 60% into FVG
+// GapBottom: 100.00, GapTop: 100.10
+// Entry = 100.00 + (0.10 × 0.60) = 100.06
+```
+
+#### Order Block Entry Price Algorithm
+
+```go
+// Calculate entry price at configured percentage into the Order Block body
+// Default: 50% mitigation (configurable via orderblock_entry_level_pct)
+func calculateOBEntryPrice(ob OrderBlock, entryLevelPct float64) float64 {
+    obRange := ob.High - ob.Low
+    return ob.Low + (obRange * entryLevelPct)
+}
+
+// Example: 50% into Order Block
+// OB.Low: 99.90, OB.High: 100.00
+// Entry = 99.90 + (0.10 × 0.50) = 99.95
+```
+
+#### CHOCH Direct Entry Algorithm
+
+```go
+// CHOCH Direct Entry uses market order at current price
+// Entry is immediate when CHOCH break is detected
+func calculateCHOCHDirectEntry(currentPrice float64) float64 {
+    return currentPrice  // No limit order - enter at market
+}
+
+// Note: CHOCH Direct Entry is only used when:
+// 1. choch_as_direct_entry: true in config
+// 2. No FVG or Order Block patterns are available
+// 3. CHOCH break is recent (within max_age_candles)
+```
+
+#### Entry Price Validation
+
+Before placing any limit order, the entry price must pass validation:
+
+```go
+// Validate entry price is within optimal zone
+func validateEntryPrice(direction string, entryPrice, zoneLow, zoneHigh float64) bool {
+    switch direction {
+    case "long":
+        // Long: Entry must be at or below zone high (buying at discount)
+        if entryPrice > zoneHigh {
+            return false  // REJECT - Entry above zone, not in discount area
+        }
+    case "short":
+        // Short: Entry must be at or above zone low (selling at premium)
+        if entryPrice < zoneLow {
+            return false  // REJECT - Entry below zone, not in premium area
+        }
+    }
+    return true
+}
+```
+
+| Direction | Validation Rule | Rationale |
+|-----------|-----------------|-----------|
+| **Long (Bullish)** | Entry price ≤ Zone High | Buy at discount - within or below the zone |
+| **Short (Bearish)** | Entry price ≥ Zone Low | Sell at premium - within or above the zone |
+
+---
+
+### Stop Loss Placement
 
 All entry types follow the same principle: **SL at the latest valid swing point before the pattern**.
+
+#### Stop Loss Rules by Entry Type
 
 | Entry Type | Direction | SL Location | Validation |
 |------------|-----------|-------------|------------|
@@ -1183,6 +1283,8 @@ if chochResult.LatestSwingPrice == 0 {
 }
 ```
 
+---
+
 ### Take Profit Placement
 
 Take profit is set at **HTF liquidity targets** (swing highs/lows from 4H timeframe):
@@ -1233,22 +1335,36 @@ if riskReward < minRiskRewardRatio {
 # configs/service_execution.yaml
 strategy:
   smart_money_execution:
+    # Entry Settings
+    fvg_entry_level_pct: 0.60           # 60% into FVG gap
+    orderblock_entry_level_pct: 0.50    # 50% into Order Block body
+    fvg_selection_strategy: "first"     # "first" or "last" FVG
+    
+    # Aggressive Entry Settings
+    aggressive_entry_enabled: true
+    aggressive_entry_level_pct: 0.50    # 50% into aggressive FVG
+    aggressive_selection_strategy: "first"
+    
+    # CHOCH Direct Entry Settings
+    choch_as_direct_entry: false        # Enable market order on CHOCH break
+    choch_only_direct_entry: false      # Skip FVG/OB, only use CHOCH direct
+    
     # Stop Loss Settings
-    sl_type: "behind_candle"              # Use pattern-specific SL
-    sl_buffer_percent: 0.002              # 0.2% buffer beyond swing
+    sl_type: "behind_candle"            # Use pattern-specific SL
+    sl_buffer_percent: 0.002            # 0.2% buffer beyond swing
     
     # Swing Detection for SL
-    choch_swing_lookback: 5               # Candles on each side for swing detection
+    choch_swing_lookback: 5             # Candles on each side for swing detection
 
 risk_management:
     # SL Distance Limits
-    max_sl_distance_pct: 7.0              # Skip trades with SL > 7%
-    min_sl_distance_pct: 0.2              # Skip noise trades with SL < 0.2%
+    max_sl_distance_pct: 7.0            # Skip trades with SL > 7%
+    min_sl_distance_pct: 0.2            # Skip noise trades with SL < 0.2%
     
     # TP Settings
-    min_risk_reward_ratio: 3.0            # Minimum R:R required
-    max_tp_distance_pct: 20.0             # Maximum TP distance
-    allow_no_liquidity_target: true       # Allow default R:R based TP
+    min_risk_reward_ratio: 3.0          # Minimum R:R required
+    max_tp_distance_pct: 20.0           # Maximum TP distance
+    allow_no_liquidity_target: true     # Allow default R:R based TP
     default_tp_risk_reward_multiple: 3.0  # Default R:R when no HTF target
 ```
 
@@ -1768,46 +1884,6 @@ The algorithm selects the **oldest FVG** within the valid timing window that ove
 2. **Sort**: Chronological order (oldest first)
 3. **Select**: First valid FVG that overlaps liquidation zone
 4. **Validate**: Direction alignment and zone requirements
-
----
-
-## Entry Price Calculation
-
-### FVG Entry Price Formula:
-```go
-// 60% mitigation into FVG (configurable via fvg_entry_level_pct)
-entryPrice = fvg.GapBottom + (fvg.GapTop - fvg.GapBottom) * cfg.FVGEntryLevelPct
-// Default: cfg.FVGEntryLevelPct = 0.60 (60%)
-```
-
-### Entry Price Validation (Premium/Discount):
-
-**Critical**: The calculated entry price must be within the optimal zone based on direction. If not, the FVG is rejected.
-
-```go
-// Long: Entry must be <= zoneHigh (buying at discount)
-if direction == "long" && entryPrice > zoneHigh {
-    return nil  // REJECT - Entry is above zone, not in discount area
-}
-// Short: Entry must be >= zoneLow (selling at premium)
-if direction == "short" && entryPrice < zoneLow {
-    return nil  // REJECT - Entry is below zone, not in premium area
-}
-```
-
-### Entry Examples:
-
-#### Bearish FVG Entry (Short):
-- **FVG Range**: 1.2000 to 1.2010
-- **Entry Price**: 1.2000 + (0.0010 × 0.60) = **1.2006**
-- **Zone Low**: 1.2005
-- **Validation**: 1.2006 >= 1.2005 ✅ (selling at premium)
-
-#### Bullish FVG Entry (Long):
-- **FVG Range**: 1.1990 to 1.2000  
-- **Entry Price**: 1.1990 + (0.0010 × 0.60) = **1.1996**
-- **Zone High**: 1.1998
-- **Validation**: 1.1996 <= 1.1998 ✅ (buying at discount)
 
 ---
 
