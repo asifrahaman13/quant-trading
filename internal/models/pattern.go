@@ -1,5 +1,7 @@
 package models
 
+import "github.com/rs/zerolog"
+
 // PatternType represents the type of trading pattern.
 type PatternType string
 
@@ -104,6 +106,9 @@ type PatternConfig struct {
 	// When set, core pattern detection can emit reason-level debug info
 	// (e.g., why a breakout candle was invalidated).
 	DebugLog func(msg string, fields map[string]any)
+
+	// Logger for Order Block detection (zerolog)
+	Logger zerolog.Logger
 }
 
 // MarketStructure represents current market structure state for CHOCH analysis
@@ -139,4 +144,27 @@ type OrderBlock struct {
 	Age       int     // Age in candles
 	Strength  float64 // Strength score (0.0 to 1.0)
 	IsValid   bool    // Is the order block still valid
+}
+
+// OrderBlockConfig holds configuration for Order Block detection.
+type OrderBlockConfig struct {
+	MinImpulsive      int     // Minimum impulsive candles in the move
+	MaxLookback       int     // Maximum candles to look back for OB
+	DisplacementMult  float64 // Displacement must be >= this * OB body
+	MaxOppositeInMove int     // Max opposite candles allowed within impulsive move
+}
+
+// OrderBlockResult represents a detected Order Block with full details.
+type OrderBlockResult struct {
+	CandleIdx         int    // Index of the OB candle
+	Candle            Candle // The OB candle itself
+	High              float64 // Zone high (body high)
+	Low               float64 // Zone low (body low)
+	Direction         string  // "bullish" or "bearish"
+	Strength          float64 // Displacement ratio (displacement / body)
+	ImpulsiveCount    int     // Number of impulsive candles
+	OppositeCount     int     // Number of opposite candles in move
+	Age               int     // Candles from end
+	ImpulsiveEndIdx   int     // Index where impulsive move ends
+	ImpulsiveStartIdx int     // Index where impulsive move starts
 }

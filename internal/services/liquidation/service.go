@@ -1715,218 +1715,59 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []models.SwingPoint, c
 	return validLows
 }
 
-// buildOrderBlockLiquidityZones identifies order block zones
+// buildOrderBlockLiquidityZones identifies order block zones using the shared OrderBlockDetector.
 // Order Block = the last opposing candle before consecutive impulsive candles
 func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction string) []RawPOIZone {
 	s.logger.Debug().
 		Str("direction", direction).
 		Msg("🎯 Building Order Block liquidity zones")
 
-	var zones []RawPOIZone
+	// Use the shared OrderBlockDetector
+	detector := core.NewOrderBlockDetector(core.OrderBlockConfig{
+		MinImpulsive:      s.config.OrderBlockMinImpulsive,
+		MaxLookback:       s.config.OrderBlockMaxLookback,
+		DisplacementMult:  s.config.OrderBlockDisplacementMult,
+		MaxOppositeInMove: s.config.OrderBlockMaxOppositeInMove,
+	}, s.logger.Logger)
 
-	switch direction {
-	case models.DirectionBearish:
-		// Find consecutive bearish (red) candles, then the bullish (green) candle before them is the OB
-		zone := s.findOrderBlockFromImpulsiveMove(candles, models.CandleColorBearish)
-		if zone != nil {
-			zone.ZoneType = models.ZoneTypeResistance
-			zones = append(zones, *zone)
-		}
+	result := detector.DetectMostRecentOrderBlock(candles, direction)
+	if result == nil {
+		s.logger.Debug().
+			Str("direction", direction).
+			Msg("❌ No order block found within lookback range")
+		return nil
+	}
 
-	case models.DirectionBullish:
-		// Find consecutive bullish (green) candles, then the bearish (red) candle before them is the OB
-		zone := s.findOrderBlockFromImpulsiveMove(candles, models.CandleColorBullish)
-		if zone != nil {
-			zone.ZoneType = models.ZoneTypeSupport
-			zones = append(zones, *zone)
-		}
+	// Determine zone type based on direction
+	zoneType := models.ZoneTypeSupport
+	if direction == models.DirectionBearish {
+		zoneType = models.ZoneTypeResistance
 	}
 
 	s.logger.Debug().
-		Int("order_block_zones", len(zones)).
+		Int("ob_candle_idx", result.CandleIdx).
+		Float64("ob_high", result.High).
+		Float64("ob_low", result.Low).
+		Float64("displacement_ratio", result.Strength).
+		Int("impulsive_count", result.ImpulsiveCount).
+		Int("opposite_in_move", result.OppositeCount).
+		Str("direction", direction).
+		Msg("✅ Order Block found with valid DISPLACEMENT")
+
+	zone := RawPOIZone{
+		ZoneLow:   result.Low,
+		ZoneHigh:  result.High,
+		ZoneType:  zoneType,
+		POICandle: &result.Candle,
+		Origin:    "OB",
+	}
+
+	s.logger.Debug().
+		Int("order_block_zones", 1).
 		Str("direction", direction).
 		Msg("🎯 Order Block zones generated")
 
-	return zones
-}
-
-// findOrderBlockFromImpulsiveMove finds the order block by looking for consecutive impulsive candles
-// and returning the opposite candle right before them.
-// impulsiveColor should be models.CandleColorBullish or models.CandleColorBearish.
-// Returns the MOST RECENT (closest to current price) order block.
-func (s *Service) findOrderBlockFromImpulsiveMove(candles models.CandleSlice, impulsiveColor string) *RawPOIZone {
-	if len(candles) < 3 {
-		return nil
-	}
-
-	// Get config values - NO defaults, must be set in config
-	minImpulsive := s.config.OrderBlockMinImpulsive
-	maxLookback := s.config.OrderBlockMaxLookback
-	displacementMult := s.config.OrderBlockDisplacementMult
-	maxOppositeInMove := s.config.OrderBlockMaxOppositeInMove
-
-	// Start from the LAST candle and find where the most recent impulsive move ENDS
-	// We want the impulsive move that is closest to current price
-	lastIdx := len(candles) - 1
-
-	// Calculate the earliest index to look back to
-	earliestIdx := lastIdx - maxLookback
-	if earliestIdx < 0 {
-		earliestIdx = 0
-	}
-
-	s.logger.Debug().
-		Int("min_impulsive", minImpulsive).
-		Int("max_lookback", maxLookback).
-		Float64("displacement_mult", displacementMult).
-		Int("max_opposite_in_move", maxOppositeInMove).
-		Int("last_idx", lastIdx).
-		Int("earliest_idx", earliestIdx).
-		Str("impulsive_color", impulsiveColor).
-		Msg("🔍 Searching for Order Block")
-
-	// Helper to check if candle matches the impulsive color
-	isImpulsiveCandle := func(c models.Candle) bool {
-		if impulsiveColor == models.CandleColorBearish {
-			return c.IsBearish()
-		}
-		return c.IsBullish()
-	}
-
-	// Helper to check if candle is opposite color (the OB candle)
-	isOppositeCandle := func(c models.Candle) bool {
-		if impulsiveColor == models.CandleColorBearish {
-			return c.IsBullish() // Green candle before red impulsive move
-		}
-		return c.IsBearish() // Red candle before green impulsive move
-	}
-
-	// Find impulsive sequences allowing for some opposite candles within the move
-	// We scan backwards looking for impulsive moves
-	for i := lastIdx; i >= earliestIdx+minImpulsive; i-- {
-		// Try to find an impulsive sequence ending at or near index i
-		if !isImpulsiveCandle(candles[i]) {
-			continue
-		}
-
-		// Found an impulsive candle, now scan backwards to find the full sequence
-		impulsiveEndIdx := i
-		impulsiveStartIdx := i
-		impulsiveCount := 1
-		oppositeCount := 0
-
-		for j := i - 1; j >= earliestIdx; j-- {
-			if isImpulsiveCandle(candles[j]) {
-				impulsiveCount++
-				impulsiveStartIdx = j
-			} else {
-				// Opposite candle within the move
-				if oppositeCount < maxOppositeInMove {
-					oppositeCount++
-					impulsiveStartIdx = j // Include this candle in the sequence range
-				} else {
-					// Too many opposite candles, sequence ends here
-					break
-				}
-			}
-		}
-
-		// Check if we have enough impulsive candles
-		if impulsiveCount < minImpulsive {
-			continue
-		}
-
-		// The OB candle is the one before the impulsive sequence starts
-		obCandleIdx := impulsiveStartIdx - 1
-		if obCandleIdx < 0 {
-			continue
-		}
-
-		obCandle := candles[obCandleIdx]
-
-		// Verify it's the opposite color
-		if !isOppositeCandle(obCandle) {
-			continue
-		}
-
-		// Calculate OB candle body size
-		obBody := math.Abs(obCandle.Close - obCandle.Open)
-		if obBody == 0 {
-			continue // Skip doji candles
-		}
-
-		// Calculate actual directional displacement from OB candle
-		// For bearish: measure from OB Low to the CLOSE of the last impulsive candle
-		// For bullish: measure from OB High to the CLOSE of the last impulsive candle
-		var displacementSize float64
-		if impulsiveColor == models.CandleColorBearish {
-			// Bearish displacement: from OB candle's Low to Close of last impulsive candle
-			lastImpulsiveClose := candles[impulsiveEndIdx].Close
-			displacementSize = obCandle.Low - lastImpulsiveClose
-		} else {
-			// Bullish displacement: from OB candle's High to Close of last impulsive candle
-			lastImpulsiveClose := candles[impulsiveEndIdx].Close
-			displacementSize = lastImpulsiveClose - obCandle.High
-		}
-
-		// Check if displacement is sufficient (movement >= multiplier * OB body)
-		requiredDisplacement := obBody * displacementMult
-
-		if displacementSize >= requiredDisplacement {
-			s.logger.Debug().
-				Int("ob_candle_idx", obCandleIdx).
-				Float64("ob_high", obCandle.High).
-				Float64("ob_low", obCandle.Low).
-				Float64("ob_body", obBody).
-				Float64("displacement_size", displacementSize).
-				Float64("required_displacement", requiredDisplacement).
-				Float64("displacement_ratio", displacementSize/obBody).
-				Int("impulsive_count", impulsiveCount).
-				Int("opposite_in_move", oppositeCount).
-				Int("candles_from_end", lastIdx-obCandleIdx).
-				Str("impulsive_color", impulsiveColor).
-				Msg("✅ Order Block found with valid DISPLACEMENT")
-
-			return s.createOrderBlockZoneFromCandle(obCandle, "")
-		}
-
-		s.logger.Debug().
-			Float64("ob_body", obBody).
-			Float64("displacement_size", displacementSize).
-			Float64("required_displacement", requiredDisplacement).
-			Float64("displacement_ratio", displacementSize/obBody).
-			Msg("❌ Insufficient displacement - skipping this OB candidate")
-
-		// Skip past this sequence to avoid duplicate detections
-		i = obCandleIdx
-	}
-
-	s.logger.Debug().
-		Str("impulsive_color", impulsiveColor).
-		Int("searched_candles", lastIdx-earliestIdx+1).
-		Msg("❌ No order block found within lookback range")
-
-	return nil
-}
-
-// createOrderBlockZoneFromCandle creates an Order Block zone from the candle's body (Open to Close)
-// NO Fibonacci, NO buffer - just the candle body
-func (s *Service) createOrderBlockZoneFromCandle(candle models.Candle, zoneType string) *RawPOIZone {
-	// Zone is the candle body: min(open, close) to max(open, close)
-	zoneLow := math.Min(candle.Open, candle.Close)
-	zoneHigh := math.Max(candle.Open, candle.Close)
-
-	if zoneHigh <= zoneLow {
-		return nil
-	}
-
-	return &RawPOIZone{
-		ZoneLow:   zoneLow,
-		ZoneHigh:  zoneHigh,
-		ZoneType:  zoneType,
-		POICandle: &candle,
-		Origin:    "OB",
-	}
+	return []RawPOIZone{zone}
 }
 
 // buildFVGLiquidityZones identifies Fair Value Gap zones

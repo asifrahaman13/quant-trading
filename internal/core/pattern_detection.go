@@ -821,7 +821,7 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 	}
 
 	// Detect Order Blocks in the specified direction
-	orderBlocks := detectOrderBlocks(candles, internalDirection, cfg)
+	orderBlocks := DetectOrderBlocks(candles, internalDirection, cfg)
 	if len(orderBlocks) == 0 {
 		debug(cfg, "Order Block: no valid order blocks found", map[string]any{
 			"direction": direction,
@@ -1093,162 +1093,31 @@ func findLatestValidSwingHighForSL(candles CandleSlice, beforeOrAtIdx, lookback 
 	return SwingPoint{}, false
 }
 
-// DetectOrderBlocks identifies Order Blocks in the candle data (exported for liquidation service)
+// DetectOrderBlocks identifies Order Blocks in the candle data (exported for liquidation service).
+// Uses the shared OrderBlockDetector for consistent detection across all services.
 func DetectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig) []OrderBlock {
-	return detectOrderBlocks(candles, direction, cfg)
-}
+	detector := NewOrderBlockDetector(OrderBlockConfig{
+		MinImpulsive:      cfg.OrderBlockMinImpulsive,
+		MaxLookback:       cfg.OrderBlockMaxLookback,
+		DisplacementMult:  cfg.OrderBlockDisplacementMult,
+		MaxOppositeInMove: cfg.OrderBlockMaxOppositeInMove,
+	}, cfg.Logger)
 
-// detectOrderBlocks finds Order Blocks using the simple SMC definition:
-// Order Block = Last opposite candle before violent move (displacement)
-// For bullish direction: look for bearish OB (red candle before green impulsive move)
-// For bearish direction: look for bullish OB (green candle before red impulsive move)
-func detectOrderBlocks(candles CandleSlice, direction string, cfg PatternConfig) []OrderBlock {
+	results := detector.DetectOrderBlocks(candles, direction)
+
+	// Convert OrderBlockResult to OrderBlock for backward compatibility
 	var orderBlocks []OrderBlock
-
-	if len(candles) < 5 {
-		return orderBlocks
-	}
-
-	// Get config values - NO defaults, must be set in config
-	minImpulsive := cfg.OrderBlockMinImpulsive
-	maxLookback := cfg.OrderBlockMaxLookback
-	displacementMult := cfg.OrderBlockDisplacementMult
-	maxOppositeInMove := cfg.OrderBlockMaxOppositeInMove
-
-	// Determine which color impulsive move to look for based on direction
-	// Bullish direction = looking for bullish OB = bearish candle before bullish impulsive move
-	// Bearish direction = looking for bearish OB = bullish candle before bearish impulsive move
-	var impulsiveColor string
-	if direction == models.DirectionBullish {
-		impulsiveColor = models.CandleColorBullish // Looking for bullish impulsive move
-	} else {
-		impulsiveColor = models.CandleColorBearish // Looking for bearish impulsive move
-	}
-
-	// Helper to check if candle matches the impulsive color
-	isImpulsiveCandle := func(c models.Candle) bool {
-		if impulsiveColor == models.CandleColorBearish {
-			return c.IsBearish()
-		}
-		return c.IsBullish()
-	}
-
-	// Helper to check if candle is opposite color (the OB candle)
-	isOppositeCandle := func(c models.Candle) bool {
-		if impulsiveColor == models.CandleColorBearish {
-			return c.IsBullish() // Bullish candle before bearish impulsive move
-		}
-		return c.IsBearish() // Bearish candle before bullish impulsive move
-	}
-
-	lastIdx := len(candles) - 1
-	earliestIdx := lastIdx - maxLookback
-	if earliestIdx < 0 {
-		earliestIdx = 0
-	}
-
-	// Find impulsive sequences allowing for some opposite candles within the move
-	// We scan backwards looking for impulsive moves
-	for i := lastIdx; i >= earliestIdx+minImpulsive; i-- {
-		// Try to find an impulsive sequence ending at or near index i
-		if !isImpulsiveCandle(candles[i]) {
-			continue
-		}
-
-		// Found an impulsive candle, now scan backwards to find the full sequence
-		impulsiveEndIdx := i
-		impulsiveStartIdx := i
-		impulsiveCount := 1
-		oppositeCount := 0
-
-		for j := i - 1; j >= earliestIdx; j-- {
-			if isImpulsiveCandle(candles[j]) {
-				impulsiveCount++
-				impulsiveStartIdx = j
-			} else {
-				// Opposite candle within the move
-				if oppositeCount < maxOppositeInMove {
-					oppositeCount++
-					impulsiveStartIdx = j // Include this candle in the sequence range
-				} else {
-					// Too many opposite candles, sequence ends here
-					break
-				}
-			}
-		}
-
-		// Check if we have enough impulsive candles
-		if impulsiveCount < minImpulsive {
-			continue
-		}
-
-		// The OB candle is the one before the impulsive sequence starts
-		obCandleIdx := impulsiveStartIdx - 1
-		if obCandleIdx < 0 {
-			continue
-		}
-
-		obCandle := candles[obCandleIdx]
-
-		// Verify it's the opposite color
-		if !isOppositeCandle(obCandle) {
-			continue
-		}
-
-		// Calculate OB candle body size
-		obBody := math.Abs(obCandle.Close - obCandle.Open)
-		if obBody == 0 {
-			continue // Skip doji candles
-		}
-
-		// Calculate actual directional displacement from OB candle
-		// For bearish: measure from OB Low to the CLOSE of the last impulsive candle
-		// For bullish: measure from OB High to the CLOSE of the last impulsive candle
-		var displacementSize float64
-		if impulsiveColor == models.CandleColorBearish {
-			// Bearish displacement: from OB candle's Low to Close of last impulsive candle
-			lastImpulsiveClose := candles[impulsiveEndIdx].Close
-			displacementSize = obCandle.Low - lastImpulsiveClose
-		} else {
-			// Bullish displacement: from OB candle's High to Close of last impulsive candle
-			lastImpulsiveClose := candles[impulsiveEndIdx].Close
-			displacementSize = lastImpulsiveClose - obCandle.High
-		}
-
-		// Check if displacement is sufficient (movement >= multiplier * OB body)
-		requiredDisplacement := obBody * displacementMult
-		if displacementSize < requiredDisplacement {
-			continue
-		}
-
-		// Order Block zone is the candle body
-		zoneLow := math.Min(obCandle.Open, obCandle.Close)
-		zoneHigh := math.Max(obCandle.Open, obCandle.Close)
-
-		ob := OrderBlock{
-			StartIdx:  obCandleIdx,
-			EndIdx:    obCandleIdx,
-			High:      zoneHigh,
-			Low:       zoneLow,
-			Direction: direction,
-			Strength:  displacementSize / obBody,
+	for _, r := range results {
+		orderBlocks = append(orderBlocks, OrderBlock{
+			StartIdx:  r.CandleIdx,
+			EndIdx:    r.CandleIdx,
+			High:      r.High,
+			Low:       r.Low,
+			Direction: r.Direction,
+			Strength:  r.Strength,
 			IsValid:   true,
-			Age:       lastIdx - obCandleIdx,
-		}
-		orderBlocks = append(orderBlocks, ob)
-
-		debug(cfg, "Order Block found", map[string]any{
-			"direction":          direction,
-			"ob_idx":             obCandleIdx,
-			"ob_high":            zoneHigh,
-			"ob_low":             zoneLow,
-			"displacement_ratio": displacementSize / obBody,
-			"impulsive_count":    impulsiveCount,
-			"opposite_in_move":   oppositeCount,
+			Age:       r.Age,
 		})
-
-		// Skip past this sequence to avoid duplicate detections
-		i = obCandleIdx
 	}
 
 	return orderBlocks
