@@ -140,53 +140,19 @@ func (c *SwingBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction s
 	switch direction {
 	case models.DirectionBullish, models.TradeSideLong:
 		// For long: find latest swing LOW that is BELOW entry price
-		swing, found := findLatestValidSwingLow(c.Candles, beforeIdx, c.Lookback, entryPrice)
+		swing, found := FindLatestValidSwingLowForSL(c.Candles, beforeIdx, c.Lookback, entryPrice)
 		if !found {
 			return 0 // No valid swing found - reject pattern
 		}
 		return swing.Price * (1 - buffer)
 	default:
 		// For short: find latest swing HIGH that is ABOVE entry price
-		swing, found := findLatestValidSwingHigh(c.Candles, beforeIdx, c.Lookback, entryPrice)
+		swing, found := FindLatestValidSwingHighForSL(c.Candles, beforeIdx, c.Lookback, entryPrice)
 		if !found {
 			return 0 // No valid swing found - reject pattern
 		}
 		return swing.Price * (1 + buffer)
 	}
-}
-
-// findLatestValidSwingLow finds the most recent swing low that is BELOW the entry price
-func findLatestValidSwingLow(candles CandleSlice, beforeOrAtIdx, lookback int, entryPrice float64) (SwingPoint, bool) {
-	for i := beforeOrAtIdx; i >= lookback; i-- {
-		if i+lookback >= len(candles) {
-			continue
-		}
-		if IsSwingLow(candles, i, lookback) {
-			swingPrice := candles[i].Low
-			// Validate: swing low must be BELOW entry price for a valid long SL
-			if swingPrice < entryPrice {
-				return SwingPoint{Index: i, Price: swingPrice, Type: "low"}, true
-			}
-		}
-	}
-	return SwingPoint{}, false
-}
-
-// findLatestValidSwingHigh finds the most recent swing high that is ABOVE the entry price
-func findLatestValidSwingHigh(candles CandleSlice, beforeOrAtIdx, lookback int, entryPrice float64) (SwingPoint, bool) {
-	for i := beforeOrAtIdx; i >= lookback; i-- {
-		if i+lookback >= len(candles) {
-			continue
-		}
-		if IsSwingHigh(candles, i, lookback) {
-			swingPrice := candles[i].High
-			// Validate: swing high must be ABOVE entry price for a valid short SL
-			if swingPrice > entryPrice {
-				return SwingPoint{Index: i, Price: swingPrice, Type: "high"}, true
-			}
-		}
-	}
-	return SwingPoint{}, false
 }
 
 // --- Pipeline ---
@@ -201,7 +167,7 @@ type FVGDetectionPipeline struct {
 }
 
 // NewFVGDetectionPipeline creates a pipeline with default implementations.
-func NewFVGDetectionPipeline(cfg PatternConfig, chochResult *CHOCHResult, candles CandleSlice, direction string, zoneLow, zoneHigh float64) *FVGDetectionPipeline {
+func NewFVGDetectionPipeline(cfg models.PatternConfig, chochResult *models.CHOCHResult, candles CandleSlice, direction string, zoneLow, zoneHigh float64) *FVGDetectionPipeline {
 	pipeline := &FVGDetectionPipeline{
 		EntryCalculator: &DefaultEntryCalculator{},
 		EntryValidator:  &OptimalZoneEntryValidator{},
@@ -253,7 +219,7 @@ func NewFVGDetectionPipeline(cfg PatternConfig, chochResult *CHOCHResult, candle
 }
 
 // Run executes the pipeline and returns a valid FVG with entry details.
-func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zoneLow, zoneHigh float64, cfg PatternConfig, chochResult *CHOCHResult) *models.FVGEntryResult {
+func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zoneLow, zoneHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult) *models.FVGEntryResult {
 	// Apply all filters
 	filtered := zones
 	for _, filter := range p.Filters {

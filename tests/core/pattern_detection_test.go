@@ -8,8 +8,8 @@ import (
 )
 
 // testPatternConfig returns a pattern config with all required values set for testing
-func testPatternConfig() core.PatternConfig {
-	return core.PatternConfig{
+func testPatternConfig() models.PatternConfig {
+	return models.PatternConfig{
 		CHOCHEnabled:                          true,
 		CHOCHTimeframe:                        "5m",
 		CHOCHCandles:                          50,
@@ -34,7 +34,7 @@ func testPatternConfig() core.PatternConfig {
 		FVGSelectionStrategy:                  "last",
 		FVGMinGapATRPct:                       0.30,
 		SLBufferPercent:                       0.002,
-		LiquidityInvalidation: core.LiquidityInvalidationConfig{
+		LiquidityInvalidation: models.LiquidityInvalidationConfig{
 			Enabled:                 true,
 			CloseBeyondEnabled:      true,
 			SwingRetracementEnabled: true,
@@ -131,27 +131,6 @@ func TestDetectFVGPattern_InsufficientCandles(t *testing.T) {
 
 	if result != nil {
 		t.Error("DetectFVGPattern with insufficient candles should return nil")
-	}
-}
-
-func TestPatternTypeConstants(t *testing.T) {
-	if core.PatternCHOCH != models.PatternCHOCH {
-		t.Errorf("PatternCHOCH = %s, want %s", core.PatternCHOCH, models.PatternCHOCH)
-	}
-	if core.PatternOrderBlock != models.PatternOrderBlock {
-		t.Errorf("PatternOrderBlock = %s, want %s", core.PatternOrderBlock, models.PatternOrderBlock)
-	}
-	if core.PatternFVG != models.PatternFVG {
-		t.Errorf("PatternFVG = %s, want %s", core.PatternFVG, models.PatternFVG)
-	}
-}
-
-func TestDirectionConstants(t *testing.T) {
-	if core.DirectionLong != models.DirectionLong {
-		t.Errorf("DirectionLong = %s, want %s", core.DirectionLong, models.DirectionLong)
-	}
-	if core.DirectionShort != models.DirectionShort {
-		t.Errorf("DirectionShort = %s, want %s", core.DirectionShort, models.DirectionShort)
 	}
 }
 

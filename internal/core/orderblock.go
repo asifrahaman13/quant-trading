@@ -8,18 +8,14 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// Type aliases for backward compatibility
-type OrderBlockConfig = models.OrderBlockConfig
-type OrderBlockResult = models.OrderBlockResult
-
 // OrderBlockDetector detects Order Blocks in candle data.
 type OrderBlockDetector struct {
-	config OrderBlockConfig
+	config models.OrderBlockConfig
 	log    zerolog.Logger
 }
 
 // NewOrderBlockDetector creates a new Order Block detector.
-func NewOrderBlockDetector(cfg OrderBlockConfig, log zerolog.Logger) *OrderBlockDetector {
+func NewOrderBlockDetector(cfg models.OrderBlockConfig, log zerolog.Logger) *OrderBlockDetector {
 	return &OrderBlockDetector{
 		config: cfg,
 		log:    log,
@@ -28,7 +24,7 @@ func NewOrderBlockDetector(cfg OrderBlockConfig, log zerolog.Logger) *OrderBlock
 
 // DetectOrderBlocks finds all Order Blocks in the candle data for the given direction.
 // Returns a slice of detected Order Blocks, sorted by recency (most recent first).
-func (d *OrderBlockDetector) DetectOrderBlocks(candles CandleSlice, direction string) []OrderBlockResult {
+func (d *OrderBlockDetector) DetectOrderBlocks(candles CandleSlice, direction string) []models.OrderBlockResult {
 	if len(candles) < 5 {
 		return nil
 	}
@@ -39,7 +35,7 @@ func (d *OrderBlockDetector) DetectOrderBlocks(candles CandleSlice, direction st
 
 // DetectMostRecentOrderBlock finds the most recent (closest to current price) Order Block.
 // Returns nil if no valid Order Block is found.
-func (d *OrderBlockDetector) DetectMostRecentOrderBlock(candles CandleSlice, direction string) *OrderBlockResult {
+func (d *OrderBlockDetector) DetectMostRecentOrderBlock(candles CandleSlice, direction string) *models.OrderBlockResult {
 	results := d.DetectOrderBlocks(candles, direction)
 	if len(results) == 0 {
 		return nil
@@ -56,8 +52,8 @@ func (d *OrderBlockDetector) getImpulsiveColor(direction string) string {
 }
 
 // findOrderBlocks scans candles for Order Blocks.
-func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor, direction string) []OrderBlockResult {
-	var results []OrderBlockResult
+func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor, direction string) []models.OrderBlockResult {
+	var results []models.OrderBlockResult
 
 	lastIdx := len(candles) - 1
 	earliestIdx := d.calculateEarliestIdx(lastIdx)
@@ -226,11 +222,11 @@ func (d *OrderBlockDetector) createOrderBlockResult(
 	direction string,
 	displacement, obBody float64,
 	lastIdx int,
-) OrderBlockResult {
+) models.OrderBlockResult {
 	zoneLow := math.Min(obCandle.Open, obCandle.Close)
 	zoneHigh := math.Max(obCandle.Open, obCandle.Close)
 
-	return OrderBlockResult{
+	return models.OrderBlockResult{
 		CandleIdx:         obCandleIdx,
 		Candle:            obCandle,
 		High:              zoneHigh,

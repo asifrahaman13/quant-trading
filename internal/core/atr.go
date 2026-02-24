@@ -2,6 +2,8 @@ package core
 
 import (
 	"math"
+
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // CalculateATR calculates the Average True Range for a slice of candles.
@@ -58,7 +60,7 @@ func CalculateATR(candles CandleSlice, period int) []float64 {
 // GetEffectiveHighLow returns the effective high/low for a candle.
 // For manipulation candles (large wicks + abnormal range), uses body instead of full range.
 func GetEffectiveHighLow(
-	candle *Candle,
+	candle *models.Candle,
 	atrValue float64,
 	manipulationWickThreshold float64,
 	manipulationATRMultiplier float64,

@@ -72,7 +72,7 @@ type ExecutionConfig struct {
 	Leverage                int
 
 	// Pattern detection
-	PatternConfig core.PatternConfig
+	PatternConfig models.PatternConfig
 
 	// SL/TP settings
 	SLType                    models.SLType
@@ -169,7 +169,7 @@ func NewServiceForExchange(
 	}
 
 	// Build pattern config directly from config values - NO defaults
-	patternCfg := core.PatternConfig{
+	patternCfg := models.PatternConfig{
 		CHOCHEnabled:                          smc.CHOCHEnabled,
 		CHOCHTimeframe:                        smc.CHOCHTimeframe,
 		CHOCHCandles:                          smc.CHOCHCandles,
@@ -201,7 +201,7 @@ func NewServiceForExchange(
 		AggressiveMaxLookback:                 smc.AggressiveMaxLookback,
 		AggressiveSelectionStrategy:           smc.AggressiveSelectionStrategy,
 		SLBufferPercent:                       smc.SLBufferPercent,
-		LiquidityInvalidation: core.LiquidityInvalidationConfig{
+		LiquidityInvalidation: models.LiquidityInvalidationConfig{
 			Enabled:                 smc.LiquidityInvalidationEnabled,
 			CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
 			SwingRetracementEnabled: smc.LiquiditySwingRetracementEnabled,
@@ -511,7 +511,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 
 	// Fallback for legacy patterns (should not be used in pure SMC)
 	switch pattern.PatternType {
-	case core.PatternCHOCH:
+	case models.PatternCHOCH:
 		// CHOCH: Entry between latest swing point and break candle extreme
 		if pattern.PatternCandle == nil {
 			return 0, false
@@ -560,7 +560,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 		}
 
 		return entryPrice, true
-	case core.PatternOrderBlock:
+	case models.PatternOrderBlock:
 		// Legacy fallback: Entry at configured mitigation level (should not reach here)
 		if zoneLow >= zoneHigh {
 			return 0, false
@@ -568,7 +568,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 		zoneRange := zoneHigh - zoneLow
 		entryPct := 0.5 // 50% mitigation level (SMC standard)
 		return zoneLow + (zoneRange * entryPct), true
-	case core.PatternFVG:
+	case models.PatternFVG:
 		// FVG: Use 50% of FVG range (should use pattern.EntryPrice instead)
 		if pattern.StructureLow >= pattern.StructureHigh {
 			return 0, false
@@ -582,7 +582,7 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 
 func (s *Service) determineEntryPrice(symbol string, direction string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
 	// If pattern.EntryPrice is 0, it means market entry is forced (e.g., CHOCH direct entry)
-	if pattern.EntryPrice == 0 && pattern.PatternType == core.PatternCHOCH {
+	if pattern.EntryPrice == 0 && pattern.PatternType == models.PatternCHOCH {
 		s.logger.WithSymbol(symbol).Info().
 			Float64("market", marketPrice).
 			Msg("Using MARKET order entry (CHOCH direct entry)")
@@ -682,7 +682,7 @@ func (s *Service) validateAndCalculateTrade(
 	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
 
 	// For CHOCH direct entry (market orders), skip zone validation
-	isCHOCHDirectEntry := pattern.PatternType == core.PatternCHOCH && orderType == OrderTypeMarket
+	isCHOCHDirectEntry := pattern.PatternType == models.PatternCHOCH && orderType == OrderTypeMarket
 
 	if !isCHOCHDirectEntry && !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
 		return nil, fmt.Sprintf("entry price %.8g invalid vs zone [%.8g-%.8g]", entryPrice, zone.Low, zone.High)
@@ -1240,7 +1240,7 @@ func (s *Service) executeTrade(
 
 	// For CHOCH direct entry (market orders), skip zone validation since we enter at market price
 	// which may not be in the zone - the CHOCH confirmation is our entry signal
-	isCHOCHDirectEntry := pattern.PatternType == core.PatternCHOCH && orderType == OrderTypeMarket
+	isCHOCHDirectEntry := pattern.PatternType == models.PatternCHOCH && orderType == OrderTypeMarket
 
 	if !isCHOCHDirectEntry && !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
 		log.Info().

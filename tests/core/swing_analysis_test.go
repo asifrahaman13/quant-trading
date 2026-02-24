@@ -25,7 +25,7 @@ func TestDefaultSwingConfig(t *testing.T) {
 }
 
 func TestFindSwingPoints_InsufficientCandles(t *testing.T) {
-	cfg := core.SwingConfig{Lookback: 3}
+	cfg := models.SwingConfig{Lookback: 3}
 	candles := createTestCandles(5)
 
 	highs, lows := core.FindSwingPoints(candles, cfg)
@@ -39,7 +39,7 @@ func TestFindSwingPoints_InsufficientCandles(t *testing.T) {
 }
 
 func TestFindSwingPoints_DetectsSwings(t *testing.T) {
-	cfg := core.SwingConfig{
+	cfg := models.SwingConfig{
 		Lookback:           2,
 		FilterManipulation: false,
 	}
@@ -171,7 +171,7 @@ func TestFindLongestDecreasingSubsequence(t *testing.T) {
 
 func TestFilterSwingsByDirection(t *testing.T) {
 	candles := createSwingCandles()
-	cfg := core.SwingConfig{Lookback: 2, FilterManipulation: false}
+	cfg := models.SwingConfig{Lookback: 2, FilterManipulation: false}
 
 	swingHighs, swingLows := core.FindSwingPoints(candles, cfg)
 

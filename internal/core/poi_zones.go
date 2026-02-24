@@ -6,9 +6,6 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// Type alias for backward compatibility - struct is now in models package
-type POIZone = models.POIZone
-
 // CreatePOIZonesFromSwings creates POI zones from swing candles.
 //
 // Zone logic by market direction:
@@ -21,8 +18,8 @@ func CreatePOIZonesFromSwings(
 	swingHighs, swingLows []SwingPoint,
 	maxResistanceZones, maxSupportZones int,
 	direction string,
-) []POIZone {
-	var poiZones []POIZone
+) []models.POIZone {
+	var poiZones []models.POIZone
 	useWickZones := direction == models.DirectionRanged
 
 	// Select top N swing highs (highest prices) for resistance zones
@@ -58,7 +55,7 @@ func CreatePOIZonesFromSwings(
 				zoneHigh = swingCandle.High
 			}
 
-			poiZones = append(poiZones, POIZone{
+			poiZones = append(poiZones, models.POIZone{
 				SwingIdx:   sh.Index,
 				SwingPrice: sh.Price,
 				POICandle:  swingCandle,
@@ -105,7 +102,7 @@ func CreatePOIZonesFromSwings(
 				zoneHigh = swingCandle.High
 			}
 
-			poiZones = append(poiZones, POIZone{
+			poiZones = append(poiZones, models.POIZone{
 				SwingIdx:   sl.Index,
 				SwingPrice: sl.Price,
 				POICandle:  swingCandle,

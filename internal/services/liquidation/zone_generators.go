@@ -40,7 +40,7 @@ func NewOTEZoneGenerator(fibLow, fibHigh float64, log *logger.Logger) *OTEZoneGe
 
 // GenerateZones generates OTE zones using Fib retracement (0.618-0.786).
 func (g *OTEZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
-	swingCfg := core.SwingConfig{
+	swingCfg := models.SwingConfig{
 		Lookback:                  5,
 		FilterManipulation:        true,
 		ManipulationWickThreshold: 0.65,
@@ -200,7 +200,7 @@ func NewOrderBlockZoneGenerator(minImpulsive, maxLookback int, displacementMult 
 
 // GenerateZones generates Order Block zones on the HTF.
 func (g *OrderBlockZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
-	patternCfg := core.PatternConfig{
+	patternCfg := models.PatternConfig{
 		OrderBlockEnabled:           true,
 		OrderBlockMinImpulsive:      g.minImpulsive,
 		OrderBlockMaxLookback:       g.maxLookback,
@@ -264,7 +264,7 @@ func NewFVGZoneGenerator(minGapATRPct float64, log *logger.Logger) *FVGZoneGener
 // GenerateZones generates Fair Value Gap zones on the HTF.
 // Returns only the MOST RECENT valid FVG zone.
 func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
-	fvgConfig := core.FVGConfig{
+	fvgConfig := models.FVGConfig{
 		MinGapATRPct: g.minGapATRPct,
 		ATRPeriod:    20,
 	}
@@ -274,7 +274,7 @@ func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, directi
 	var zones []models.LiquidationZone
 
 	// Find the MOST RECENT valid FVG (highest index)
-	var mostRecentFVG *core.FVGZone
+	var mostRecentFVG *models.FVGZone
 	for i := len(fvgZones) - 1; i >= 0; i-- {
 		fvg := &fvgZones[i]
 		if direction == models.DirectionBullish && fvg.FVGType != models.DirectionBullish {

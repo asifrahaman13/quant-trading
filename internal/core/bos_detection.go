@@ -4,15 +4,12 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// Type alias for backward compatibility - struct is now in models package
-type BOSZone = models.BOSZone
-
 // FindBullishBOSZones finds bullish Break of Structure zones.
 // A bullish BOS occurs when a candle CLOSES ABOVE a swing high
 // AND the candle is bullish (close > open).
 // The candle BEFORE the BOS becomes a POI (support zone).
-func FindBullishBOSZones(candles CandleSlice, swingHighs []SwingPoint) []BOSZone {
-	var bosZones []BOSZone
+func FindBullishBOSZones(candles CandleSlice, swingHighs []models.SwingPoint) []models.BOSZone {
+	var bosZones []models.BOSZone
 
 	for _, sh := range swingHighs {
 		swingIdx := sh.Index
@@ -27,7 +24,7 @@ func FindBullishBOSZones(candles CandleSlice, swingHighs []SwingPoint) []BOSZone
 				// The candle before becomes POI
 				if i > 0 {
 					poiCandle := &candles[i-1]
-					bosZones = append(bosZones, BOSZone{
+					bosZones = append(bosZones, models.BOSZone{
 						BOSCandleIdx: i,
 						SwingIdx:     swingIdx,
 						SwingPrice:   swingHighPrice,
@@ -48,8 +45,8 @@ func FindBullishBOSZones(candles CandleSlice, swingHighs []SwingPoint) []BOSZone
 // A bearish BOS occurs when a candle CLOSES BELOW a swing low
 // AND the candle is bearish (close < open).
 // The candle BEFORE the BOS becomes a POI (resistance zone).
-func FindBearishBOSZones(candles CandleSlice, swingLows []SwingPoint) []BOSZone {
-	var bosZones []BOSZone
+func FindBearishBOSZones(candles CandleSlice, swingLows []models.SwingPoint) []models.BOSZone {
+	var bosZones []models.BOSZone
 
 	for _, sl := range swingLows {
 		swingIdx := sl.Index
@@ -64,7 +61,7 @@ func FindBearishBOSZones(candles CandleSlice, swingLows []SwingPoint) []BOSZone 
 				// The candle before becomes POI
 				if i > 0 {
 					poiCandle := &candles[i-1]
-					bosZones = append(bosZones, BOSZone{
+					bosZones = append(bosZones, models.BOSZone{
 						BOSCandleIdx: i,
 						SwingIdx:     swingIdx,
 						SwingPrice:   swingLowPrice,

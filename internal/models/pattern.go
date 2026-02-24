@@ -118,6 +118,12 @@ type MarketStructure struct {
 	SwingIndex     int     // Index of the protected swing candle
 }
 
+// HTFCHOCHConfig holds configuration for Higher Timeframe CHOCH detection.
+type HTFCHOCHConfig struct {
+	SwingLookback int // Lookback for swing point detection (default: 5 for 4H)
+	MinSwings     int // Minimum swings required (default: 3)
+}
+
 // CHOCHResult represents the result of CHOCH detection
 type CHOCHResult struct {
 	HasCHOCH        bool
@@ -156,8 +162,8 @@ type OrderBlockConfig struct {
 
 // OrderBlockResult represents a detected Order Block with full details.
 type OrderBlockResult struct {
-	CandleIdx         int    // Index of the OB candle
-	Candle            Candle // The OB candle itself
+	CandleIdx         int     // Index of the OB candle
+	Candle            Candle  // The OB candle itself
 	High              float64 // Zone high (body high)
 	Low               float64 // Zone low (body low)
 	Direction         string  // "bullish" or "bearish"

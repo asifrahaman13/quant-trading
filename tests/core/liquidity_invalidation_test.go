@@ -9,8 +9,8 @@ import (
 )
 
 // testLiquidityInvalidationConfig returns a config with all required values set for testing
-func testLiquidityInvalidationConfig() core.LiquidityInvalidationConfig {
-	return core.LiquidityInvalidationConfig{
+func testLiquidityInvalidationConfig() models.LiquidityInvalidationConfig {
+	return models.LiquidityInvalidationConfig{
 		Enabled:                 true,
 		CloseBeyondEnabled:      true,
 		SwingRetracementEnabled: true,
@@ -19,7 +19,7 @@ func testLiquidityInvalidationConfig() core.LiquidityInvalidationConfig {
 }
 
 func TestCheckLiquidityZoneInvalidation_Disabled(t *testing.T) {
-	cfg := core.LiquidityInvalidationConfig{Enabled: false}
+	cfg := models.LiquidityInvalidationConfig{Enabled: false}
 	candles := createTestCandles(10)
 	zoneCreatedTime := time.Now().Add(-1 * time.Hour)
 
@@ -44,7 +44,7 @@ func TestCheckLiquidityZoneInvalidation_NoSubsequentCandles(t *testing.T) {
 
 func TestCheckLiquidityZoneInvalidation_CloseBeyond_Resistance(t *testing.T) {
 	baseTime := time.Now()
-	cfg := core.LiquidityInvalidationConfig{
+	cfg := models.LiquidityInvalidationConfig{
 		Enabled:            true,
 		CloseBeyondEnabled: true,
 	}
@@ -69,7 +69,7 @@ func TestCheckLiquidityZoneInvalidation_CloseBeyond_Resistance(t *testing.T) {
 
 func TestCheckLiquidityZoneInvalidation_CloseBeyond_Support(t *testing.T) {
 	baseTime := time.Now()
-	cfg := core.LiquidityInvalidationConfig{
+	cfg := models.LiquidityInvalidationConfig{
 		Enabled:            true,
 		CloseBeyondEnabled: true,
 	}
@@ -94,7 +94,7 @@ func TestCheckLiquidityZoneInvalidation_CloseBeyond_Support(t *testing.T) {
 
 func TestCheckLiquidityZoneInvalidation_CloseBeyond_NotInvalidated(t *testing.T) {
 	baseTime := time.Now()
-	cfg := core.LiquidityInvalidationConfig{
+	cfg := models.LiquidityInvalidationConfig{
 		Enabled:            true,
 		CloseBeyondEnabled: true,
 	}
@@ -116,7 +116,7 @@ func TestCheckLiquidityZoneInvalidation_CloseBeyond_NotInvalidated(t *testing.T)
 
 func TestCheckLiquidityZoneInvalidation_ResultDetails(t *testing.T) {
 	baseTime := time.Now()
-	cfg := core.LiquidityInvalidationConfig{
+	cfg := models.LiquidityInvalidationConfig{
 		Enabled:            true,
 		CloseBeyondEnabled: true,
 	}

@@ -150,43 +150,16 @@ type PatternResult struct {
 // SwingAnalyzer defines the contract for swing point analysis.
 type SwingAnalyzer interface {
 	// FindSwingPoints detects swing highs and swing lows in the candle data.
-	FindSwingPoints(candles models.CandleSlice, config SwingConfig) (swingHighs, swingLows []models.SwingPoint)
+	FindSwingPoints(candles models.CandleSlice, config models.SwingConfig) (swingHighs, swingLows []models.SwingPoint)
 
 	// FilterSwingsByDirection filters swing points based on market direction.
 	FilterSwingsByDirection(candles models.CandleSlice, swingHighs, swingLows []models.SwingPoint, direction string) (filteredHighs, filteredLows []models.SwingPoint)
 }
 
-// SwingConfig holds configuration for swing point detection.
-type SwingConfig struct {
-	Lookback                  int
-	FilterManipulation        bool
-	ManipulationWickThreshold float64
-	ManipulationATRMultiplier float64
-}
-
 // MarketStructureAnalyzer defines the contract for market structure analysis.
 type MarketStructureAnalyzer interface {
 	// AnalyzeMarketStructure analyzes market structure to determine direction.
-	AnalyzeMarketStructure(candles models.CandleSlice, config MarketStructureConfig) *MarketStructureResult
-}
-
-// MarketStructureConfig holds configuration for market structure analysis.
-type MarketStructureConfig struct {
-	Lookback                    int
-	SubsequenceThresholdPct     float64
-	MinSwingsRequired           int
-	TiebreakerDeltaThresholdPct float64
-	FilterManipulation          bool
-	ManipulationWickThreshold   float64
-	ManipulationATRMultiplier   float64
-}
-
-// MarketStructureResult represents the result of market structure analysis.
-type MarketStructureResult struct {
-	Direction              string
-	SwingHighs             []models.SwingPoint
-	SwingLows              []models.SwingPoint
-	TiebreakerInconclusive bool
+	AnalyzeMarketStructure(candles models.CandleSlice, config models.MarketStructureConfig) *models.MarketStructureResult
 }
 
 // FVGFilter filters FVG zones based on specific criteria.

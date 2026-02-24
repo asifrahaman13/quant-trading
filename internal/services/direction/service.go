@@ -266,7 +266,7 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 		cascadeCandles := candles.Tail(candlesRequired)
 
 		// Check swing point availability
-		swingCfg := core.SwingConfig{
+		swingCfg := models.SwingConfig{
 			Lookback:                  lookback,
 			FilterManipulation:        s.config.ManipulationFilterEnabled,
 			ManipulationWickThreshold: s.config.ManipulationWickThreshold,
@@ -284,7 +284,7 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 		}
 
 		// Analyze direction
-		msCfg := core.MarketStructureConfig{
+		msCfg := models.MarketStructureConfig{
 			Lookback:                    lookback,
 			SubsequenceThresholdPct:     s.config.SubsequenceThresholdPct,
 			MinSwingsRequired:           s.config.MinSwingsRequired,
@@ -335,7 +335,7 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 
 			// Detect HTF CHOCH using raw swing points (if enabled in config)
 			if s.config.StructureChangeDetection.HTFCHOCHEnabled {
-				htfCHOCHCfg := core.HTFCHOCHConfig{
+				htfCHOCHCfg := models.HTFCHOCHConfig{
 					SwingLookback: s.config.StructureChangeDetection.HTFCHOCHSwingLookback,
 					MinSwings:     s.config.StructureChangeDetection.HTFCHOCHMinSwings,
 				}
@@ -729,7 +729,7 @@ func (s *Service) detectStructureBreakRealTime(candles models.CandleSlice, symbo
 	analysisCandles := candles.Tail(s.config.StructureChangeDetection.SignificantSwingLookback)
 
 	// Find significant swing points in historical data
-	swingCfg := core.SwingConfig{
+	swingCfg := models.SwingConfig{
 		Lookback:                  5,
 		FilterManipulation:        s.config.ManipulationFilterEnabled,
 		ManipulationWickThreshold: s.config.ManipulationWickThreshold,

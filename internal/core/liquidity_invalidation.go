@@ -6,10 +6,6 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// Type aliases for backward compatibility - structs are now in models package
-type LiquidityInvalidationConfig = models.LiquidityInvalidationConfig
-type LiquidityInvalidationResult = models.LiquidityInvalidationResult
-
 // CheckLiquidityZoneInvalidation checks if a liquidity zone should be invalidated
 // based on subsequent price action after the zone was created.
 func CheckLiquidityZoneInvalidation(
@@ -17,15 +13,15 @@ func CheckLiquidityZoneInvalidation(
 	zoneType string, // models.ZoneTypeSupport, models.ZoneTypeResistance, "demand", "supply"
 	zoneCreatedTime time.Time,
 	candles CandleSlice,
-	config LiquidityInvalidationConfig,
-) *LiquidityInvalidationResult {
+	config models.LiquidityInvalidationConfig,
+) *models.LiquidityInvalidationResult {
 
 	if !config.Enabled {
-		return &LiquidityInvalidationResult{IsInvalidated: false}
+		return &models.LiquidityInvalidationResult{IsInvalidated: false}
 	}
 
 	// Find candles that came after the zone was created
-	var subsequentCandles []Candle
+	var subsequentCandles []models.Candle
 	for _, candle := range candles {
 		if candle.Timestamp.After(zoneCreatedTime) {
 			subsequentCandles = append(subsequentCandles, candle)
@@ -33,7 +29,7 @@ func CheckLiquidityZoneInvalidation(
 	}
 
 	if len(subsequentCandles) == 0 {
-		return &LiquidityInvalidationResult{IsInvalidated: false}
+		return &models.LiquidityInvalidationResult{IsInvalidated: false}
 	}
 
 	// Rule 1: Check if any candle closed beyond the zone
@@ -50,7 +46,7 @@ func CheckLiquidityZoneInvalidation(
 		}
 	}
 
-	return &LiquidityInvalidationResult{IsInvalidated: false}
+	return &models.LiquidityInvalidationResult{IsInvalidated: false}
 }
 
 // checkCloseBeyondInvalidation implements Rule 1:
@@ -58,7 +54,7 @@ func CheckLiquidityZoneInvalidation(
 //
 // For resistance/supply zones: invalidated if candle closes ABOVE zone high
 // For support/demand zones: invalidated if candle closes BELOW zone low
-func checkCloseBeyondInvalidation(zoneLow, zoneHigh float64, zoneType string, candles []Candle) *LiquidityInvalidationResult {
+func checkCloseBeyondInvalidation(zoneLow, zoneHigh float64, zoneType string, candles []models.Candle) *models.LiquidityInvalidationResult {
 	for _, candle := range candles {
 		var invalidated bool
 		var reason string
@@ -80,7 +76,7 @@ func checkCloseBeyondInvalidation(zoneLow, zoneHigh float64, zoneType string, ca
 		}
 
 		if invalidated {
-			return &LiquidityInvalidationResult{
+			return &models.LiquidityInvalidationResult{
 				IsInvalidated: true,
 				Reason:        reason,
 				InvalidatedBy: candle.Timestamp.Format(time.RFC3339),
@@ -97,7 +93,7 @@ func checkCloseBeyondInvalidation(zoneLow, zoneHigh float64, zoneType string, ca
 		}
 	}
 
-	return &LiquidityInvalidationResult{IsInvalidated: false}
+	return &models.LiquidityInvalidationResult{IsInvalidated: false}
 }
 
 // checkSwingRetracementInvalidation implements Rule 2:
@@ -107,10 +103,10 @@ func checkCloseBeyondInvalidation(zoneLow, zoneHigh float64, zoneType string, ca
 // Example: Zone 90-100 (resistance)
 // 1. Candle touches zone (e.g., high=95, close=92)
 // 2. Later candles retrace up and close above 60% of the swing range
-func checkSwingRetracementInvalidation(zoneLow, zoneHigh float64, zoneType string, candles []Candle, retracementPct float64) *LiquidityInvalidationResult {
+func checkSwingRetracementInvalidation(zoneLow, zoneHigh float64, zoneType string, candles []models.Candle, retracementPct float64) *models.LiquidityInvalidationResult {
 
 	// First, find candles that interacted with the zone
-	var touchingCandles []Candle
+	var touchingCandles []models.Candle
 	for _, candle := range candles {
 		// Check if candle range overlaps with zone
 		if candle.Low <= zoneHigh && candle.High >= zoneLow {
@@ -119,13 +115,13 @@ func checkSwingRetracementInvalidation(zoneLow, zoneHigh float64, zoneType strin
 	}
 
 	if len(touchingCandles) == 0 {
-		return &LiquidityInvalidationResult{IsInvalidated: false}
+		return &models.LiquidityInvalidationResult{IsInvalidated: false}
 	}
 
 	// For each touching candle, check if subsequent price action invalidates the zone
 	for i, touchCandle := range touchingCandles {
 		// Find subsequent candles after this touch
-		var laterCandles []Candle
+		var laterCandles []models.Candle
 		for j := i + 1; j < len(candles); j++ {
 			if candles[j].Timestamp.After(touchCandle.Timestamp) {
 				laterCandles = append(laterCandles, candles[j])
@@ -167,7 +163,7 @@ func checkSwingRetracementInvalidation(zoneLow, zoneHigh float64, zoneType strin
 		// Check later candles for invalidation
 		for _, laterCandle := range laterCandles {
 			if checkCondition(laterCandle.Close) {
-				return &LiquidityInvalidationResult{
+				return &models.LiquidityInvalidationResult{
 					IsInvalidated: true,
 					Reason:        "swing retracement exceeded threshold",
 					InvalidatedBy: laterCandle.Timestamp.Format(time.RFC3339),
@@ -190,5 +186,5 @@ func checkSwingRetracementInvalidation(zoneLow, zoneHigh float64, zoneType strin
 		}
 	}
 
-	return &LiquidityInvalidationResult{IsInvalidated: false}
+	return &models.LiquidityInvalidationResult{IsInvalidated: false}
 }

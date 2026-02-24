@@ -44,7 +44,7 @@ func TestFindFairValueGaps_BullishFVG(t *testing.T) {
 		{Timestamp: baseTime.Add(7 * time.Minute), Open: 114, High: 120, Low: 112, Close: 118, Volume: 1000},
 	}
 
-	cfg := core.FVGConfig{
+	cfg := models.FVGConfig{
 		MinGapATRPct: 0.01,
 		ATRPeriod:    5,
 	}
@@ -110,7 +110,7 @@ func TestCalculateATRSingle(t *testing.T) {
 }
 
 func TestFilterFVGByDirection(t *testing.T) {
-	fvgZones := []core.FVGZone{
+	fvgZones := []models.FVGZone{
 		{FVGType: models.DirectionBullish, ZoneType: models.ZoneTypeSupport, GapSize: 5},
 		{FVGType: models.DirectionBearish, ZoneType: models.ZoneTypeResistance, GapSize: 3},
 		{FVGType: models.DirectionBullish, ZoneType: models.ZoneTypeSupport, GapSize: 4},
@@ -157,7 +157,7 @@ func TestFilterFVGByDirection_EmptyInput(t *testing.T) {
 		t.Errorf("FilterFVGByDirection(nil) = %v, want nil", result)
 	}
 
-	result = core.FilterFVGByDirection([]core.FVGZone{}, models.DirectionBullish)
+	result = core.FilterFVGByDirection([]models.FVGZone{}, models.DirectionBullish)
 
 	if len(result) != 0 {
 		t.Errorf("FilterFVGByDirection([]) length = %d, want 0", len(result))

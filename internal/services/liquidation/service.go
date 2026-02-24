@@ -1149,7 +1149,7 @@ func (s *Service) generateStructureAwareLiquidationZones(candles models.CandleSl
 func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, direction string) []LiquidationZone {
 	s.logger.Debug().Str("direction", direction).Msg("SWING_VALIDATION: Starting zone generation with swing validation")
 
-	swingCfg := core.SwingConfig{
+	swingCfg := models.SwingConfig{
 		Lookback:                  5,
 		FilterManipulation:        true,
 		ManipulationWickThreshold: 0.65,
@@ -1181,8 +1181,8 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 			)
 
 			// Find the most recent resistance and support zones by candle index
-			var mostRecentResistance *core.POIZone
-			var mostRecentSupport *core.POIZone
+			var mostRecentResistance *models.POIZone
+			var mostRecentSupport *models.POIZone
 
 			for i := range poiZones {
 				pz := &poiZones[i]
@@ -1456,8 +1456,8 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 			)
 
 			// Find the most recent resistance and support zones by candle index
-			var mostRecentResistance *core.POIZone
-			var mostRecentSupport *core.POIZone
+			var mostRecentResistance *models.POIZone
+			var mostRecentSupport *models.POIZone
 
 			for i := range poiZones {
 				pz := &poiZones[i]
@@ -1723,7 +1723,7 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		Msg("🎯 Building Order Block liquidity zones")
 
 	// Use the shared OrderBlockDetector
-	detector := core.NewOrderBlockDetector(core.OrderBlockConfig{
+	detector := core.NewOrderBlockDetector(models.OrderBlockConfig{
 		MinImpulsive:      s.config.OrderBlockMinImpulsive,
 		MaxLookback:       s.config.OrderBlockMaxLookback,
 		DisplacementMult:  s.config.OrderBlockDisplacementMult,
@@ -1779,7 +1779,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 
 	var zones []RawPOIZone
 
-	fvgConfig := core.FVGConfig{
+	fvgConfig := models.FVGConfig{
 		MinGapATRPct: s.config.HTFFVGMinGapATRPct,
 		ATRPeriod:    20,
 	}
@@ -1787,7 +1787,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)
 
 	// Find the MOST RECENT valid FVG (highest index)
-	var mostRecentFVG *core.FVGZone
+	var mostRecentFVG *models.FVGZone
 	for i := len(fvgZones) - 1; i >= 0; i-- {
 		fvg := &fvgZones[i]
 		if direction == models.DirectionBullish && fvg.FVGType != models.DirectionBullish {

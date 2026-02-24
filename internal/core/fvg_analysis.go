@@ -6,13 +6,9 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// Type aliases for backward compatibility - structs are now in models package
-type FVGZone = models.FVGZone
-type FVGConfig = models.FVGConfig
-
 // DefaultFVGConfig returns the default FVG configuration.
-func DefaultFVGConfig() FVGConfig {
-	return FVGConfig{
+func DefaultFVGConfig() models.FVGConfig {
+	return models.FVGConfig{
 		MinGapATRPct: 0.30, // 30% of ATR - stricter FVG detection
 		ATRPeriod:    20,
 	}
@@ -28,7 +24,7 @@ func DefaultFVGConfig() FVGConfig {
 // 2. BEARISH FVG (resistance): C1.low > C3.high (downward gap, price dropped DOWN)
 //   - C2 should be bearish (impulse candle)
 //   - Creates RESISTANCE zone (price may reject when retesting)
-func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []FVGZone {
+func FindFairValueGaps(candles CandleSlice, direction string, cfg models.FVGConfig) []models.FVGZone {
 	if len(candles) < 3 {
 		return nil
 	}
@@ -37,7 +33,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 	atr := CalculateATRSingle(candles, cfg.ATRPeriod)
 	minGapThreshold := atr * cfg.MinGapATRPct
 
-	var fvgZones []FVGZone
+	var fvgZones []models.FVGZone
 
 	// Determine which FVG types to find based on direction
 	findBullish := direction == models.DirectionBullish || direction == models.DirectionRanged
@@ -92,7 +88,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 							fmt.Printf("     ✅ BULLISH FVG ADDED at index %d\n", i)
 						}
 
-						fvgZones = append(fvgZones, FVGZone{
+						fvgZones = append(fvgZones, models.FVGZone{
 							FVGType:      models.DirectionBullish,
 							FVGCandleIdx: i,
 							GapSize:      gapSize,
@@ -145,7 +141,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg FVGConfig) []F
 							fmt.Printf("     ✅ BEARISH FVG ADDED at index %d\n", i)
 						}
 
-						fvgZones = append(fvgZones, FVGZone{
+						fvgZones = append(fvgZones, models.FVGZone{
 							FVGType:      models.DirectionBearish,
 							FVGCandleIdx: i,
 							GapSize:      gapSize,
@@ -209,8 +205,8 @@ func CalculateATRSingle(candles CandleSlice, period int) float64 {
 }
 
 // FilterFVGByDirection filters FVG zones based on market direction.
-func FilterFVGByDirection(fvgZones []FVGZone, direction string) []FVGZone {
-	var relevant []FVGZone
+func FilterFVGByDirection(fvgZones []models.FVGZone, direction string) []models.FVGZone {
+	var relevant []models.FVGZone
 	for _, fvg := range fvgZones {
 		if direction == models.DirectionBullish && fvg.ZoneType == models.ZoneTypeSupport {
 			relevant = append(relevant, fvg)

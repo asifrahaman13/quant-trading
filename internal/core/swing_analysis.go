@@ -6,21 +6,13 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// SwingPoint is an alias for models.SwingPoint for backward compatibility.
+// SwingPoint is an alias for models.SwingPoint.
+// This alias is kept because SwingPoint is used extensively throughout the core package.
 type SwingPoint = models.SwingPoint
 
-// SwingConfig is an alias for models.SwingConfig for backward compatibility.
-type SwingConfig = models.SwingConfig
-
-// MarketStructureResult is an alias for models.MarketStructureResult for backward compatibility.
-type MarketStructureResult = models.MarketStructureResult
-
-// MarketStructureConfig is an alias for models.MarketStructureConfig for backward compatibility.
-type MarketStructureConfig = models.MarketStructureConfig
-
 // DefaultSwingConfig returns the default swing detection configuration.
-func DefaultSwingConfig() SwingConfig {
-	return SwingConfig{
+func DefaultSwingConfig() models.SwingConfig {
+	return models.SwingConfig{
 		Lookback:                  3,
 		FilterManipulation:        true,
 		ManipulationWickThreshold: 0.65,
@@ -31,7 +23,7 @@ func DefaultSwingConfig() SwingConfig {
 // FindSwingPoints detects swing highs and swing lows in the candle data.
 // A swing high is a candle whose high is greater than all candles within lookback on both sides.
 // A swing low is a candle whose low is less than all candles within lookback on both sides.
-func FindSwingPoints(candles CandleSlice, cfg SwingConfig) (swingHighs, swingLows []SwingPoint) {
+func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, swingLows []SwingPoint) {
 	n := len(candles)
 
 	// Need at least lookback*2 + 1 candles for swing detection
@@ -375,50 +367,38 @@ func FindLatestSwingLowBeforeOrAt(candles CandleSlice, beforeOrAtIdx, lookback i
 	return SwingPoint{}, false
 }
 
-// FindSwingPointsAdaptive finds swing points with adaptive lookback based on data size.
-// The lookback is reduced if it's too large relative to the candle count.
-func FindSwingPointsAdaptive(candles CandleSlice, lookback int, isHigh bool) []SwingPoint {
-	var swings []SwingPoint
-
-	// Adapt lookback if too large for the dataset
-	if lookback > len(candles)/8 {
-		lookback = maxInt(1, len(candles)/8)
-	}
-
-	n := len(candles)
-	if n < lookback*2+1 {
-		return nil
-	}
-
-	for i := lookback; i < n-lookback; i++ {
-		isSwing := true
-
-		if isHigh {
-			currentHigh := candles[i].High
-			for j := i - lookback; j <= i+lookback; j++ {
-				if j != i && candles[j].High > currentHigh {
-					isSwing = false
-					break
-				}
-			}
-			if isSwing {
-				swings = append(swings, SwingPoint{Index: i, Price: currentHigh, Type: "high"})
-			}
-		} else {
-			currentLow := candles[i].Low
-			for j := i - lookback; j <= i+lookback; j++ {
-				if j != i && candles[j].Low < currentLow {
-					isSwing = false
-					break
-				}
-			}
-			if isSwing {
-				swings = append(swings, SwingPoint{Index: i, Price: currentLow, Type: "low"})
+// FindLatestValidSwingLowForSL finds the most recent swing low that is BELOW the entry price.
+// This ensures the SL is valid for a long position (SL must be below entry).
+func FindLatestValidSwingLowForSL(candles CandleSlice, beforeOrAtIdx, lookback int, entryPrice float64) (SwingPoint, bool) {
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingLow(candles, i, lookback) {
+			swingPrice := candles[i].Low
+			if swingPrice < entryPrice {
+				return SwingPoint{Index: i, Price: swingPrice, Type: "low"}, true
 			}
 		}
 	}
+	return SwingPoint{}, false
+}
 
-	return swings
+// FindLatestValidSwingHighForSL finds the most recent swing high that is ABOVE the entry price.
+// This ensures the SL is valid for a short position (SL must be above entry).
+func FindLatestValidSwingHighForSL(candles CandleSlice, beforeOrAtIdx, lookback int, entryPrice float64) (SwingPoint, bool) {
+	for i := beforeOrAtIdx; i >= lookback; i-- {
+		if i+lookback >= len(candles) {
+			continue
+		}
+		if IsSwingHigh(candles, i, lookback) {
+			swingPrice := candles[i].High
+			if swingPrice > entryPrice {
+				return SwingPoint{Index: i, Price: swingPrice, Type: "high"}, true
+			}
+		}
+	}
+	return SwingPoint{}, false
 }
 
 // FindSwingLowInRange finds the lowest low price within a range (not necessarily a swing point).
@@ -651,8 +631,8 @@ func FindLongestDecreasingSubsequence(values []float64) []int {
 }
 
 // DefaultMarketStructureConfig returns the default configuration.
-func DefaultMarketStructureConfig() MarketStructureConfig {
-	return MarketStructureConfig{
+func DefaultMarketStructureConfig() models.MarketStructureConfig {
+	return models.MarketStructureConfig{
 		Lookback:                    3,
 		SubsequenceThresholdPct:     50.0,
 		MinSwingsRequired:           3,
@@ -664,13 +644,13 @@ func DefaultMarketStructureConfig() MarketStructureConfig {
 }
 
 // AnalyzeMarketStructure analyzes market structure using the Swing Subsequence algorithm.
-func AnalyzeMarketStructure(candles CandleSlice, cfg MarketStructureConfig) MarketStructureResult {
-	result := MarketStructureResult{
+func AnalyzeMarketStructure(candles CandleSlice, cfg models.MarketStructureConfig) models.MarketStructureResult {
+	result := models.MarketStructureResult{
 		Direction: models.DirectionRanged,
 	}
 
 	// Step 1: Detect raw swing points
-	swingCfg := SwingConfig{
+	swingCfg := models.SwingConfig{
 		Lookback:                  cfg.Lookback,
 		FilterManipulation:        cfg.FilterManipulation,
 		ManipulationWickThreshold: cfg.ManipulationWickThreshold,
