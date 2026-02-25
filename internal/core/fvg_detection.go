@@ -229,7 +229,11 @@ func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zon
 		}
 	}
 
-	// Try to find a valid FVG with valid entry AND valid SL
+	// Build list of valid FVGs (those with valid entry AND valid SL)
+	var validFVGs []models.FVGZone
+	validEntries := make(map[int]float64) // index -> entry price
+	validSLs := make(map[int]float64)     // index -> SL price
+
 	for _, fvg := range filtered {
 		entryPrice := p.EntryCalculator.Calculate(fvg, cfg.FVGEntryLevelPct)
 
@@ -245,10 +249,29 @@ func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zon
 			continue
 		}
 
-		return &models.FVGEntryResult{
-			FVG:        fvg,
-			EntryPrice: entryPrice,
-			StopLoss:   slPrice,
+		validFVGs = append(validFVGs, fvg)
+		validEntries[len(validFVGs)-1] = entryPrice
+		validSLs[len(validFVGs)-1] = slPrice
+	}
+
+	if len(validFVGs) == 0 {
+		return nil
+	}
+
+	// Use selector to pick the FVG based on strategy (first/last)
+	selected := p.Selector.Select(validFVGs)
+	if selected == nil {
+		return nil
+	}
+
+	// Find the index of selected FVG to get its entry/SL
+	for i, fvg := range validFVGs {
+		if fvg.GapTop == selected.GapTop && fvg.GapBottom == selected.GapBottom && fvg.FVGCandleIdx == selected.FVGCandleIdx {
+			return &models.FVGEntryResult{
+				FVG:        *selected,
+				EntryPrice: validEntries[i],
+				StopLoss:   validSLs[i],
+			}
 		}
 	}
 

@@ -71,6 +71,9 @@ type ExecutionConfig struct {
 	AnalysisIntervalSeconds int
 	Leverage                int
 
+	// Execution toggle - if false, skip order placement (dry run mode)
+	ExecutionEnabled bool
+
 	// Pattern detection
 	PatternConfig models.PatternConfig
 
@@ -233,6 +236,7 @@ func NewServiceForExchange(
 		ExecutionTTL:                3600,
 		AnalysisIntervalSeconds:     cfg.Redis.ExecutionIntervalSeconds,
 		Leverage:                    cfg.RiskManagement.Leverage,
+		ExecutionEnabled:            smc.ExecutionEnabled,
 		PatternConfig:               patternCfg,
 		SLType:                      slType,
 		SLBufferPercent:             smc.SLBufferPercent,
@@ -1450,6 +1454,45 @@ func (s *Service) executeTrade(
 		Float64("sl", slPrice).
 		Float64("tp", tpPrice).
 		Msg("📈 SMC pattern conditions satisfied - placing order")
+
+	// Check if execution is enabled (dry run mode if false)
+	if !s.config.ExecutionEnabled {
+		log.Info().
+			Str("symbol", symbol).
+			Str("pattern", string(pattern.PatternType)).
+			Str("direction", direction).
+			Float64("entry", entryPrice).
+			Float64("sl", slPrice).
+			Float64("tp", tpPrice).
+			Float64("quantity", quantity).
+			Float64("risk_reward", riskReward).
+			Msg("🔸 DRY RUN - Order skipped (execution_enabled: false)")
+
+		// Create signal record for dry run
+		signal := models.Signal{
+			Symbol:          symbol,
+			Direction:       direction,
+			Pattern:         string(pattern.PatternType),
+			EntryPrice:      entryPrice,
+			StopLoss:        slPrice,
+			TakeProfit:      tpPrice,
+			ZoneType:        zone.Type,
+			ZoneLow:         zone.Low,
+			ZoneHigh:        zone.High,
+			StructureHigh:   pattern.StructureHigh,
+			StructureLow:    pattern.StructureLow,
+			StructureRange:  pattern.StructureHigh - pattern.StructureLow,
+			MarketStructure: marketStructure,
+			OrderStatus:     "dry_run",
+		}
+
+		// Save the dry run signal
+		if signalErr := s.saveSignal(ctx, signal); signalErr != nil {
+			log.Error().Err(signalErr).Msg("Failed to save signal (dry run)")
+		}
+
+		return true // Return true so it counts as "executed" for cycle summary
+	}
 
 	orderResult, err := s.api.PlaceOrder(
 		ctx,

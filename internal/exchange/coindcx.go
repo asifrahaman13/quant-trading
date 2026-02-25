@@ -558,21 +558,6 @@ func (api *CoinDCXAPI) PlaceOrder(
 		apiOrderType = strings.ToLower(orderType) + "_order"
 	}
 
-	// Cap quantity to max allowed for limit orders
-	if apiOrderType == "limit_order" {
-		if quantity > 9500.0 {
-			api.logger.Warn().
-				Str("symbol", symbol).
-				Float64("original_quantity", quantity).
-				Float64("capped_quantity", 9500.0).
-				Msg("Quantity exceeds max 9500.0 for limit orders - capping to max")
-			quantity = 9500.0
-		}
-		if price <= 0 {
-			return nil, fmt.Errorf("price is required for limit orders")
-		}
-	}
-
 	return withRetry(ctx, DefaultRetryConfig(), func() (*OrderResult, error) {
 		return api.placeOrderOnce(ctx, symbol, pair, price, side, apiOrderType, quantity, stopLoss, takeProfit, leverage)
 	})

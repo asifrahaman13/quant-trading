@@ -190,6 +190,7 @@ type SmartMoneyLiquidationConfig struct {
 // SmartMoneyExecutionConfig holds execution settings.
 type SmartMoneyExecutionConfig struct {
 	Enabled                          bool    `yaml:"enabled"`
+	ExecutionEnabled                 bool    `yaml:"execution_enabled"` // If false, skip order placement (dry run mode)
 	RequireVerifiedZones             bool    `yaml:"require_verified_zones"`
 	TradeBullishMarkets              bool    `yaml:"trade_bullish_markets"`
 	TradeBearishMarkets              bool    `yaml:"trade_bearish_markets"`

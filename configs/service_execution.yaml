@@ -12,6 +12,7 @@ strategy:
     # Pure SMC: 4H Liquidity Zones + 15M CHOCH + Entry
     # ============================================
     enabled: true
+    execution_enabled: true  # Set to false for dry run mode (logs trades but doesn't place orders)
 
     # **Verification Requirements**
     require_verified_zones: false 
@@ -31,7 +32,7 @@ strategy:
     choch_timeframe: "1m"  # 1m for faster entry within 4H zones
     choch_candles: 1000       # ~25 hours of 1M data (same as 300x5m)
     choch_analysis_candles: 950
-    choch_swing_lookback: 10 # Number of ca5ndles to look back for the swing point (both side) - 25x1m = same as 5x5m
+    choch_swing_lookback: 15 # Number of ca5ndles to look back for the swing point (both side) - 25x1m = same as 5x5m
     choch_require_liquidation_zone_touch: true
     choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
     
@@ -61,7 +62,7 @@ strategy:
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: false  # FVG doesn't need to overlap zone - entry price validation is sufficient
     fvg_entry_level_pct: 0.60  # 60% entry level for higher fill rate (instead of 50%)
-    fvg_selection_strategy: "first"  # "first" for oldest FVG, "last" for newest FVG
+    fvg_selection_strategy: "last"  # "first" for oldest FVG, "last" for newest FVG
     fvg_min_gap_atr_pct: 0.70  # Minimum gap size as % of ATR (0.30 = 30% of ATR)
 
     # ============================================
@@ -74,7 +75,7 @@ strategy:
     aggressive_entry_level_pct: 0.50          # Entry at 50% of FVG gap
     aggressive_min_gap_atr_pct: 0.50          # Minimum gap size as % of ATR (more lenient than regular FVG)
     aggressive_max_lookback: 30               # Max candles to look back for FVG after zone cross
-    aggressive_selection_strategy: "first"    # "first" for oldest FVG, "last" for newest FVG
+    aggressive_selection_strategy: "last"    # "first" for oldest FVG, "last" for newest FVG
 
     # ============================================
     # SMC Execution Settings
@@ -92,7 +93,7 @@ strategy:
     # Position sizing and cooldown
     trade_amount_usdt: 500.0
     trade_cooldown_enabled: true
-    trade_cooldown_minutes: 15
+    trade_cooldown_minutes: 1
 
     # Liquidity zone context (4H zones)
     liquidity_invalidation_enabled: false
