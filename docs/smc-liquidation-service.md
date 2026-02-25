@@ -36,7 +36,7 @@ order_block_max_opposite_in_move: 2  # Max CONSECUTIVE opposite candles allowed 
 
 ## Order Block Detection Algorithm
 
-The Order Block detection algorithm identifies the **origin of an impulsive move** by finding where the move "breaks" due to too many consecutive opposite candles. This is a core SMC concept where institutional orders are placed.
+The Order Block detection algorithm identifies the **origin of an impulsive move** by finding where the move "breaks". This is a core SMC concept where institutional orders are placed.
 
 ### Algorithm Logic (Backward Scanning)
 
@@ -47,21 +47,30 @@ The algorithm scans **backwards** from the most recent candle to find the origin
 2. Find an impulsive candle (matches the market direction - red for bearish, green for bullish)
 3. Track the impulsive move backwards:
    a. Count impulsive candles in the move
-   b. Allow up to `max_opposite_in_move` CONSECUTIVE opposite candles
-   c. When we encounter MORE than `max_opposite_in_move` CONSECUTIVE opposite candles:
-      → The FIRST opposite candle in that breaking streak is the Order Block
+   b. The move BREAKS (and OB is identified) when EITHER condition is met:
+   
+   CONDITION 1: Consecutive Opposite Threshold
+      - More than `max_opposite_in_move` CONSECUTIVE opposite candles found
+      - The FIRST opposite candle in that breaking streak is the Order Block
+   
+   CONDITION 2: Engulfing Candle
+      - An opposite candle ENGULFS the previous impulsive candle
+      - For bearish: green candle's body low (Open) < red candle's Close
+      - For bullish: red candle's body high (Open) > green candle's Close
+      - The engulfing candle itself is the Order Block
+
 4. Validate the OB:
    a. Move must have at least `order_block_min_impulsive` impulsive candles
    b. Displacement must be >= OB body size × displacement_mult
 5. Return the MOST RECENT valid OB (closest to current price)
 ```
 
-### Visual Example (Bearish Market, max_opposite_in_move = 2)
+### Break Condition 1: Consecutive Opposite Threshold
 
 ```
 Scanning backwards ←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←
 
-Candles (oldest to newest):
+Candles (oldest to newest), max_opposite_in_move = 2:
   🟢 🟢 🟢 🔴 🔴 🟢 🔴 🔴 🔴 🔴 🔴 🔴 (current)
   ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑
   │  │  │  │  │  │  └──────────────┴── Impulsive move (6 red candles)
@@ -71,15 +80,22 @@ Candles (oldest to newest):
   │  │  └── 3rd consecutive opposite → BREAKS the move!
   │  └── 2nd consecutive opposite
   └── 1st consecutive opposite → THIS IS THE ORDER BLOCK
-
-The OB is the FIRST green candle in the consecutive streak that exceeded the threshold.
 ```
 
-### Key Concept: "First" Opposite Candle
+### Break Condition 2: Engulfing Candle
 
-When scanning backwards and encountering a streak of consecutive opposite candles that exceeds the threshold:
-- The **FIRST** opposite candle in that streak (the one closest to the impulsive move) becomes the Order Block
-- This represents the **most recent** point where the impulsive move originated
+```
+Scanning backwards ←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←
+
+Bearish market example:
+  🟢 🔴 🔴 🔴 🔴 🔴 (current)
+  ↑  ↑  ↑  ↑  ↑  ↑
+  │  └──────────┴── Impulsive move (5 red candles)
+  └── Green candle with Open < previous red's Close → ENGULFS → ORDER BLOCK
+
+The green candle's body extends below where the red candle closed,
+indicating strong buying pressure that originated the bearish move.
+```
 
 ### Displacement Calculation
 

@@ -161,8 +161,11 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 // 1. Start from an impulsive candle (startIdx)
 // 2. Go backwards, counting impulsive candles
 // 3. Allow up to MaxOppositeInMove CONSECUTIVE opposite candles within the move
-// 4. When we hit MaxOppositeInMove+1 CONSECUTIVE opposite candles, the FIRST one in that streak is the OB
-// 5. The OB is the most recent opposite candle in the consecutive streak that broke the threshold
+// 4. When we hit MaxOppositeInMove+1 CONSECUTIVE opposite candles, the move breaks
+// 5. Find the OB: from the breaking streak, select the opposite candle with:
+//   - For BEARISH market: highest Close (green candle with highest body top)
+//   - For BULLISH market: lowest Close (red candle with lowest body bottom)
+//     This ensures the OB zone captures the extreme of the retracement.
 func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, startIdx, earliestIdx int, impulsiveColor string) *models.ImpulsiveMove {
 	move := &models.ImpulsiveMove{
 		EndIdx: startIdx, // The end of the move (most recent impulsive candle)
@@ -188,27 +191,37 @@ func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, st
 			// Found an opposite candle
 			consecutiveOpposite++
 
-			// Track the FIRST opposite candle in this consecutive streak
+			// Track the FIRST opposite candle in this consecutive streak (closest to impulsive move)
 			if consecutiveOpposite == 1 {
 				firstOppositeIdx = j
 			}
 
 			// Check if we've exceeded the allowed CONSECUTIVE opposite candles
 			if consecutiveOpposite > d.config.MaxOppositeInMove {
-				// The move breaks here - the FIRST opposite candle in this streak is the OB
+				// The move breaks here
 				if firstOppositeIdx >= 0 && move.Count >= d.config.MinImpulsive {
-					move.OBCandleIdx = firstOppositeIdx
+					// Find the OB candle with the extreme body from the first opposite candle
+					// all the way to the end of the impulsive move (startIdx)
+					// This ensures we pick the highest retracement point, not just within the breaking streak
+					obIdx := d.findExtremeOppositeInRange(candles, firstOppositeIdx, startIdx, impulsiveColor)
+
+					move.OBCandleIdx = obIdx
 					move.OppositeCount = totalOppositeInMove
 
 					d.log.Debug().
-						Int("ob_candle_idx", firstOppositeIdx).
+						Int("ob_candle_idx", obIdx).
+						Int("streak_start_idx", firstOppositeIdx).
+						Int("streak_end_idx", j).
 						Int("move_end_idx", move.EndIdx).
+						Int("search_range_start", firstOppositeIdx).
+						Int("search_range_end", startIdx).
 						Int("impulsive_count", move.Count).
 						Int("opposite_in_move", totalOppositeInMove).
 						Int("consecutive_at_break", consecutiveOpposite).
-						Float64("ob_high", candles[firstOppositeIdx].High).
-						Float64("ob_low", candles[firstOppositeIdx].Low).
-						Msg("🎯 Found OB candle (first in consecutive streak that exceeded threshold)")
+						Float64("ob_high", candles[obIdx].High).
+						Float64("ob_low", candles[obIdx].Low).
+						Float64("ob_close", candles[obIdx].Close).
+						Msg("🎯 Found OB candle (extreme in range from first opposite to move end)")
 
 					return move
 				}
@@ -220,6 +233,61 @@ func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, st
 	// Reached the earliest index without exceeding consecutive opposite limit
 	// No valid OB found in this move
 	return nil
+}
+
+// findExtremeOppositeInRange finds the OPPOSITE candle with the extreme body in the range.
+// Searches from startIdx to endIdx (inclusive), only considering opposite-colored candles.
+// For BEARISH market (opposite = green/bullish): find the candle with HIGHEST Close
+// For BULLISH market (opposite = red/bearish): find the candle with LOWEST Close
+// This ensures the OB zone is at the extreme of the retracement.
+func (d *OrderBlockDetector) findExtremeOppositeInRange(candles CandleSlice, startIdx, endIdx int, impulsiveColor string) int {
+	bestIdx := startIdx
+
+	d.log.Debug().
+		Int("start_idx", startIdx).
+		Int("end_idx", endIdx).
+		Str("impulsive_color", impulsiveColor).
+		Msg("🔍 Finding extreme opposite in range")
+
+	if impulsiveColor == models.CandleColorBearish {
+		// Bearish market: opposite candles are GREEN (bullish)
+		// Find the one with HIGHEST Close (highest body top)
+		highestClose := candles[startIdx].Close
+		for i := startIdx; i <= endIdx; i++ {
+			// Only consider opposite (bullish/green) candles
+			if candles[i].IsBullish() {
+				d.log.Debug().
+					Int("idx", i).
+					Float64("close", candles[i].Close).
+					Float64("current_highest", highestClose).
+					Bool("is_opposite", true).
+					Msg("  Checking opposite candle")
+				if candles[i].Close > highestClose {
+					highestClose = candles[i].Close
+					bestIdx = i
+				}
+			}
+		}
+		d.log.Debug().
+			Int("best_idx", bestIdx).
+			Float64("best_close", candles[bestIdx].Close).
+			Msg("  Selected candle with highest close")
+	} else {
+		// Bullish market: opposite candles are RED (bearish)
+		// Find the one with LOWEST Close (lowest body bottom)
+		lowestClose := candles[startIdx].Close
+		for i := startIdx; i <= endIdx; i++ {
+			// Only consider opposite (bearish/red) candles
+			if candles[i].IsBearish() {
+				if candles[i].Close < lowestClose {
+					lowestClose = candles[i].Close
+					bestIdx = i
+				}
+			}
+		}
+	}
+
+	return bestIdx
 }
 
 // calculateEarliestIdx calculates the earliest index to search.
