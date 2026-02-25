@@ -298,7 +298,12 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 
 	// Get direction data from Service A
 	directionData, err := s.getDirectionData(ctx, symbol)
-	if err != nil || directionData == nil {
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to get direction data from Redis")
+		return LiquidationResult{Symbol: symbol, Direction: "unknown", Success: false}
+	}
+	if directionData == nil {
+		log.Debug().Msg("No direction data available (Service A may not have processed this symbol yet)")
 		return LiquidationResult{Symbol: symbol, Direction: "unknown", Success: false}
 	}
 
@@ -306,14 +311,19 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 
 	// Fetch candle data
 	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles)
-	if err != nil || len(candles) < 5 {
-		log.Warn().Msg("Insufficient candle data")
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to fetch candle data")
+		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
+	}
+	if len(candles) < 5 {
+		log.Warn().Int("candles", len(candles)).Msg("Insufficient candle data")
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
 
 	// Exclude developing candle
 	closedCandles := candles[:len(candles)-1]
 	if len(closedCandles) < 5 {
+		log.Warn().Int("closed_candles", len(closedCandles)).Msg("Insufficient closed candle data after excluding developing candle")
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
 
@@ -564,7 +574,7 @@ func (s *Service) findLiquidationZones(
 
 	if len(zones) == 0 {
 		// Fallback to normal zone generation if structure-aware returns nothing
-		zones = s.generateNormalLiquidationZonesFromDirectionData(candlesToUse, direction, directionData)
+		zones = s.generateNormalLiquidationZonesFromDirectionData(candlesToUse, direction, directionData, symbol)
 	}
 
 	return zones
@@ -1142,12 +1152,12 @@ func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
 func (s *Service) generateStructureAwareLiquidationZones(candles models.CandleSlice, direction string, symbol string) []LiquidationZone {
 	s.logger.Debug().Str("symbol", symbol).Str("direction", direction).Msg("🎯 Generating structure-aware liquidation zones")
 	// Use existing logic with swing validation to ensure real movement
-	return s.generateZonesFromExistingLogic(candles, direction)
+	return s.generateZonesFromExistingLogic(candles, direction, symbol)
 }
 
 // generateZonesFromExistingLogic uses the existing zone generation
-func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, direction string) []LiquidationZone {
-	s.logger.Debug().Str("direction", direction).Msg("SWING_VALIDATION: Starting zone generation with swing validation")
+func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, direction, symbol string) []LiquidationZone {
+	s.logger.Debug().Str("direction", direction).Str("symbol", symbol).Msg("SWING_VALIDATION: Starting zone generation with swing validation")
 
 	swingCfg := models.SwingConfig{
 		Lookback:                  5,
@@ -1224,7 +1234,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 
 		// 1. Order Block zones (highest priority) - only if enabled
 		if s.config.OrderBlockZonesEnabled {
-			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction)
+			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
 			rawZones = append(rawZones, orderBlockZones...)
 		}
 
@@ -1403,8 +1413,8 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 }
 
 // generateNormalLiquidationZonesFromDirectionData uses existing logic with direction data
-func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *models.DirectionCacheData) []LiquidationZone {
-	s.logger.Info().Msg("DIRECTIONDATA: generateNormalLiquidationZonesFromDirectionData called")
+func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *models.DirectionCacheData, symbol string) []LiquidationZone {
+	s.logger.Info().Str("symbol", symbol).Msg("DIRECTIONDATA: generateNormalLiquidationZonesFromDirectionData called")
 	// Convert filtered swings from direction data
 	swingHighs := make([]models.SwingPoint, len(directionData.FilteredHighs))
 	for i, h := range directionData.FilteredHighs {
@@ -1499,7 +1509,7 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 
 		// 1. Order Block zones (highest priority) - only if enabled
 		if s.config.OrderBlockZonesEnabled {
-			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction)
+			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
 			rawZones = append(rawZones, orderBlockZones...)
 		}
 
@@ -1717,9 +1727,10 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []models.SwingPoint, c
 
 // buildOrderBlockLiquidityZones identifies order block zones using the shared OrderBlockDetector.
 // Order Block = the last opposing candle before consecutive impulsive candles
-func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction string) []RawPOIZone {
+func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction, symbol string) []RawPOIZone {
 	s.logger.Debug().
 		Str("direction", direction).
+		Str("symbol", symbol).
 		Msg("🎯 Building Order Block liquidity zones")
 
 	// Use the shared OrderBlockDetector
@@ -1734,6 +1745,7 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 	if result == nil {
 		s.logger.Debug().
 			Str("direction", direction).
+			Str("symbol", symbol).
 			Msg("❌ No order block found within lookback range")
 		return nil
 	}
@@ -1752,6 +1764,7 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		Int("impulsive_count", result.ImpulsiveCount).
 		Int("opposite_in_move", result.OppositeCount).
 		Str("direction", direction).
+		Str("symbol", symbol).
 		Msg("✅ Order Block found with valid DISPLACEMENT")
 
 	zone := RawPOIZone{
@@ -1761,11 +1774,6 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		POICandle: &result.Candle,
 		Origin:    "OB",
 	}
-
-	s.logger.Debug().
-		Int("order_block_zones", 1).
-		Str("direction", direction).
-		Msg("🎯 Order Block zones generated")
 
 	return []RawPOIZone{zone}
 }

@@ -174,3 +174,11 @@ type OrderBlockResult struct {
 	ImpulsiveEndIdx   int     // Index where impulsive move ends
 	ImpulsiveStartIdx int     // Index where impulsive move starts
 }
+
+// ImpulsiveMove holds information about a detected impulsive move.
+type ImpulsiveMove struct {
+	OBCandleIdx   int // Index of the Order Block candle (first opposite candle where move breaks)
+	EndIdx        int // Last candle index of the impulsive move
+	Count         int // Number of impulsive candles in the move
+	OppositeCount int // Number of opposite candles within the move (before it breaks)
+}

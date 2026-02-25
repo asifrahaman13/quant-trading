@@ -27,27 +27,59 @@ order_block_min_candles: 3           # Minimum candles for valid OB
 order_block_max_age_candles: 50      # Maximum age of OB in candles
 order_block_min_strength: 0.3        # Minimum strength score
 order_block_min_impulsive: 2         # Minimum impulsive candles in the move
-order_block_max_lookback: 30         # Maximum candles to look back for OB
+order_block_max_lookback: 100        # Maximum candles to look back for OB
 order_block_displacement_mult: 2.0   # Displacement must be >= this * OB body size
-order_block_max_opposite_in_move: 1  # Max opposite candles allowed within impulsive move
+order_block_max_opposite_in_move: 2  # Max CONSECUTIVE opposite candles allowed within impulsive move
 ```
 
 ---
 
 ## Order Block Detection Algorithm
 
-The Order Block detection algorithm identifies the **last opposite candle before a violent (impulsive) move**. This is a core SMC concept where institutional orders are placed.
+The Order Block detection algorithm identifies the **origin of an impulsive move** by finding where the move "breaks" due to too many consecutive opposite candles. This is a core SMC concept where institutional orders are placed.
 
-### Algorithm Logic
+### Algorithm Logic (Backward Scanning)
+
+The algorithm scans **backwards** from the most recent candle to find the origin of impulsive moves:
 
 ```
-1. Scan backwards from current candle looking for impulsive sequences
-2. An impulsive sequence consists of:
-   - At least `order_block_min_impulsive` candles of the same direction (bullish/bearish)
-   - Up to `order_block_max_opposite_in_move` opposite candles are tolerated within the sequence
-3. The Order Block is the opposite-colored candle immediately before the impulsive sequence
-4. Validate displacement: The move from OB body to extreme point must be >= OB body * displacement_mult
+1. Start from the most recent candle and scan backwards
+2. Find an impulsive candle (matches the market direction - red for bearish, green for bullish)
+3. Track the impulsive move backwards:
+   a. Count impulsive candles in the move
+   b. Allow up to `max_opposite_in_move` CONSECUTIVE opposite candles
+   c. When we encounter MORE than `max_opposite_in_move` CONSECUTIVE opposite candles:
+      → The FIRST opposite candle in that breaking streak is the Order Block
+4. Validate the OB:
+   a. Move must have at least `order_block_min_impulsive` impulsive candles
+   b. Displacement must be >= OB body size × displacement_mult
+5. Return the MOST RECENT valid OB (closest to current price)
 ```
+
+### Visual Example (Bearish Market, max_opposite_in_move = 2)
+
+```
+Scanning backwards ←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←←
+
+Candles (oldest to newest):
+  🟢 🟢 🟢 🔴 🔴 🟢 🔴 🔴 🔴 🔴 🔴 🔴 (current)
+  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑  ↑
+  │  │  │  │  │  │  └──────────────┴── Impulsive move (6 red candles)
+  │  │  │  │  │  └── 1 opposite (allowed, < 2 consecutive)
+  │  │  │  │  └── Impulsive continues
+  │  │  │  └── Impulsive continues
+  │  │  └── 3rd consecutive opposite → BREAKS the move!
+  │  └── 2nd consecutive opposite
+  └── 1st consecutive opposite → THIS IS THE ORDER BLOCK
+
+The OB is the FIRST green candle in the consecutive streak that exceeded the threshold.
+```
+
+### Key Concept: "First" Opposite Candle
+
+When scanning backwards and encountering a streak of consecutive opposite candles that exceeds the threshold:
+- The **FIRST** opposite candle in that streak (the one closest to the impulsive move) becomes the Order Block
+- This represents the **most recent** point where the impulsive move originated
 
 ### Displacement Calculation
 
@@ -63,23 +95,31 @@ The displacement measures the **directional movement** from the Order Block cand
 
 **Note**: The displacement is measured from the OB candle's **body** (not the full range including wicks), ensuring we capture actual directional movement rather than wick-inflated ranges.
 
-### Opposite Candle Tolerance
+### Consecutive vs Total Opposite Candles
 
-The `order_block_max_opposite_in_move` parameter allows for imperfect impulsive moves. In real markets, an impulsive move may contain 1-2 opposite candles without invalidating the overall momentum:
+The `order_block_max_opposite_in_move` parameter controls **CONSECUTIVE** opposite candles, not total:
 
 ```
-Example with max_opposite_in_move = 1:
+Example with max_opposite_in_move = 2:
 
-Valid impulsive sequence (bearish):
-  🟢 (OB) → 🔴 → 🔴 → 🟢 → 🔴 → 🔴
-            ↑    ↑    ↑    ↑    ↑
-         impulsive  opposite  impulsive (still valid - only 1 opposite)
+Valid impulsive sequence (bearish) - opposite candles are NOT consecutive:
+  🟢 → 🔴 → 🔴 → 🟢 → 🔴 → 🔴 → 🟢 → 🔴 → 🔴
+       ↑    ↑    ↑    ↑    ↑    ↑    ↑    ↑
+       imp  imp  1opp imp  imp  1opp imp  imp
+       (Total 3 opposite candles, but never more than 1 consecutive - VALID)
 
-Invalid sequence:
-  🟢 (OB) → 🔴 → 🟢 → 🟢 → 🔴
-            ↑    ↑    ↑
-         impulsive  2 opposite candles (exceeds limit - sequence ends)
+Invalid sequence - 3 CONSECUTIVE opposite candles:
+  🟢 → 🟢 → 🟢 → 🔴 → 🔴 → 🔴 → 🔴
+  ↑    ↑    ↑    ↑    ↑    ↑    ↑
+  OB   2nd  3rd  └────────────────── Impulsive move
+  │    │    └── 3rd consecutive opposite → BREAKS!
+  │    └── 2nd consecutive opposite
+  └── 1st consecutive opposite → ORDER BLOCK
 ```
+
+### OB Selection: Most Recent
+
+When multiple valid Order Blocks are found, the algorithm returns the **most recent** one (closest to current price). This ensures we're trading based on the nearest institutional level rather than older, potentially invalidated zones.
 
 ---
 

@@ -26,7 +26,7 @@ strategy:
     # ============================================
     choch_enabled: true
     choch_as_direct_entry: false  # If true, use CHOCH as fallback when no FVG/OB found
-    choch_only_direct_entry: false  # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
+    choch_only_direct_entry: true  # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
                                     # This is for pure structure trading without waiting for limit order patterns
     choch_timeframe: "1m"  # 1m for faster entry within 4H zones
     choch_candles: 1000       # ~25 hours of 1M data (same as 300x5m)
@@ -90,7 +90,7 @@ strategy:
     sl_buffer_percent: 0.001  # 0.2% buffer beyond swing point (configurable for all patterns)
 
     # Position sizing and cooldown
-    trade_amount_usdt: 480.0
+    trade_amount_usdt: 25.0
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15
 
