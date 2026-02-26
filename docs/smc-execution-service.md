@@ -6,11 +6,11 @@
 
 ## Pattern Detection Hierarchy
 
-### 1. CHOCH (Change of Character) - REQUIRED
+### 1. CHOCH (Change of Character) - CONFIRMATION
 
 - **Purpose**: Confirms structure change and provides swing point reference  
-- **Mode**: Can be used as direct entry (`choch_as_direct_entry: true`) or confirmation only
-- **Flow**: CHOCH confirms → Look for FVG/Order Block → Precise entry (or direct entry if enabled)
+- **Mode**: Used as confirmation for FVG/Order Block entries when `choch_enabled: true`
+- **Flow**: CHOCH confirms → Look for FVG/Order Block → Precise entry
 - **Entry Level**: Configurable via `choch_entry_level_pct` (default: 0.50)
 
 ### 2. Fair Value Gap (FVG) - PRIMARY ENTRY

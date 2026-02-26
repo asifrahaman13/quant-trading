@@ -495,6 +495,16 @@ func (s *Service) setDirection(ctx context.Context, symbol string, data *models.
 // RunAnalysisCycle runs one complete analysis cycle for all symbols.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	cycleID := time.Now().Unix()
+
+	// Clean up stale direction data before starting new cycle
+	pattern := s.redis.BuildKey("direction", "*")
+	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("⚠️ Failed to clean up stale direction data")
+	} else if deleted > 0 {
+		s.logger.Info().Int64("deleted_keys", deleted).Msg("🧹 Cleaned up stale direction data")
+	}
+
 	s.logger.Info().
 		Int64("cycle_id", cycleID).
 		Int("symbols", len(s.symbols)).

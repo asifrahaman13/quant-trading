@@ -17,8 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Stop Loss placement algorithm (BREAKING)**: SL is now placed at the latest **valid** swing point before the entry pattern, not the extreme swing point
   - For Long trades: SL at latest swing LOW that is BELOW entry price
   - For Short trades: SL at latest swing HIGH that is ABOVE entry price
-  - Applies to all entry types: FVG, Order Block, and CHOCH Direct Entry
+  - Applies to all entry types: FVG and Order Block
   - Patterns are rejected if no valid swing point exists (no fallbacks)
+- **Removed CHOCH Direct Entry**: CHOCH is now only used for confirmation, not as a direct entry method
 - **CHOCH Confirmation algorithm**: Made more lenient - confirming swing (LH/HL) can now be before OR after the CHOCH break, not just after
 - **Order Block displacement calculation**: Now measures directional movement from OB candle body (not full range) to the extreme point of the impulsive move
   - Bearish OB: Displacement = OB Low → Lowest point of impulsive sequence

@@ -133,3 +133,20 @@ func (r *RedisRepository) GetTTL(ctx context.Context, key string) (time.Duration
 func (r *RedisRepository) Expire(ctx context.Context, key string, ttl time.Duration) error {
 	return r.client.Expire(ctx, key, ttl).Err()
 }
+
+// DeleteByPattern deletes all keys matching a pattern.
+// Returns the number of keys deleted.
+func (r *RedisRepository) DeleteByPattern(ctx context.Context, pattern string) (int64, error) {
+	keys, err := r.client.Keys(ctx, pattern).Result()
+	if err != nil {
+		return 0, err
+	}
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	deleted, err := r.client.Del(ctx, keys...).Result()
+	if err != nil {
+		return 0, err
+	}
+	return deleted, nil
+}

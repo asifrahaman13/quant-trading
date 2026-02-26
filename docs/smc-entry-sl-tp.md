@@ -21,8 +21,6 @@ The system uses **limit orders** for precise entry at optimal price levels, with
 | **FVG** | Short | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Sell |
 | **Order Block** | Long | OB.Low + (OB.High - OB.Low) × EntryLevelPct | Limit Buy |
 | **Order Block** | Short | OB.Low + (OB.High - OB.Low) × EntryLevelPct | Limit Sell |
-| **CHOCH Direct** | Long | Current market price (immediate entry) | Market Buy |
-| **CHOCH Direct** | Short | Current market price (immediate entry) | Market Sell |
 | **Aggressive FVG** | Long | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Buy |
 | **Aggressive FVG** | Short | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Sell |
 
@@ -58,21 +56,6 @@ func calculateOBEntryPrice(ob OrderBlock, entryLevelPct float64) float64 {
 // Example: 50% into Order Block
 // OB.Low: 99.90, OB.High: 100.00
 // Entry = 99.90 + (0.10 × 0.50) = 99.95
-```
-
-### CHOCH Direct Entry Algorithm
-
-```go
-// CHOCH Direct Entry uses market order at current price
-// Entry is immediate when CHOCH break is detected
-func calculateCHOCHDirectEntry(currentPrice float64) float64 {
-    return currentPrice  // No limit order - enter at market
-}
-
-// Note: CHOCH Direct Entry is only used when:
-// 1. choch_as_direct_entry: true in config
-// 2. No FVG or Order Block patterns are available
-// 3. CHOCH break is recent (within max_age_candles)
 ```
 
 ### Entry Price Validation
@@ -117,8 +100,6 @@ All entry types follow the same principle: **SL at the latest valid swing point 
 | **FVG** | Short | Latest swing HIGH before FVG candle | Must be > entry price |
 | **Order Block** | Long | Latest swing LOW before OB candle | Must be < entry price |
 | **Order Block** | Short | Latest swing HIGH before OB candle | Must be > entry price |
-| **CHOCH Direct** | Long | Latest swing LOW before break candle | Must be < break price |
-| **CHOCH Direct** | Short | Latest swing HIGH before break candle | Must be > break price |
 
 **Key Principle**: The swing point must be on the correct side of the entry price:
 - **Long trades**: SL swing must be **BELOW** entry (protecting downside)
@@ -211,21 +192,6 @@ sl_buffer_percent: 0.002  # 0.2% buffer
                                     Entry Price (50% into OB)
 ```
 
-### CHOCH Direct Entry - Long Trade
-
-```
-                                    Break Price (entry at market)
-                                         │
-    ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─┼─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─
-                                         │  Broken Level
-                                         │
-                                         │
-              [Swing Low] ← SL placed here (must be BELOW break price)
-                   │
-                   ▼
-              SL = SwingLow × (1 - buffer)
-```
-
 ---
 
 ## Pattern Rejection
@@ -243,11 +209,6 @@ if slPrice == 0 {
 swing, found := findLatestValidSwingLowForSL(candles, ob.StartIdx-1, lookback, entryPrice)
 if !found {
     continue  // Reject Order Block - no valid swing for SL
-}
-
-// CHOCH Direct Entry
-if chochResult.LatestSwingPrice == 0 {
-    return nil  // Reject CHOCH - no valid swing for SL
 }
 ```
 
@@ -314,10 +275,6 @@ strategy:
     # Aggressive Entry Settings
     aggressive_entry_enabled: true
     aggressive_entry_level_pct: 0.50    # 50% into aggressive FVG
-    
-    # CHOCH Direct Entry Settings
-    choch_as_direct_entry: false        # Enable market order on CHOCH break
-    choch_only_direct_entry: false      # Skip FVG/OB, only use CHOCH direct
     
     # Stop Loss Settings
     sl_type: "behind_candle"            # Use pattern-specific SL

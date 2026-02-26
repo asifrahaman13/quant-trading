@@ -268,8 +268,6 @@ strategy:
   smart_money_execution:
     # Pattern Detection
     choch_enabled: true                    # Enable CHOCH confirmation  
-    choch_as_direct_entry: true            # Use CHOCH as fallback entry
-    choch_only_direct_entry: false         # Skip FVG/OB, only use CHOCH direct entry
     fvg_enabled: true                      # Enable Fair Value Gap detection
     order_block_enabled: false             # Order Block detection [disabled]
   

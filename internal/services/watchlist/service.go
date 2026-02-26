@@ -49,7 +49,6 @@ type PotentialTrade struct {
 	MarketPrice      interfaces.TickerResult
 	LiquidityTargets *models.LiquidityTargetsCacheData
 	OrderType        OrderType // Limit or Market
-	IsCHOCHFallback  bool      // True if this is a CHOCH direct entry fallback
 
 	// Pre-calculated trade parameters for prioritization
 	EntryPrice       float64
@@ -177,8 +176,6 @@ func NewServiceForExchange(
 		CHOCHAnalysisCandles:                  smc.CHOCHAnalysisCandles,
 		CHOCHSwingLookback:                    smc.CHOCHSwingLookback,
 		CHOCHRequireLiquidationZoneTouch:      smc.CHOCHRequireLiquidationZoneTouch,
-		CHOCHAsDirectEntry:                    smc.CHOCHAsDirectEntry,
-		CHOCHOnlyDirectEntry:                  smc.CHOCHOnlyDirectEntry,
 		CHOCHEntryLevelPct:                    smc.CHOCHEntryLevelPct,
 		CHOCHMaxAgeCandles:                    smc.CHOCHMaxAgeCandles,
 		CHOCHConfirmationEnabled:              smc.CHOCHConfirmationEnabled,
@@ -567,14 +564,6 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 }
 
 func (s *Service) determineEntryPrice(symbol string, direction string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
-	// If pattern.EntryPrice is 0, it means market entry is forced (e.g., CHOCH direct entry)
-	if pattern.EntryPrice == 0 && pattern.PatternType == models.PatternCHOCH {
-		s.logger.WithSymbol(symbol).Info().
-			Float64("market", marketPrice).
-			Msg("Using MARKET order entry (CHOCH direct entry)")
-		return marketPrice, OrderTypeMarket
-	}
-
 	if s.config.OrderType != OrderTypeLimit {
 		return marketPrice, OrderTypeMarket
 	}
@@ -627,17 +616,13 @@ func (s *Service) validateAndCalculateTrade(
 	marketStructure string,
 	marketPrice interfaces.TickerResult,
 	liquidityTargets *models.LiquidityTargetsCacheData,
-	isCHOCHFallback bool,
 ) (*PotentialTrade, string) {
 	log := s.logger.WithSymbol(symbol)
 	direction := string(pattern.Direction)
 
 	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
 
-	// For CHOCH direct entry (market orders), skip zone validation
-	isCHOCHDirectEntry := pattern.PatternType == models.PatternCHOCH && orderType == OrderTypeMarket
-
-	if !isCHOCHDirectEntry && !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
+	if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
 		return nil, fmt.Sprintf("entry price %.8g invalid vs zone [%.8g-%.8g]", entryPrice, zone.Low, zone.High)
 	}
 
@@ -678,7 +663,6 @@ func (s *Service) validateAndCalculateTrade(
 		Float64("tp_dist_pct", tpDistancePct).
 		Float64("entry_dist_pct", entryDistancePct).
 		Float64("rr", riskReward).
-		Bool("is_choch_fallback", isCHOCHFallback).
 		Msg("Trade candidate validated")
 
 	return &PotentialTrade{
@@ -690,7 +674,6 @@ func (s *Service) validateAndCalculateTrade(
 		MarketPrice:      marketPrice,
 		LiquidityTargets: liquidityTargets,
 		OrderType:        orderType,
-		IsCHOCHFallback:  isCHOCHFallback,
 		EntryPrice:       entryPrice,
 		SLPrice:          slPrice,
 		TPPrice:          tpPrice,
@@ -702,22 +685,19 @@ func (s *Service) validateAndCalculateTrade(
 	}, ""
 }
 
-// AnalyzeSymbol analyzes a symbol and returns potential trades (both limit and CHOCH fallback).
+// AnalyzeSymbol analyzes a symbol and returns potential trades.
 // Does NOT execute trades - just collects valid candidates for prioritization.
-// Returns: (limitOrderTrades, chochFallbackTrade)
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*PotentialTrade, *PotentialTrade) {
+func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*PotentialTrade {
 	log := s.logger.WithSymbol(symbol)
 
 	// Collect limit order trade candidates (FVG/OB)
 	var limitOrderTrades []*PotentialTrade
-	// Track CHOCH fallback trade candidate (only one per symbol)
-	var chochFallbackTrade *PotentialTrade
 
 	// Get zone data
 	zoneData, err := s.getLiquidationFull(ctx, symbol)
 	if err != nil || zoneData == nil {
 		log.Debug().Msg("No liquidation data in Redis (skipping)")
-		return nil, nil
+		return nil
 	}
 
 	// Extract direction
@@ -729,7 +709,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 		(marketStructure == models.DirectionRanged && !s.config.TradeRangedMarkets)
 	if skipMarket {
 		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
-		return nil, nil
+		return nil
 	}
 
 	// Check verification requirement
@@ -738,7 +718,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 			log.Debug().
 				Bool("locked", zoneData.Locked).
 				Msg("Skipping symbol: zones not verified (require_verified_zones=true)")
-			return nil, nil
+			return nil
 		}
 		log.Debug().Msg("✅ Symbol verified (locked=true)")
 	}
@@ -746,7 +726,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 	zones := zoneData.LiquidationZones
 	if len(zones) == 0 {
 		log.Debug().Msg("No liquidation zones (skipping)")
-		return nil, nil
+		return nil
 	}
 
 	// Per-symbol cooldown: if we recently placed an order for this symbol, skip it.
@@ -758,7 +738,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 			log.Info().
 				Int("cooldown_minutes", s.config.TradeCooldownMinutes).
 				Msg("⏭️ Skipping symbol: trade cooldown active")
-			return nil, nil
+			return nil
 		}
 	}
 
@@ -802,7 +782,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 		candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
 		if err != nil {
 			log.Debug().Err(err).Msg("Failed to fetch candles")
-			return nil, nil
+			return nil
 		}
 	}
 
@@ -811,14 +791,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 		log.Debug().
 			Int("available", len(candles)).
 			Msg("Insufficient candles")
-		return nil, nil
+		return nil
 	}
 
 	// Get current market price for distance validation
 	marketPrice, err := s.api.GetTicker(ctx, symbol)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to get market price")
-		return nil, nil
+		return nil
 	}
 
 	// Check each zone for patterns
@@ -918,49 +898,49 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 		var chochPattern *models.PatternResult
 		var chochResult *models.CHOCHResult // Store raw CHOCH result for timing validation
 		if pcfg.CHOCHEnabled && chochCandles != nil {
-			// Use pre-fetched CHOCH candles (fetched once per symbol outside zone loop)
-			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
-			if chochPattern != nil {
-				chochConfirmed = true
+			// First, get the raw CHOCH result to find the extreme swing point for FVG/OB timing
+			closedCandles := chochCandles[:len(chochCandles)-1]
+			rawChochResult := core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg, symbol)
 
-				// Extract raw CHOCH result for timing validation
-				closedCandles := chochCandles[:len(chochCandles)-1]
-				chochResult = &models.CHOCHResult{}
-				*chochResult = core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg, symbol)
+			if rawChochResult.HasCHOCH {
+				// We have a valid CHOCH structure (extreme swing + break)
+				// This gives us the timing window for FVG/OB detection
+				chochResult = &rawChochResult
 
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(chochPattern.Direction)).
-					Str("pattern", string(chochPattern.PatternType)).
-					Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🚀 CHOCH CONFIRMATION detected")
-
-				// If CHOCH as direct entry is enabled, use it as the pattern
-				if pcfg.CHOCHAsDirectEntry {
-					pattern = chochPattern
+				// Now check if we also have full CHOCH confirmation (LH/HL pattern)
+				chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
+				if chochPattern != nil {
+					chochConfirmed = true
 					log.Info().
 						Int("zone", zoneIdx+1).
 						Str("zone_type", zoneType).
-						Msg("Using CHOCH as direct entry signal")
+						Float64("zone_low", poiLow).
+						Float64("zone_high", poiHigh).
+						Str("direction", string(chochPattern.Direction)).
+						Str("pattern", string(chochPattern.PatternType)).
+						Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+						Msg("🚀 CHOCH CONFIRMATION detected")
+				} else {
+					log.Debug().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Int("extreme_swing_idx", rawChochResult.SwingIndex).
+						Msg("CHOCH structure found (no LH/HL confirmation yet) - FVG/OB detection enabled from extreme swing")
 				}
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
-					Msg("No CHOCH confirmation")
+					Msg("No CHOCH structure found")
 			}
-		} else {
-			// If CHOCH disabled, consider it always confirmed
-			chochConfirmed = true
-			chochResult = nil // No CHOCH result available
+		} else if !pcfg.CHOCHEnabled {
+			// If CHOCH disabled, FVG/OB detection proceeds without timing constraint
+			chochResult = nil
 		}
 
 		// Priority 1: Aggressive FVG Entry - does NOT require CHOCH confirmation
 		// Check this BEFORE the CHOCH skip so it runs for all zones
-		if !pcfg.CHOCHOnlyDirectEntry && pcfg.AggressiveEntryEnabled && pattern == nil {
+		if pcfg.AggressiveEntryEnabled && pattern == nil {
 			pattern = core.DetectAggressiveFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol)
 			if pattern != nil {
 				log.Info().
@@ -982,11 +962,6 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 			}
 		}
 
-		// Skip zone if CHOCH is required but not confirmed AND no aggressive pattern found
-		if !chochConfirmed && pattern == nil {
-			continue
-		}
-
 		// Collect ALL patterns (FVGs and Order Blocks) for this zone
 		var allPatterns []*models.PatternResult
 
@@ -995,140 +970,45 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 			allPatterns = append(allPatterns, pattern)
 		}
 
-		// If CHOCHOnlyDirectEntry is enabled, skip all other pattern detection
-		// and go straight to CHOCH direct entry
-		if !pcfg.CHOCHOnlyDirectEntry {
-			// Detect ALL FVGs (requires CHOCH confirmation)
-			if pcfg.FVGEnabled && chochConfirmed {
-				fvgPatterns := core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol)
-				if len(fvgPatterns) > 0 {
-					log.Info().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Int("fvg_count", len(fvgPatterns)).
-						Msg("🔥 FAIR VALUE GAPS detected")
-					allPatterns = append(allPatterns, fvgPatterns...)
-				} else {
-					log.Debug().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Msg("No FVG patterns")
-				}
-			}
-
-			// Detect ALL Order Blocks (requires CHOCH confirmation)
-			if pcfg.OrderBlockEnabled && chochConfirmed {
-				obPatterns := core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
-				if len(obPatterns) > 0 {
-					log.Info().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Int("ob_count", len(obPatterns)).
-						Msg("📦 ORDER BLOCKS detected")
-					allPatterns = append(allPatterns, obPatterns...)
-				} else {
-					log.Debug().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Msg("No order block patterns")
-				}
-			}
-		}
-
-		// CHOCH Direct Entry - when CHOCHOnlyDirectEntry is true, this is the ONLY entry method
-		// Otherwise, it's a FALLBACK when no FVG/OrderBlock found
-		// This uses MARKET entry at current price with SL at latest swing
-		if (pcfg.CHOCHOnlyDirectEntry || pcfg.CHOCHAsDirectEntry) && pattern == nil && chochConfirmed && chochPattern != nil {
-			currentPrice := marketPrice.GetLastPrice()
-
-			// For CHOCHOnlyDirectEntry: Validate favorable entry price
-			// We want to enter at a price in our favor, not chase the move
-			// - Bearish: current price should be ABOVE the CHOCH break price (selling at premium)
-			// - Bullish: current price should be BELOW the CHOCH break price (buying at discount)
-			if pcfg.CHOCHOnlyDirectEntry && chochPattern.CHOCHSwingPoint != nil {
-				breakPrice := chochPattern.CHOCHSwingPoint.BreakPrice
-				direction := chochPattern.Direction
-
-				if direction == models.DirectionShort && currentPrice < breakPrice {
-					log.Info().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Float64("current_price", currentPrice).
-						Float64("break_price", breakPrice).
-						Str("direction", string(direction)).
-						Msg("⏭️ SKIPPING CHOCH: Price below break level (not favorable for short)")
-					continue
-				}
-
-				if direction == models.DirectionLong && currentPrice > breakPrice {
-					log.Info().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Float64("current_price", currentPrice).
-						Float64("break_price", breakPrice).
-						Str("direction", string(direction)).
-						Msg("⏭️ SKIPPING CHOCH: Price above break level (not favorable for long)")
-					continue
-				}
-
-				log.Debug().
+		// Detect ALL FVGs
+		// If CHOCH is enabled, we need a valid CHOCH structure (extreme swing) for timing window
+		// If CHOCH is disabled, FVG detection proceeds without timing constraint
+		if pcfg.FVGEnabled && (!pcfg.CHOCHEnabled || chochResult != nil) {
+			fvgPatterns := core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol)
+			if len(fvgPatterns) > 0 {
+				log.Info().
 					Int("zone", zoneIdx+1).
-					Float64("current_price", currentPrice).
-					Float64("break_price", breakPrice).
-					Str("direction", string(direction)).
-					Msg("✅ CHOCH favorable entry: price is in our favor")
-			}
-
-			// Store as CHOCH direct entry candidate - validate and calculate trade params
-			chochDirectPattern := *chochPattern // Copy to avoid modifying original
-			chochDirectPattern.EntryPrice = 0   // Force market entry
-
-			// When CHOCHOnlyDirectEntry is true, this is NOT a fallback - it's the primary entry
-			isFallback := !pcfg.CHOCHOnlyDirectEntry
-
-			potentialTrade, skipReason := s.validateAndCalculateTrade(
-				symbol,
-				&chochDirectPattern,
-				zone,
-				zoneIdx+1,
-				marketStructure,
-				marketPrice,
-				zoneData.LiquidityTargets,
-				isFallback,
-			)
-
-			if potentialTrade != nil {
-				if pcfg.CHOCHOnlyDirectEntry {
-					// When only_direct_entry is true, treat as limit order (primary entry)
-					log.Info().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Float64("zone_low", poiLow).
-						Float64("zone_high", poiHigh).
-						Str("direction", string(chochPattern.Direction)).
-						Float64("sl_price", chochPattern.PatternSLPrice).
-						Float64("tp_dist_pct", potentialTrade.TPDistancePct).
-						Msg("🚀 CHOCH DIRECT ENTRY (only_direct_entry mode)")
-					limitOrderTrades = append(limitOrderTrades, potentialTrade)
-				} else {
-					// Fallback mode - store for later if no limit orders
-					log.Debug().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Float64("zone_low", poiLow).
-						Float64("zone_high", poiHigh).
-						Str("direction", string(chochPattern.Direction)).
-						Float64("sl_price", chochPattern.PatternSLPrice).
-						Float64("tp_dist_pct", potentialTrade.TPDistancePct).
-						Msg("🚀 CHOCH DIRECT ENTRY candidate validated (fallback)")
-					chochFallbackTrade = potentialTrade
-				}
+					Str("zone_type", zoneType).
+					Int("fvg_count", len(fvgPatterns)).
+					Bool("choch_confirmed", chochConfirmed).
+					Msg("🔥 FAIR VALUE GAPS detected")
+				allPatterns = append(allPatterns, fvgPatterns...)
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
-					Str("skip_reason", skipReason).
-					Msg("CHOCH direct entry candidate skipped")
+					Msg("No FVG patterns")
+			}
+		}
+
+		// Detect ALL Order Blocks
+		// If CHOCH is enabled, we need a valid CHOCH structure (extreme swing) for timing window
+		// If CHOCH is disabled, OB detection proceeds without timing constraint
+		if pcfg.OrderBlockEnabled && (!pcfg.CHOCHEnabled || chochResult != nil) {
+			obPatterns := core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
+			if len(obPatterns) > 0 {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Int("ob_count", len(obPatterns)).
+					Bool("choch_confirmed", chochConfirmed).
+					Msg("📦 ORDER BLOCKS detected")
+				allPatterns = append(allPatterns, obPatterns...)
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Msg("No order block patterns")
 			}
 		}
 
@@ -1142,7 +1022,6 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 				marketStructure,
 				marketPrice,
 				zoneData.LiquidityTargets,
-				false, // not CHOCH fallback
 			)
 
 			if potentialTrade != nil {
@@ -1167,9 +1046,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) ([]*Potentia
 		Str("market_structure", marketStructure).
 		Int("zones", len(zones)).
 		Int("limit_order_candidates", len(limitOrderTrades)).
-		Bool("has_choch_fallback", chochFallbackTrade != nil).
 		Msg("Symbol analysis complete")
-	return limitOrderTrades, chochFallbackTrade
+	return limitOrderTrades
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
@@ -1198,6 +1076,15 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 // Priority: Limit orders (FVG/OB) sorted by TP distance %, then CHOCH fallback sorted by TP distance %.
 // Executes ALL valid trades in priority order.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
+	// Clean up stale watchlist data before starting new cycle
+	pattern := s.redis.BuildKey("watchlist", "*")
+	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("⚠️ Failed to clean up stale watchlist data")
+	} else if deleted > 0 {
+		s.logger.Info().Int64("deleted_keys", deleted).Msg("🧹 Cleaned up stale watchlist data")
+	}
+
 	s.logger.Info().Msg("🔄 Starting watchlist analysis cycle")
 
 	startTime := time.Now()
@@ -1210,20 +1097,16 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		return nil
 	}
 
-	// Analyze all symbols - collect limit order candidates and CHOCH fallback candidates
-	limitOrders, chochFallbacks := s.analyzeAllSymbols(ctx, activeSymbols)
+	// Analyze all symbols - collect limit order candidates
+	limitOrders := s.analyzeAllSymbols(ctx, activeSymbols)
 
 	s.logger.Info().
 		Int("limit_order_candidates", len(limitOrders)).
-		Int("choch_fallback_candidates", len(chochFallbacks)).
 		Msg("📋 Trade candidates collected")
 
 	// Group trades by symbol for publishing to Redis
 	symbolTrades := make(map[string][]*PotentialTrade)
 	for _, trade := range limitOrders {
-		symbolTrades[trade.Symbol] = append(symbolTrades[trade.Symbol], trade)
-	}
-	for _, trade := range chochFallbacks {
 		symbolTrades[trade.Symbol] = append(symbolTrades[trade.Symbol], trade)
 	}
 
@@ -1435,8 +1318,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		Int("symbols_with_patterns", len(symbolTrades)).
 		Int("symbols_published", publishedCount).
 		Int("total_entry_zones", len(publishedSymbols)).
-		Int("total_fvg_patterns", len(limitOrders)).
-		Int("total_choch_patterns", len(chochFallbacks)).
+		Int("total_patterns", len(limitOrders)).
 		Str("duration", time.Since(startTime).String()).
 		Msg("📊 Watchlist cycle summary")
 
@@ -1446,13 +1328,12 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 // AnalysisResult holds results from analyzing a single symbol
 type AnalysisResult struct {
-	LimitOrders   []*PotentialTrade
-	CHOCHFallback *PotentialTrade
+	LimitOrders []*PotentialTrade
 }
 
 // analyzeAllSymbols analyzes all symbols concurrently.
-// Returns all limit order candidates and CHOCH fallback candidates.
-func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) ([]*PotentialTrade, []*PotentialTrade) {
+// Returns all limit order candidates.
+func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) []*PotentialTrade {
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan string, len(symbols))
 	resultsChan := make(chan AnalysisResult, len(symbols))
@@ -1463,10 +1344,9 @@ func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) ([]*P
 		go func() {
 			defer wg.Done()
 			for symbol := range jobs {
-				limitOrders, chochFallback := s.AnalyzeSymbol(ctx, symbol)
+				limitOrders := s.AnalyzeSymbol(ctx, symbol)
 				resultsChan <- AnalysisResult{
-					LimitOrders:   limitOrders,
-					CHOCHFallback: chochFallback,
+					LimitOrders: limitOrders,
 				}
 			}
 		}()
@@ -1483,15 +1363,11 @@ func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) ([]*P
 	}()
 
 	var allLimitOrders []*PotentialTrade
-	var allCHOCHFallbacks []*PotentialTrade
 	for ar := range resultsChan {
 		allLimitOrders = append(allLimitOrders, ar.LimitOrders...)
-		if ar.CHOCHFallback != nil {
-			allCHOCHFallbacks = append(allCHOCHFallbacks, ar.CHOCHFallback)
-		}
 	}
 
-	return allLimitOrders, allCHOCHFallbacks
+	return allLimitOrders
 }
 
 // Run runs the watchlist service continuously.

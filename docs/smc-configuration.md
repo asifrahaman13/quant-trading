@@ -15,8 +15,6 @@ strategy:
     choch_timeframe: "5m"                        # CHOCH analysis timeframe
     
     # CHOCH Behavior
-    choch_as_direct_entry: true                  # Use CHOCH for direct entry (fallback when no FVG/OB)
-    choch_only_direct_entry: false               # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
     choch_entry_level_pct: 0.50                  # Entry level (50% between swing and break)
     choch_require_liquidation_zone_touch: true   # Require break in liquidity zone
     
@@ -150,10 +148,6 @@ strategy:
     # Entry Settings
     fvg_entry_level_pct: 0.60           # 60% into FVG gap
     orderblock_entry_level_pct: 0.50    # 50% into Order Block body
-    
-    # CHOCH Direct Entry Settings
-    choch_as_direct_entry: false        # Enable market order on CHOCH break
-    choch_only_direct_entry: false      # Skip FVG/OB, only use CHOCH direct
     
     # Stop Loss Settings
     sl_type: "behind_candle"            # Use pattern-specific SL

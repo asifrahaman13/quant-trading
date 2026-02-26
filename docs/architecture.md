@@ -304,7 +304,6 @@ choch_candles: 500                           # Candles to fetch for 5M analysis
 choch_analysis_candles: 480                  # Candles to analyze for extremes
 choch_max_age_candles: 150                   # Maximum age of first break (12.5hrs on 5M)
 choch_swing_lookback: 5                      # Swing point validation lookback
-choch_as_direct_entry: true                  # Use CHOCH as fallback entry
 choch_confirmation_enabled: true             # Enable Lower High/Higher Low confirmation
 choch_require_liquidation_zone_touch: true   # Require break in zone
 ```
@@ -432,8 +431,6 @@ strategy:
   smart_money_execution:
     # Pattern Detection
     choch_enabled: true
-    choch_as_direct_entry: true     # Use CHOCH as fallback entry
-    choch_only_direct_entry: false  # Don't skip FVG detection
     fvg_enabled: true
     order_block_enabled: false      # Currently disabled
     
@@ -679,7 +676,7 @@ This Pure SMC v3.4 architecture implements institutional-grade Smart Money Conce
 - **Trade Prioritization**: Added `priority_type` setting ("fill_rate" or "expectancy")
 
 ### Previous Updates (v3.3)
-- **FVG as Primary Entry**: Switched from CHOCH direct entry to FVG confirmation entry
+- **FVG as Primary Entry**: FVG and Order Block are the primary entry methods
 - **FVG Detection Pipeline**: Modular architecture with filters, calculators, and validators
 - **FVG Timing Window**: Extended from CHOCH break to last closed candle (ignoring developing candle)
 - **FVG Entry Validation**: Entry price must be within optimal zone (premium/discount)
@@ -690,4 +687,4 @@ This Pure SMC v3.4 architecture implements institutional-grade Smart Money Conce
 ### Previous Updates (v3.2)
 - **HTF CHOCH Algorithm Fix**: Now uses FIRST swing before extreme (not most recent) and checks ANY candle after extreme (not just current candle)
 - **Zone Entry Validation**: Added premium/discount validation - Long entries must be ≤ zone high, Short entries must be ≥ zone low
-- **Latest Swing Point for Entry/SL**: CHOCH direct entry now uses the latest swing point before break candle for tighter risk management
+- **Latest Swing Point for SL**: Entry patterns now use the latest swing point before pattern candle for tighter risk management

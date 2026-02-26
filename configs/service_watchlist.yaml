@@ -26,18 +26,15 @@ strategy:
     # CHOCH (Change of Character) Configuration
     # ============================================
     choch_enabled: true
-    choch_as_direct_entry: false  # If true, use CHOCH as fallback when no FVG/OB found
-    choch_only_direct_entry: false  # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
-                                    # This is for pure structure trading without waiting for limit order patterns
-    choch_timeframe: "5m"  # 5m for CHOCH, FVG, Order Block detection
-    choch_candles: 300       # ~25 hours of 5M data
-    choch_analysis_candles: 280
-    choch_swing_lookback: 5 # Number of candles to look back for the swing point (both side)
+    choch_timeframe: "1m"  # 1m for CHOCH detection (faster structure breaks)
+    choch_candles: 1000       # ~16 hours of 1M data
+    choch_analysis_candles: 950
+    choch_swing_lookback: 15 # Number of candles to look back for the swing point (both side)
     choch_require_liquidation_zone_touch: true
     choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
     
     # **CHOCH Validation - Age Limit**
-    choch_max_age_candles: 100                # Maximum age of CHOCH break in candles (100x5m = ~8hrs)
+    choch_max_age_candles: 500                # Maximum age of CHOCH break in candles (500x1m = ~8hrs)
     
     # **CHOCH Break Confirmation Settings**
     # When enabled, requires a "lower high" (bearish) or "higher low" (bullish) to form after the break
@@ -78,7 +75,7 @@ strategy:
     # ============================================
     # SMC Execution Settings
     # ============================================
-    execution_timeframe: "5m"  # 5m for CHOCH and entry patterns (FVG, Order Block)
+    execution_timeframe: "5m"  # 5m for entry patterns (FVG, Order Block)
     order_type: "limit"  # Always limit orders for SMC precision
     
     # Trade prioritization: "expectancy" (highest TP%) or "fill_rate" (entry price closest to current price)

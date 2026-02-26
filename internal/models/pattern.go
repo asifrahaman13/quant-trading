@@ -67,10 +67,7 @@ type PatternConfig struct {
 	CHOCHConfirmationLookback      int  // Check confirmation in next N candles after break
 	CHOCHConfirmationRequiredCount int  // Minimum number of candles that must respect the broken level
 
-	// If enabled, use CHOCH break candle as direct entry (no need for OB/FVG)
-	CHOCHAsDirectEntry   bool
-	CHOCHOnlyDirectEntry bool    // Skip FVG/OB entirely, only use CHOCH direct entry
-	CHOCHEntryLevelPct   float64 // Entry level between swing extreme and break candle (0.5 = 50%)
+	CHOCHEntryLevelPct float64 // Entry level between swing extreme and break candle (0.5 = 50%)
 
 	// SMC Order Block Entry - ENABLED
 	// Order Block = Last opposite candle before violent move (displacement)

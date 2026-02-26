@@ -195,9 +195,8 @@ strategy:
     fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
     fvg_min_gap_atr_pct: 0.70                    # Minimum gap size as % of ATR (70%)
     
-    # CHOCH Integration (FVG requires CHOCH confirmation)
+    # CHOCH Integration (FVG requires CHOCH confirmation when enabled)
     choch_enabled: true
-    choch_as_direct_entry: true                  # Use CHOCH as fallback when no FVG found
     choch_max_age_candles: 150                   # Maximum CHOCH age (150x5m = 12.5hrs)
     choch_analysis_candles: 480                  # Candles for 5M analysis
 ```

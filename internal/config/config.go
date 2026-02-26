@@ -219,9 +219,7 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHConfirmationLookback      int  `yaml:"choch_confirmation_lookback"`
 	CHOCHConfirmationRequiredCount int  `yaml:"choch_confirmation_required_count"`
 
-	CHOCHAsDirectEntry   bool    `yaml:"choch_as_direct_entry"`
-	CHOCHOnlyDirectEntry bool    `yaml:"choch_only_direct_entry"` // Skip FVG/OB, only use CHOCH direct entry
-	CHOCHEntryLevelPct   float64 `yaml:"choch_entry_level_pct"`   // Entry level between swing extreme and break candle (0.5 = 50%)
+	CHOCHEntryLevelPct float64 `yaml:"choch_entry_level_pct"` // Entry level between swing extreme and break candle (0.5 = 50%)
 
 	// SMC Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)
