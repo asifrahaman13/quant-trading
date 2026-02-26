@@ -205,7 +205,7 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 
 // runCycle executes one cycle of the watcher service.
 func (s *Service) runCycle(ctx context.Context) {
-	s.logger.Info().Msg("🔍 Watcher cycle starting...")
+	s.logger.Info().Msg("🔍 Execution cycle starting...")
 
 	// Get all symbols on watchlist
 	watchlistSymbols, err := s.getWatchlistSymbols(ctx)
@@ -232,7 +232,7 @@ func (s *Service) runCycle(ctx context.Context) {
 	}
 	wg.Wait()
 
-	s.logger.Info().Msg("✅ Watcher cycle complete")
+	s.logger.Info().Msg("✅ Execution cycle complete")
 }
 
 // Close closes the service resources.

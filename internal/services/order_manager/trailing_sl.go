@@ -154,7 +154,7 @@ func (c *TrailingSLCalculator) calculateProgressToTP(
 }
 
 // calculateShortTrailingSL calculates trailing SL for short positions.
-// For short: SL must be ABOVE current price, find lowest swing high that is above current price
+// For short: SL must be ABOVE current price, find the LATEST swing high that is above current price
 func (c *TrailingSLCalculator) calculateShortTrailingSL(
 	swingHighs []models.SwingPoint,
 	slBuffer float64,
@@ -180,28 +180,28 @@ func (c *TrailingSLCalculator) calculateShortTrailingSL(
 		return 0
 	}
 
-	// Find the lowest swing high (tightest SL for short) among valid ones
-	lowestSwingHigh := validSwingHighs[0]
+	// Find the LATEST swing high (most recent by index) among valid ones
+	latestSwingHigh := validSwingHighs[0]
 	for _, sh := range validSwingHighs[1:] {
-		if sh.Price < lowestSwingHigh.Price {
-			lowestSwingHigh = sh
+		if sh.Index > latestSwingHigh.Index {
+			latestSwingHigh = sh
 		}
 	}
-	newSL := lowestSwingHigh.Price * (1 + slBuffer)
+	newSL := latestSwingHigh.Price * (1 + slBuffer)
 
 	c.log.Debug().
-		Float64("lowest_swing_high", lowestSwingHigh.Price).
-		Int("swing_index", lowestSwingHigh.Index).
+		Float64("latest_swing_high", latestSwingHigh.Price).
+		Int("swing_index", latestSwingHigh.Index).
 		Float64("current_price", currentPrice).
 		Float64("new_sl", newSL).
 		Int("valid_swing_highs", len(validSwingHighs)).
-		Msg("Calculated trailing SL for short position")
+		Msg("Calculated trailing SL for short position (latest swing)")
 
 	return newSL
 }
 
 // calculateLongTrailingSL calculates trailing SL for long positions.
-// For long: SL must be BELOW current price, find highest swing low that is below current price
+// For long: SL must be BELOW current price, find the LATEST swing low that is below current price
 func (c *TrailingSLCalculator) calculateLongTrailingSL(
 	swingLows []models.SwingPoint,
 	slBuffer float64,
@@ -227,22 +227,22 @@ func (c *TrailingSLCalculator) calculateLongTrailingSL(
 		return 0
 	}
 
-	// Find the highest swing low (tightest SL for long) among valid ones
-	highestSwingLow := validSwingLows[0]
+	// Find the LATEST swing low (most recent by index) among valid ones
+	latestSwingLow := validSwingLows[0]
 	for _, sl := range validSwingLows[1:] {
-		if sl.Price > highestSwingLow.Price {
-			highestSwingLow = sl
+		if sl.Index > latestSwingLow.Index {
+			latestSwingLow = sl
 		}
 	}
-	newSL := highestSwingLow.Price * (1 - slBuffer)
+	newSL := latestSwingLow.Price * (1 - slBuffer)
 
 	c.log.Debug().
-		Float64("highest_swing_low", highestSwingLow.Price).
-		Int("swing_index", highestSwingLow.Index).
+		Float64("latest_swing_low", latestSwingLow.Price).
+		Int("swing_index", latestSwingLow.Index).
 		Float64("current_price", currentPrice).
 		Float64("new_sl", newSL).
 		Int("valid_swing_lows", len(validSwingLows)).
-		Msg("Calculated trailing SL for long position")
+		Msg("Calculated trailing SL for long position (latest swing)")
 
 	return newSL
 }
