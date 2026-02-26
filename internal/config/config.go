@@ -214,13 +214,6 @@ type SmartMoneyExecutionConfig struct {
 	// **CHOCH Validation - Age Limit**
 	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"`
 
-	// **CHOCH Break Confirmation Settings**
-	CHOCHConfirmationEnabled       bool `yaml:"choch_confirmation_enabled"`
-	CHOCHConfirmationLookback      int  `yaml:"choch_confirmation_lookback"`
-	CHOCHConfirmationRequiredCount int  `yaml:"choch_confirmation_required_count"`
-
-	CHOCHEntryLevelPct float64 `yaml:"choch_entry_level_pct"` // Entry level between swing extreme and break candle (0.5 = 50%)
-
 	// SMC Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled                     bool    `yaml:"order_block_enabled"`
@@ -237,14 +230,6 @@ type SmartMoneyExecutionConfig struct {
 	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
 	FVGMinGapATRPct                float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR (0.30 = 30%)
 
-	// Aggressive Entry Configuration
-	// Aggressive entry: When price crosses liquidation zone and forms FVG, enter at FVG level
-	// Does NOT require CHOCH confirmation - purely based on zone cross + FVG formation
-	AggressiveEntryEnabled  bool    `yaml:"aggressive_entry_enabled"`
-	AggressiveEntryLevelPct float64 `yaml:"aggressive_entry_level_pct"` // Entry level within FVG (0.50 = 50% of gap)
-	AggressiveMinGapATRPct  float64 `yaml:"aggressive_min_gap_atr_pct"` // Minimum gap size as % of ATR
-	AggressiveMaxLookback   int     `yaml:"aggressive_max_lookback"`    // Max candles to look back for FVG after zone cross
-
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidationEnabled     bool    `yaml:"liquidity_invalidation_enabled"`
 	LiquidityCloseBeyondEnabled      bool    `yaml:"liquidity_close_beyond_enabled"`
@@ -252,7 +237,6 @@ type SmartMoneyExecutionConfig struct {
 	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
 
 	ExecutionTimeframe        string                `yaml:"execution_timeframe"`
-	PriorityType              string                `yaml:"priority_type"` // "expectancy" or "fill_rate"
 	TradeCooldownEnabled      bool                  `yaml:"trade_cooldown_enabled"`
 	TradeCooldownMinutes      int                   `yaml:"trade_cooldown_minutes"`
 	TradeAmountUSDT           float64               `yaml:"trade_amount_usdt"`

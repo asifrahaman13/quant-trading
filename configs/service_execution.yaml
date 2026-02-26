@@ -52,7 +52,7 @@ strategy:
     order_type: "market"  # Market order for immediate execution on confirmation
     
     # Position sizing
-    trade_amount_usdt: 20.0
+    trade_amount_usdt: 100.0
     
     # Cooldown after trade
     trade_cooldown_enabled: true

@@ -280,35 +280,34 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	}
 	currentPrice := ticker.GetLastPrice()
 
-	// Check if price is near any zone
-	zone := watchlistData.Zone
-	zoneBuffer := (zone.High - zone.Low) * (s.config.ZoneTouchBufferPct / 100)
-
-	// Determine if price is touching/entering the zone
-	var priceInZone bool
-	if s.config.RequireZoneEntry {
-		// Price must be inside the zone
-		priceInZone = currentPrice >= zone.Low && currentPrice <= zone.High
-	} else {
-		// Price just needs to be near the zone (with buffer)
-		priceInZone = currentPrice >= (zone.Low-zoneBuffer) && currentPrice <= (zone.High+zoneBuffer)
-	}
-
-	if !priceInZone {
+	// Find entry zone (FVG or OB) that price is currently in
+	// This checks the actual entry zones published by watchlist, not the HTF liquidation zone
+	entryZone := s.findBestEntryZone(watchlistData, currentPrice)
+	if entryZone == nil {
+		// Build zone ranges string for logging
+		var zoneRanges []string
+		for _, fvg := range watchlistData.FVGs {
+			zoneRanges = append(zoneRanges, fmt.Sprintf("FVG:%.4f-%.4f", fvg.GapBottom, fvg.GapTop))
+		}
+		for _, ob := range watchlistData.OrderBlocks {
+			zoneRanges = append(zoneRanges, fmt.Sprintf("OB:%.4f-%.4f", ob.Low, ob.High))
+		}
 		log.Debug().
 			Float64("price", currentPrice).
-			Float64("zone_low", zone.Low).
-			Float64("zone_high", zone.High).
-			Msg("Price not in zone")
+			Int("fvg_count", len(watchlistData.FVGs)).
+			Int("ob_count", len(watchlistData.OrderBlocks)).
+			Strs("zones", zoneRanges).
+			Msg("Price not in any entry zone")
 		return
 	}
 
 	log.Info().
 		Float64("price", currentPrice).
-		Float64("zone_low", zone.Low).
-		Float64("zone_high", zone.High).
+		Float64("zone_low", entryZone.Low).
+		Float64("zone_high", entryZone.High).
+		Str("zone_type", entryZone.Type).
 		Str("direction", watchlistData.Direction).
-		Msg("🎯 Price in zone, checking for confirmation")
+		Msg("🎯 Price in entry zone, checking for confirmation")
 
 	// Fetch LTF candles for confirmation
 	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, s.config.LTFCandles)
@@ -322,8 +321,8 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		return
 	}
 
-	// Check for confirmation patterns
-	confirmation := s.checkConfirmation(candles, watchlistData.Direction, zone.Low, zone.High, symbol, log)
+	// Check for confirmation patterns using the entry zone boundaries
+	confirmation := s.checkConfirmation(candles, watchlistData.Direction, entryZone.Low, entryZone.High, symbol, log)
 	if confirmation == nil {
 		log.Debug().Msg("No confirmation pattern detected")
 		return
@@ -333,13 +332,6 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		Str("confirmation_type", confirmation.Type).
 		Int("candle_idx", confirmation.CandleIdx).
 		Msg("✅ CONFIRMATION DETECTED")
-
-	// Find the best entry zone (FVG or OB) that price is currently in
-	entryZone := s.findBestEntryZone(watchlistData, currentPrice)
-	if entryZone == nil {
-		log.Info().Msg("No valid entry zone at current price")
-		return
-	}
 
 	// Execute trade
 	s.executeTrade(ctx, symbol, watchlistData, entryZone, currentPrice, confirmation, log)

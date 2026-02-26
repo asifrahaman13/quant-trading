@@ -26,7 +26,6 @@ type OrderType = models.OrderType
 type TPBracket = models.TPBracket
 type PatternTPConfig = models.PatternTPConfig
 type TradeResult = models.TradeResult
-type PriorityType = models.PriorityType
 
 // Re-export constants for backward compatibility
 const (
@@ -34,8 +33,6 @@ const (
 	SLTypeLiquidityZone = models.SLTypeLiquidityZone
 	OrderTypeMarket     = models.OrderTypeMarket
 	OrderTypeLimit      = models.OrderTypeLimit
-	PriorityExpectancy  = models.PriorityExpectancy
-	PriorityFillRate    = models.PriorityFillRate
 )
 
 // PotentialTrade represents a trade candidate found during analysis.
@@ -87,9 +84,6 @@ type ExecutionConfig struct {
 	MaxTPDistancePct            float64 // Max TP distance (0 = no limit)
 	AllowNoLiquidityTarget      bool    // Allow trades when no liquidity target found
 	DefaultTPRiskRewardMultiple float64 // Default R:R multiplier when no liquidity target
-
-	// Trade prioritization
-	PriorityType PriorityType // "expectancy" or "fill_rate"
 
 	// Market direction filters
 	TradeBullishMarkets  bool
@@ -176,11 +170,7 @@ func NewServiceForExchange(
 		CHOCHAnalysisCandles:                  smc.CHOCHAnalysisCandles,
 		CHOCHSwingLookback:                    smc.CHOCHSwingLookback,
 		CHOCHRequireLiquidationZoneTouch:      smc.CHOCHRequireLiquidationZoneTouch,
-		CHOCHEntryLevelPct:                    smc.CHOCHEntryLevelPct,
 		CHOCHMaxAgeCandles:                    smc.CHOCHMaxAgeCandles,
-		CHOCHConfirmationEnabled:              smc.CHOCHConfirmationEnabled,
-		CHOCHConfirmationLookback:             smc.CHOCHConfirmationLookback,
-		CHOCHConfirmationRequiredCount:        smc.CHOCHConfirmationRequiredCount,
 		OrderBlockEnabled:                     smc.OrderBlockEnabled,
 		OrderBlockRequireLiquidationZoneTouch: smc.OrderBlockRequireLiquidationZoneTouch,
 		OrderBlockEntryLevelPct:               smc.OrderBlockEntryLevelPct,
@@ -192,10 +182,6 @@ func NewServiceForExchange(
 		FVGRequireLiquidationZoneTouch:        smc.FVGRequireLiquidationZoneTouch,
 		FVGEntryLevelPct:                      smc.FVGEntryLevelPct,
 		FVGMinGapATRPct:                       smc.FVGMinGapATRPct,
-		AggressiveEntryEnabled:                smc.AggressiveEntryEnabled,
-		AggressiveEntryLevelPct:               smc.AggressiveEntryLevelPct,
-		AggressiveMinGapATRPct:                smc.AggressiveMinGapATRPct,
-		AggressiveMaxLookback:                 smc.AggressiveMaxLookback,
 		SLBufferPercent:                       smc.SLBufferPercent,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
 			Enabled:                 smc.LiquidityInvalidationEnabled,
@@ -218,12 +204,6 @@ func NewServiceForExchange(
 		orderType = OrderTypeLimit
 	}
 
-	// Parse priority type
-	priorityType := PriorityExpectancy
-	if smc.PriorityType == "fill_rate" {
-		priorityType = PriorityFillRate
-	}
-
 	execCfg := ExecutionConfig{
 		Timeframe:                   smc.ExecutionTimeframe,
 		ExecutionTTL:                3600,
@@ -241,7 +221,6 @@ func NewServiceForExchange(
 		MaxTPDistancePct:            risk.MaxTPDistancePct,
 		AllowNoLiquidityTarget:      risk.AllowNoLiquidityTarget,
 		DefaultTPRiskRewardMultiple: risk.DefaultTPRiskRewardMultiple,
-		PriorityType:                priorityType,
 		TradeBullishMarkets:         smc.TradeBullishMarkets,
 		TradeBearishMarkets:         smc.TradeBearishMarkets,
 		TradeRangedMarkets:          smc.TradeRangedMarkets,
@@ -485,7 +464,7 @@ func (s *Service) calculateSLTP(
 	return slPrice, tpPrice, slDistance, riskReward, tpSource, false
 }
 
-func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
+func (s *Service) calculateLimitEntryPrice(pattern *models.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
 	// Pure SMC: Use the entry price calculated by pattern detection
 	// This ensures we use the actual structure range (Order Block or FVG) not the entire zone
 	if pattern.EntryPrice > 0 {
@@ -494,55 +473,6 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 
 	// Fallback for legacy patterns (should not be used in pure SMC)
 	switch pattern.PatternType {
-	case models.PatternCHOCH:
-		// CHOCH: Entry between latest swing point and break candle extreme
-		if pattern.PatternCandle == nil {
-			return 0, false
-		}
-
-		// Get latest swing point (for tighter entry/SL)
-		latestSwingPrice := pattern.PatternSLPrice // This now contains the LATEST swing point
-		breakCandle := pattern.PatternCandle       // The candle that broke the previous swing
-
-		// Get entry level from config (default 0.5 = 50%)
-		entryLevelPct := s.config.PatternConfig.CHOCHEntryLevelPct
-		if entryLevelPct <= 0 || entryLevelPct > 1 {
-			entryLevelPct = 0.5
-		}
-
-		var entryPrice float64
-
-		if direction == models.TradeSideLong {
-			// Bullish CHOCH: Entry between latest swing LOW and break candle HIGH
-			swingLow := latestSwingPrice
-			breakCandleHigh := breakCandle.High
-			// Entry at configured percentage between the two points
-			entryPrice = swingLow + (breakCandleHigh-swingLow)*entryLevelPct
-
-			s.logger.Debug().
-				Str("direction", direction).
-				Float64("latest_swing_low", swingLow).
-				Float64("break_candle_high", breakCandleHigh).
-				Float64("entry_level_pct", entryLevelPct).
-				Float64("entry_price", entryPrice).
-				Msg("🎯 BULLISH CHOCH: Entry at configured level between LATEST swing LOW and break candle HIGH")
-		} else {
-			// Bearish CHOCH: Entry between latest swing HIGH and break candle LOW
-			swingHigh := latestSwingPrice
-			breakCandleLow := breakCandle.Low
-			// Entry at configured percentage between the two points (from high going down)
-			entryPrice = swingHigh - (swingHigh-breakCandleLow)*entryLevelPct
-
-			s.logger.Debug().
-				Str("direction", direction).
-				Float64("latest_swing_high", swingHigh).
-				Float64("break_candle_low", breakCandleLow).
-				Float64("entry_level_pct", entryLevelPct).
-				Float64("entry_price", entryPrice).
-				Msg("🎯 BEARISH CHOCH: Entry at configured level between LATEST swing HIGH and break candle LOW")
-		}
-
-		return entryPrice, true
 	case models.PatternOrderBlock:
 		// Legacy fallback: Entry at configured mitigation level (should not reach here)
 		if zoneLow >= zoneHigh {
@@ -563,12 +493,12 @@ func (s *Service) calculateLimitEntryPrice(direction string, pattern *models.Pat
 	}
 }
 
-func (s *Service) determineEntryPrice(symbol string, direction string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
+func (s *Service) determineEntryPrice(symbol string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
 	if s.config.OrderType != OrderTypeLimit {
 		return marketPrice, OrderTypeMarket
 	}
 
-	limitPrice, ok := s.calculateLimitEntryPrice(direction, pattern, zoneLow, zoneHigh)
+	limitPrice, ok := s.calculateLimitEntryPrice(pattern, zoneLow, zoneHigh)
 	if ok && limitPrice > 0 {
 		s.logger.WithSymbol(symbol).Info().
 			Float64("limit", limitPrice).
@@ -620,7 +550,7 @@ func (s *Service) validateAndCalculateTrade(
 	log := s.logger.WithSymbol(symbol)
 	direction := string(pattern.Direction)
 
-	entryPrice, orderType := s.determineEntryPrice(symbol, direction, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
+	entryPrice, orderType := s.determineEntryPrice(symbol, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
 
 	if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
 		return nil, fmt.Sprintf("entry price %.8g invalid vs zone [%.8g-%.8g]", entryPrice, zone.Low, zone.High)
@@ -861,9 +791,6 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 			}
 		}
 
-		// Try patterns
-		var pattern *models.PatternResult
-
 		// Zone-scoped debug hook so invalidation logs include zone details.
 		pcfg.DebugLog = func(msg string, fields map[string]any) {
 			// Use symbol from fields if available, otherwise use closure symbol
@@ -938,37 +865,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 			chochResult = nil
 		}
 
-		// Priority 1: Aggressive FVG Entry - does NOT require CHOCH confirmation
-		// Check this BEFORE the CHOCH skip so it runs for all zones
-		if pcfg.AggressiveEntryEnabled && pattern == nil {
-			pattern = core.DetectAggressiveFVGPattern(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol)
-			if pattern != nil {
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(pattern.Direction)).
-					Str("pattern", string(pattern.PatternType)).
-					Float64("entry_price", pattern.EntryPrice).
-					Float64("gap_top", pattern.StructureHigh).
-					Float64("gap_bottom", pattern.StructureLow).
-					Msg("⚡ AGGRESSIVE FVG detected (no CHOCH required)")
-			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No aggressive FVG pattern")
-			}
-		}
-
 		// Collect ALL patterns (FVGs and Order Blocks) for this zone
 		var allPatterns []*models.PatternResult
-
-		// Add aggressive FVG if found
-		if pattern != nil {
-			allPatterns = append(allPatterns, pattern)
-		}
 
 		// Detect ALL FVGs
 		// If CHOCH is enabled, we need a valid CHOCH structure (extreme swing) for timing window
@@ -1161,7 +1059,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			}
 
 			switch pattern.PatternType {
-			case models.PatternFVG, models.PatternAggressiveFVG:
+			case models.PatternFVG:
 				fvgData := models.WatchlistFVGData{
 					GapTop:       pattern.StructureHigh,
 					GapBottom:    pattern.StructureLow,
@@ -1218,7 +1116,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			var slPrice, tpPrice, slDistPct, tpDistPct float64
 			for _, trade := range trades {
 				if trade.Pattern != nil &&
-					(trade.Pattern.PatternType == models.PatternFVG || trade.Pattern.PatternType == models.PatternAggressiveFVG) &&
+					trade.Pattern.PatternType == models.PatternFVG &&
 					trade.Pattern.StructureHigh == fvg.GapTop &&
 					trade.Pattern.StructureLow == fvg.GapBottom {
 					slPrice = trade.SLPrice

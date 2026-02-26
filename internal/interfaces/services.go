@@ -115,11 +115,7 @@ type PatternConfig struct {
 	CHOCHAnalysisCandles                  int
 	CHOCHSwingLookback                    int
 	CHOCHRequireLiquidationZoneTouch      bool
-	CHOCHEntryLevelPct                    float64
 	CHOCHMaxAgeCandles                    int
-	CHOCHConfirmationEnabled              bool
-	CHOCHConfirmationLookback             int
-	CHOCHConfirmationRequiredCount        int
 	OrderBlockEnabled                     bool
 	OrderBlockRequireLiquidationZoneTouch bool
 	OrderBlockEntryLevelPct               float64

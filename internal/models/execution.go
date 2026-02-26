@@ -16,16 +16,6 @@ const (
 	OrderTypeLimit  OrderType = "limit"
 )
 
-// PriorityType defines how trades are prioritized for execution.
-type PriorityType string
-
-const (
-	// PriorityExpectancy prioritizes by TP distance % (highest profit potential first)
-	PriorityExpectancy PriorityType = "expectancy"
-	// PriorityFillRate prioritizes by proximity to current price (most likely to fill first)
-	PriorityFillRate PriorityType = "fill_rate"
-)
-
 // TPBracket represents a TP multiplier bracket.
 type TPBracket struct {
 	MaxSLDistancePct float64 `json:"max_sl_distance_pct"`

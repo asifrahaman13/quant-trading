@@ -272,10 +272,6 @@ strategy:
     fvg_entry_level_pct: 0.60           # 60% into FVG gap
     orderblock_entry_level_pct: 0.50    # 50% into Order Block body
     
-    # Aggressive Entry Settings
-    aggressive_entry_enabled: true
-    aggressive_entry_level_pct: 0.50    # 50% into aggressive FVG
-    
     # Stop Loss Settings
     sl_type: "behind_candle"            # Use pattern-specific SL
     sl_buffer_percent: 0.002            # 0.2% buffer beyond swing

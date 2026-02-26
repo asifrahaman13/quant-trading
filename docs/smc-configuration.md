@@ -129,10 +129,6 @@ strategy:
     fvg_require_liquidation_zone_touch: false    # FVG does NOT need to be in liquidation zone
     fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
     fvg_min_gap_atr_pct: 0.70                    # Minimum gap size as % of ATR (70%)
-    
-    # Aggressive Entry Settings
-    aggressive_entry_enabled: true
-    aggressive_entry_level_pct: 0.50             # 50% into aggressive FVG
 ```
 
 **Note**: ALL valid FVGs and Order Blocks are published. The execution service monitors all zones and enters when price reacts to any of them.

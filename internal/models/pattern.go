@@ -7,10 +7,9 @@ type PatternType string
 
 const (
 	// Pure SMC Patterns Only
-	PatternCHOCH         PatternType = "choch"          // MANDATORY: Change of Character (Confirmation)
-	PatternOrderBlock    PatternType = "order_block"    // OPTIONAL: Order Block Entry Tool
-	PatternFVG           PatternType = "fvg"            // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
-	PatternAggressiveFVG PatternType = "aggressive_fvg" // OPTIONAL: Aggressive FVG Entry (no CHOCH required)
+	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
+	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
+	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
 )
 
 // TradeDirection represents trade direction.
@@ -62,13 +61,6 @@ type PatternConfig struct {
 	// **CHOCH Validation - Age Limit**
 	CHOCHMaxAgeCandles int // Maximum age of CHOCH break in candles (default: 5)
 
-	// **CHOCH Break Confirmation Settings**
-	CHOCHConfirmationEnabled       bool // Enable additional confirmation after break candle
-	CHOCHConfirmationLookback      int  // Check confirmation in next N candles after break
-	CHOCHConfirmationRequiredCount int  // Minimum number of candles that must respect the broken level
-
-	CHOCHEntryLevelPct float64 // Entry level between swing extreme and break candle (0.5 = 50%)
-
 	// SMC Order Block Entry - ENABLED
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled                     bool
@@ -84,12 +76,6 @@ type PatternConfig struct {
 	FVGRequireLiquidationZoneTouch bool    // FVG MUST be within liquidation zone - non negotiable
 	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
 	FVGMinGapATRPct                float64 // Minimum gap size as % of ATR (0.30 = 30%)
-
-	// Aggressive Entry - FVG after zone cross (no CHOCH required)
-	AggressiveEntryEnabled  bool    // Enable aggressive FVG entry
-	AggressiveEntryLevelPct float64 // Entry level within FVG (0.50 = 50% of gap)
-	AggressiveMinGapATRPct  float64 // Minimum gap size as % of ATR
-	AggressiveMaxLookback   int     // Max candles to look back for FVG after zone cross
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig

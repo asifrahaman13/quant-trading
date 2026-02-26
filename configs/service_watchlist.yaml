@@ -34,12 +34,7 @@ strategy:
     choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
     
     # **CHOCH Validation - Age Limit**
-    choch_max_age_candles: 500                # Maximum age of CHOCH break in candles (500x1m = ~8hrs)
-    
-    # **CHOCH Break Confirmation Settings**
-    # When enabled, requires a "lower high" (bearish) or "higher low" (bullish) to form after the break
-    # This confirms that buyers/sellers are losing power and the reversal is real
-    choch_confirmation_enabled: false        # Enable swing-based confirmation after break
+    choch_max_age_candles: 1000                # Maximum age of CHOCH break in candles (1000x1m = ~16hrs)
 
     # ============================================
     # ENTRY TOOL: Order Block (Choose ONE)
@@ -51,7 +46,7 @@ strategy:
     order_block_require_liquidation_zone_touch: false  # Order Block doesn't need to overlap zone - entry price validation is sufficient
     order_block_entry_level_pct: 0.50  # 50% mitigation (entry within OB body)
     order_block_min_impulsive: 2       # Minimum impulsive candles in the move
-    order_block_max_lookback: 30       # Maximum candles to look back for OB
+    order_block_max_lookback: 200       # Maximum candles to look back for OB
     order_block_displacement_mult: 1.5 # Displacement must be >= this * OB body
     order_block_max_opposite_in_move: 1 # Max opposite candles allowed within impulsive move
 
@@ -59,27 +54,13 @@ strategy:
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: false  # FVG doesn't need to overlap zone - entry price validation is sufficient
     fvg_entry_level_pct: 0.60  # 60% entry level for higher fill rate (instead of 50%)
-    fvg_min_gap_atr_pct: 0.70  # Minimum gap size as % of ATR (0.30 = 30% of ATR)
-
-    # ============================================
-    # AGGRESSIVE ENTRY: FVG after Zone Cross (NO CHOCH required)
-    # ============================================
-    # Aggressive entry detects FVG formation after price crosses the liquidation zone.
-    # This is a more aggressive entry that does NOT require CHOCH confirmation.
-    # Use when you want faster entries at the cost of lower confirmation.
-    aggressive_entry_enabled: false           # Enable aggressive FVG entry (disabled by default)
-    aggressive_entry_level_pct: 0.50          # Entry at 50% of FVG gap
-    aggressive_min_gap_atr_pct: 0.50          # Minimum gap size as % of ATR (more lenient than regular FVG)
-    aggressive_max_lookback: 30               # Max candles to look back for FVG after zone cross
+    fvg_min_gap_atr_pct: 1.5  # Minimum gap size as % of ATR (1.0 = 100% of ATR)
 
     # ============================================
     # SMC Execution Settings
     # ============================================
     execution_timeframe: "5m"  # 5m for entry patterns (FVG, Order Block)
     order_type: "limit"  # Always limit orders for SMC precision
-    
-    # Trade prioritization: "expectancy" (highest TP%) or "fill_rate" (entry price closest to current price)
-    priority_type: "fill_rate"
     
     # Stop Loss beyond liquidity zone (SMC principle)
     sl_type: "behind_candle" # behind_candle for tighter stops, liquidity_zone for safer stops
