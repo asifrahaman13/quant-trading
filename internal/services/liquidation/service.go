@@ -480,21 +480,38 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 		return nil
 	}
 
-	// Select the closest valid zone to current price
+	// Priority order: OB > FVG > EQH/EQL > OTE > SWING
+	priorityOrder := map[string]int{
+		"OB":    1, // Highest priority
+		"FVG":   2,
+		"EQH":   3,
+		"EQL":   3, // Same priority as EQH
+		"OTE":   4,
+		"SWING": 5,
+		"":      6, // Unknown/default lowest
+	}
+
+	// Select zone by priority first, then by distance if same priority
 	var selectedZone *LiquidationZone
+	selectedPriority := 999
 	minDistance := math.MaxFloat64
 
 	for i, zone := range validZones {
-		var distance float64
-		if zone.ZoneType == models.ZoneTypeResistance {
-			// Distance from current price to zone (resistance above)
-			distance = zone.Low - currentPrice // Distance to zone entry
-		} else { // support
-			// Distance from zone to current price (support below)
-			distance = currentPrice - zone.High // Distance to zone entry
+		zonePriority := priorityOrder[zone.Origin]
+		if zonePriority == 0 {
+			zonePriority = 6 // Default for unknown origins
 		}
 
-		if distance < minDistance {
+		var distance float64
+		if zone.ZoneType == models.ZoneTypeResistance {
+			distance = zone.Low - currentPrice
+		} else {
+			distance = currentPrice - zone.High
+		}
+
+		// Select if higher priority, or same priority but closer
+		if zonePriority < selectedPriority || (zonePriority == selectedPriority && distance < minDistance) {
+			selectedPriority = zonePriority
 			minDistance = distance
 			selectedZone = &validZones[i]
 		}
@@ -503,11 +520,13 @@ func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, 
 	if selectedZone != nil {
 		log.Info().
 			Str("selected_zone_type", selectedZone.ZoneType).
+			Str("selected_zone_origin", selectedZone.Origin).
 			Float64("selected_zone_low", selectedZone.Low).
 			Float64("selected_zone_high", selectedZone.High).
 			Float64("distance_to_zone", minDistance).
 			Float64("distance_pct", (minDistance/currentPrice)*100).
-			Msg("🎯 Selected most relevant zone based on price context")
+			Int("priority", selectedPriority).
+			Msg("🎯 Selected zone by priority (OB > FVG > EQH/EQL > OTE > SWING)")
 	}
 
 	return selectedZone
