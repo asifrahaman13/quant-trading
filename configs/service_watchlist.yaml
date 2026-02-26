@@ -37,7 +37,7 @@ strategy:
     choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
     
     # **CHOCH Validation - Age Limit**
-    choch_max_age_candles: 500                # Maximum age of CHOCH break in candles (500x1m = ~8hrs, same as 100x5m)
+    choch_max_age_candles: 786                # Maximum age of CHOCH break in candles (500x1m = ~8hrs, same as 100x5m)
     
     # **CHOCH Break Confirmation Settings**
     # When enabled, requires a "lower high" (bearish) or "higher low" (bullish) to form after the break

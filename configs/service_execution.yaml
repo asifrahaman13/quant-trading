@@ -30,7 +30,7 @@ strategy:
     
     # Engulfing candle - Strong reversal pattern
     engulfing_enabled: true
-    engulfing_min_body_ratio: 1.2  # Engulfing body must be >= 1.2x previous body
+    engulfing_min_body_ratio: 1.3  # Engulfing body must be >= 1.3x previous body
     
     # Rejection wick - Shows buying/selling pressure
     rejection_wick_enabled: true

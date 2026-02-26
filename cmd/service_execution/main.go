@@ -114,7 +114,10 @@ func main() {
 	}
 
 	// Run all services with the interval from config (default 60 seconds for execution)
-	runInterval := cfg.Redis.ExecutionIntervalSeconds
+	runInterval := cfg.Redis.WatcherIntervalSeconds
+	if runInterval == 0 {
+		runInterval = cfg.Redis.ExecutionIntervalSeconds
+	}
 	if runInterval == 0 {
 		runInterval = 60 // Default to 1 minute for execution
 	}

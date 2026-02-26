@@ -172,25 +172,51 @@ func NewServiceForExchange(
 	}, nil
 }
 
-// Run executes one cycle of the watcher service.
+// Run executes the watcher service in a loop with the specified interval.
 func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	if !s.config.Enabled {
 		s.logger.Debug().Msg("Watcher service disabled")
 		return nil
 	}
 
+	if intervalSeconds <= 0 {
+		intervalSeconds = 60 // Default to 1 minute
+	}
+
+	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
+	defer ticker.Stop()
+
+	s.logger.Info().Int("interval_seconds", intervalSeconds).Msg("🚀 Execution service started (running in loop)")
+
+	// Run immediately on start
+	s.runCycle(ctx)
+
+	// Then run on each tick
+	for {
+		select {
+		case <-ctx.Done():
+			s.logger.Info().Msg("Execution service shutting down...")
+			return ctx.Err()
+		case <-ticker.C:
+			s.runCycle(ctx)
+		}
+	}
+}
+
+// runCycle executes one cycle of the watcher service.
+func (s *Service) runCycle(ctx context.Context) {
 	s.logger.Info().Msg("🔍 Watcher cycle starting...")
 
 	// Get all symbols on watchlist
 	watchlistSymbols, err := s.getWatchlistSymbols(ctx)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to get watchlist symbols")
-		return err
+		return
 	}
 
 	if len(watchlistSymbols) == 0 {
 		s.logger.Info().Msg("No symbols on watchlist")
-		return nil
+		return
 	}
 
 	s.logger.Info().Int("symbols", len(watchlistSymbols)).Msg("Processing watchlist symbols")
@@ -207,7 +233,6 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	wg.Wait()
 
 	s.logger.Info().Msg("✅ Watcher cycle complete")
-	return nil
 }
 
 // Close closes the service resources.
