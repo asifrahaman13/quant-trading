@@ -581,24 +581,7 @@ func (s *Service) findBestEntryZone(watchlist *models.WatchlistCacheData, curren
 		}
 	}
 
-	// If no specific zone contains price, use the main zone
-	if currentPrice >= watchlist.Zone.Low && currentPrice <= watchlist.Zone.High {
-		// Use zone midpoint as entry, zone extreme as SL
-		var sl float64
-		if watchlist.Direction == models.TradeSideShort || watchlist.Direction == models.DirectionBearish {
-			sl = watchlist.Zone.High * (1 + s.config.SLBufferPercent)
-		} else {
-			sl = watchlist.Zone.Low * (1 - s.config.SLBufferPercent)
-		}
-		return &EntryZone{
-			Type:       "zone",
-			High:       watchlist.Zone.High,
-			Low:        watchlist.Zone.Low,
-			EntryPrice: currentPrice, // Market order at current price
-			StopLoss:   sl,
-		}
-	}
-
+	// No FVG or Order Block contains current price - do NOT fall back to zone
 	return nil
 }
 
@@ -639,13 +622,36 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 	var tp float64
 	if s.config.UseWatchlistTP && watchlist.LiquidityTargets != nil {
 		// Use liquidity targets from watchlist
+		// Short trade targets liquidity BELOW (buy-side liquidity = stop losses of longs)
+		// Long trade targets liquidity ABOVE (sell-side liquidity = stop losses of shorts)
+		slDistance := math.Abs(entry - sl)
+		minRR := s.config.MinRiskRewardRatio
+
 		if direction == models.TradeSideShort || direction == models.DirectionBearish {
-			if len(watchlist.LiquidityTargets.SellSideLiquidity) > 0 {
-				tp = watchlist.LiquidityTargets.SellSideLiquidity[0].Price
+			// For short: find nearest buy-side liquidity that meets min R:R
+			for _, target := range watchlist.LiquidityTargets.BuySideLiquidity {
+				if target.Price >= entry {
+					continue // Must be below entry for short TP
+				}
+				tpDistance := entry - target.Price
+				rr := tpDistance / slDistance
+				if rr >= minRR {
+					tp = target.Price
+					break // Take nearest valid target
+				}
 			}
 		} else {
-			if len(watchlist.LiquidityTargets.BuySideLiquidity) > 0 {
-				tp = watchlist.LiquidityTargets.BuySideLiquidity[0].Price
+			// For long: find nearest sell-side liquidity that meets min R:R
+			for _, target := range watchlist.LiquidityTargets.SellSideLiquidity {
+				if target.Price <= entry {
+					continue // Must be above entry for long TP
+				}
+				tpDistance := target.Price - entry
+				rr := tpDistance / slDistance
+				if rr >= minRR {
+					tp = target.Price
+					break // Take nearest valid target
+				}
 			}
 		}
 	}
@@ -690,6 +696,39 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 			Float64("min_rr", s.config.MinRiskRewardRatio).
 			Msg("❌ Trade rejected: R:R too low")
 		return
+	}
+
+	// Validate TP is on correct side of entry
+	if direction == models.TradeSideShort || direction == models.DirectionBearish {
+		if tp >= entry {
+			log.Error().
+				Float64("entry", entry).
+				Float64("tp", tp).
+				Msg("❌ Trade rejected: TP must be below entry for short")
+			return
+		}
+		if sl <= entry {
+			log.Error().
+				Float64("entry", entry).
+				Float64("sl", sl).
+				Msg("❌ Trade rejected: SL must be above entry for short")
+			return
+		}
+	} else {
+		if tp <= entry {
+			log.Error().
+				Float64("entry", entry).
+				Float64("tp", tp).
+				Msg("❌ Trade rejected: TP must be above entry for long")
+			return
+		}
+		if sl >= entry {
+			log.Error().
+				Float64("entry", entry).
+				Float64("sl", sl).
+				Msg("❌ Trade rejected: SL must be below entry for long")
+			return
+		}
 	}
 
 	// Calculate quantity

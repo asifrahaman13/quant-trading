@@ -1234,6 +1234,10 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		ZoneLow   float64
 		ZoneHigh  float64
 		ZoneType  string // FVG, OB, or CHOCH
+		SLPrice   float64
+		TPPrice   float64
+		SLDistPct float64
+		TPDistPct float64
 	}
 	var publishedSymbols []publishedSymbolInfo
 
@@ -1325,35 +1329,87 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		publishedCount++
 
 		// Add ALL FVGs to the summary (one row per FVG)
+		// Find matching trade for SL/TP info
 		for _, fvg := range watchlistData.FVGs {
+			// Find the trade that matches this FVG
+			var slPrice, tpPrice, slDistPct, tpDistPct float64
+			for _, trade := range trades {
+				if trade.Pattern != nil &&
+					(trade.Pattern.PatternType == models.PatternFVG || trade.Pattern.PatternType == models.PatternAggressiveFVG) &&
+					trade.Pattern.StructureHigh == fvg.GapTop &&
+					trade.Pattern.StructureLow == fvg.GapBottom {
+					slPrice = trade.SLPrice
+					tpPrice = trade.TPPrice
+					slDistPct = trade.SLDistancePct
+					tpDistPct = trade.TPDistancePct
+					break
+				}
+			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
 				Symbol:    symbol,
 				OrderType: watchlistData.Direction,
 				ZoneLow:   fvg.GapBottom,
 				ZoneHigh:  fvg.GapTop,
 				ZoneType:  "FVG",
+				SLPrice:   slPrice,
+				TPPrice:   tpPrice,
+				SLDistPct: slDistPct,
+				TPDistPct: tpDistPct,
 			})
 		}
 
 		// Add ALL Order Blocks to the summary (one row per OB)
 		for _, ob := range watchlistData.OrderBlocks {
+			// Find the trade that matches this OB
+			var slPrice, tpPrice, slDistPct, tpDistPct float64
+			for _, trade := range trades {
+				if trade.Pattern != nil &&
+					trade.Pattern.PatternType == models.PatternOrderBlock &&
+					trade.Pattern.StructureHigh == ob.High &&
+					trade.Pattern.StructureLow == ob.Low {
+					slPrice = trade.SLPrice
+					tpPrice = trade.TPPrice
+					slDistPct = trade.SLDistancePct
+					tpDistPct = trade.TPDistancePct
+					break
+				}
+			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
 				Symbol:    symbol,
 				OrderType: watchlistData.Direction,
 				ZoneLow:   ob.Low,
 				ZoneHigh:  ob.High,
 				ZoneType:  "OB",
+				SLPrice:   slPrice,
+				TPPrice:   tpPrice,
+				SLDistPct: slDistPct,
+				TPDistPct: tpDistPct,
 			})
 		}
 
 		// Add CHOCH if present and no FVG/OB
 		if len(watchlistData.FVGs) == 0 && len(watchlistData.OrderBlocks) == 0 && watchlistData.CHOCH != nil {
+			// Find the CHOCH trade for SL/TP info
+			var slPrice, tpPrice, slDistPct, tpDistPct float64
+			for _, trade := range trades {
+				if trade.Pattern != nil && trade.Pattern.PatternType == models.PatternCHOCH {
+					slPrice = trade.SLPrice
+					tpPrice = trade.TPPrice
+					slDistPct = trade.SLDistancePct
+					tpDistPct = trade.TPDistancePct
+					break
+				}
+			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
 				Symbol:    symbol,
 				OrderType: watchlistData.Direction,
 				ZoneLow:   watchlistData.Zone.Low,
 				ZoneHigh:  watchlistData.Zone.High,
 				ZoneType:  "CHOCH",
+				SLPrice:   slPrice,
+				TPPrice:   tpPrice,
+				SLDistPct: slDistPct,
+				TPDistPct: tpDistPct,
 			})
 		}
 	}
@@ -1361,16 +1417,16 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	// Print tabular summary
 	if len(publishedSymbols) > 0 {
 		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌───────────────────────────────────────────────────────────────────┐")
-		s.logger.Info().Msg("│              📋 WATCHLIST PUBLISHED TO REDIS                     │")
-		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬───────────┤")
-		s.logger.Info().Msg("│ Symbol       │ Order Type │ Zone Range               │ Zone Type │")
-		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼───────────┤")
+		s.logger.Info().Msg("┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
+		s.logger.Info().Msg("│                                    📋 WATCHLIST PUBLISHED TO REDIS                                                 │")
+		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬───────────┬────────────┬────────────┬─────────┬─────────────┤")
+		s.logger.Info().Msg("│ Symbol       │ Order Type │ Zone Range               │ Zone Type │ SL Price   │ TP Price   │ SL %    │ TP %        │")
+		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼───────────┼────────────┼────────────┼─────────┼─────────────┤")
 		for _, info := range publishedSymbols {
-			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %-9s │",
-				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, info.ZoneType)
+			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %-9s │ %10.6f │ %10.6f │ %6.2f%% │ %10.2f%% │",
+				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, info.ZoneType, info.SLPrice, info.TPPrice, info.SLDistPct, info.TPDistPct)
 		}
-		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴───────────┘")
+		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴───────────┴────────────┴────────────┴─────────┴─────────────┘")
 		s.logger.Info().Msg("")
 	}
 
