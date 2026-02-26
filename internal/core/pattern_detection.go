@@ -626,8 +626,8 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 	return result
 }
 
-// DetectOrderBlockPattern detects pure SMC Order Block entry patterns
-func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult) *models.PatternResult {
+// DetectAllOrderBlockPatterns detects ALL valid Order Block patterns in the zone.
+func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult) []*models.PatternResult {
 	debug(cfg, "Order Block pattern detection started", map[string]any{
 		"direction": direction,
 		"candles":   len(candles),
@@ -660,15 +660,12 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 		return nil
 	}
 
-	// NEW: Filter Order Blocks by CHOCH timing - only consider OBs formed BEFORE structure break
+	// Filter Order Blocks by CHOCH timing - only consider OBs formed BEFORE structure break
 	if chochResult != nil && chochResult.HasCHOCH {
-		// Use ONLY the first valid CHOCH break (SMC principle: first break = valid signal)
 		firstBreakIdx := chochResult.BreakCandleIdx
 
-		// Filter out Order Blocks formed after FIRST CHOCH break
 		var validOrderBlocks []models.OrderBlock
 		for _, ob := range orderBlocks {
-			// Order Block must END before FIRST CHOCH break (ob.EndIdx < firstBreakIdx)
 			if ob.EndIdx < firstBreakIdx {
 				validOrderBlocks = append(validOrderBlocks, ob)
 				debug(cfg, "Order Block ACCEPTED: formed before FIRST CHOCH break", map[string]any{
@@ -677,17 +674,14 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 					"first_choch_idx": firstBreakIdx,
 					"ob_high":         ob.High,
 					"ob_low":          ob.Low,
-					"smc_principle":   "Only first CHOCH matters - momentum intact",
 				})
 			} else {
-				debug(cfg, "Order Block REJECTED: formed after FIRST CHOCH break (momentum lost)", map[string]any{
+				debug(cfg, "Order Block REJECTED: formed after FIRST CHOCH break", map[string]any{
 					"direction":       direction,
 					"ob_end_idx":      ob.EndIdx,
 					"first_choch_idx": firstBreakIdx,
 					"ob_high":         ob.High,
 					"ob_low":          ob.Low,
-					"reason":          "Order Block formed after first structure break - momentum already lost",
-					"smc_principle":   "Only first CHOCH break is valid signal",
 				})
 			}
 		}
@@ -697,42 +691,34 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 			debug(cfg, "Order Block: all order blocks rejected - formed after FIRST CHOCH break", map[string]any{
 				"direction":       direction,
 				"first_choch_idx": firstBreakIdx,
-				"smc_rule":        "Only first structure break matters",
 			})
 			return nil
 		}
 	}
 
-	// Find the best order block that aligns with the liquidation zone
+	// Collect ALL valid order blocks that align with the liquidation zone
+	var results []*models.PatternResult
 	for _, ob := range orderBlocks {
 		if ob.Direction != internalDirection || !ob.IsValid {
 			continue
 		}
 
-		// Check if order block overlaps with liquidation zone
 		orderBlockOverlaps := isOrderBlockInZone(ob, poiLow, poiHigh)
 
-		// NEW: Enforce liquidation zone validation if required
 		if cfg.OrderBlockRequireLiquidationZoneTouch && !orderBlockOverlaps {
-			debug(cfg, "Order Block REJECTED: does not touch liquidation zone (non-negotiable)", map[string]any{
-				"direction":   direction,
-				"ob_high":     ob.High,
-				"ob_low":      ob.Low,
-				"poi_low":     poiLow,
-				"poi_high":    poiHigh,
-				"ob_overlaps": orderBlockOverlaps,
+			debug(cfg, "Order Block REJECTED: does not touch liquidation zone", map[string]any{
+				"direction": direction,
+				"ob_high":   ob.High,
+				"ob_low":    ob.Low,
+				"poi_low":   poiLow,
+				"poi_high":  poiHigh,
 			})
 			continue
 		}
 
 		if orderBlockOverlaps {
-			// Calculate entry price at configured % of order block
 			entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
 
-			// Calculate stop loss: find latest VALID swing point BEFORE the Order Block candle
-			// For Long: swing LOW must be BELOW entry price
-			// For Short: swing HIGH must be ABOVE entry price
-			// No fallbacks - if no valid swing point exists, reject the pattern
 			var slPrice float64
 			beforeIdx := ob.StartIdx - 1
 			if beforeIdx < cfg.CHOCHSwingLookback {
@@ -740,105 +726,77 @@ func DetectOrderBlockPattern(candles CandleSlice, direction string, poiLow, poiH
 					"direction":  direction,
 					"ob_idx":     ob.StartIdx,
 					"before_idx": beforeIdx,
-					"lookback":   cfg.CHOCHSwingLookback,
 				})
 				continue
 			}
 
 			buffer := cfg.SLBufferPercent
 			if direction == models.DirectionBullish {
-				// For long: find latest swing LOW that is BELOW entry price
 				swing, found := FindLatestValidSwingLowForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
 				if !found {
-					debug(cfg, "Order Block REJECTED: no valid swing low found before OB (must be below entry)", map[string]any{
+					debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
 						"direction":   direction,
 						"ob_idx":      ob.StartIdx,
-						"before_idx":  beforeIdx,
 						"entry_price": entryPrice,
 					})
 					continue
 				}
 				slPrice = swing.Price * (1 - buffer)
-				debug(cfg, "Order Block SL: using latest valid swing low before OB", map[string]any{
-					"direction":   direction,
-					"swing_price": swing.Price,
-					"swing_idx":   swing.Index,
-					"entry_price": entryPrice,
-					"sl_price":    slPrice,
-					"buffer":      buffer,
-				})
 			} else {
-				// For short: find latest swing HIGH that is ABOVE entry price
 				swing, found := FindLatestValidSwingHighForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
 				if !found {
-					debug(cfg, "Order Block REJECTED: no valid swing high found before OB (must be above entry)", map[string]any{
+					debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
 						"direction":   direction,
 						"ob_idx":      ob.StartIdx,
-						"before_idx":  beforeIdx,
 						"entry_price": entryPrice,
 					})
 					continue
 				}
 				slPrice = swing.Price * (1 + buffer)
-				debug(cfg, "Order Block SL: using latest valid swing high before OB", map[string]any{
-					"direction":   direction,
-					"swing_price": swing.Price,
-					"swing_idx":   swing.Index,
-					"entry_price": entryPrice,
-					"sl_price":    slPrice,
-					"buffer":      buffer,
-				})
 			}
 
 			debug(cfg, "Order Block pattern detected", map[string]any{
-				"direction":     direction,
-				"ob_high":       ob.High,
-				"ob_low":        ob.Low,
-				"ob_strength":   ob.Strength,
-				"entry_price":   entryPrice,
-				"entry_pct":     cfg.OrderBlockEntryLevelPct,
-				"age":           ob.Age,
-				"zone_low":      poiLow,
-				"zone_high":     poiHigh,
-				"overlap_valid": true,
-				"sl_price":      slPrice,
+				"direction":   direction,
+				"ob_high":     ob.High,
+				"ob_low":      ob.Low,
+				"entry_price": entryPrice,
+				"sl_price":    slPrice,
 			})
 
-			return &models.PatternResult{
+			results = append(results, &models.PatternResult{
 				PatternType:    models.PatternOrderBlock,
 				Direction:      models.TradeDirection(direction),
 				PatternSLPrice: slPrice,
-				PatternCandle:  nil, // Will be set by caller if needed
-				SwingCandle:    nil, // Will be set by caller if needed
-				// SMC Entry Price - from actual Order Block range
-				EntryPrice:    entryPrice,
-				StructureHigh: ob.High,
-				StructureLow:  ob.Low,
-			}
+				PatternCandle:  nil,
+				SwingCandle:    nil,
+				EntryPrice:     entryPrice,
+				StructureHigh:  ob.High,
+				StructureLow:   ob.Low,
+			})
 		} else {
 			debug(cfg, "Order Block rejected: not overlapping with liquidation zone", map[string]any{
-				"direction":     direction,
-				"ob_high":       ob.High,
-				"ob_low":        ob.Low,
-				"ob_strength":   ob.Strength,
-				"age":           ob.Age,
-				"zone_low":      poiLow,
-				"zone_high":     poiHigh,
-				"overlap_valid": false,
+				"direction": direction,
+				"ob_high":   ob.High,
+				"ob_low":    ob.Low,
+				"zone_low":  poiLow,
+				"zone_high": poiHigh,
 			})
 		}
 	}
 
-	debug(cfg, "Order Block: no aligned patterns found", map[string]any{
-		"direction":    direction,
-		"order_blocks": len(orderBlocks),
-	})
+	if len(results) == 0 {
+		debug(cfg, "Order Block: no aligned patterns found", map[string]any{
+			"direction":    direction,
+			"order_blocks": len(orderBlocks),
+		})
+	}
 
-	return nil
+	return results
 }
 
 // DetectFVGPattern detects Fair Value Gap entry patterns for SMC
-func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult, symbol string) *models.PatternResult {
+// DetectAllFVGPatterns detects ALL valid FVG patterns in the zone.
+func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult, symbol string) []*models.PatternResult {
 	if !cfg.FVGEnabled || len(candles) < 10 {
 		return nil
 	}
@@ -856,24 +814,28 @@ func DetectFVGPattern(candles CandleSlice, direction string, poiLow, poiHigh flo
 		return nil
 	}
 
-	// Create and run the detection pipeline
+	// Create and run the detection pipeline to get ALL valid FVGs
 	pipeline := NewFVGDetectionPipeline(cfg, chochResult, candles, direction, poiLow, poiHigh)
-	result := pipeline.Run(fvgZones, direction, poiLow, poiHigh, cfg, chochResult)
+	results := pipeline.RunAll(fvgZones, direction, poiLow, poiHigh, cfg, chochResult)
 
-	if result == nil {
+	if len(results) == 0 {
 		return nil
 	}
 
-	return &models.PatternResult{
-		PatternType:    models.PatternFVG,
-		Direction:      models.TradeDirection(direction),
-		PatternSLPrice: result.StopLoss,
-		PatternCandle:  result.FVG.POICandle,
-		SwingCandle:    nil,
-		EntryPrice:     result.EntryPrice,
-		StructureHigh:  result.FVG.GapTop,
-		StructureLow:   result.FVG.GapBottom,
+	var patterns []*models.PatternResult
+	for _, result := range results {
+		patterns = append(patterns, &models.PatternResult{
+			PatternType:    models.PatternFVG,
+			Direction:      models.TradeDirection(direction),
+			PatternSLPrice: result.StopLoss,
+			PatternCandle:  result.FVG.POICandle,
+			SwingCandle:    nil,
+			EntryPrice:     result.EntryPrice,
+			StructureHigh:  result.FVG.GapTop,
+			StructureLow:   result.FVG.GapBottom,
+		})
 	}
+	return patterns
 }
 
 // normalizeDirection converts trade direction to internal direction.
@@ -1216,79 +1178,67 @@ func DetectAggressiveFVGPattern(
 		return nil
 	}
 
-	// Select FVG based on strategy
-	var selectedFVG *models.FVGZone
-	if cfg.AggressiveSelectionStrategy == "first" {
-		selectedFVG = &fvgZones[0]
-	} else {
-		selectedFVG = &fvgZones[len(fvgZones)-1]
-	}
-
-	// Step 3: Calculate entry price at configured % of FVG gap
+	// Process ALL FVGs and return the first valid one
 	entryLevelPct := cfg.AggressiveEntryLevelPct
-	entryPrice := selectedFVG.GapBottom + (selectedFVG.GapTop-selectedFVG.GapBottom)*entryLevelPct
-
-	// Step 4: Calculate SL using the latest valid swing point before the FVG
-	// Adjust FVG index to be relative to original candles array
-	fvgIdxInOriginal := searchStart + selectedFVG.FVGCandleIdx
-	beforeIdx := fvgIdxInOriginal - 1
-	if beforeIdx < cfg.CHOCHSwingLookback {
-		beforeIdx = cfg.CHOCHSwingLookback
-	}
-
-	var slPrice float64
 	buffer := cfg.SLBufferPercent
 
-	switch tradeDirection {
-	case models.DirectionLong:
-		// For long: find latest swing LOW that is BELOW entry price
-		swing, found := FindLatestValidSwingLowForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
-		if !found {
-			debug(cfg, "Aggressive FVG rejected: no valid swing low for SL", map[string]any{
-				"symbol":      symbol,
-				"entry_price": entryPrice,
-				"before_idx":  beforeIdx,
-			})
-			return nil
+	for _, fvg := range fvgZones {
+		// Calculate entry price at configured % of FVG gap
+		entryPrice := fvg.GapBottom + (fvg.GapTop-fvg.GapBottom)*entryLevelPct
+
+		// Calculate SL using the latest valid swing point before the FVG
+		fvgIdxInOriginal := searchStart + fvg.FVGCandleIdx
+		beforeIdx := fvgIdxInOriginal - 1
+		if beforeIdx < cfg.CHOCHSwingLookback {
+			beforeIdx = cfg.CHOCHSwingLookback
 		}
-		slPrice = swing.Price * (1 - buffer)
-	case models.DirectionShort:
-		// For short: find latest swing HIGH that is ABOVE entry price
-		swing, found := FindLatestValidSwingHighForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
-		if !found {
-			debug(cfg, "Aggressive FVG rejected: no valid swing high for SL", map[string]any{
-				"symbol":      symbol,
-				"entry_price": entryPrice,
-				"before_idx":  beforeIdx,
-			})
-			return nil
+
+		var slPrice float64
+
+		switch tradeDirection {
+		case models.DirectionLong:
+			swing, found := FindLatestValidSwingLowForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+			if !found {
+				continue
+			}
+			slPrice = swing.Price * (1 - buffer)
+		case models.DirectionShort:
+			swing, found := FindLatestValidSwingHighForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+			if !found {
+				continue
+			}
+			slPrice = swing.Price * (1 + buffer)
 		}
-		slPrice = swing.Price * (1 + buffer)
+
+		fvgCandle := &candles[fvgIdxInOriginal]
+
+		debug(cfg, "✅ Aggressive FVG pattern detected", map[string]any{
+			"symbol":      symbol,
+			"direction":   tradeDirection,
+			"entry_price": entryPrice,
+			"sl_price":    slPrice,
+			"gap_top":     fvg.GapTop,
+			"gap_bottom":  fvg.GapBottom,
+			"fvg_idx":     fvgIdxInOriginal,
+			"zone_cross":  zoneCrossIdx,
+		})
+
+		return &models.PatternResult{
+			Direction:      tradeDirection,
+			PatternType:    models.PatternAggressiveFVG,
+			PatternSLPrice: slPrice,
+			PatternCandle:  fvgCandle,
+			EntryPrice:     entryPrice,
+			StructureHigh:  fvg.GapTop,
+			StructureLow:   fvg.GapBottom,
+		}
 	}
 
-	// Get the FVG candle (in original array)
-	fvgCandle := &candles[fvgIdxInOriginal]
-
-	debug(cfg, "✅ Aggressive FVG pattern detected", map[string]any{
-		"symbol":      symbol,
-		"direction":   tradeDirection,
-		"entry_price": entryPrice,
-		"sl_price":    slPrice,
-		"gap_top":     selectedFVG.GapTop,
-		"gap_bottom":  selectedFVG.GapBottom,
-		"fvg_idx":     fvgIdxInOriginal,
-		"zone_cross":  zoneCrossIdx,
+	debug(cfg, "Aggressive FVG rejected: no valid FVG with proper SL", map[string]any{
+		"symbol":    symbol,
+		"direction": internalDir,
 	})
-
-	return &models.PatternResult{
-		Direction:      tradeDirection,
-		PatternType:    models.PatternAggressiveFVG,
-		PatternSLPrice: slPrice,
-		PatternCandle:  fvgCandle,
-		EntryPrice:     entryPrice,
-		StructureHigh:  selectedFVG.GapTop,
-		StructureLow:   selectedFVG.GapBottom,
-	}
+	return nil
 }
 
 // findZoneCrossIndex finds the candle index where price crossed the liquidation zone.

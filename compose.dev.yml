@@ -85,6 +85,27 @@ services:
       - .:/app
       - go_mod_cache:/go/pkg/mod
 
+  watchlist:
+    build:
+      context: .
+      dockerfile: cmd/service_watchlist/Dockerfile
+      target: development
+    container_name: scalping-watchlist-dev
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    environment:
+      - TZ=Asia/Kolkata
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
+    volumes:
+      - .:/app
+      - go_mod_cache:/go/pkg/mod
+
   execution:
     build:
       context: .
@@ -94,8 +115,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      mongodb:
-        condition: service_healthy
+      watchlist:
+        condition: service_started
     environment:
       - TZ=Asia/Kolkata
       - COINDCX_API_KEY=${COINDCX_API_KEY}

@@ -302,10 +302,11 @@ strategy:
   smart_money_execution:
     fvg_enabled: true
     fvg_entry_level_pct: 0.60              # 60% mitigation into FVG
-    fvg_selection_strategy: "first"        # "first" (oldest) or "last" (newest)
     fvg_min_gap_atr_pct: 0.70              # Minimum gap size (70% of ATR)
     fvg_require_liquidation_zone_touch: false  # Zone overlap not required
 ```
+
+**Note**: ALL valid FVGs are published to Redis. The execution service monitors all zones and enters when price reacts to any of them.
 
 ---
 

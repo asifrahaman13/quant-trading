@@ -11,8 +11,6 @@ var (
 	_ interfaces.FVGFilter             = (*TimingFilter)(nil)
 	_ interfaces.FVGFilter             = (*DirectionFilter)(nil)
 	_ interfaces.FVGFilter             = (*ZoneOverlapFilter)(nil)
-	_ interfaces.FVGSelector           = (*FirstFVGSelector)(nil)
-	_ interfaces.FVGSelector           = (*LastFVGSelector)(nil)
 	_ interfaces.FVGEntryCalculator    = (*DefaultEntryCalculator)(nil)
 	_ interfaces.FVGEntryValidator     = (*OptimalZoneEntryValidator)(nil)
 	_ interfaces.FVGStopLossCalculator = (*SwingBasedStopLossCalculator)(nil)
@@ -70,28 +68,6 @@ func (f *ZoneOverlapFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 		}
 	}
 	return valid
-}
-
-// --- Selector Implementations ---
-
-// FirstFVGSelector selects the oldest (first) FVG.
-type FirstFVGSelector struct{}
-
-func (s *FirstFVGSelector) Select(zones []models.FVGZone) *models.FVGZone {
-	if len(zones) == 0 {
-		return nil
-	}
-	return &zones[0]
-}
-
-// LastFVGSelector selects the newest (last) FVG.
-type LastFVGSelector struct{}
-
-func (s *LastFVGSelector) Select(zones []models.FVGZone) *models.FVGZone {
-	if len(zones) == 0 {
-		return nil
-	}
-	return &zones[len(zones)-1]
 }
 
 // --- Calculator Implementations ---
@@ -160,7 +136,6 @@ func (c *SwingBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction s
 // FVGDetectionPipeline orchestrates FVG detection with filters and validators.
 type FVGDetectionPipeline struct {
 	Filters         []interfaces.FVGFilter
-	Selector        interfaces.FVGSelector
 	EntryCalculator interfaces.FVGEntryCalculator
 	EntryValidator  interfaces.FVGEntryValidator
 	SLCalculator    interfaces.FVGStopLossCalculator
@@ -208,18 +183,11 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, chochResult *models.CHOCH
 		Required: cfg.FVGRequireLiquidationZoneTouch,
 	})
 
-	// Set selector based on strategy
-	if cfg.FVGSelectionStrategy == "first" {
-		pipeline.Selector = &FirstFVGSelector{}
-	} else {
-		pipeline.Selector = &LastFVGSelector{}
-	}
-
 	return pipeline
 }
 
-// Run executes the pipeline and returns a valid FVG with entry details.
-func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zoneLow, zoneHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult) *models.FVGEntryResult {
+// RunAll executes the pipeline and returns ALL valid FVGs with entry details.
+func (p *FVGDetectionPipeline) RunAll(zones []models.FVGZone, direction string, zoneLow, zoneHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult) []*models.FVGEntryResult {
 	// Apply all filters
 	filtered := zones
 	for _, filter := range p.Filters {
@@ -230,9 +198,7 @@ func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zon
 	}
 
 	// Build list of valid FVGs (those with valid entry AND valid SL)
-	var validFVGs []models.FVGZone
-	validEntries := make(map[int]float64) // index -> entry price
-	validSLs := make(map[int]float64)     // index -> SL price
+	var results []*models.FVGEntryResult
 
 	for _, fvg := range filtered {
 		entryPrice := p.EntryCalculator.Calculate(fvg, cfg.FVGEntryLevelPct)
@@ -249,31 +215,12 @@ func (p *FVGDetectionPipeline) Run(zones []models.FVGZone, direction string, zon
 			continue
 		}
 
-		validFVGs = append(validFVGs, fvg)
-		validEntries[len(validFVGs)-1] = entryPrice
-		validSLs[len(validFVGs)-1] = slPrice
+		results = append(results, &models.FVGEntryResult{
+			FVG:        fvg,
+			EntryPrice: entryPrice,
+			StopLoss:   slPrice,
+		})
 	}
 
-	if len(validFVGs) == 0 {
-		return nil
-	}
-
-	// Use selector to pick the FVG based on strategy (first/last)
-	selected := p.Selector.Select(validFVGs)
-	if selected == nil {
-		return nil
-	}
-
-	// Find the index of selected FVG to get its entry/SL
-	for i, fvg := range validFVGs {
-		if fvg.GapTop == selected.GapTop && fvg.GapBottom == selected.GapBottom && fvg.FVGCandleIdx == selected.FVGCandleIdx {
-			return &models.FVGEntryResult{
-				FVG:        *selected,
-				EntryPrice: validEntries[i],
-				StopLoss:   validSLs[i],
-			}
-		}
-	}
-
-	return nil
+	return results
 }

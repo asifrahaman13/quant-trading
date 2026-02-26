@@ -22,7 +22,11 @@ liquidation: ## 🎯 Run Liquidation Service (liquidation zone detection)
 	@echo "🎯 Starting Liquidation Service..."
 	go run ./cmd/service_liquidation --config ./configs/service_liquidation.yaml
 
-execution: ## 🚀 Run Execution Service (trade execution)
+watchlist: ## 📋 Run Watchlist Service (pattern detection, publishes to Redis)
+	@echo "📋 Starting Watchlist Service..."
+	go run ./cmd/service_watchlist --config ./configs/service_watchlist.yaml
+
+execution: ## 🚀 Run Execution Service (LTF confirmation, market order execution)
 	@echo "🚀 Starting Execution Service..."
 	go run ./cmd/service_execution --config ./configs/service_execution.yaml
 
@@ -36,7 +40,7 @@ order-manager: ## 📋 Run Order Manager Service (order management)
 
 build: ## 🔨 Build all services
 	@echo "🔨 Building all services..."
-	@for service in service_direction service_liquidation service_execution service_order_manager; do \
+	@for service in service_direction service_liquidation service_watchlist service_execution service_order_manager; do \
 		echo "Building $$service..."; \
 		go build -o bin/$$service ./cmd/$$service; \
 	done
@@ -236,6 +240,7 @@ install: deps build ## 🚀 Full setup: install deps + build all
 
 dir: direction ## 🔥 Quick shortcut for Direction Service
 liq: liquidation ## 🔥 Quick shortcut for Liquidation Service
+wl: watchlist ## 🔥 Quick shortcut for Watchlist Service
 exec: execution ## 🔥 Quick shortcut for Execution Service
 om: order-manager ## 🔥 Quick shortcut for Order Manager
 

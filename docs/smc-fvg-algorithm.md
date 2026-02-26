@@ -12,23 +12,18 @@ The Fair Value Gap (FVG) algorithm identifies imbalances in price action that re
 
 1. **Institutional Flow Tracking**: FVGs mark areas where smart money moved aggressively
 2. **Timing Precision**: Only FVGs within specific momentum windows are considered (extreme swing to last closed candle)
-3. **Entry Optimization**: Configurable FVG selection (newest vs oldest) for strategy optimization
+3. **Entry Optimization**: ALL valid FVGs and Order Blocks are published for multi-zone monitoring
 4. **Gap Validity**: Only unfilled gaps remain valid for trading
 5. **Optimal Zone Entry**: Entry price must be within premium/discount zone
 
-### FVG Selection Strategy (Configurable)
+### Multi-Zone Entry Strategy
 
-The algorithm supports two FVG selection strategies:
+The algorithm publishes ALL valid entry zones (FVGs and Order Blocks) to Redis. The execution service monitors all zones simultaneously and enters when price reacts to any of them.
 
-- **`"last"` (Default)**: Selects the **newest** (most recent) FVG
-  - **Advantage**: Better entry proximity to current price action
-  - **Use Case**: When you want entries closer to market momentum
-  
-- **`"first"`**: Selects the **oldest** (first detected) FVG  
-  - **Advantage**: More established institutional zones
-  - **Use Case**: When you prefer well-tested liquidity areas
-
-**Configuration**: Set `fvg_selection_strategy: "first"` or `"last"` in `service_execution.yaml`
+**Benefits**:
+- **Higher Fill Rate**: More entry opportunities across multiple zones
+- **Better Risk Distribution**: Not dependent on a single zone
+- **Institutional Alignment**: Captures reactions at any valid imbalance
 
 ---
 
@@ -131,23 +126,23 @@ Lowest Swing (idx=100) → FVG1 (idx=120) → CHOCH Break (idx=160) → FVG2 (id
 
 ---
 
-## FVG Selection Strategy
+## FVG Multi-Zone Strategy
 
-The algorithm selects the **oldest FVG** within the valid timing window that overlaps with the liquidation zone.
+The algorithm publishes ALL valid FVGs within the timing window. The execution service monitors all zones and enters when price reacts to any of them.
 
-### Why Oldest FVG
+### Why Multi-Zone
 
-1. **Closest to Institutional Move**: First imbalance created by smart money
-2. **Highest Momentum**: Maximum institutional flow velocity  
-3. **Best Risk-Reward**: Closest to the source of the move
-4. **Least Likely to be Filled**: Fresh institutional inefficiency
+1. **Higher Fill Rate**: Multiple entry opportunities
+2. **Better Coverage**: Captures reactions at any valid imbalance
+3. **Institutional Alignment**: Smart money creates multiple imbalances
+4. **Risk Distribution**: Not dependent on a single zone
 
 ### Selection Process
 
-1. **Filter**: Only FVGs within valid timing window (extreme swing ↔ CHOCH break)
-2. **Sort**: Chronological order (oldest first)
-3. **Select**: First valid FVG that overlaps liquidation zone
-4. **Validate**: Direction alignment and zone requirements
+1. **Filter**: Only FVGs within valid timing window (extreme swing ↔ last closed candle)
+2. **Validate**: Direction alignment and zone requirements
+3. **Publish**: ALL valid FVGs to Redis
+4. **Monitor**: Execution service checks all zones for price reaction
 
 ---
 
@@ -166,12 +161,13 @@ The algorithm selects the **oldest FVG** within the valid timing window that ove
 4. FVG Analysis (if CHOCH confirmed):
    ├─ Find all FVGs in candle history
    ├─ Apply FVG Filters (timing, direction, zone overlap)
-   ├─ Select Best FVG (first or last based on strategy)
-   ├─ Calculate Entry Price (60% mitigation)
+   ├─ Publish ALL valid FVGs to Redis
+   ├─ Calculate Entry Price (60% mitigation) for each
    ├─ Validate Entry vs Zone (premium/discount)
    └─ Calculate Stop Loss (behind protected swing)
 5. Order Execution:
-   ├─ Place Limit Order at Entry Price
+   ├─ Monitor ALL published zones
+   ├─ Enter when price reacts to any zone
    ├─ Set Stop Loss behind Extreme Swing Point
    └─ Monitor for Fill and Management
 ```
@@ -197,7 +193,6 @@ strategy:
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: false    # FVG does NOT need to be in liquidation zone
     fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
-    fvg_selection_strategy: "first"              # "first" for oldest FVG, "last" for newest FVG
     fvg_min_gap_atr_pct: 0.70                    # Minimum gap size as % of ATR (70%)
     
     # CHOCH Integration (FVG requires CHOCH confirmation)
@@ -206,6 +201,8 @@ strategy:
     choch_max_age_candles: 150                   # Maximum CHOCH age (150x5m = 12.5hrs)
     choch_analysis_candles: 480                  # Candles for 5M analysis
 ```
+
+**Note**: ALL valid FVGs are published to Redis. The execution service monitors all zones and enters when price reacts to any of them.
 
 ### ATR Configuration in Code
 
@@ -247,10 +244,11 @@ DefaultFVGConfig() FVGConfig {
 | `TimingFilter` | Filters FVGs by timing window (extreme swing to last closed candle) |
 | `DirectionFilter` | Filters FVGs by direction alignment |
 | `ZoneOverlapFilter` | Filters FVGs by liquidation zone overlap (when enabled) |
-| `FirstFVGSelector` / `LastFVGSelector` | Selects oldest or newest FVG |
 | `DefaultEntryCalculator` | Calculates entry price (60% into FVG) |
 | `OptimalZoneEntryValidator` | Validates entry is within premium/discount zone |
-| `CHOCHBasedStopLossCalculator` | Calculates SL behind protected swing |
+| `SwingBasedStopLossCalculator` | Calculates SL behind protected swing |
+
+**Note**: ALL valid FVGs are returned (no selection/filtering to single FVG).
 
 ---
 

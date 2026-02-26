@@ -1,5 +1,5 @@
-# Service Execution: Trade Execution Service
-# ==========================================
+# Service Execution: LTF Confirmation & Trade Execution Service
+# =============================================================
 
 # ---- Production Build ----
 FROM golang:1.24-alpine AS builder

@@ -1,4 +1,5 @@
 // Command service_execution runs the Execution Service for all configured exchanges.
+// It monitors symbols from the watchlist and places market orders on LTF confirmation.
 package main
 
 import (
@@ -62,9 +63,9 @@ func main() {
 
 	// Setup logger
 	log := logger.New(logger.Config{
-		Name:        "service_c_execution",
+		Name:        "service_execution",
 		Level:       cfg.Logging.Level,
-		LogFile:     "logs/service_c_execution.log",
+		LogFile:     "logs/service_execution.log",
 		Console:     true,
 		MaxBytes:    cfg.Logging.MaxBytes,
 		BackupCount: cfg.Logging.BackupCount,
@@ -112,10 +113,10 @@ func main() {
 		log.Fatal().Err(err).Msg("Failed to register execution service")
 	}
 
-	// Run all services with the interval from config
+	// Run all services with the interval from config (default 60 seconds for execution)
 	runInterval := cfg.Redis.ExecutionIntervalSeconds
 	if runInterval == 0 {
-		runInterval = 60 // Fallback default
+		runInterval = 60 // Default to 1 minute for execution
 	}
 	if err := runner.RunWithInterval(ctx, runInterval); err != nil {
 		if err == context.Canceled {

@@ -174,3 +174,66 @@ type Signal struct {
 	Timestamp       time.Time `bson:"timestamp" json:"timestamp"`
 	CreatedAt       time.Time `bson:"created_at" json:"created_at"`
 }
+
+// ============================================
+// Watchlist Cache Data (for service_watcher)
+// ============================================
+
+// WatchlistCacheData represents a symbol on the watchlist with all entry zones.
+// Published by service_watchlist, consumed by service_watcher.
+type WatchlistCacheData struct {
+	Symbol           string                     `json:"symbol"`
+	Direction        string                     `json:"direction"`                   // "long" or "short"
+	MarketStructure  string                     `json:"market_structure"`            // "bullish", "bearish", "ranged"
+	Zone             WatchlistZoneData          `json:"zone"`                        // HTF liquidation zone
+	CHOCH            *WatchlistCHOCHData        `json:"choch,omitempty"`             // CHOCH data if detected
+	FVGs             []WatchlistFVGData         `json:"fvgs"`                        // ALL valid FVGs (not just first/last)
+	OrderBlocks      []WatchlistOrderBlockData  `json:"order_blocks"`                // ALL valid Order Blocks
+	LiquidityTargets *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"` // TP targets
+	Timestamp        string                     `json:"timestamp"`
+	ExpiresAt        string                     `json:"expires_at"` // When this watchlist entry expires
+	Timeframe        string                     `json:"timeframe"`  // HTF timeframe used for analysis
+}
+
+// WatchlistZoneData represents the HTF liquidation zone.
+type WatchlistZoneData struct {
+	Low     float64 `json:"low"`
+	High    float64 `json:"high"`
+	Type    string  `json:"type"`     // "support" or "resistance"
+	ZoneIdx int     `json:"zone_idx"` // Zone index from liquidation service
+}
+
+// WatchlistCHOCHData represents CHOCH detection data.
+type WatchlistCHOCHData struct {
+	HasCHOCH       bool    `json:"has_choch"`
+	BreakPrice     float64 `json:"break_price"`
+	SwingPrice     float64 `json:"swing_price"`
+	SwingIndex     int     `json:"swing_index"`
+	BreakCandleIdx int     `json:"break_candle_idx"`
+	Timeframe      string  `json:"timeframe"`
+}
+
+// WatchlistFVGData represents a Fair Value Gap entry zone.
+type WatchlistFVGData struct {
+	GapTop       float64 `json:"gap_top"`
+	GapBottom    float64 `json:"gap_bottom"`
+	FVGCandleIdx int     `json:"fvg_candle_idx"`
+	FVGType      string  `json:"fvg_type"`    // "bullish" or "bearish"
+	EntryPrice   float64 `json:"entry_price"` // Calculated entry at configured %
+	StopLoss     float64 `json:"stop_loss"`   // Calculated SL from swing
+	GapSize      float64 `json:"gap_size"`
+	ATR          float64 `json:"atr"`
+}
+
+// WatchlistOrderBlockData represents an Order Block entry zone.
+type WatchlistOrderBlockData struct {
+	High         float64 `json:"high"`
+	Low          float64 `json:"low"`
+	Open         float64 `json:"open"`
+	Close        float64 `json:"close"`
+	CandleIdx    int     `json:"candle_idx"`
+	OBType       string  `json:"ob_type"`      // "bullish" or "bearish"
+	EntryPrice   float64 `json:"entry_price"`  // Calculated entry at configured %
+	StopLoss     float64 `json:"stop_loss"`    // Calculated SL
+	Displacement float64 `json:"displacement"` // Price displacement after OB
+}

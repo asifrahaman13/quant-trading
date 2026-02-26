@@ -310,12 +310,10 @@ strategy:
     # Entry Settings
     fvg_entry_level_pct: 0.60           # 60% into FVG gap
     orderblock_entry_level_pct: 0.50    # 50% into Order Block body
-    fvg_selection_strategy: "first"     # "first" or "last" FVG
     
     # Aggressive Entry Settings
     aggressive_entry_enabled: true
     aggressive_entry_level_pct: 0.50    # 50% into aggressive FVG
-    aggressive_selection_strategy: "first"
     
     # CHOCH Direct Entry Settings
     choch_as_direct_entry: false        # Enable market order on CHOCH break

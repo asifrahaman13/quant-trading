@@ -17,7 +17,7 @@
 
 - **Formation**: 3-candle gap structure with institutional timing
 - **Entry**: 60% mitigation of gap range (configurable via `fvg_entry_level_pct`)
-- **Priority**: First valid FVG after extreme swing point within timing window
+- **Multi-Zone**: ALL valid FVGs are published; execution monitors all zones
 - **Zone Overlap**: Configurable via `fvg_require_liquidation_zone_touch` (default: false)
 
 ### 3. Order Block - SECONDARY ENTRY (Currently Disabled)
@@ -46,18 +46,16 @@ The FVG detection system uses a modular pipeline architecture with dedicated int
 │     ├── DirectionFilter: FVG direction must match trade side    │
 │     └── ZoneOverlapFilter: FVG must overlap liquidation zone    │
 │                    ↓                                             │
-│  2. FVG Selector                                                 │
-│     ├── FirstFVGSelector: Select oldest valid FVG               │
-│     └── LastFVGSelector: Select newest valid FVG                │
-│                    ↓                                             │
-│  3. Entry Calculator                                             │
+│  2. Entry Calculator                                             │
 │     └── DefaultEntryCalculator: 60% into FVG (configurable)     │
 │                    ↓                                             │
-│  4. Entry Validator                                              │
+│  3. Entry Validator                                              │
 │     └── OptimalZoneEntryValidator: Premium/discount validation  │
 │                    ↓                                             │
-│  5. Stop Loss Calculator                                         │
-│     └── CHOCHBasedStopLossCalculator: SL behind protected swing │
+│  4. Stop Loss Calculator                                         │
+│     └── SwingBasedStopLossCalculator: SL behind protected swing │
+│                    ↓                                             │
+│  5. Output: ALL valid FVGs with entry/SL (multi-zone strategy)  │
 │                                                                  │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -68,11 +66,6 @@ The FVG detection system uses a modular pipeline architecture with dedicated int
 // FVGFilter filters FVG zones based on specific criteria
 type FVGFilter interface {
     Filter(zones []models.FVGZone) []models.FVGZone
-}
-
-// FVGSelector selects the best FVG from filtered candidates
-type FVGSelector interface {
-    Select(zones []models.FVGZone) *models.FVGZone
 }
 
 // FVGEntryCalculator calculates entry price for an FVG

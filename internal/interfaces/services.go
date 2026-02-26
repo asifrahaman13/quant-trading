@@ -130,7 +130,6 @@ type PatternConfig struct {
 	FVGEnabled                            bool
 	FVGRequireLiquidationZoneTouch        bool
 	FVGEntryLevelPct                      float64
-	FVGSelectionStrategy                  string
 	FVGMinGapATRPct                       float64
 	SLBufferPercent                       float64
 }
@@ -165,11 +164,6 @@ type MarketStructureAnalyzer interface {
 // FVGFilter filters FVG zones based on specific criteria.
 type FVGFilter interface {
 	Filter(zones []models.FVGZone) []models.FVGZone
-}
-
-// FVGSelector selects the best FVG from a list based on strategy.
-type FVGSelector interface {
-	Select(zones []models.FVGZone) *models.FVGZone
 }
 
 // FVGEntryValidator validates if an entry price is valid for a given direction.

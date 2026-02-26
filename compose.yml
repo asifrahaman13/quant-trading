@@ -88,6 +88,29 @@ services:
       - ./logs:/app/logs
     restart: unless-stopped
 
+  watchlist:
+    build:
+      context: .
+      dockerfile: cmd/service_watchlist/Dockerfile
+      target: production
+    container_name: scalping-watchlist
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      liquidation:
+        condition: service_started
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=redis
+      - MONGODB_HOST=mongodb
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./logs:/app/logs
+    restart: unless-stopped
+
   execution:
     build:
       context: .
@@ -97,9 +120,7 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      mongodb:
-        condition: service_healthy
-      liquidation:
+      watchlist:
         condition: service_started
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}

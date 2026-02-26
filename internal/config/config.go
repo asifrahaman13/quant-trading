@@ -35,6 +35,8 @@ type RedisConfig struct {
 	LiquidationTTL           int     `yaml:"liquidation_ttl"`
 	AnalysisIntervalSeconds  int     `yaml:"analysis_interval_seconds"`
 	ExecutionIntervalSeconds int     `yaml:"execution_interval_seconds"`
+	WatcherIntervalSeconds   int     `yaml:"watcher_interval_seconds"` // Watcher service interval
+	WatchlistTTLSeconds      int     `yaml:"watchlist_ttl_seconds"`    // Watchlist entry expiry
 	AnalysisTimeframe        string  `yaml:"analysis_timeframe"`
 	MaxWorkers               int     `yaml:"max_workers"`
 
@@ -121,6 +123,7 @@ type RiskManagementConfig struct {
 type StrategyConfig struct {
 	SmartMoneyLiquidation SmartMoneyLiquidationConfig `yaml:"smart_money_liquidation"`
 	SmartMoneyExecution   SmartMoneyExecutionConfig   `yaml:"smart_money_execution"`
+	Watcher               WatcherConfig               `yaml:"watcher"`
 }
 
 // OrderManagerConfig holds settings for cancelling stale open orders.
@@ -233,18 +236,16 @@ type SmartMoneyExecutionConfig struct {
 	// SMC Fair Value Gap Entry Configuration
 	FVGEnabled                     bool    `yaml:"fvg_enabled"`
 	FVGRequireLiquidationZoneTouch bool    `yaml:"fvg_require_liquidation_zone_touch"`
-	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"`    // Entry level within FVG (0.1 = 10% from gap bottom)
-	FVGSelectionStrategy           string  `yaml:"fvg_selection_strategy"` // "first" for oldest FVG, "last" for newest FVG
-	FVGMinGapATRPct                float64 `yaml:"fvg_min_gap_atr_pct"`    // Minimum gap size as % of ATR (0.30 = 30%)
+	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
+	FVGMinGapATRPct                float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR (0.30 = 30%)
 
 	// Aggressive Entry Configuration
 	// Aggressive entry: When price crosses liquidation zone and forms FVG, enter at FVG level
 	// Does NOT require CHOCH confirmation - purely based on zone cross + FVG formation
-	AggressiveEntryEnabled      bool    `yaml:"aggressive_entry_enabled"`
-	AggressiveEntryLevelPct     float64 `yaml:"aggressive_entry_level_pct"`    // Entry level within FVG (0.50 = 50% of gap)
-	AggressiveMinGapATRPct      float64 `yaml:"aggressive_min_gap_atr_pct"`    // Minimum gap size as % of ATR
-	AggressiveMaxLookback       int     `yaml:"aggressive_max_lookback"`       // Max candles to look back for FVG after zone cross
-	AggressiveSelectionStrategy string  `yaml:"aggressive_selection_strategy"` // "first" or "last" FVG
+	AggressiveEntryEnabled  bool    `yaml:"aggressive_entry_enabled"`
+	AggressiveEntryLevelPct float64 `yaml:"aggressive_entry_level_pct"` // Entry level within FVG (0.50 = 50% of gap)
+	AggressiveMinGapATRPct  float64 `yaml:"aggressive_min_gap_atr_pct"` // Minimum gap size as % of ATR
+	AggressiveMaxLookback   int     `yaml:"aggressive_max_lookback"`    // Max candles to look back for FVG after zone cross
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidationEnabled     bool    `yaml:"liquidity_invalidation_enabled"`
@@ -271,6 +272,43 @@ type APIRateLimitingConfig struct {
 	Enabled           bool `yaml:"enabled"`
 	RequestsPerSecond int  `yaml:"requests_per_second"`
 	BurstCapacity     int  `yaml:"burst_capacity"`
+}
+
+// WatcherConfig holds LTF confirmation and execution settings for the Watcher service.
+type WatcherConfig struct {
+	Enabled          bool `yaml:"enabled"`
+	ExecutionEnabled bool `yaml:"execution_enabled"` // If false, skip order placement (dry run mode)
+
+	// LTF timeframe for confirmation
+	LTFTimeframe string `yaml:"ltf_timeframe"`
+	LTFCandles   int    `yaml:"ltf_candles"`
+
+	// Confirmation Methods
+	LTFCHOCHEnabled       bool `yaml:"ltf_choch_enabled"`
+	LTFCHOCHSwingLookback int  `yaml:"ltf_choch_swing_lookback"`
+
+	EngulfingEnabled      bool    `yaml:"engulfing_enabled"`
+	EngulfingMinBodyRatio float64 `yaml:"engulfing_min_body_ratio"`
+
+	RejectionWickEnabled   bool    `yaml:"rejection_wick_enabled"`
+	RejectionWickRatio     float64 `yaml:"rejection_wick_ratio"`
+	RejectionWickMinATRPct float64 `yaml:"rejection_wick_min_atr_pct"`
+
+	// Zone Touch Detection
+	ZoneTouchBufferPct float64 `yaml:"zone_touch_buffer_pct"`
+	RequireZoneEntry   bool    `yaml:"require_zone_entry"`
+
+	// Order Execution
+	OrderType            string  `yaml:"order_type"`
+	TradeAmountUSDT      float64 `yaml:"trade_amount_usdt"`
+	TradeCooldownEnabled bool    `yaml:"trade_cooldown_enabled"`
+	TradeCooldownMinutes int     `yaml:"trade_cooldown_minutes"`
+
+	// Stop Loss & Take Profit
+	SLType                      string  `yaml:"sl_type"`
+	SLBufferPercent             float64 `yaml:"sl_buffer_percent"`
+	UseWatchlistTP              bool    `yaml:"use_watchlist_tp"`
+	DefaultTPRiskRewardMultiple float64 `yaml:"default_tp_risk_reward_multiple"`
 }
 
 // MultiExchangeConfig holds configuration for multiple exchanges.

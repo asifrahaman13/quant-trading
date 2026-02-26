@@ -1,154 +1,87 @@
 redis:
   # =========================
-  # Service C (Execution)
+  # Service Watcher (LTF Confirmation)
   # =========================
-  # How often Service C wakes up, pulls zones from Redis, scans patterns, and (if enabled)
-  # places orders / stores trades.
-  execution_interval_seconds: 300  # seconds (increased from 120 for better performance)
+  # Runs every minute, monitors symbols from watchlist, places market orders on confirmation
+  watcher_interval_seconds: 60  # Run every 1 minute
+  
+  # Watchlist entry expiry (how long a watchlist entry stays valid)
+  watchlist_ttl_seconds: 14400  # 4 hours
 
 strategy:
-  smart_money_execution:
+  watcher:
     # ============================================
-    # Pure SMC: 4H Liquidity Zones + 15M CHOCH + Entry
+    # LTF Confirmation Settings
     # ============================================
     enabled: true
-    execution_enabled: true  # Set to false for dry run mode (logs trades but doesn't place orders)
-
-    # **Verification Requirements**
-    require_verified_zones: false 
-
-    # **Market direction filters**
-    trade_bullish_markets: true
-    trade_bearish_markets: true
-    trade_ranged_markets: false 
-
-    # ============================================
-    # CHOCH (Change of Character) Configuration
-    # ============================================
-    choch_enabled: true
-    choch_as_direct_entry: false  # If true, use CHOCH as fallback when no FVG/OB found
-    choch_only_direct_entry: false  # If true, SKIP FVG/OB entirely - only use CHOCH direct entry
-                                    # This is for pure structure trading without waiting for limit order patterns
-    choch_timeframe: "1m"  # 1m for faster entry within 4H zones
-    choch_candles: 1000       # ~25 hours of 1M data (same as 300x5m)
-    choch_analysis_candles: 950
-    choch_swing_lookback: 15 # Number of ca5ndles to look back for the swing point (both side) - 25x1m = same as 5x5m
-    choch_require_liquidation_zone_touch: true
-    choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
+    execution_enabled: true  # Set to false for dry run mode
     
-    # **CHOCH Validation - Age Limit**
-    choch_max_age_candles: 500                # Maximum age of CHOCH break in candles (500x1m = ~8hrs, same as 100x5m)
+    # LTF timeframe for confirmation
+    ltf_timeframe: "1m"
+    ltf_candles: 100  # ~1.5 hours of 1m data for confirmation analysis
     
-    # **CHOCH Break Confirmation Settings**
-    # When enabled, requires a "lower high" (bearish) or "higher low" (bullish) to form after the break
-    # This confirms that buyers/sellers are losing power and the reversal is real
-    choch_confirmation_enabled: true        # Enable swing-based confirmation after break
-
     # ============================================
-    # ENTRY TOOL: Order Block (Choose ONE)
+    # Confirmation Methods (all configurable)
     # ============================================
-    # Order Block = Last opposite candle before violent move (displacement)
-    # For bearish HTF: look for bullish OB (green candle before red impulsive move)
-    # For bullish HTF: look for bearish OB (red candle before green impulsive move)
-    order_block_enabled: true 
-    order_block_require_liquidation_zone_touch: false  # Order Block doesn't need to overlap zone - entry price validation is sufficient
-    order_block_entry_level_pct: 0.50  # 50% mitigation (entry within OB body)
-    order_block_min_impulsive: 2       # Minimum impulsive candles in the move
-    order_block_max_lookback: 30       # Maximum candles to look back for OB
-    order_block_displacement_mult: 1.5 # Displacement must be >= this * OB body
-    order_block_max_opposite_in_move: 1 # Max opposite candles allowed within impulsive move
-
-    # Alternative: Fair Value Gap (ENABLED for additional entry opportunities)
-    fvg_enabled: true
-    fvg_require_liquidation_zone_touch: false  # FVG doesn't need to overlap zone - entry price validation is sufficient
-    fvg_entry_level_pct: 0.60  # 60% entry level for higher fill rate (instead of 50%)
-    fvg_selection_strategy: "last"  # "first" for oldest FVG, "last" for newest FVG
-    fvg_min_gap_atr_pct: 0.70  # Minimum gap size as % of ATR (0.30 = 30% of ATR)
-
-    # ============================================
-    # AGGRESSIVE ENTRY: FVG after Zone Cross (NO CHOCH required)
-    # ============================================
-    # Aggressive entry detects FVG formation after price crosses the liquidation zone.
-    # This is a more aggressive entry that does NOT require CHOCH confirmation.
-    # Use when you want faster entries at the cost of lower confirmation.
-    aggressive_entry_enabled: false           # Enable aggressive FVG entry (disabled by default)
-    aggressive_entry_level_pct: 0.50          # Entry at 50% of FVG gap
-    aggressive_min_gap_atr_pct: 0.50          # Minimum gap size as % of ATR (more lenient than regular FVG)
-    aggressive_max_lookback: 30               # Max candles to look back for FVG after zone cross
-    aggressive_selection_strategy: "last"    # "first" for oldest FVG, "last" for newest FVG
-
-    # ============================================
-    # SMC Execution Settings
-    # ============================================
-    execution_timeframe: "1m"  # 1m for CHOCH and entry patterns
-    order_type: "limit"  # Always limit orders for SMC precision
     
-    # Trade prioritization: "expectancy" (highest TP%) or "fill_rate" (entry price closest to current price)
-    priority_type: "fill_rate"
+    # LTF CHOCH at zone - Structure shift confirming reversal
+    ltf_choch_enabled: true
+    ltf_choch_swing_lookback: 5  # Swing lookback for LTF CHOCH detection
     
-    # Stop Loss beyond liquidity zone (SMC principle)
-    sl_type: "behind_candle" # behind_candle for tighter stops, liquidity_zone for safer stops
-    sl_buffer_percent: 0.001  # 0.2% buffer beyond swing point (configurable for all patterns)
-
-    # Position sizing and cooldown
+    # Engulfing candle - Strong reversal pattern
+    engulfing_enabled: true
+    engulfing_min_body_ratio: 1.2  # Engulfing body must be >= 1.2x previous body
+    
+    # Rejection wick - Shows buying/selling pressure
+    rejection_wick_enabled: true
+    rejection_wick_ratio: 2.0  # Wick must be >= 2x body size
+    rejection_wick_min_atr_pct: 0.3  # Minimum wick size as % of ATR
+    
+    # ============================================
+    # Zone Touch Detection
+    # ============================================
+    # How close price must get to zone to trigger confirmation watch
+    zone_touch_buffer_pct: 0.1  # 0.1% buffer for zone touch detection
+    
+    # Require price to actually enter the zone (not just touch)
+    require_zone_entry: true
+    
+    # ============================================
+    # Order Execution Settings
+    # ============================================
+    order_type: "market"  # Market order for immediate execution on confirmation
+    
+    # Position sizing
     trade_amount_usdt: 500.0
+    
+    # Cooldown after trade
     trade_cooldown_enabled: true
-    trade_cooldown_minutes: 1
+    trade_cooldown_minutes: 5
+    
+    # ============================================
+    # Stop Loss & Take Profit
+    # ============================================
+    # SL placement relative to zone
+    sl_type: "zone_extreme"  # Place SL beyond zone extreme
+    sl_buffer_percent: 0.002  # 0.2% buffer beyond zone
+    
+    # TP from watchlist data (uses HTF liquidity targets)
+    use_watchlist_tp: true
+    
+    # Fallback TP if watchlist doesn't have one
+    default_tp_risk_reward_multiple: 3.0
 
-    # Liquidity zone context (4H zones)
-    liquidity_invalidation_enabled: false
-    liquidity_close_beyond_enabled: true
-    liquidity_swing_retracement_enabled: true
-    liquidity_swing_retracement_pct: 0.50
+# Risk management (same structure as execution service)
+risk_management:
+  leverage: 1
+  min_risk_reward_ratio: 2.0  # Lower threshold for confirmed entries
+  max_sl_distance_pct: 5.0
+  min_sl_distance_pct: 0.1
+  max_tp_distance_pct: 15.0
+  trading_fee_percent: 0.12
 
-# **API Rate Limiting Configuration**
-# Controls the rate of API requests to prevent exchange rate limiting (HTTP 429)
+# API Rate Limiting
 api_rate_limiting:
   enabled: false
-  # Maximum requests per second across all goroutines
-  requests_per_second: 400
-  # Burst capacity - allows short bursts above the rate limit
-  burst_capacity: 400
-
-risk_management:
-  # =========================
-  # SMC-Focused Risk Management
-  # =========================
-  # TP is calculated based on HTF liquidity targets (previous swing highs/lows)
-  # Trade is skipped if the R:R doesn't meet the minimum threshold
-  
-  # Default leverage for position sizing
-  leverage: 1
-  
-  # Minimum Risk:Reward ratio required to take a trade
-  # TP must be at least this multiple of SL distance
-  # Example: 2.0 means TP distance must be >= 2x SL distance
-  min_risk_reward_ratio: 3.0
-  
-  # Maximum SL distance as percentage of entry price
-  # Trades with SL beyond this are skipped
-  max_sl_distance_pct: 7.0
-  
-  # Minimum SL distance as percentage of entry price
-  # Trades with SL tighter than this are skipped (likely noise)
-  min_sl_distance_pct: 0.2
-  
-  # Skip trade if no valid liquidity target found within this distance (%)
-  # Set to 0 to disable (will use any available target)
-  max_tp_distance_pct: 20.0
-  
-  # Trading fee percentage (used for net profit calculation)
-  trading_fee_percent: 0.12
-  
-  # SL buffer beyond swing point (0.002 = 0.2%)
-  sl_buffer_percent: 0.001
-  
-  # Allow trades when no liquidity target is found
-  # If true, uses default_tp_risk_reward_multiple to calculate TP
-  # If false, trades without liquidity targets are skipped
-  allow_no_liquidity_target: true
-  
-  # Default R:R multiplier when no liquidity target is found
-  # TP = Entry + (SL_distance * this_value) for longs
-  # TP = Entry - (SL_distance * this_value) for shorts
-  default_tp_risk_reward_multiple: 3.0
+  requests_per_second: 100
+  burst_capacity: 50

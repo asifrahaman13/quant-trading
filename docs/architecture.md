@@ -319,30 +319,29 @@ choch_require_liquidation_zone_touch: true   # Require break in zone
    ├── DirectionFilter: FVG direction must match trade side
    └── ZoneOverlapFilter: FVG must overlap liquidation zone (when enabled)
 
-2. FVG Selector
-   ├── FirstFVGSelector: Select oldest valid FVG (default)
-   └── LastFVGSelector: Select newest valid FVG
-
-3. Entry Calculator
+2. Entry Calculator
    └── DefaultEntryCalculator: 60% into FVG (configurable)
 
-4. Entry Validator
+3. Entry Validator
    └── OptimalZoneEntryValidator: Entry must be within premium/discount zone
        - Long: entry <= zoneHigh (buying at discount)
        - Short: entry >= zoneLow (selling at premium)
 
-5. Stop Loss Calculator
-   └── CHOCHBasedStopLossCalculator: SL behind protected swing from CHOCH
+4. Stop Loss Calculator
+   └── SwingBasedStopLossCalculator: SL behind protected swing
+
+5. Output: ALL valid FVGs with entry/SL (multi-zone strategy)
 ```
 
 **Configuration**:
 ```yaml
 fvg_enabled: true                            # Enable Fair Value Gap detection
 fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
-fvg_selection_strategy: "first"              # "first" for oldest, "last" for newest
 fvg_min_gap_atr_pct: 0.70                    # Minimum gap size (70% of ATR)
 fvg_require_liquidation_zone_touch: false    # Zone overlap not required
 ```
+
+**Note**: ALL valid FVGs are published to Redis. The execution service monitors all zones and enters when price reacts to any of them.
 
 #### 3. Order Block Detection (SECONDARY - Currently Disabled)
 **Purpose**: Detect 3-candle institutional formations for precise 50% mitigation entries
@@ -440,7 +439,6 @@ strategy:
     
     # FVG Configuration
     fvg_entry_level_pct: 0.60       # 60% mitigation into FVG
-    fvg_selection_strategy: "first" # Oldest FVG
     fvg_min_gap_atr_pct: 0.70       # 70% of ATR minimum
     fvg_require_liquidation_zone_touch: false
     
@@ -665,19 +663,24 @@ services:
 
 This Pure SMC v3.4 architecture implements institutional-grade Smart Money Concepts with precision entry techniques, HTF liquidity-based take profit targeting, and scalable microservices infrastructure.
 
-### Recent Updates (v3.4)
+### Recent Updates (v3.5)
+- **Multi-Zone Entry Strategy**: ALL valid FVGs and Order Blocks are now published to Redis
+- **Removed FVG Selection**: No more `fvg_selection_strategy` - all zones are monitored
+- **Execution Service**: Monitors all published zones and enters when price reacts to any
+- **Higher Fill Rate**: Multiple entry opportunities across all valid imbalances
+
+### Previous Updates (v3.4)
 - **HTF Liquidity-Based TP**: TP now set to previous swing highs/lows (liquidity targets) instead of fixed multipliers
 - **Minimum R:R Enforcement**: Trades skipped if R:R < 3.0 (configurable via `min_risk_reward_ratio`)
 - **5M Execution Timeframe**: Changed from 15M to 5M for faster CHOCH/FVG detection
 - **CHOCH Confirmation**: Added Lower High/Higher Low validation after break
-- **FVG Selection Strategy**: Default changed to "first" (oldest FVG) for better institutional alignment
 - **FVG Zone Overlap**: Made optional via `fvg_require_liquidation_zone_touch: false`
 - **Order Block**: Disabled by default (`order_block_enabled: false`)
 - **Trade Prioritization**: Added `priority_type` setting ("fill_rate" or "expectancy")
 
 ### Previous Updates (v3.3)
 - **FVG as Primary Entry**: Switched from CHOCH direct entry to FVG confirmation entry
-- **FVG Detection Pipeline**: Modular architecture with filters, selectors, calculators, and validators
+- **FVG Detection Pipeline**: Modular architecture with filters, calculators, and validators
 - **FVG Timing Window**: Extended from CHOCH break to last closed candle (ignoring developing candle)
 - **FVG Entry Validation**: Entry price must be within optimal zone (premium/discount)
 - **60% FVG Mitigation**: Entry at 60% into FVG (configurable via `fvg_entry_level_pct`)
