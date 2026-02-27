@@ -18,10 +18,10 @@ strategy:
     # CHOCH (Change of Character) Configuration
     # ============================================
     choch_enabled: true
-    choch_timeframe: "1m"
-    choch_candles: 1000
-    choch_analysis_candles: 950
-    choch_swing_lookback: 15
+    choch_timeframe: "5m"
+    choch_candles: 500
+    choch_analysis_candles: 490
+    choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
     choch_max_age_candles: 120
 
