@@ -151,8 +151,11 @@ type TrailingStopLossConfig struct {
 	// Swing point detection lookback (number of candles on each side)
 	SwingLookback int `yaml:"swing_lookback"`
 
-	// Minimum profit percentage before trailing SL activates (e.g., 0.3 = 30%)
-	ActivationProfitPct float64 `yaml:"activation_profit_pct"`
+	// Break-even: move SL to entry when profit reaches this multiple of SL distance (0 to disable)
+	BreakevenSLMultiple float64 `yaml:"breakeven_sl_multiple"`
+
+	// Trailing: activate swing-based trailing when profit reaches this multiple of SL distance
+	ActivationSLMultiple float64 `yaml:"activation_sl_multiple"`
 
 	// Buffer percentage beyond swing point for SL placement (e.g., 0.002 = 0.2%)
 	SLBufferPct float64 `yaml:"sl_buffer_pct"`

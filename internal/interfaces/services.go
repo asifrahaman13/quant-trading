@@ -65,7 +65,8 @@ type OrderManagerService interface {
 // TrailingSLCalculator defines the contract for trailing stop loss calculations.
 type TrailingSLCalculator interface {
 	// CalculateTrailingSL calculates a new trailing stop loss based on swing points.
-	// Returns the new SL price, progress percentage toward TP, and whether an update should be made.
+	// Returns the new SL price, profit multiple (times SL distance), whether to update, update type, and error.
+	// updateType is "breakeven" or "trailing"
 	CalculateTrailingSL(
 		ctx context.Context,
 		symbol string,
@@ -74,7 +75,7 @@ type TrailingSLCalculator interface {
 		currentPrice float64,
 		currentSL float64,
 		currentTP float64,
-	) (newSL float64, progressPct float64, shouldUpdate bool, err error)
+	) (newSL float64, profitMultiple float64, shouldUpdate bool, updateType string, err error)
 }
 
 // PositionTracker defines the contract for tracking and managing positions.

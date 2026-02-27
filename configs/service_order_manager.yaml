@@ -15,7 +15,7 @@ order_manager:
     enabled: true
     
     # Timeframe for candle analysis (same as execution service)
-    timeframe: "1m"
+    timeframe: "5m"
     
     # Number of candles to fetch for swing analysis
     candle_lookback: 250
@@ -23,10 +23,15 @@ order_manager:
     # Swing point detection lookback (number of candles on each side)
     swing_lookback: 10
     
-    # Minimum progress towards TP before trailing SL activates
-    # 0.30 = 30% of the way to TP (e.g., Entry=100, TP=200, activates at 130)
-    # If no TP is set, falls back to simple profit percentage
-    activation_profit_pct: 0.2
+    # Break-even: move SL to entry price when profit reaches this multiple of SL distance
+    # 1.0 = move to break-even when profit equals 1x SL distance
+    # Set to 0 to disable break-even
+    breakeven_sl_multiple: 1.0
+    
+    # Trailing: activate swing-based trailing when profit reaches this multiple
+    # 2.0 = activate trailing when profit equals 2x the SL distance
+    # Must be greater than breakeven_sl_multiple
+    activation_sl_multiple: 2.0
     
     # Buffer percentage beyond swing point for SL placement
     # 0.002 = 0.2% buffer beyond the swing point

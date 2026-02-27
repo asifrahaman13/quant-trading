@@ -34,7 +34,8 @@ func NewTrailingSLCalculator(
 }
 
 // CalculateTrailingSL calculates a new trailing stop loss based on swing points.
-// Returns: newSL, progressPct, shouldUpdate, error
+// Returns: newSL, profitMultiple, shouldUpdate, updateType, error
+// updateType: "breakeven" or "trailing"
 func (c *TrailingSLCalculator) CalculateTrailingSL(
 	ctx context.Context,
 	symbol string,
@@ -43,20 +44,62 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	currentPrice float64,
 	currentSL float64,
 	currentTP float64,
-) (newSL float64, progressPct float64, shouldUpdate bool, err error) {
-	// Calculate progress towards TP
-	progressPct = c.calculateProgressToTP(side, avgPrice, currentPrice, currentTP)
-
-	// Check activation threshold - NO defaults, must be set in config
-	activationPct := c.cfg.ActivationProfitPct
-
-	if progressPct < activationPct {
+) (newSL float64, profitMultiple float64, shouldUpdate bool, updateType string, err error) {
+	// Calculate SL distance (as a ratio of entry price)
+	slDistance := c.calculateSLDistance(side, avgPrice, currentSL)
+	if slDistance <= 0 {
 		c.log.Debug().
 			Str("symbol", symbol).
-			Float64("progress_pct", progressPct*100).
-			Float64("activation_pct", activationPct*100).
-			Msg("Position not yet at activation threshold")
-		return 0, progressPct, false, nil
+			Float64("avg_price", avgPrice).
+			Float64("current_sl", currentSL).
+			Msg("Invalid SL distance, cannot calculate activation")
+		return 0, 0, false, "", nil
+	}
+
+	// Calculate current profit distance (as a ratio of entry price)
+	profitDistance := c.calculateProfitDistance(side, avgPrice, currentPrice)
+
+	// Calculate how many times the SL distance we've moved in profit
+	profitMultiple = profitDistance / slDistance
+
+	breakevenMultiple := c.cfg.BreakevenSLMultiple
+	activationMultiple := c.cfg.ActivationSLMultiple
+
+	// Check if we should move to break-even first
+	if breakevenMultiple > 0 && profitMultiple >= breakevenMultiple {
+		// Check if SL is not already at or better than break-even
+		isAlreadyBreakeven := false
+		if side == "long" || side == "buy" {
+			// For long: break-even means SL >= entry
+			isAlreadyBreakeven = currentSL >= avgPrice
+		} else {
+			// For short: break-even means SL <= entry
+			isAlreadyBreakeven = currentSL <= avgPrice
+		}
+
+		if !isAlreadyBreakeven {
+			// Move to break-even (entry price)
+			c.log.Info().
+				Str("symbol", symbol).
+				Float64("profit_multiple", profitMultiple).
+				Float64("breakeven_multiple", breakevenMultiple).
+				Float64("entry_price", avgPrice).
+				Float64("current_sl", currentSL).
+				Msg("🔒 Moving SL to break-even")
+			return avgPrice, profitMultiple, true, "breakeven", nil
+		}
+	}
+
+	// Check trailing activation threshold
+	if profitMultiple < activationMultiple {
+		c.log.Debug().
+			Str("symbol", symbol).
+			Float64("profit_multiple", profitMultiple).
+			Float64("activation_multiple", activationMultiple).
+			Float64("sl_distance_pct", slDistance*100).
+			Float64("profit_distance_pct", profitDistance*100).
+			Msg("Position not yet at trailing activation threshold")
+		return 0, profitMultiple, false, "", nil
 	}
 
 	// Fetch candles - NO defaults, must be set in config
@@ -65,7 +108,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 
 	candles, err := c.api.GetKlines(ctx, symbol, timeframe, lookback)
 	if err != nil {
-		return 0, progressPct, false, err
+		return 0, profitMultiple, false, "", err
 	}
 
 	if len(candles) < 20 {
@@ -73,7 +116,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 			Str("symbol", symbol).
 			Int("candles", len(candles)).
 			Msg("Not enough candles for trailing SL calculation")
-		return 0, progressPct, false, nil
+		return 0, profitMultiple, false, "", nil
 	}
 
 	// Find swing points - NO defaults, must be set in config
@@ -94,7 +137,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	}
 
 	if newSL == 0 {
-		return 0, progressPct, false, nil
+		return 0, profitMultiple, false, "", nil
 	}
 
 	// Check if new SL is better (only_improve)
@@ -106,7 +149,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 					Float64("current_sl", currentSL).
 					Float64("new_sl", newSL).
 					Msg("New SL not better than current for short")
-				return 0, progressPct, false, nil
+				return 0, profitMultiple, false, "", nil
 			}
 		} else {
 			if newSL <= currentSL {
@@ -115,41 +158,53 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 					Float64("current_sl", currentSL).
 					Float64("new_sl", newSL).
 					Msg("New SL not better than current for long")
-				return 0, progressPct, false, nil
+				return 0, profitMultiple, false, "", nil
 			}
 		}
 	}
 
-	return newSL, progressPct, true, nil
+	return newSL, profitMultiple, true, "trailing", nil
 }
 
-// calculateProgressToTP calculates the progress towards take profit.
-func (c *TrailingSLCalculator) calculateProgressToTP(
+// calculateSLDistance calculates the SL distance as a ratio of entry price.
+func (c *TrailingSLCalculator) calculateSLDistance(
+	side string,
+	avgPrice float64,
+	currentSL float64,
+) float64 {
+	if currentSL <= 0 || avgPrice <= 0 {
+		return 0
+	}
+
+	if side == "buy" || side == "long" {
+		// For long: SL is below entry, distance = (entry - SL) / entry
+		if currentSL < avgPrice {
+			return (avgPrice - currentSL) / avgPrice
+		}
+	} else {
+		// For short: SL is above entry, distance = (SL - entry) / entry
+		if currentSL > avgPrice {
+			return (currentSL - avgPrice) / avgPrice
+		}
+	}
+	return 0
+}
+
+// calculateProfitDistance calculates the profit distance as a ratio of entry price.
+func (c *TrailingSLCalculator) calculateProfitDistance(
 	side string,
 	avgPrice float64,
 	currentPrice float64,
-	currentTP float64,
 ) float64 {
-	if currentTP > 0 {
-		if side == "buy" || side == "long" {
-			totalDistance := currentTP - avgPrice
-			if totalDistance > 0 {
-				movedDistance := currentPrice - avgPrice
-				return movedDistance / totalDistance
-			}
-		} else {
-			totalDistance := avgPrice - currentTP
-			if totalDistance > 0 {
-				movedDistance := avgPrice - currentPrice
-				return movedDistance / totalDistance
-			}
-		}
+	if avgPrice <= 0 {
+		return 0
 	}
 
-	// Fallback to simple profit percentage
 	if side == "buy" || side == "long" {
+		// For long: profit when price > entry
 		return (currentPrice - avgPrice) / avgPrice
 	}
+	// For short: profit when price < entry
 	return (avgPrice - currentPrice) / avgPrice
 }
 

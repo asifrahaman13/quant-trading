@@ -236,13 +236,14 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 
 	// Track updates for summary
 	type trailUpdate struct {
-		Symbol       string
-		Side         string
-		AvgPrice     float64
-		CurrentPrice float64
-		ProgressPct  float64
-		OldSL        float64
-		NewSL        float64
+		Symbol         string
+		Side           string
+		AvgPrice       float64
+		CurrentPrice   float64
+		ProfitMultiple float64 // How many times SL distance we've moved in profit
+		OldSL          float64
+		NewSL          float64
+		UpdateType     string // "breakeven" or "trailing"
 	}
 	var updates []trailUpdate
 
@@ -324,9 +325,42 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 		currentTP, _ := pos["take_profit_trigger"].(float64)
 		currentSL, _ := pos["stop_loss_trigger"].(float64)
 
+		// Calculate SL distance and profit multiple for logging
+		var slDistancePct, profitDistancePct, currentMultiple float64
+		if currentSL > 0 && avgPrice > 0 {
+			if side == "long" {
+				if currentSL < avgPrice {
+					slDistancePct = (avgPrice - currentSL) / avgPrice * 100
+				}
+				profitDistancePct = (currentPrice - avgPrice) / avgPrice * 100
+			} else {
+				if currentSL > avgPrice {
+					slDistancePct = (currentSL - avgPrice) / avgPrice * 100
+				}
+				profitDistancePct = (avgPrice - currentPrice) / avgPrice * 100
+			}
+			if slDistancePct > 0 {
+				currentMultiple = profitDistancePct / slDistancePct
+			}
+		}
+
+		// Log current position status
+		s.log.Info().
+			Str("symbol", symbol).
+			Str("side", side).
+			Float64("entry", avgPrice).
+			Float64("current", currentPrice).
+			Float64("sl", currentSL).
+			Float64("profit_pct", profitDistancePct).
+			Float64("sl_pct", slDistancePct).
+			Float64("multiplier", currentMultiple).
+			Float64("breakeven", cfg.BreakevenSLMultiple).
+			Float64("activation", cfg.ActivationSLMultiple).
+			Msg("📊 Position status")
+
 		// Use TrailingSLCalculator for the calculation
 		calculator := NewTrailingSLCalculator(cfg, s.api, s.log)
-		newSL, progressPct, shouldUpdate, err := calculator.CalculateTrailingSL(
+		newSL, profitMultiple, shouldUpdate, updateType, err := calculator.CalculateTrailingSL(
 			ctx, symbol, side, avgPrice, currentPrice, currentSL, currentTP,
 		)
 		if err != nil {
@@ -338,26 +372,29 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 		}
 
 		// Log the trailing SL update attempt
-		s.log.Debug().
+		s.log.Info().
 			Str("symbol", symbol).
 			Str("position_id", positionID).
 			Str("side", side).
+			Str("update_type", updateType).
 			Float64("avg_price", avgPrice).
 			Float64("current_price", currentPrice).
 			Float64("tp_price", currentTP).
 			Float64("current_sl", currentSL).
 			Float64("new_sl", newSL).
-			Msg("Updating trailing SL")
+			Float64("profit_sl_multiple", profitMultiple).
+			Msg("🔄 Updating SL")
 
 		// Track for summary
 		updates = append(updates, trailUpdate{
-			Symbol:       symbol,
-			Side:         side,
-			AvgPrice:     avgPrice,
-			CurrentPrice: currentPrice,
-			ProgressPct:  progressPct * 100, // Convert to percentage
-			OldSL:        currentSL,
-			NewSL:        newSL,
+			Symbol:         symbol,
+			Side:           side,
+			AvgPrice:       avgPrice,
+			CurrentPrice:   currentPrice,
+			ProfitMultiple: profitMultiple,
+			OldSL:          currentSL,
+			NewSL:          newSL,
+			UpdateType:     updateType,
 		})
 
 		// Update the SL via API
@@ -394,19 +431,19 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 	// Print summary table if there were updates
 	if len(updates) > 0 {
 		s.log.Info().Msg("")
-		s.log.Info().Msg("╔══════════════════════════════════════════════════════════════════════════════════════════════════════╗")
-		s.log.Info().Msg("║                                   TRAILING SL UPDATES SUMMARY                                        ║")
-		s.log.Info().Msg("╠════════════════╦════════╦══════════════╦══════════════╦═══════════╦══════════════╦══════════════════╣")
-		s.log.Info().Msg("║ SYMBOL         ║ SIDE   ║ AVG PRICE    ║ CURRENT      ║ PROGRESS  ║ OLD SL       ║ NEW SL           ║")
-		s.log.Info().Msg("╠════════════════╬════════╬══════════════╬══════════════╬═══════════╬══════════════╬══════════════════╣")
+		s.log.Info().Msg("╔═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════╗")
+		s.log.Info().Msg("║                                        TRAILING SL UPDATES SUMMARY                                                   ║")
+		s.log.Info().Msg("╠════════════════╦════════╦════════════╦══════════════╦══════════════╦═══════════╦══════════════╦══════════════════╣")
+		s.log.Info().Msg("║ SYMBOL         ║ SIDE   ║ TYPE       ║ AVG PRICE    ║ CURRENT      ║ SL MULT   ║ OLD SL       ║ NEW SL           ║")
+		s.log.Info().Msg("╠════════════════╬════════╬════════════╬══════════════╬══════════════╬═══════════╬══════════════╬══════════════════╣")
 
 		for _, u := range updates {
-			s.log.Info().Msgf("║ %-14s ║ %-6s ║ %12.8f ║ %12.8f ║ %7.2f%% ║ %12.8f ║ %16.8f ║",
-				u.Symbol, u.Side, u.AvgPrice, u.CurrentPrice, u.ProgressPct, u.OldSL, u.NewSL)
+			s.log.Info().Msgf("║ %-14s ║ %-6s ║ %-10s ║ %12.8f ║ %12.8f ║ %7.2fx  ║ %12.8f ║ %16.8f ║",
+				u.Symbol, u.Side, u.UpdateType, u.AvgPrice, u.CurrentPrice, u.ProfitMultiple, u.OldSL, u.NewSL)
 		}
 
-		s.log.Info().Msg("╚════════════════╩════════╩══════════════╩══════════════╩═══════════╩══════════════╩══════════════════╝")
-		s.log.Info().Msgf("Total positions that would be updated: %d", len(updates))
+		s.log.Info().Msg("╚════════════════╩════════╩════════════╩══════════════╩══════════════╩═══════════╩══════════════╩══════════════════╝")
+		s.log.Info().Msgf("Total positions updated: %d", len(updates))
 	}
 
 	return trailed
