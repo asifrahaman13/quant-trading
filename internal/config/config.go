@@ -198,12 +198,9 @@ type SmartMoneyExecutionConfig struct {
 	TradeBullishMarkets              bool    `yaml:"trade_bullish_markets"`
 	TradeBearishMarkets              bool    `yaml:"trade_bearish_markets"`
 	TradeRangedMarkets               bool    `yaml:"trade_ranged_markets"`
-	PatternDetectionLookback         int     `yaml:"pattern_detection_lookback"`
-	FVGZonesEnabled                  bool    `yaml:"fvg_zones_enabled"`
-	FVGATRMultiplier                 float64 `yaml:"fvg_atr_multiplier"`
-	FVGATRPeriod                     int     `yaml:"fvg_atr_period"`
-	ConfirmationMarginPercent        float64 `yaml:"confirmation_margin_percent"`
-	ZoneBreakoutConfirmationEnabled  bool    `yaml:"zone_breakout_confirmation_enabled"`
+	FVGZonesEnabled                  bool    `yaml:"fvg_zones_enabled"`  // Used by liquidation service
+	FVGATRMultiplier                 float64 `yaml:"fvg_atr_multiplier"` // Used by liquidation service
+	FVGATRPeriod                     int     `yaml:"fvg_atr_period"`     // Used by liquidation service
 	CHOCHEnabled                     bool    `yaml:"choch_enabled"`
 	CHOCHTimeframe                   string  `yaml:"choch_timeframe"`
 	CHOCHCandles                     int     `yaml:"choch_candles"`
@@ -236,17 +233,14 @@ type SmartMoneyExecutionConfig struct {
 	LiquiditySwingRetracementEnabled bool    `yaml:"liquidity_swing_retracement_enabled"`
 	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
 
-	ExecutionTimeframe        string                `yaml:"execution_timeframe"`
-	TradeCooldownEnabled      bool                  `yaml:"trade_cooldown_enabled"`
-	TradeCooldownMinutes      int                   `yaml:"trade_cooldown_minutes"`
-	TradeAmountUSDT           float64               `yaml:"trade_amount_usdt"`
-	SLType                    string                `yaml:"sl_type"`
-	SLBufferPercent           float64               `yaml:"sl_buffer_percent"`
-	OrderType                 string                `yaml:"order_type"`
-	LimitEntryDisplacementPct float64               `yaml:"limit_entry_displacement_pct"`
-	LimitEntrySwingPointPct   float64               `yaml:"limit_entry_swing_point_pct"`
-	LimitEntryBreakoutPct     float64               `yaml:"limit_entry_breakout_pct"`
-	APIRateLimiting           APIRateLimitingConfig `yaml:"api_rate_limiting"`
+	ExecutionTimeframe   string                `yaml:"execution_timeframe"`
+	TradeCooldownEnabled bool                  `yaml:"trade_cooldown_enabled"`
+	TradeCooldownMinutes int                   `yaml:"trade_cooldown_minutes"`
+	TradeAmountUSDT      float64               `yaml:"trade_amount_usdt"`
+	SLType               string                `yaml:"sl_type"`
+	SLBufferPercent      float64               `yaml:"sl_buffer_percent"`
+	OrderType            string                `yaml:"order_type"`
+	APIRateLimiting      APIRateLimitingConfig `yaml:"api_rate_limiting"`
 }
 
 // APIRateLimitingConfig holds API request throttling settings.

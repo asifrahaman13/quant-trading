@@ -1,23 +1,15 @@
 redis:
-  # =========================
-  # Service C (Execution)
-  # =========================
-  # How often Service C wakes up, pulls zones from Redis, scans patterns, and (if enabled)
-  # places orders / stores trades.
-  execution_interval_seconds: 300  # seconds (increased from 120 for better performance)
+  # How often watchlist service runs analysis cycle
+  execution_interval_seconds: 300
 
 strategy:
   smart_money_execution:
-    # ============================================
-    # Pure SMC: 4H Liquidity Zones + 15M CHOCH + Entry
-    # ============================================
     enabled: true
-    execution_enabled: true  # Set to false for dry run mode (logs trades but doesn't place orders)
 
-    # **Verification Requirements**
+    # Zone verification
     require_verified_zones: false 
 
-    # **Market direction filters**
+    # Market direction filters
     trade_bullish_markets: true
     trade_bearish_markets: true
     trade_ranged_markets: false 
@@ -26,105 +18,61 @@ strategy:
     # CHOCH (Change of Character) Configuration
     # ============================================
     choch_enabled: true
-    choch_timeframe: "1m"  # 1m for CHOCH detection (faster structure breaks)
-    choch_candles: 1000       # ~16 hours of 1M data
+    choch_timeframe: "1m"
+    choch_candles: 1000
     choch_analysis_candles: 950
-    choch_swing_lookback: 15 # Number of candles to look back for the swing point (both side)
+    choch_swing_lookback: 15
     choch_require_liquidation_zone_touch: true
-    choch_entry_level_pct: 0.50  # Entry level between swing extreme and break candle (0.40 = 40%, closer to swing)
-    
-    # **CHOCH Validation - Age Limit**
-    choch_max_age_candles: 1000                # Maximum age of CHOCH break in candles (1000x1m = ~16hrs)
+    choch_max_age_candles: 120
 
     # ============================================
-    # ENTRY TOOL: Order Block (Choose ONE)
+    # Order Block Configuration
     # ============================================
-    # Order Block = Last opposite candle before violent move (displacement)
-    # For bearish HTF: look for bullish OB (green candle before red impulsive move)
-    # For bullish HTF: look for bearish OB (red candle before green impulsive move)
     order_block_enabled: true 
-    order_block_require_liquidation_zone_touch: false  # Order Block doesn't need to overlap zone - entry price validation is sufficient
-    order_block_entry_level_pct: 0.50  # 50% mitigation (entry within OB body)
-    order_block_min_impulsive: 2       # Minimum impulsive candles in the move
-    order_block_max_lookback: 200       # Maximum candles to look back for OB
-    order_block_displacement_mult: 1.5 # Displacement must be >= this * OB body
-    order_block_max_opposite_in_move: 1 # Max opposite candles allowed within impulsive move
+    order_block_require_liquidation_zone_touch: false
+    order_block_entry_level_pct: 0.50
+    order_block_min_impulsive: 2
+    order_block_max_lookback: 150
+    order_block_displacement_mult: 1.5
+    order_block_max_opposite_in_move: 1
 
-    # Alternative: Fair Value Gap (ENABLED for additional entry opportunities)
+    # ============================================
+    # Fair Value Gap Configuration
+    # ============================================
     fvg_enabled: true
-    fvg_require_liquidation_zone_touch: false  # FVG doesn't need to overlap zone - entry price validation is sufficient
-    fvg_entry_level_pct: 0.60  # 60% entry level for higher fill rate (instead of 50%)
-    fvg_min_gap_atr_pct: 1.5  # Minimum gap size as % of ATR (1.0 = 100% of ATR)
+    fvg_require_liquidation_zone_touch: false
+    fvg_entry_level_pct: 0.60
+    fvg_min_gap_atr_pct: 0.3
 
     # ============================================
-    # SMC Execution Settings
+    # Entry Zone Settings
     # ============================================
-    execution_timeframe: "5m"  # 5m for entry patterns (FVG, Order Block)
-    order_type: "limit"  # Always limit orders for SMC precision
-    
-    # Stop Loss beyond liquidity zone (SMC principle)
-    sl_type: "behind_candle" # behind_candle for tighter stops, liquidity_zone for safer stops
-    sl_buffer_percent: 0.001  # 0.2% buffer beyond swing point (configurable for all patterns)
+    execution_timeframe: "15m"
+    order_type: "limit"
+    sl_type: "behind_candle"
+    sl_buffer_percent: 0.001
 
-    # Position sizing and cooldown
-    trade_amount_usdt: 500.0
+    # Cooldown to prevent re-publishing same symbol
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 1
 
-    # Liquidity zone context (4H zones)
+    # Liquidity zone invalidation
     liquidity_invalidation_enabled: false
     liquidity_close_beyond_enabled: true
     liquidity_swing_retracement_enabled: true
     liquidity_swing_retracement_pct: 0.50
 
-# **API Rate Limiting Configuration**
-# Controls the rate of API requests to prevent exchange rate limiting (HTTP 429)
+# API Rate Limiting
 api_rate_limiting:
   enabled: false
-  # Maximum requests per second across all goroutines
   requests_per_second: 400
-  # Burst capacity - allows short bursts above the rate limit
   burst_capacity: 400
 
 risk_management:
-  # =========================
-  # SMC-Focused Risk Management
-  # =========================
-  # TP is calculated based on HTF liquidity targets (previous swing highs/lows)
-  # Trade is skipped if the R:R doesn't meet the minimum threshold
-  
-  # Default leverage for position sizing
-  leverage: 1
-  
-  # Minimum Risk:Reward ratio required to take a trade
-  # TP must be at least this multiple of SL distance
-  # Example: 2.0 means TP distance must be >= 2x SL distance
+  # Risk filters for publishing (not execution)
   min_risk_reward_ratio: 3.0
-  
-  # Maximum SL distance as percentage of entry price
-  # Trades with SL beyond this are skipped
   max_sl_distance_pct: 7.0
-  
-  # Minimum SL distance as percentage of entry price
-  # Trades with SL tighter than this are skipped (likely noise)
   min_sl_distance_pct: 0.2
-  
-  # Skip trade if no valid liquidity target found within this distance (%)
-  # Set to 0 to disable (will use any available target)
   max_tp_distance_pct: 20.0
-  
-  # Trading fee percentage (used for net profit calculation)
-  trading_fee_percent: 0.12
-  
-  # SL buffer beyond swing point (0.002 = 0.2%)
-  sl_buffer_percent: 0.001
-  
-  # Allow trades when no liquidity target is found
-  # If true, uses default_tp_risk_reward_multiple to calculate TP
-  # If false, trades without liquidity targets are skipped
   allow_no_liquidity_target: true
-  
-  # Default R:R multiplier when no liquidity target is found
-  # TP = Entry + (SL_distance * this_value) for longs
-  # TP = Entry - (SL_distance * this_value) for shorts
   default_tp_risk_reward_multiple: 3.0

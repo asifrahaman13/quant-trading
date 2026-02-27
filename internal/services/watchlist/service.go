@@ -61,21 +61,14 @@ type PotentialTrade struct {
 // ExecutionConfig holds configuration for execution service.
 type ExecutionConfig struct {
 	Timeframe               string
-	ExecutionTTL            int
 	AnalysisIntervalSeconds int
-	Leverage                int
-
-	// Execution toggle - if false, skip order placement (dry run mode)
-	ExecutionEnabled bool
 
 	// Pattern detection
 	PatternConfig models.PatternConfig
 
 	// SL/TP settings
-	SLType                    models.SLType
-	SLBufferPercent           float64
-	ConfirmationMarginPercent float64
-	TradeAmountUSDT           float64
+	SLType          models.SLType
+	SLBufferPercent float64
 
 	// SMC-based Risk Management (TP from liquidity targets)
 	MinRiskRewardRatio          float64 // Minimum R:R to take trade
@@ -94,7 +87,7 @@ type ExecutionConfig struct {
 	// Order type
 	OrderType models.OrderType
 
-	// Per-symbol cooldown after placing an order
+	// Per-symbol cooldown after publishing
 	TradeCooldownEnabled bool
 	TradeCooldownMinutes int
 
@@ -206,15 +199,10 @@ func NewServiceForExchange(
 
 	execCfg := ExecutionConfig{
 		Timeframe:                   smc.ExecutionTimeframe,
-		ExecutionTTL:                3600,
 		AnalysisIntervalSeconds:     cfg.Redis.ExecutionIntervalSeconds,
-		Leverage:                    cfg.RiskManagement.Leverage,
-		ExecutionEnabled:            smc.ExecutionEnabled,
 		PatternConfig:               patternCfg,
 		SLType:                      slType,
 		SLBufferPercent:             smc.SLBufferPercent,
-		ConfirmationMarginPercent:   smc.ConfirmationMarginPercent,
-		TradeAmountUSDT:             smc.TradeAmountUSDT,
 		MinRiskRewardRatio:          risk.MinRiskRewardRatio,
 		MaxSLDistancePct:            risk.MaxSLDistancePct,
 		MinSLDistancePct:            risk.MinSLDistancePct,

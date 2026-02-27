@@ -690,72 +690,63 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 			continue
 		}
 
-		if orderBlockOverlaps {
-			entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
+		// Accept order block (either overlaps or overlap not required)
+		entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
 
-			var slPrice float64
-			beforeIdx := ob.StartIdx - 1
-			if beforeIdx < cfg.CHOCHSwingLookback {
-				debug(cfg, "Order Block REJECTED: not enough candles before OB for swing detection", map[string]any{
-					"direction":  direction,
-					"ob_idx":     ob.StartIdx,
-					"before_idx": beforeIdx,
+		var slPrice float64
+		beforeIdx := ob.StartIdx - 1
+		if beforeIdx < cfg.CHOCHSwingLookback {
+			debug(cfg, "Order Block REJECTED: not enough candles before OB for swing detection", map[string]any{
+				"direction":  direction,
+				"ob_idx":     ob.StartIdx,
+				"before_idx": beforeIdx,
+			})
+			continue
+		}
+
+		buffer := cfg.SLBufferPercent
+		if direction == models.DirectionBullish {
+			swing, found := FindLatestValidSwingLowForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+			if !found {
+				debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
+					"direction":   direction,
+					"ob_idx":      ob.StartIdx,
+					"entry_price": entryPrice,
 				})
 				continue
 			}
-
-			buffer := cfg.SLBufferPercent
-			if direction == models.DirectionBullish {
-				swing, found := FindLatestValidSwingLowForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
-				if !found {
-					debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
-						"direction":   direction,
-						"ob_idx":      ob.StartIdx,
-						"entry_price": entryPrice,
-					})
-					continue
-				}
-				slPrice = swing.Price * (1 - buffer)
-			} else {
-				swing, found := FindLatestValidSwingHighForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
-				if !found {
-					debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
-						"direction":   direction,
-						"ob_idx":      ob.StartIdx,
-						"entry_price": entryPrice,
-					})
-					continue
-				}
-				slPrice = swing.Price * (1 + buffer)
-			}
-
-			debug(cfg, "Order Block pattern detected", map[string]any{
-				"direction":   direction,
-				"ob_high":     ob.High,
-				"ob_low":      ob.Low,
-				"entry_price": entryPrice,
-				"sl_price":    slPrice,
-			})
-
-			results = append(results, &models.PatternResult{
-				PatternType:    models.PatternOrderBlock,
-				Direction:      models.TradeDirection(direction),
-				PatternSLPrice: slPrice,
-				PatternCandle:  nil,
-				SwingCandle:    nil,
-				EntryPrice:     entryPrice,
-				StructureHigh:  ob.High,
-				StructureLow:   ob.Low,
-			})
+			slPrice = swing.Price * (1 - buffer)
 		} else {
-			debug(cfg, "Order Block rejected: not overlapping with liquidation zone", map[string]any{
-				"direction": direction,
-				"ob_high":   ob.High,
-				"ob_low":    ob.Low,
-				"zone_low":  poiLow,
-				"zone_high": poiHigh,
-			})
+			swing, found := FindLatestValidSwingHighForSL(candles, beforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+			if !found {
+				debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
+					"direction":   direction,
+					"ob_idx":      ob.StartIdx,
+					"entry_price": entryPrice,
+				})
+				continue
+			}
+			slPrice = swing.Price * (1 + buffer)
 		}
+
+		debug(cfg, "Order Block pattern detected", map[string]any{
+			"direction":   direction,
+			"ob_high":     ob.High,
+			"ob_low":      ob.Low,
+			"entry_price": entryPrice,
+			"sl_price":    slPrice,
+		})
+
+		results = append(results, &models.PatternResult{
+			PatternType:    models.PatternOrderBlock,
+			Direction:      models.TradeDirection(direction),
+			PatternSLPrice: slPrice,
+			PatternCandle:  nil,
+			SwingCandle:    nil,
+			EntryPrice:     entryPrice,
+			StructureHigh:  ob.High,
+			StructureLow:   ob.Low,
+		})
 	}
 
 	if len(results) == 0 {
