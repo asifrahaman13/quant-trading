@@ -860,7 +860,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 		// If CHOCH is enabled, we need a valid CHOCH structure (extreme swing) for timing window
 		// If CHOCH is disabled, FVG detection proceeds without timing constraint
 		if pcfg.FVGEnabled && (!pcfg.CHOCHEnabled || chochResult != nil) {
-			fvgPatterns := core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol)
+			// Use chochCandles (5m) for swing/SL detection, candles (15m) for FVG detection
+			fvgPatterns := core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, symbol, chochCandles)
 			if len(fvgPatterns) > 0 {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -881,7 +882,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 		// If CHOCH is enabled, we need a valid CHOCH structure (extreme swing) for timing window
 		// If CHOCH is disabled, OB detection proceeds without timing constraint
 		if pcfg.OrderBlockEnabled && (!pcfg.CHOCHEnabled || chochResult != nil) {
-			obPatterns := core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult)
+			// Use chochCandles (5m) for swing/SL detection, candles (15m) for OB detection
+			obPatterns := core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochResult, chochCandles)
 			if len(obPatterns) > 0 {
 				log.Info().
 					Int("zone", zoneIdx+1).

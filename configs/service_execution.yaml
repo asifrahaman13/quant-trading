@@ -3,7 +3,7 @@ redis:
   # Service Execution (LTF Confirmation)
   # =========================
   # Runs every 4 minutes, monitors symbols from watchlist, places market orders on confirmation
-  watcher_interval_seconds: 240  # Run every 4 minutes
+  watcher_interval_seconds: 60  # Run every 4 minutes
   
   # Watchlist entry expiry (how long a watchlist entry stays valid)
   watchlist_ttl_seconds: 14400  # 4 hours
