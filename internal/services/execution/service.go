@@ -536,62 +536,37 @@ type EntryZone struct {
 // findBestEntryZone finds the best entry zone based on direction and price position.
 // For Long: price should be at or below zone high (buying at discount)
 // For Short: price should be at or above zone low (selling at premium)
-// Returns the first zone with a valid SL (SL below entry for long, above entry for short)
 func (s *Service) findBestEntryZone(watchlist *models.WatchlistCacheData, currentPrice float64) *EntryZone {
 	direction := watchlist.Direction
-
-	// Collect all matching zones, then find one with valid SL
-	var matchingZones []*EntryZone
 
 	// Check FVGs first (higher priority)
 	for _, fvg := range watchlist.FVGs {
 		if s.isPriceInZoneForDirection(currentPrice, fvg.GapBottom, fvg.GapTop, direction) {
-			matchingZones = append(matchingZones, &EntryZone{
+			return &EntryZone{
 				Type:       "fvg",
 				High:       fvg.GapTop,
 				Low:        fvg.GapBottom,
 				EntryPrice: fvg.EntryPrice,
 				StopLoss:   fvg.StopLoss,
-			})
+			}
 		}
 	}
 
 	// Check Order Blocks
 	for _, ob := range watchlist.OrderBlocks {
 		if s.isPriceInZoneForDirection(currentPrice, ob.Low, ob.High, direction) {
-			matchingZones = append(matchingZones, &EntryZone{
+			return &EntryZone{
 				Type:       "order_block",
 				High:       ob.High,
 				Low:        ob.Low,
 				EntryPrice: ob.EntryPrice,
 				StopLoss:   ob.StopLoss,
-			})
+			}
 		}
 	}
 
-	// Find the first zone with valid SL
-	for _, zone := range matchingZones {
-		if s.isValidSLForDirection(currentPrice, zone.StopLoss, direction) {
-			return zone
-		}
-	}
-
-	// No zone with valid SL found
+	// No FVG or Order Block matches
 	return nil
-}
-
-// isValidSLForDirection checks if SL is on the correct side of entry price.
-// Long: SL must be below current price
-// Short: SL must be above current price
-func (s *Service) isValidSLForDirection(currentPrice, stopLoss float64, direction string) bool {
-	switch direction {
-	case "long":
-		return stopLoss < currentPrice
-	case "short":
-		return stopLoss > currentPrice
-	default:
-		return false
-	}
 }
 
 // isPriceInZoneForDirection checks if price has reached the zone based on trade direction.
