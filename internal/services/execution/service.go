@@ -345,6 +345,7 @@ type ConfirmationResult struct {
 }
 
 // checkConfirmation checks for LTF confirmation patterns.
+// Called after price has already been confirmed to be in/touched the zone.
 func (s *Service) checkConfirmation(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, symbol string, log *logger.Logger) *ConfirmationResult {
 	if len(candles) < 3 {
 		log.Debug().Str("symbol", symbol).Int("candles", len(candles)).Msg("Insufficient candles for confirmation check")
@@ -355,19 +356,6 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 	closedCandles := candles[:len(candles)-1]
 	lastCandle := &closedCandles[len(closedCandles)-1]
 	prevCandle := &closedCandles[len(closedCandles)-2]
-
-	// Check if last candle is in the zone
-	candleInZone := lastCandle.Low <= zoneHigh && lastCandle.High >= zoneLow
-	if !candleInZone {
-		log.Debug().
-			Str("symbol", symbol).
-			Float64("candle_low", lastCandle.Low).
-			Float64("candle_high", lastCandle.High).
-			Float64("zone_low", zoneLow).
-			Float64("zone_high", zoneHigh).
-			Msg("Last candle not in zone")
-		return nil
-	}
 
 	log.Debug().
 		Str("symbol", symbol).
@@ -545,36 +533,82 @@ type EntryZone struct {
 	StopLoss   float64
 }
 
-// findBestEntryZone finds the best entry zone that contains the current price.
+// findBestEntryZone finds the best entry zone based on direction and price position.
+// For Long: price should be at or below zone high (buying at discount)
+// For Short: price should be at or above zone low (selling at premium)
+// Returns the first zone with a valid SL (SL below entry for long, above entry for short)
 func (s *Service) findBestEntryZone(watchlist *models.WatchlistCacheData, currentPrice float64) *EntryZone {
+	direction := watchlist.Direction
+
+	// Collect all matching zones, then find one with valid SL
+	var matchingZones []*EntryZone
+
 	// Check FVGs first (higher priority)
 	for _, fvg := range watchlist.FVGs {
-		if currentPrice >= fvg.GapBottom && currentPrice <= fvg.GapTop {
-			return &EntryZone{
+		if s.isPriceInZoneForDirection(currentPrice, fvg.GapBottom, fvg.GapTop, direction) {
+			matchingZones = append(matchingZones, &EntryZone{
 				Type:       "fvg",
 				High:       fvg.GapTop,
 				Low:        fvg.GapBottom,
 				EntryPrice: fvg.EntryPrice,
 				StopLoss:   fvg.StopLoss,
-			}
+			})
 		}
 	}
 
 	// Check Order Blocks
 	for _, ob := range watchlist.OrderBlocks {
-		if currentPrice >= ob.Low && currentPrice <= ob.High {
-			return &EntryZone{
+		if s.isPriceInZoneForDirection(currentPrice, ob.Low, ob.High, direction) {
+			matchingZones = append(matchingZones, &EntryZone{
 				Type:       "order_block",
 				High:       ob.High,
 				Low:        ob.Low,
 				EntryPrice: ob.EntryPrice,
 				StopLoss:   ob.StopLoss,
-			}
+			})
 		}
 	}
 
-	// No FVG or Order Block contains current price - do NOT fall back to zone
+	// Find the first zone with valid SL
+	for _, zone := range matchingZones {
+		if s.isValidSLForDirection(currentPrice, zone.StopLoss, direction) {
+			return zone
+		}
+	}
+
+	// No zone with valid SL found
 	return nil
+}
+
+// isValidSLForDirection checks if SL is on the correct side of entry price.
+// Long: SL must be below current price
+// Short: SL must be above current price
+func (s *Service) isValidSLForDirection(currentPrice, stopLoss float64, direction string) bool {
+	switch direction {
+	case "long":
+		return stopLoss < currentPrice
+	case "short":
+		return stopLoss > currentPrice
+	default:
+		return false
+	}
+}
+
+// isPriceInZoneForDirection checks if price has reached the zone based on trade direction.
+// Long: price <= zone_high (price has dropped into or below the zone - buying at discount)
+// Short: price >= zone_low (price has risen into or above the zone - selling at premium)
+func (s *Service) isPriceInZoneForDirection(currentPrice, zoneLow, zoneHigh float64, direction string) bool {
+	switch direction {
+	case "long":
+		// For long: price should be at or below zone high (entered from above or inside)
+		return currentPrice <= zoneHigh
+	case "short":
+		// For short: price should be at or above zone low (entered from below or inside)
+		return currentPrice >= zoneLow
+	default:
+		// Fallback: require price to be inside zone
+		return currentPrice >= zoneLow && currentPrice <= zoneHigh
+	}
 }
 
 // executeTrade executes a market order based on confirmation.

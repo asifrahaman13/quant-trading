@@ -23,7 +23,7 @@ strategy:
     choch_analysis_candles: 490
     choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
-    choch_max_age_candles: 120
+    choch_max_age_candles: 400
 
     # ============================================
     # Order Block Configuration
@@ -31,10 +31,10 @@ strategy:
     order_block_enabled: true 
     order_block_require_liquidation_zone_touch: false
     order_block_entry_level_pct: 0.50
-    order_block_min_impulsive: 2
-    order_block_max_lookback: 150
+    order_block_min_impulsive: 3
+    order_block_max_lookback: 250
     order_block_displacement_mult: 1.5
-    order_block_max_opposite_in_move: 1
+    order_block_max_opposite_in_move: 2
 
     # ============================================
     # Fair Value Gap Configuration
