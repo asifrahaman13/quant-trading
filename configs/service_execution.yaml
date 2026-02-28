@@ -24,18 +24,28 @@ strategy:
     # Confirmation Methods (all configurable)
     # ============================================
     
-    # LTF CHOCH at zone - Structure shift confirming reversal
-    ltf_choch_enabled: true
-    ltf_choch_swing_lookback: 5  # Swing lookback for LTF CHOCH detection
-    
     # Engulfing candle - Strong reversal pattern
     engulfing_enabled: true
     engulfing_min_body_ratio: 1.3  # Engulfing body must be >= 1.3x previous body
     
-    # Rejection wick - Shows buying/selling pressure
-    rejection_wick_enabled: true
-    rejection_wick_ratio: 2.0  # Wick must be >= 2x body size
-    rejection_wick_min_atr_pct: 0.3  # Minimum wick size as % of ATR
+    # ============================================
+    # Classic Candlestick Patterns
+    # ============================================
+    
+    # Morning Star (bullish) / Evening Star (bearish) - 3 candle reversal
+    morning_star_enabled: true 
+    evening_star_enabled: true
+    star_body_ratio: 0.5  # Max body/range ratio for star candle
+    
+    # Tweezer Top (bearish) / Tweezer Bottom (bullish) - 2 candle reversal
+    tweezer_top_enabled: true
+    tweezer_bottom_enabled: true
+    tweezer_tolerance_pct: 0.1  # Price tolerance for matching highs/lows
+    
+    # Three White Soldiers (bullish) / Three Black Crows (bearish) - 3 candle continuation
+    three_white_soldiers_enabled: true
+    three_black_crows_enabled: true
+    three_consecutive_min_body: 0.5  # Min body size as % of range
     
     # ============================================
     # Zone Touch Detection

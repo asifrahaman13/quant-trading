@@ -263,15 +263,19 @@ type WatcherConfig struct {
 	LTFCandles   int    `yaml:"ltf_candles"`
 
 	// Confirmation Methods
-	LTFCHOCHEnabled       bool `yaml:"ltf_choch_enabled"`
-	LTFCHOCHSwingLookback int  `yaml:"ltf_choch_swing_lookback"`
-
 	EngulfingEnabled      bool    `yaml:"engulfing_enabled"`
 	EngulfingMinBodyRatio float64 `yaml:"engulfing_min_body_ratio"`
 
-	RejectionWickEnabled   bool    `yaml:"rejection_wick_enabled"`
-	RejectionWickRatio     float64 `yaml:"rejection_wick_ratio"`
-	RejectionWickMinATRPct float64 `yaml:"rejection_wick_min_atr_pct"`
+	// Classic Candlestick Patterns
+	MorningStarEnabled        bool    `yaml:"morning_star_enabled"`
+	EveningStarEnabled        bool    `yaml:"evening_star_enabled"`
+	StarBodyRatio             float64 `yaml:"star_body_ratio"`
+	TweezerTopEnabled         bool    `yaml:"tweezer_top_enabled"`
+	TweezerBottomEnabled      bool    `yaml:"tweezer_bottom_enabled"`
+	TweezerTolerancePct       float64 `yaml:"tweezer_tolerance_pct"`
+	ThreeWhiteSoldiersEnabled bool    `yaml:"three_white_soldiers_enabled"`
+	ThreeBlackCrowsEnabled    bool    `yaml:"three_black_crows_enabled"`
+	ThreeConsecutiveMinBody   float64 `yaml:"three_consecutive_min_body"`
 
 	// Zone Touch Detection
 	ZoneTouchBufferPct float64 `yaml:"zone_touch_buffer_pct"`

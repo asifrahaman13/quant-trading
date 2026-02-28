@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/asifr/quant-trading/internal/config"
-	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -30,15 +29,19 @@ type ExecutionConfig struct {
 	LTFCandles   int
 
 	// Confirmation methods
-	LTFCHOCHEnabled       bool
-	LTFCHOCHSwingLookback int
-
 	EngulfingEnabled      bool
 	EngulfingMinBodyRatio float64
 
-	RejectionWickEnabled   bool
-	RejectionWickRatio     float64
-	RejectionWickMinATRPct float64
+	// Classic Candlestick Patterns
+	MorningStarEnabled        bool
+	EveningStarEnabled        bool
+	StarBodyRatio             float64
+	TweezerTopEnabled         bool
+	TweezerBottomEnabled      bool
+	TweezerTolerancePct       float64
+	ThreeWhiteSoldiersEnabled bool
+	ThreeBlackCrowsEnabled    bool
+	ThreeConsecutiveMinBody   float64
 
 	// Zone touch
 	ZoneTouchBufferPct float64
@@ -114,13 +117,17 @@ func NewServiceForExchange(
 		ExecutionEnabled:            watcher.ExecutionEnabled,
 		LTFTimeframe:                watcher.LTFTimeframe,
 		LTFCandles:                  watcher.LTFCandles,
-		LTFCHOCHEnabled:             watcher.LTFCHOCHEnabled,
-		LTFCHOCHSwingLookback:       watcher.LTFCHOCHSwingLookback,
 		EngulfingEnabled:            watcher.EngulfingEnabled,
 		EngulfingMinBodyRatio:       watcher.EngulfingMinBodyRatio,
-		RejectionWickEnabled:        watcher.RejectionWickEnabled,
-		RejectionWickRatio:          watcher.RejectionWickRatio,
-		RejectionWickMinATRPct:      watcher.RejectionWickMinATRPct,
+		MorningStarEnabled:          watcher.MorningStarEnabled,
+		EveningStarEnabled:          watcher.EveningStarEnabled,
+		StarBodyRatio:               watcher.StarBodyRatio,
+		TweezerTopEnabled:           watcher.TweezerTopEnabled,
+		TweezerBottomEnabled:        watcher.TweezerBottomEnabled,
+		TweezerTolerancePct:         watcher.TweezerTolerancePct,
+		ThreeWhiteSoldiersEnabled:   watcher.ThreeWhiteSoldiersEnabled,
+		ThreeBlackCrowsEnabled:      watcher.ThreeBlackCrowsEnabled,
+		ThreeConsecutiveMinBody:     watcher.ThreeConsecutiveMinBody,
 		ZoneTouchBufferPct:          watcher.ZoneTouchBufferPct,
 		RequireZoneEntry:            watcher.RequireZoneEntry,
 		OrderType:                   watcher.OrderType,
@@ -147,14 +154,8 @@ func NewServiceForExchange(
 	if execCfg.LTFCandles == 0 {
 		execCfg.LTFCandles = 100
 	}
-	if execCfg.LTFCHOCHSwingLookback == 0 {
-		execCfg.LTFCHOCHSwingLookback = 5
-	}
 	if execCfg.EngulfingMinBodyRatio == 0 {
 		execCfg.EngulfingMinBodyRatio = 1.2
-	}
-	if execCfg.RejectionWickRatio == 0 {
-		execCfg.RejectionWickRatio = 2.0
 	}
 	if execCfg.DefaultTPRiskRewardMultiple == 0 {
 		execCfg.DefaultTPRiskRewardMultiple = 3.0
@@ -335,6 +336,7 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 
 // checkConfirmation checks for LTF confirmation patterns.
 // Called after price has already been confirmed to be in/touched the zone.
+// All patterns require zone touch and calculate SL from extreme of last 5 candles.
 func (s *Service) checkConfirmation(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, symbol string, log *logger.Logger) *models.ConfirmationResult {
 	if len(candles) < 3 {
 		log.Debug().Str("symbol", symbol).Int("candles", len(candles)).Msg("Insufficient candles for confirmation check")
@@ -355,25 +357,70 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 	// 1. Check for Zone Rejection pattern (candle touches zone, next candle closes in trade direction)
 	zoneRejectionResult := s.detectZoneRejection(closedCandles, direction, zoneLow, zoneHigh, log)
 	if zoneRejectionResult != nil {
-		log.Info().Str("symbol", symbol).Str("type", "zone_rejection").Int("candle_idx", zoneRejectionResult.CandleIdx).Msg("🔄 Zone rejection pattern detected")
+		log.Info().Str("symbol", symbol).Str("type", "zone_rejection").Int("candle_idx", zoneRejectionResult.CandleIdx).Float64("sl", zoneRejectionResult.StopLoss).Msg("🔄 Zone rejection pattern detected")
 		return zoneRejectionResult
 	}
 
-	// 2. Check for Engulfing pattern in ALL candle pairs
+	// 2. Check for Engulfing pattern (first candle must touch zone)
 	if s.config.EngulfingEnabled {
-		engulfingResult := s.detectEngulfingInCandles(closedCandles, direction, log)
+		engulfingResult := s.detectEngulfingWithZone(closedCandles, direction, zoneLow, zoneHigh, log)
 		if engulfingResult != nil {
-			log.Info().Str("symbol", symbol).Str("type", "engulfing").Int("candle_idx", engulfingResult.CandleIdx).Msg("🔄 Engulfing pattern detected")
+			log.Info().Str("symbol", symbol).Str("type", "engulfing").Int("candle_idx", engulfingResult.CandleIdx).Float64("sl", engulfingResult.StopLoss).Msg("🔄 Engulfing pattern detected")
 			return engulfingResult
 		}
 	}
 
-	// 3. Check for Rejection Wick in ALL candles
-	if s.config.RejectionWickEnabled {
-		rejectionResult := s.detectRejectionWickInCandles(closedCandles, direction, zoneLow, zoneHigh, log)
-		if rejectionResult != nil {
-			log.Info().Str("symbol", symbol).Str("type", "rejection_wick").Int("candle_idx", rejectionResult.CandleIdx).Msg("🔄 Rejection wick detected")
-			return rejectionResult
+	// 3. Check for Morning Star (bullish) - first candle must touch zone
+	if s.config.MorningStarEnabled && (direction == models.TradeSideLong || direction == models.DirectionBullish) {
+		morningStarResult := s.detectMorningStarWithZone(closedCandles, zoneLow, zoneHigh, log)
+		if morningStarResult != nil {
+			log.Info().Str("symbol", symbol).Str("type", "morning_star").Int("candle_idx", morningStarResult.CandleIdx).Float64("sl", morningStarResult.StopLoss).Msg("🔄 Morning Star pattern detected")
+			return morningStarResult
+		}
+	}
+
+	// 4. Check for Evening Star (bearish) - first candle must touch zone
+	if s.config.EveningStarEnabled && (direction == models.TradeSideShort || direction == models.DirectionBearish) {
+		eveningStarResult := s.detectEveningStarWithZone(closedCandles, zoneLow, zoneHigh, log)
+		if eveningStarResult != nil {
+			log.Info().Str("symbol", symbol).Str("type", "evening_star").Int("candle_idx", eveningStarResult.CandleIdx).Float64("sl", eveningStarResult.StopLoss).Msg("🔄 Evening Star pattern detected")
+			return eveningStarResult
+		}
+	}
+
+	// 5. Check for Tweezer Bottom (bullish) - wicks must reject from inside zone
+	if s.config.TweezerBottomEnabled && (direction == models.TradeSideLong || direction == models.DirectionBullish) {
+		tweezerBottomResult := s.detectTweezerBottomWithZone(closedCandles, zoneLow, zoneHigh, log)
+		if tweezerBottomResult != nil {
+			log.Info().Str("symbol", symbol).Str("type", "tweezer_bottom").Int("candle_idx", tweezerBottomResult.CandleIdx).Float64("sl", tweezerBottomResult.StopLoss).Msg("🔄 Tweezer Bottom pattern detected")
+			return tweezerBottomResult
+		}
+	}
+
+	// 6. Check for Tweezer Top (bearish) - wicks must reject from inside zone
+	if s.config.TweezerTopEnabled && (direction == models.TradeSideShort || direction == models.DirectionBearish) {
+		tweezerTopResult := s.detectTweezerTopWithZone(closedCandles, zoneLow, zoneHigh, log)
+		if tweezerTopResult != nil {
+			log.Info().Str("symbol", symbol).Str("type", "tweezer_top").Int("candle_idx", tweezerTopResult.CandleIdx).Float64("sl", tweezerTopResult.StopLoss).Msg("🔄 Tweezer Top pattern detected")
+			return tweezerTopResult
+		}
+	}
+
+	// 7. Check for Three White Soldiers (bullish) - first candle must originate from zone
+	if s.config.ThreeWhiteSoldiersEnabled && (direction == models.TradeSideLong || direction == models.DirectionBullish) {
+		threeWhiteSoldiersResult := s.detectThreeWhiteSoldiersWithZone(closedCandles, zoneLow, zoneHigh, log)
+		if threeWhiteSoldiersResult != nil {
+			log.Info().Str("symbol", symbol).Str("type", "three_white_soldiers").Int("candle_idx", threeWhiteSoldiersResult.CandleIdx).Float64("sl", threeWhiteSoldiersResult.StopLoss).Msg("🔄 Three White Soldiers pattern detected")
+			return threeWhiteSoldiersResult
+		}
+	}
+
+	// 8. Check for Three Black Crows (bearish) - first candle must originate from zone
+	if s.config.ThreeBlackCrowsEnabled && (direction == models.TradeSideShort || direction == models.DirectionBearish) {
+		threeBlackCrowsResult := s.detectThreeBlackCrowsWithZone(closedCandles, zoneLow, zoneHigh, log)
+		if threeBlackCrowsResult != nil {
+			log.Info().Str("symbol", symbol).Str("type", "three_black_crows").Int("candle_idx", threeBlackCrowsResult.CandleIdx).Float64("sl", threeBlackCrowsResult.StopLoss).Msg("🔄 Three Black Crows pattern detected")
+			return threeBlackCrowsResult
 		}
 	}
 
@@ -383,6 +430,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 // detectZoneRejection detects when a candle touches the zone and the next candle closes in the trade direction.
 // For short: candle touches zone (high >= zone_low), next candle closes below zone_low
 // For long: candle touches zone (low <= zone_high), next candle closes above zone_high
+// SL is calculated from extreme of last 5 candles (high for short, low for long).
 func (s *Service) detectZoneRejection(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
 	if len(candles) < 2 {
 		return nil
@@ -399,16 +447,19 @@ func (s *Service) detectZoneRejection(candles models.CandleSlice, direction stri
 			currentClosedBelow := current.Close < zoneLow
 
 			if prevTouchedZone && currentClosedBelow {
+				sl := s.calculateSLFromCandles(candles, i, direction)
 				log.Debug().
 					Int("candle_idx", i).
 					Float64("prev_high", previous.High).
 					Float64("zone_low", zoneLow).
 					Float64("curr_close", current.Close).
+					Float64("stop_loss", sl).
 					Msg("Zone rejection found (short)")
 				return &models.ConfirmationResult{
 					Type:      "zone_rejection",
 					CandleIdx: i,
 					Candle:    current,
+					StopLoss:  sl,
 				}
 			}
 		} else {
@@ -417,16 +468,19 @@ func (s *Service) detectZoneRejection(candles models.CandleSlice, direction stri
 			currentClosedAbove := current.Close > zoneHigh
 
 			if prevTouchedZone && currentClosedAbove {
+				sl := s.calculateSLFromCandles(candles, i, direction)
 				log.Debug().
 					Int("candle_idx", i).
 					Float64("prev_low", previous.Low).
 					Float64("zone_high", zoneHigh).
 					Float64("curr_close", current.Close).
+					Float64("stop_loss", sl).
 					Msg("Zone rejection found (long)")
 				return &models.ConfirmationResult{
 					Type:      "zone_rejection",
 					CandleIdx: i,
 					Candle:    current,
+					StopLoss:  sl,
 				}
 			}
 		}
@@ -436,8 +490,10 @@ func (s *Service) detectZoneRejection(candles models.CandleSlice, direction stri
 	return nil
 }
 
-// detectEngulfingInCandles scans all candle pairs to find an engulfing pattern.
-func (s *Service) detectEngulfingInCandles(candles models.CandleSlice, direction string, log *logger.Logger) *models.ConfirmationResult {
+// detectEngulfingWithZone detects engulfing pattern where the first candle (engulfed) must touch the zone.
+// For bearish: first candle (green) must have range touching zone (high >= zone_low)
+// For bullish: first candle (red) must have range touching zone (low <= zone_high)
+func (s *Service) detectEngulfingWithZone(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
 	if len(candles) < 2 {
 		return nil
 	}
@@ -447,20 +503,270 @@ func (s *Service) detectEngulfingInCandles(candles models.CandleSlice, direction
 		current := &candles[i]
 		previous := &candles[i-1]
 
+		// Check zone touch requirement for the first candle (previous)
+		var firstCandleTouchesZone bool
+		if direction == models.TradeSideShort || direction == models.DirectionBearish {
+			// For bearish engulfing: first candle (green) must touch zone from below
+			firstCandleTouchesZone = previous.High >= zoneLow && previous.Low <= zoneHigh
+		} else {
+			// For bullish engulfing: first candle (red) must touch zone from above
+			firstCandleTouchesZone = previous.Low <= zoneHigh && previous.High >= zoneLow
+		}
+
+		if !firstCandleTouchesZone {
+			continue
+		}
+
 		result := s.checkEngulfingPair(current, previous, direction, i)
 		if result != nil {
+			result.StopLoss = s.calculateSLFromCandles(candles, i, direction)
 			log.Debug().
 				Int("candle_idx", i).
 				Float64("current_open", current.Open).
 				Float64("current_close", current.Close).
 				Float64("prev_open", previous.Open).
 				Float64("prev_close", previous.Close).
-				Msg("Engulfing pattern found")
+				Float64("stop_loss", result.StopLoss).
+				Msg("Engulfing pattern found with zone touch")
 			return result
 		}
 	}
 
-	log.Debug().Int("pairs_checked", len(candles)-1).Msg("No engulfing pattern found in any candle pair")
+	log.Debug().Int("pairs_checked", len(candles)-1).Msg("No engulfing pattern found with zone touch")
+	return nil
+}
+
+// detectMorningStarWithZone detects Morning Star pattern where first candle must touch zone.
+// Morning Star: Large bearish -> Small body (doji) -> Large bullish (bullish reversal)
+func (s *Service) detectMorningStarWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 3 {
+		return nil
+	}
+
+	for i := len(candles) - 1; i >= 2; i-- {
+		first := &candles[i-2]
+		star := &candles[i-1]
+		third := &candles[i]
+
+		// First candle must touch zone (low <= zone_high for bullish setup)
+		if first.Low > zoneHigh || first.High < zoneLow {
+			continue
+		}
+
+		if s.isMorningStar(first, star, third) {
+			sl := s.calculateSLFromCandles(candles, i, models.TradeSideLong)
+			log.Debug().
+				Int("candle_idx", i).
+				Float64("first_low", first.Low).
+				Float64("zone_high", zoneHigh).
+				Float64("stop_loss", sl).
+				Msg("Morning Star pattern found with zone touch")
+			return &models.ConfirmationResult{
+				Type:      "morning_star",
+				CandleIdx: i,
+				Candle:    third,
+				StopLoss:  sl,
+			}
+		}
+	}
+
+	log.Debug().Msg("No Morning Star pattern found with zone touch")
+	return nil
+}
+
+// detectEveningStarWithZone detects Evening Star pattern where first candle must touch zone.
+// Evening Star: Large bullish -> Small body (doji) -> Large bearish (bearish reversal)
+func (s *Service) detectEveningStarWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 3 {
+		return nil
+	}
+
+	for i := len(candles) - 1; i >= 2; i-- {
+		first := &candles[i-2]
+		star := &candles[i-1]
+		third := &candles[i]
+
+		// First candle must touch zone (high >= zone_low for bearish setup)
+		if first.High < zoneLow || first.Low > zoneHigh {
+			continue
+		}
+
+		if s.isEveningStar(first, star, third) {
+			sl := s.calculateSLFromCandles(candles, i, models.TradeSideShort)
+			log.Debug().
+				Int("candle_idx", i).
+				Float64("first_high", first.High).
+				Float64("zone_low", zoneLow).
+				Float64("stop_loss", sl).
+				Msg("Evening Star pattern found with zone touch")
+			return &models.ConfirmationResult{
+				Type:      "evening_star",
+				CandleIdx: i,
+				Candle:    third,
+				StopLoss:  sl,
+			}
+		}
+	}
+
+	log.Debug().Msg("No Evening Star pattern found with zone touch")
+	return nil
+}
+
+// detectTweezerBottomWithZone detects Tweezer Bottom where wicks reject from inside zone.
+// Both candle lows must be inside the zone.
+func (s *Service) detectTweezerBottomWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 2 {
+		return nil
+	}
+
+	for i := len(candles) - 1; i >= 1; i-- {
+		first := &candles[i-1]
+		second := &candles[i]
+
+		// Both lows must be inside the zone (rejection from zone)
+		firstLowInZone := first.Low >= zoneLow && first.Low <= zoneHigh
+		secondLowInZone := second.Low >= zoneLow && second.Low <= zoneHigh
+
+		if !firstLowInZone || !secondLowInZone {
+			continue
+		}
+
+		if s.isTweezerBottom(first, second) {
+			sl := s.calculateSLFromCandles(candles, i, models.TradeSideLong)
+			log.Debug().
+				Int("candle_idx", i).
+				Float64("first_low", first.Low).
+				Float64("second_low", second.Low).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Float64("stop_loss", sl).
+				Msg("Tweezer Bottom pattern found with zone rejection")
+			return &models.ConfirmationResult{
+				Type:      "tweezer_bottom",
+				CandleIdx: i,
+				Candle:    second,
+				StopLoss:  sl,
+			}
+		}
+	}
+
+	log.Debug().Msg("No Tweezer Bottom pattern found with zone rejection")
+	return nil
+}
+
+// detectTweezerTopWithZone detects Tweezer Top where wicks reject from inside zone.
+// Both candle highs must be inside the zone.
+func (s *Service) detectTweezerTopWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 2 {
+		return nil
+	}
+
+	for i := len(candles) - 1; i >= 1; i-- {
+		first := &candles[i-1]
+		second := &candles[i]
+
+		// Both highs must be inside the zone (rejection from zone)
+		firstHighInZone := first.High >= zoneLow && first.High <= zoneHigh
+		secondHighInZone := second.High >= zoneLow && second.High <= zoneHigh
+
+		if !firstHighInZone || !secondHighInZone {
+			continue
+		}
+
+		if s.isTweezerTop(first, second) {
+			sl := s.calculateSLFromCandles(candles, i, models.TradeSideShort)
+			log.Debug().
+				Int("candle_idx", i).
+				Float64("first_high", first.High).
+				Float64("second_high", second.High).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Float64("stop_loss", sl).
+				Msg("Tweezer Top pattern found with zone rejection")
+			return &models.ConfirmationResult{
+				Type:      "tweezer_top",
+				CandleIdx: i,
+				Candle:    second,
+				StopLoss:  sl,
+			}
+		}
+	}
+
+	log.Debug().Msg("No Tweezer Top pattern found with zone rejection")
+	return nil
+}
+
+// detectThreeWhiteSoldiersWithZone detects Three White Soldiers where first candle originates from zone.
+func (s *Service) detectThreeWhiteSoldiersWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 3 {
+		return nil
+	}
+
+	for i := len(candles) - 1; i >= 2; i-- {
+		first := &candles[i-2]
+		second := &candles[i-1]
+		third := &candles[i]
+
+		// First candle must originate from zone (low touches zone)
+		if first.Low > zoneHigh || first.High < zoneLow {
+			continue
+		}
+
+		if s.isThreeWhiteSoldiers(first, second, third) {
+			sl := s.calculateSLFromCandles(candles, i, models.TradeSideLong)
+			log.Debug().
+				Int("candle_idx", i).
+				Float64("first_low", first.Low).
+				Float64("zone_high", zoneHigh).
+				Float64("stop_loss", sl).
+				Msg("Three White Soldiers pattern found with zone origin")
+			return &models.ConfirmationResult{
+				Type:      "three_white_soldiers",
+				CandleIdx: i,
+				Candle:    third,
+				StopLoss:  sl,
+			}
+		}
+	}
+
+	log.Debug().Msg("No Three White Soldiers pattern found with zone origin")
+	return nil
+}
+
+// detectThreeBlackCrowsWithZone detects Three Black Crows where first candle originates from zone.
+func (s *Service) detectThreeBlackCrowsWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 3 {
+		return nil
+	}
+
+	for i := len(candles) - 1; i >= 2; i-- {
+		first := &candles[i-2]
+		second := &candles[i-1]
+		third := &candles[i]
+
+		// First candle must originate from zone (high touches zone)
+		if first.High < zoneLow || first.Low > zoneHigh {
+			continue
+		}
+
+		if s.isThreeBlackCrows(first, second, third) {
+			sl := s.calculateSLFromCandles(candles, i, models.TradeSideShort)
+			log.Debug().
+				Int("candle_idx", i).
+				Float64("first_high", first.High).
+				Float64("zone_low", zoneLow).
+				Float64("stop_loss", sl).
+				Msg("Three Black Crows pattern found with zone origin")
+			return &models.ConfirmationResult{
+				Type:      "three_black_crows",
+				CandleIdx: i,
+				Candle:    third,
+				StopLoss:  sl,
+			}
+		}
+	}
+
+	log.Debug().Msg("No Three Black Crows pattern found with zone origin")
 	return nil
 }
 
@@ -509,126 +815,251 @@ func (s *Service) checkEngulfingPair(current, previous *models.Candle, direction
 	return nil
 }
 
-// detectRejectionWickInCandles scans all candles to find a rejection wick pattern.
-// The candle must be at the extreme swing point (highest high for short, lowest low for long),
-// the wick must tap into the zone, and the close must stay outside (rejection).
-func (s *Service) detectRejectionWickInCandles(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 1 {
-		return nil
+// calculateSLFromCandles calculates stop loss from extreme of last 5 candles.
+// For short: highest high among last 5 candles
+// For long: lowest low among last 5 candles
+func (s *Service) calculateSLFromCandles(candles models.CandleSlice, patternEndIdx int, direction string) float64 {
+	// Get up to 5 candles ending at patternEndIdx
+	startIdx := patternEndIdx - 4
+	if startIdx < 0 {
+		startIdx = 0
 	}
 
-	// Find the extreme swing candle index
-	var extremeIdx int
 	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		// For short: find the candle with the highest high (swing high)
-		highestHigh := candles[0].High
-		extremeIdx = 0
-		for i := 1; i < len(candles); i++ {
+		// For short: find highest high
+		highestHigh := candles[startIdx].High
+		for i := startIdx + 1; i <= patternEndIdx && i < len(candles); i++ {
 			if candles[i].High > highestHigh {
 				highestHigh = candles[i].High
-				extremeIdx = i
 			}
 		}
-	} else {
-		// For long: find the candle with the lowest low (swing low)
-		lowestLow := candles[0].Low
-		extremeIdx = 0
-		for i := 1; i < len(candles); i++ {
-			if candles[i].Low < lowestLow {
-				lowestLow = candles[i].Low
-				extremeIdx = i
-			}
+		return highestHigh
+	}
+
+	// For long: find lowest low
+	lowestLow := candles[startIdx].Low
+	for i := startIdx + 1; i <= patternEndIdx && i < len(candles); i++ {
+		if candles[i].Low < lowestLow {
+			lowestLow = candles[i].Low
+		}
+	}
+	return lowestLow
+}
+
+// isMorningStar checks if three candles form a Morning Star pattern.
+// Pattern: Large bearish -> Small body (doji/spinning top) -> Large bullish
+func (s *Service) isMorningStar(first, star, third *models.Candle) bool {
+	// First candle must be bearish with significant body
+	firstBody := first.Open - first.Close
+	firstRange := first.High - first.Low
+	if firstBody <= 0 || firstRange == 0 {
+		return false
+	}
+	if firstBody/firstRange < s.config.ThreeConsecutiveMinBody {
+		return false
+	}
+
+	// Star candle must have small body
+	starBody := math.Abs(star.Close - star.Open)
+	starRange := star.High - star.Low
+	if starRange == 0 {
+		starRange = 0.0001
+	}
+	if starBody/starRange > s.config.StarBodyRatio {
+		return false
+	}
+
+	// Third candle must be bullish with significant body
+	thirdBody := third.Close - third.Open
+	thirdRange := third.High - third.Low
+	if thirdBody <= 0 || thirdRange == 0 {
+		return false
+	}
+	if thirdBody/thirdRange < s.config.ThreeConsecutiveMinBody {
+		return false
+	}
+
+	// Third candle should close above midpoint of first candle
+	firstMidpoint := (first.Open + first.Close) / 2
+	if third.Close < firstMidpoint {
+		return false
+	}
+
+	// Star should be below first candle's close
+	starMidpoint := (star.Open + star.Close) / 2
+	if starMidpoint > first.Close {
+		return false
+	}
+
+	return true
+}
+
+// isEveningStar checks if three candles form an Evening Star pattern.
+// Pattern: Large bullish -> Small body (doji/spinning top) -> Large bearish
+func (s *Service) isEveningStar(first, star, third *models.Candle) bool {
+	// First candle must be bullish with significant body
+	firstBody := first.Close - first.Open
+	firstRange := first.High - first.Low
+	if firstBody <= 0 || firstRange == 0 {
+		return false
+	}
+	if firstBody/firstRange < s.config.ThreeConsecutiveMinBody {
+		return false
+	}
+
+	// Star candle must have small body
+	starBody := math.Abs(star.Close - star.Open)
+	starRange := star.High - star.Low
+	if starRange == 0 {
+		starRange = 0.0001
+	}
+	if starBody/starRange > s.config.StarBodyRatio {
+		return false
+	}
+
+	// Third candle must be bearish with significant body
+	thirdBody := third.Open - third.Close
+	thirdRange := third.High - third.Low
+	if thirdBody <= 0 || thirdRange == 0 {
+		return false
+	}
+	if thirdBody/thirdRange < s.config.ThreeConsecutiveMinBody {
+		return false
+	}
+
+	// Third candle should close below midpoint of first candle
+	firstMidpoint := (first.Open + first.Close) / 2
+	if third.Close > firstMidpoint {
+		return false
+	}
+
+	// Star should be above first candle's close
+	starMidpoint := (star.Open + star.Close) / 2
+	if starMidpoint < first.Close {
+		return false
+	}
+
+	return true
+}
+
+// isTweezerBottom checks if two candles form a Tweezer Bottom pattern.
+// Pattern: First bearish, second bullish, matching lows
+func (s *Service) isTweezerBottom(first, second *models.Candle) bool {
+	// First candle should be bearish
+	if first.Close >= first.Open {
+		return false
+	}
+
+	// Second candle should be bullish
+	if second.Close <= second.Open {
+		return false
+	}
+
+	// Lows should match within tolerance
+	avgLow := (first.Low + second.Low) / 2
+	tolerance := avgLow * s.config.TweezerTolerancePct / 100
+	if math.Abs(first.Low-second.Low) > tolerance {
+		return false
+	}
+
+	return true
+}
+
+// isTweezerTop checks if two candles form a Tweezer Top pattern.
+// Pattern: First bullish, second bearish, matching highs
+func (s *Service) isTweezerTop(first, second *models.Candle) bool {
+	// First candle should be bullish
+	if first.Close <= first.Open {
+		return false
+	}
+
+	// Second candle should be bearish
+	if second.Close >= second.Open {
+		return false
+	}
+
+	// Highs should match within tolerance
+	avgHigh := (first.High + second.High) / 2
+	tolerance := avgHigh * s.config.TweezerTolerancePct / 100
+	if math.Abs(first.High-second.High) > tolerance {
+		return false
+	}
+
+	return true
+}
+
+// isThreeWhiteSoldiers checks if three candles form Three White Soldiers pattern.
+// Pattern: Three consecutive bullish candles, each closing higher
+func (s *Service) isThreeWhiteSoldiers(first, second, third *models.Candle) bool {
+	// All three must be bullish
+	if first.Close <= first.Open || second.Close <= second.Open || third.Close <= third.Open {
+		return false
+	}
+
+	// Each must close higher than the previous
+	if second.Close <= first.Close || third.Close <= second.Close {
+		return false
+	}
+
+	// Each must open within the body of the previous candle
+	if second.Open < first.Open || second.Open > first.Close {
+		return false
+	}
+	if third.Open < second.Open || third.Open > second.Close {
+		return false
+	}
+
+	// Check body size requirements
+	candles := []*models.Candle{first, second, third}
+	for _, c := range candles {
+		body := c.Close - c.Open
+		candleRange := c.High - c.Low
+		if candleRange == 0 {
+			return false
+		}
+		if body/candleRange < s.config.ThreeConsecutiveMinBody {
+			return false
 		}
 	}
 
-	// Only check the extreme swing candle for rejection wick pattern
-	candle := &candles[extremeIdx]
-	result := s.checkRejectionWick(candle, direction, candles, extremeIdx, zoneLow, zoneHigh)
-	if result != nil {
-		log.Debug().
-			Int("candle_idx", extremeIdx).
-			Float64("high", candle.High).
-			Float64("low", candle.Low).
-			Float64("open", candle.Open).
-			Float64("close", candle.Close).
-			Float64("zone_low", zoneLow).
-			Float64("zone_high", zoneHigh).
-			Str("direction", direction).
-			Msg("Rejection wick pattern found at extreme swing - wick tapped zone, close rejected")
-		return result
-	}
-
-	log.Debug().
-		Int("extreme_idx", extremeIdx).
-		Float64("extreme_high", candle.High).
-		Float64("extreme_low", candle.Low).
-		Str("direction", direction).
-		Msg("No rejection wick pattern at extreme swing candle")
-	return nil
+	return true
 }
 
-// checkRejectionWick checks if a single candle has a rejection wick pattern.
-// The wick must tap into the zone but the close must stay outside (showing rejection).
-// For Short: upper wick crosses into zone (high >= zoneLow), but close < zoneLow
-// For Long: lower wick crosses into zone (low <= zoneHigh), but close > zoneHigh
-func (s *Service) checkRejectionWick(candle *models.Candle, direction string, candles models.CandleSlice, candleIdx int, zoneLow, zoneHigh float64) *models.ConfirmationResult {
-	body := math.Abs(candle.Close - candle.Open)
-	if body == 0 {
-		body = 0.0001
+// isThreeBlackCrows checks if three candles form Three Black Crows pattern.
+// Pattern: Three consecutive bearish candles, each closing lower
+func (s *Service) isThreeBlackCrows(first, second, third *models.Candle) bool {
+	// All three must be bearish
+	if first.Close >= first.Open || second.Close >= second.Open || third.Close >= third.Open {
+		return false
 	}
 
-	var wick float64
-	var wickTappedZone, closeRejectedZone bool
-
-	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		// For short: upper wick must tap into zone, close must be below zone
-		wick = candle.High - math.Max(candle.Open, candle.Close)
-		wickTappedZone = candle.High >= zoneLow    // Wick crossed into zone
-		closeRejectedZone = candle.Close < zoneLow // Close stayed below zone (rejection)
-	} else {
-		// For long: lower wick must tap into zone, close must be above zone
-		wick = math.Min(candle.Open, candle.Close) - candle.Low
-		wickTappedZone = candle.Low <= zoneHigh     // Wick crossed into zone
-		closeRejectedZone = candle.Close > zoneHigh // Close stayed above zone (rejection)
+	// Each must close lower than the previous
+	if second.Close >= first.Close || third.Close >= second.Close {
+		return false
 	}
 
-	// Must have wick tapping zone AND close rejecting (staying outside)
-	if !wickTappedZone || !closeRejectedZone {
-		return nil
+	// Each must open within the body of the previous candle
+	if second.Open > first.Open || second.Open < first.Close {
+		return false
+	}
+	if third.Open > second.Open || third.Open < second.Close {
+		return false
 	}
 
-	// Check wick ratio (wick must be >= X times body)
-	wickRatio := wick / body
-	if wickRatio < s.config.RejectionWickRatio {
-		return nil
-	}
-
-	// Check minimum wick size as % of ATR
-	atr := s.calculateATR(candles)
-	if atr > 0 {
-		wickATRPct := wick / atr
-		if wickATRPct < s.config.RejectionWickMinATRPct {
-			return nil
+	// Check body size requirements
+	candles := []*models.Candle{first, second, third}
+	for _, c := range candles {
+		body := c.Open - c.Close
+		candleRange := c.High - c.Low
+		if candleRange == 0 {
+			return false
+		}
+		if body/candleRange < s.config.ThreeConsecutiveMinBody {
+			return false
 		}
 	}
 
-	return &models.ConfirmationResult{
-		Type:      "rejection_wick",
-		CandleIdx: candleIdx,
-		Candle:    candle,
-	}
-}
-
-// calculateATR calculates the Average True Range for the candles.
-func (s *Service) calculateATR(candles models.CandleSlice) float64 {
-	if len(candles) < 14 {
-		return 0
-	}
-	atrValues := core.CalculateATR(candles, 14)
-	if len(atrValues) > 0 {
-		return atrValues[len(atrValues)-1]
-	}
-	return 0
+	return true
 }
 
 // findZoneTouchedByCandles finds an entry zone that was touched/penetrated by any of the LTF candles.

@@ -10,6 +10,14 @@ const (
 	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
 	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
 	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
+
+	// Classic Candlestick Patterns (LTF Confirmation)
+	PatternMorningStar        string = "morning_star"         // Bullish reversal (3 candles)
+	PatternEveningStar        string = "evening_star"         // Bearish reversal (3 candles)
+	PatternTweezerTop         string = "tweezer_top"          // Bearish reversal (2 candles)
+	PatternTweezerBottom      string = "tweezer_bottom"       // Bullish reversal (2 candles)
+	PatternThreeWhiteSoldiers string = "three_white_soldiers" // Bullish continuation (3 candles)
+	PatternThreeBlackCrows    string = "three_black_crows"    // Bearish continuation (3 candles)
 )
 
 // TradeDirection represents trade direction.
@@ -175,9 +183,10 @@ type ImpulsiveMove struct {
 
 // ConfirmationResult holds the result of an LTF confirmation pattern check.
 type ConfirmationResult struct {
-	Type      string  // "zone_rejection", "engulfing", "rejection_wick"
-	CandleIdx int     // Index of the confirmation candle
+	Type      string  // Pattern type: "zone_rejection", "engulfing", "morning_star", "evening_star", "tweezer_top", "tweezer_bottom", "three_white_soldiers", "three_black_crows"
+	CandleIdx int     // Index of the confirmation candle (last candle of the pattern)
 	Candle    *Candle // The confirmation candle
+	StopLoss  float64 // Stop loss price (extreme of last 5 candles - high for short, low for long)
 }
 
 // EntryZone represents a valid entry zone (FVG or Order Block).

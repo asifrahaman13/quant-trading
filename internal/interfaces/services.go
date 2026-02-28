@@ -211,9 +211,6 @@ type ConfirmationDetector interface {
 
 	// DetectEngulfing checks for engulfing patterns in the candles.
 	DetectEngulfing(candles models.CandleSlice, direction string) *models.ConfirmationResult
-
-	// DetectRejectionWick checks for rejection wick patterns in the candles.
-	DetectRejectionWick(candles models.CandleSlice, direction string) *models.ConfirmationResult
 }
 
 // ZoneRejectionDetector defines the interface for zone rejection pattern detection.
@@ -229,15 +226,6 @@ type EngulfingDetector interface {
 
 	// CheckPair checks if a single candle pair forms an engulfing pattern.
 	CheckPair(current, previous *models.Candle, direction string, candleIdx int) *models.ConfirmationResult
-}
-
-// RejectionWickDetector defines the interface for rejection wick pattern detection.
-type RejectionWickDetector interface {
-	// Detect checks for rejection wick patterns in the candles.
-	Detect(candles models.CandleSlice, direction string) *models.ConfirmationResult
-
-	// CheckCandle checks if a single candle has a rejection wick pattern.
-	CheckCandle(candle *models.Candle, direction string, candles models.CandleSlice, candleIdx int) *models.ConfirmationResult
 }
 
 // EntryZoneFinder defines the interface for finding entry zones.
