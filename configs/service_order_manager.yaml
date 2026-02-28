@@ -34,8 +34,8 @@ order_manager:
     activation_sl_multiple: 1.0
     
     # Buffer percentage beyond swing point for SL placement
-    # 0.002 = 0.2% buffer beyond the swing point
-    sl_buffer_pct: 0.002
+    # 0.001 = 0.1% buffer beyond the swing point
+    sl_buffer_pct: 0.001
     
     # Only update SL if new SL is better (tighter) than current
     # For long: new SL must be higher than current
