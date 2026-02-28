@@ -163,3 +163,20 @@ type ImpulsiveMove struct {
 	Count         int // Number of impulsive candles in the move
 	OppositeCount int // Number of opposite candles within the move (before it breaks)
 }
+
+// ConfirmationResult holds the result of an LTF confirmation pattern check.
+type ConfirmationResult struct {
+	Type      string  // "zone_rejection", "engulfing", "rejection_wick"
+	CandleIdx int     // Index of the confirmation candle
+	Candle    *Candle // The confirmation candle
+}
+
+// EntryZone represents a valid entry zone (FVG or Order Block).
+type EntryZone struct {
+	Type           string  // "fvg" or "order_block"
+	High           float64 // Zone high
+	Low            float64 // Zone low
+	EntryPrice     float64 // Suggested entry price
+	StopLoss       float64 // Suggested stop loss
+	TouchCandleIdx int     // Index of the candle that touched the zone
+}

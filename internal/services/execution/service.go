@@ -272,17 +272,24 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		}
 	}
 
-	// Get current market price
-	ticker, err := s.api.GetTicker(ctx, symbol)
+	// Fetch LTF candles first - we need them to check zone touch and confirmation
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, s.config.LTFCandles)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to get ticker")
+		log.Error().Err(err).Msg("Failed to fetch LTF candles")
 		return
 	}
-	currentPrice := ticker.GetLastPrice()
 
-	// Find entry zone (FVG or OB) that price is currently in
-	// This checks the actual entry zones published by watchlist, not the HTF liquidation zone
-	entryZone := s.findBestEntryZone(watchlistData, currentPrice)
+	if len(candles) < 3 {
+		log.Debug().Int("candles", len(candles)).Msg("Insufficient candles")
+		return
+	}
+
+	// Get current price from the latest candle
+	currentPrice := candles[len(candles)-1].Close
+
+	// Find entry zone that was touched/penetrated by any of the LTF candles
+	// This checks if any candle in the lookback period touched the zone
+	entryZone := s.findZoneTouchedByCandles(watchlistData, candles, log)
 	if entryZone == nil {
 		// Build zone ranges string for logging
 		var zoneRanges []string
@@ -297,7 +304,7 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 			Int("fvg_count", len(watchlistData.FVGs)).
 			Int("ob_count", len(watchlistData.OrderBlocks)).
 			Strs("zones", zoneRanges).
-			Msg("Price not in any entry zone")
+			Msg("No candle touched any entry zone")
 		return
 	}
 
@@ -307,19 +314,8 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		Float64("zone_high", entryZone.High).
 		Str("zone_type", entryZone.Type).
 		Str("direction", watchlistData.Direction).
-		Msg("🎯 Price in entry zone, checking for confirmation")
-
-	// Fetch LTF candles for confirmation
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, s.config.LTFCandles)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to fetch LTF candles")
-		return
-	}
-
-	if len(candles) < 3 {
-		log.Debug().Int("candles", len(candles)).Msg("Insufficient candles")
-		return
-	}
+		Int("touch_candle_idx", entryZone.TouchCandleIdx).
+		Msg("🎯 Zone touched by candle, checking for confirmation")
 
 	// Check for confirmation patterns using the entry zone boundaries
 	confirmation := s.checkConfirmation(candles, watchlistData.Direction, entryZone.Low, entryZone.High, symbol, log)
@@ -337,47 +333,46 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	s.executeTrade(ctx, symbol, watchlistData, entryZone, currentPrice, confirmation, log)
 }
 
-// ConfirmationResult holds the result of a confirmation check.
-type ConfirmationResult struct {
-	Type      string // "ltf_choch", "engulfing", "rejection_wick"
-	CandleIdx int
-	Candle    *models.Candle
-}
-
 // checkConfirmation checks for LTF confirmation patterns.
 // Called after price has already been confirmed to be in/touched the zone.
-func (s *Service) checkConfirmation(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, symbol string, log *logger.Logger) *ConfirmationResult {
+func (s *Service) checkConfirmation(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, symbol string, log *logger.Logger) *models.ConfirmationResult {
 	if len(candles) < 3 {
 		log.Debug().Str("symbol", symbol).Int("candles", len(candles)).Msg("Insufficient candles for confirmation check")
 		return nil
 	}
 
-	// Get the last few closed candles (exclude current forming candle)
+	// Get the closed candles (exclude current forming candle)
 	closedCandles := candles[:len(candles)-1]
-	lastCandle := &closedCandles[len(closedCandles)-1]
-	prevCandle := &closedCandles[len(closedCandles)-2]
 
 	log.Debug().
 		Str("symbol", symbol).
 		Str("direction", direction).
 		Float64("zone_low", zoneLow).
 		Float64("zone_high", zoneHigh).
+		Int("closed_candles", len(closedCandles)).
 		Msg("Checking LTF confirmation patterns")
 
-	// 1. Check for Engulfing pattern
+	// 1. Check for Zone Rejection pattern (candle touches zone, next candle closes in trade direction)
+	zoneRejectionResult := s.detectZoneRejection(closedCandles, direction, zoneLow, zoneHigh, log)
+	if zoneRejectionResult != nil {
+		log.Info().Str("symbol", symbol).Str("type", "zone_rejection").Int("candle_idx", zoneRejectionResult.CandleIdx).Msg("🔄 Zone rejection pattern detected")
+		return zoneRejectionResult
+	}
+
+	// 2. Check for Engulfing pattern in ALL candle pairs
 	if s.config.EngulfingEnabled {
-		engulfingResult := s.detectEngulfing(lastCandle, prevCandle, direction)
+		engulfingResult := s.detectEngulfingInCandles(closedCandles, direction, log)
 		if engulfingResult != nil {
-			log.Info().Str("symbol", symbol).Str("type", "engulfing").Msg("🔄 Engulfing pattern detected")
+			log.Info().Str("symbol", symbol).Str("type", "engulfing").Int("candle_idx", engulfingResult.CandleIdx).Msg("🔄 Engulfing pattern detected")
 			return engulfingResult
 		}
 	}
 
-	// 2. Check for Rejection Wick
+	// 3. Check for Rejection Wick in ALL candles
 	if s.config.RejectionWickEnabled {
-		rejectionResult := s.detectRejectionWick(lastCandle, direction, closedCandles)
+		rejectionResult := s.detectRejectionWickInCandles(closedCandles, direction, log)
 		if rejectionResult != nil {
-			log.Info().Str("symbol", symbol).Str("type", "rejection_wick").Msg("🔄 Rejection wick detected")
+			log.Info().Str("symbol", symbol).Str("type", "rejection_wick").Int("candle_idx", rejectionResult.CandleIdx).Msg("🔄 Rejection wick detected")
 			return rejectionResult
 		}
 	}
@@ -385,8 +380,92 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 	return nil
 }
 
-// detectEngulfing detects an engulfing candle pattern.
-func (s *Service) detectEngulfing(current, previous *models.Candle, direction string) *ConfirmationResult {
+// detectZoneRejection detects when a candle touches the zone and the next candle closes in the trade direction.
+// For short: candle touches zone (high >= zone_low), next candle closes below zone_low
+// For long: candle touches zone (low <= zone_high), next candle closes above zone_high
+func (s *Service) detectZoneRejection(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 2 {
+		return nil
+	}
+
+	// Scan from most recent to oldest
+	for i := len(candles) - 1; i >= 1; i-- {
+		current := &candles[i]
+		previous := &candles[i-1]
+
+		if direction == models.TradeSideShort || direction == models.DirectionBearish {
+			// For short: previous candle touched zone (high >= zone_low), current closes below zone_low
+			prevTouchedZone := previous.High >= zoneLow
+			currentClosedBelow := current.Close < zoneLow
+
+			if prevTouchedZone && currentClosedBelow {
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("prev_high", previous.High).
+					Float64("zone_low", zoneLow).
+					Float64("curr_close", current.Close).
+					Msg("Zone rejection found (short)")
+				return &models.ConfirmationResult{
+					Type:      "zone_rejection",
+					CandleIdx: i,
+					Candle:    current,
+				}
+			}
+		} else {
+			// For long: previous candle touched zone (low <= zone_high), current closes above zone_high
+			prevTouchedZone := previous.Low <= zoneHigh
+			currentClosedAbove := current.Close > zoneHigh
+
+			if prevTouchedZone && currentClosedAbove {
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("prev_low", previous.Low).
+					Float64("zone_high", zoneHigh).
+					Float64("curr_close", current.Close).
+					Msg("Zone rejection found (long)")
+				return &models.ConfirmationResult{
+					Type:      "zone_rejection",
+					CandleIdx: i,
+					Candle:    current,
+				}
+			}
+		}
+	}
+
+	log.Debug().Int("pairs_checked", len(candles)-1).Msg("No zone rejection pattern found")
+	return nil
+}
+
+// detectEngulfingInCandles scans all candle pairs to find an engulfing pattern.
+func (s *Service) detectEngulfingInCandles(candles models.CandleSlice, direction string, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 2 {
+		return nil
+	}
+
+	// Scan from most recent to oldest (we want the most recent pattern)
+	for i := len(candles) - 1; i >= 1; i-- {
+		current := &candles[i]
+		previous := &candles[i-1]
+
+		result := s.checkEngulfingPair(current, previous, direction, i)
+		if result != nil {
+			log.Debug().
+				Int("candle_idx", i).
+				Float64("current_open", current.Open).
+				Float64("current_close", current.Close).
+				Float64("prev_open", previous.Open).
+				Float64("prev_close", previous.Close).
+				Msg("Engulfing pattern found")
+			return result
+		}
+	}
+
+	log.Debug().Int("pairs_checked", len(candles)-1).Msg("No engulfing pattern found in any candle pair")
+	return nil
+}
+
+// checkEngulfingPair checks if a single candle pair forms an engulfing pattern.
+func (s *Service) checkEngulfingPair(current, previous *models.Candle, direction string, candleIdx int) *models.ConfirmationResult {
 	currentBody := math.Abs(current.Close - current.Open)
 	previousBody := math.Abs(previous.Close - previous.Open)
 
@@ -402,24 +481,27 @@ func (s *Service) detectEngulfing(current, previous *models.Candle, direction st
 	// For short: bearish engulfing (current is red, engulfs previous green)
 	// For long: bullish engulfing (current is green, engulfs previous red)
 	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		// Bearish engulfing: current close < current open (red), previous close > previous open (green)
-		// Current body engulfs previous body
-		if current.Close < current.Open && previous.Close > previous.Open {
-			if current.Open >= previous.Close && current.Close <= previous.Open {
-				return &ConfirmationResult{
-					Type:   "engulfing",
-					Candle: current,
-				}
+		isCurrentRed := current.Close < current.Open
+		isPrevGreen := previous.Close > previous.Open
+		engulfsBody := current.Open >= previous.Close && current.Close <= previous.Open
+
+		if isCurrentRed && isPrevGreen && engulfsBody {
+			return &models.ConfirmationResult{
+				Type:      "engulfing",
+				CandleIdx: candleIdx,
+				Candle:    current,
 			}
 		}
 	} else {
-		// Bullish engulfing: current close > current open (green), previous close < previous open (red)
-		if current.Close > current.Open && previous.Close < previous.Open {
-			if current.Open <= previous.Close && current.Close >= previous.Open {
-				return &ConfirmationResult{
-					Type:   "engulfing",
-					Candle: current,
-				}
+		isCurrentGreen := current.Close > current.Open
+		isPrevRed := previous.Close < previous.Open
+		engulfsBody := current.Open <= previous.Close && current.Close >= previous.Open
+
+		if isCurrentGreen && isPrevRed && engulfsBody {
+			return &models.ConfirmationResult{
+				Type:      "engulfing",
+				CandleIdx: candleIdx,
+				Candle:    current,
 			}
 		}
 	}
@@ -427,19 +509,43 @@ func (s *Service) detectEngulfing(current, previous *models.Candle, direction st
 	return nil
 }
 
-// detectRejectionWick detects a rejection wick pattern.
-func (s *Service) detectRejectionWick(candle *models.Candle, direction string, candles models.CandleSlice) *ConfirmationResult {
+// detectRejectionWickInCandles scans all candles to find a rejection wick pattern.
+func (s *Service) detectRejectionWickInCandles(candles models.CandleSlice, direction string, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 1 {
+		return nil
+	}
+
+	// Scan from most recent to oldest
+	for i := len(candles) - 1; i >= 0; i-- {
+		candle := &candles[i]
+		result := s.checkRejectionWick(candle, direction, candles, i)
+		if result != nil {
+			log.Debug().
+				Int("candle_idx", i).
+				Float64("high", candle.High).
+				Float64("low", candle.Low).
+				Float64("open", candle.Open).
+				Float64("close", candle.Close).
+				Msg("Rejection wick pattern found")
+			return result
+		}
+	}
+
+	log.Debug().Int("candles_checked", len(candles)).Msg("No rejection wick pattern found")
+	return nil
+}
+
+// checkRejectionWick checks if a single candle has a rejection wick pattern.
+func (s *Service) checkRejectionWick(candle *models.Candle, direction string, candles models.CandleSlice, candleIdx int) *models.ConfirmationResult {
 	body := math.Abs(candle.Close - candle.Open)
 	if body == 0 {
-		body = 0.0001 // Avoid division by zero
+		body = 0.0001
 	}
 
 	var wick float64
 	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		// For short: look for upper wick (rejection of higher prices)
 		wick = candle.High - math.Max(candle.Open, candle.Close)
 	} else {
-		// For long: look for lower wick (rejection of lower prices)
 		wick = math.Min(candle.Open, candle.Close) - candle.Low
 	}
 
@@ -448,88 +554,110 @@ func (s *Service) detectRejectionWick(candle *models.Candle, direction string, c
 		return nil
 	}
 
-	// Optional: Check wick size against ATR
-	if s.config.RejectionWickMinATRPct > 0 && len(candles) >= 14 {
-		atrValues := core.CalculateATR(candles, 14)
-		if len(atrValues) > 0 {
-			atr := atrValues[len(atrValues)-1]
-			minWickSize := atr * (s.config.RejectionWickMinATRPct / 100)
-			if wick < minWickSize {
-				return nil
-			}
+	atr := s.calculateATR(candles)
+	if atr > 0 {
+		wickATRPct := wick / atr
+		if wickATRPct < s.config.RejectionWickMinATRPct {
+			return nil
 		}
 	}
 
-	return &ConfirmationResult{
-		Type:   "rejection_wick",
-		Candle: candle,
+	return &models.ConfirmationResult{
+		Type:      "rejection_wick",
+		CandleIdx: candleIdx,
+		Candle:    candle,
 	}
 }
 
-// EntryZone represents a valid entry zone (FVG or OB).
-type EntryZone struct {
-	Type       string // "fvg" or "order_block"
-	High       float64
-	Low        float64
-	EntryPrice float64
-	StopLoss   float64
+// calculateATR calculates the Average True Range for the candles.
+func (s *Service) calculateATR(candles models.CandleSlice) float64 {
+	if len(candles) < 14 {
+		return 0
+	}
+	atrValues := core.CalculateATR(candles, 14)
+	if len(atrValues) > 0 {
+		return atrValues[len(atrValues)-1]
+	}
+	return 0
 }
 
-// findBestEntryZone finds the best entry zone based on direction and price position.
-// For Long: price should be at or below zone high (buying at discount)
-// For Short: price should be at or above zone low (selling at premium)
-func (s *Service) findBestEntryZone(watchlist *models.WatchlistCacheData, currentPrice float64) *EntryZone {
+// findZoneTouchedByCandles finds an entry zone that was touched/penetrated by any of the LTF candles.
+// A candle "touches" a zone if its high/low range overlaps with the zone.
+// For Short: candle high >= zone low (price rose into the zone)
+// For Long: candle low <= zone high (price dropped into the zone)
+func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData, candles models.CandleSlice, log *logger.Logger) *models.EntryZone {
 	direction := watchlist.Direction
 
 	// Check Order Blocks first (higher priority)
 	for _, ob := range watchlist.OrderBlocks {
-		if s.isPriceInZoneForDirection(currentPrice, ob.Low, ob.High, direction) {
-			return &EntryZone{
-				Type:       string(models.PatternOrderBlock),
-				High:       ob.High,
-				Low:        ob.Low,
-				EntryPrice: ob.EntryPrice,
-				StopLoss:   ob.StopLoss,
+		for i, candle := range candles {
+			if s.didCandleTouchZone(&candle, ob.Low, ob.High, direction) {
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("candle_high", candle.High).
+					Float64("candle_low", candle.Low).
+					Float64("zone_low", ob.Low).
+					Float64("zone_high", ob.High).
+					Str("zone_type", "order_block").
+					Msg("Candle touched Order Block zone")
+				return &models.EntryZone{
+					Type:           string(models.PatternOrderBlock),
+					High:           ob.High,
+					Low:            ob.Low,
+					EntryPrice:     ob.EntryPrice,
+					StopLoss:       ob.StopLoss,
+					TouchCandleIdx: i,
+				}
 			}
 		}
 	}
 
 	// Check FVGs
 	for _, fvg := range watchlist.FVGs {
-		if s.isPriceInZoneForDirection(currentPrice, fvg.GapBottom, fvg.GapTop, direction) {
-			return &EntryZone{
-				Type:       string(models.PatternFVG),
-				High:       fvg.GapTop,
-				Low:        fvg.GapBottom,
-				EntryPrice: fvg.EntryPrice,
-				StopLoss:   fvg.StopLoss,
+		for i, candle := range candles {
+			if s.didCandleTouchZone(&candle, fvg.GapBottom, fvg.GapTop, direction) {
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("candle_high", candle.High).
+					Float64("candle_low", candle.Low).
+					Float64("zone_low", fvg.GapBottom).
+					Float64("zone_high", fvg.GapTop).
+					Str("zone_type", "fvg").
+					Msg("Candle touched FVG zone")
+				return &models.EntryZone{
+					Type:           string(models.PatternFVG),
+					High:           fvg.GapTop,
+					Low:            fvg.GapBottom,
+					EntryPrice:     fvg.EntryPrice,
+					StopLoss:       fvg.StopLoss,
+					TouchCandleIdx: i,
+				}
 			}
 		}
 	}
 
-	// No Order Block or FVG matches
 	return nil
 }
 
-// isPriceInZoneForDirection checks if price has reached the zone based on trade direction.
-// Long: price <= zone_high (price has dropped into or below the zone - buying at discount)
-// Short: price >= zone_low (price has risen into or above the zone - selling at premium)
-func (s *Service) isPriceInZoneForDirection(currentPrice, zoneLow, zoneHigh float64, direction string) bool {
+// didCandleTouchZone checks if a candle touched/penetrated the zone based on direction.
+// For Short: candle must have reached into the zone from below (high >= zone_low)
+// For Long: candle must have reached into the zone from above (low <= zone_high)
+func (s *Service) didCandleTouchZone(candle *models.Candle, zoneLow, zoneHigh float64, direction string) bool {
 	switch direction {
 	case "long":
-		// For long: price should be at or below zone high (entered from above or inside)
-		return currentPrice <= zoneHigh
+		// For long: candle low should touch or go below zone high (dipped into zone)
+		return candle.Low <= zoneHigh
 	case "short":
-		// For short: price should be at or above zone low (entered from below or inside)
-		return currentPrice >= zoneLow
+		// For short: candle high should touch or go above zone low (rose into zone)
+		return candle.High >= zoneLow
 	default:
-		// Fallback: require price to be inside zone
-		return currentPrice >= zoneLow && currentPrice <= zoneHigh
+		// Fallback: candle range overlaps with zone
+		return candle.High >= zoneLow && candle.Low <= zoneHigh
 	}
 }
 
 // executeTrade executes a market order based on confirmation.
-func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *models.WatchlistCacheData, entryZone *EntryZone, currentPrice float64, confirmation *ConfirmationResult, log *logger.Logger) {
+func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *models.WatchlistCacheData, entryZone *models.EntryZone, currentPrice float64, confirmation *models.ConfirmationResult, log *logger.Logger) {
 	direction := watchlist.Direction
 
 	// ========================================

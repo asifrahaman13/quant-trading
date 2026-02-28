@@ -225,3 +225,28 @@ type CompositeZoneGenerator interface {
 	// GenerateAllZones generates zones from all enabled generators.
 	GenerateAllZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone
 }
+
+// =============================================================================
+// LTF Confirmation Detection Interfaces
+// =============================================================================
+
+// ConfirmationDetector defines the interface for LTF confirmation pattern detection.
+type ConfirmationDetector interface {
+	// DetectZoneRejection checks if a candle touched the zone and the next candle closed in trade direction.
+	DetectZoneRejection(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64) *models.ConfirmationResult
+
+	// DetectEngulfing checks for engulfing patterns in the candles.
+	DetectEngulfing(candles models.CandleSlice, direction string) *models.ConfirmationResult
+
+	// DetectRejectionWick checks for rejection wick patterns in the candles.
+	DetectRejectionWick(candles models.CandleSlice, direction string) *models.ConfirmationResult
+}
+
+// EntryZoneFinder defines the interface for finding entry zones.
+type EntryZoneFinder interface {
+	// FindZoneTouchedByCandles finds an entry zone that was touched by any of the candles.
+	FindZoneTouchedByCandles(watchlist *models.WatchlistCacheData, candles models.CandleSlice) *models.EntryZone
+
+	// DidCandleTouchZone checks if a candle touched/penetrated the zone based on direction.
+	DidCandleTouchZone(candle *models.Candle, zoneLow, zoneHigh float64, direction string) bool
+}
