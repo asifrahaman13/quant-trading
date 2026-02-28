@@ -1097,20 +1097,20 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 	// TRADE CALCULATION
 	// ========================================
 
-	// SL is based on the CONFIRMATION CANDLE (tight SL)
-	// For short: SL just above the confirmation candle's high
-	// For long: SL just below the confirmation candle's low
-	if confirmation.Candle == nil {
-		log.Error().Msg("❌ Trade rejected: No confirmation candle for SL calculation")
+	// SL is calculated from extreme of last 5 candles (set during pattern detection)
+	// For short: highest high among last 5 candles + buffer
+	// For long: lowest low among last 5 candles - buffer
+	if confirmation.StopLoss == 0 {
+		log.Error().Msg("❌ Trade rejected: No stop loss calculated from pattern detection")
 		return
 	}
 
 	var sl float64
 	slBuffer := s.config.SLBufferPercent
 	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		sl = confirmation.Candle.High * (1 + slBuffer)
+		sl = confirmation.StopLoss * (1 + slBuffer)
 	} else {
-		sl = confirmation.Candle.Low * (1 - slBuffer)
+		sl = confirmation.StopLoss * (1 - slBuffer)
 	}
 
 	entry := currentPrice // Market order
