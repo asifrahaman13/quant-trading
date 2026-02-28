@@ -354,14 +354,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		Int("closed_candles", len(closedCandles)).
 		Msg("Checking LTF confirmation patterns")
 
-	// 1. Check for Zone Rejection pattern (candle touches zone, next candle closes in trade direction)
-	zoneRejectionResult := s.detectZoneRejection(closedCandles, direction, zoneLow, zoneHigh, log)
-	if zoneRejectionResult != nil {
-		log.Info().Str("symbol", symbol).Str("type", "zone_rejection").Int("candle_idx", zoneRejectionResult.CandleIdx).Float64("sl", zoneRejectionResult.StopLoss).Msg("🔄 Zone rejection pattern detected")
-		return zoneRejectionResult
-	}
-
-	// 2. Check for Engulfing pattern (first candle must touch zone)
+	// 1. Check for Engulfing pattern (first candle must touch zone)
 	if s.config.EngulfingEnabled {
 		engulfingResult := s.detectEngulfingWithZone(closedCandles, direction, zoneLow, zoneHigh, log)
 		if engulfingResult != nil {
@@ -370,7 +363,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
-	// 3. Check for Morning Star (bullish) - first candle must touch zone
+	// 2. Check for Morning Star (bullish) - first candle must touch zone
 	if s.config.MorningStarEnabled && (direction == models.TradeSideLong || direction == models.DirectionBullish) {
 		morningStarResult := s.detectMorningStarWithZone(closedCandles, zoneLow, zoneHigh, log)
 		if morningStarResult != nil {
@@ -379,7 +372,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
-	// 4. Check for Evening Star (bearish) - first candle must touch zone
+	// 3. Check for Evening Star (bearish) - first candle must touch zone
 	if s.config.EveningStarEnabled && (direction == models.TradeSideShort || direction == models.DirectionBearish) {
 		eveningStarResult := s.detectEveningStarWithZone(closedCandles, zoneLow, zoneHigh, log)
 		if eveningStarResult != nil {
@@ -388,7 +381,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
-	// 5. Check for Tweezer Bottom (bullish) - wicks must reject from inside zone
+	// 4. Check for Tweezer Bottom (bullish) - wicks must reject from inside zone
 	if s.config.TweezerBottomEnabled && (direction == models.TradeSideLong || direction == models.DirectionBullish) {
 		tweezerBottomResult := s.detectTweezerBottomWithZone(closedCandles, zoneLow, zoneHigh, log)
 		if tweezerBottomResult != nil {
@@ -397,7 +390,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
-	// 6. Check for Tweezer Top (bearish) - wicks must reject from inside zone
+	// 5. Check for Tweezer Top (bearish) - wicks must reject from inside zone
 	if s.config.TweezerTopEnabled && (direction == models.TradeSideShort || direction == models.DirectionBearish) {
 		tweezerTopResult := s.detectTweezerTopWithZone(closedCandles, zoneLow, zoneHigh, log)
 		if tweezerTopResult != nil {
@@ -406,7 +399,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
-	// 7. Check for Three White Soldiers (bullish) - first candle must originate from zone
+	// 6. Check for Three White Soldiers (bullish) - first candle must originate from zone
 	if s.config.ThreeWhiteSoldiersEnabled && (direction == models.TradeSideLong || direction == models.DirectionBullish) {
 		threeWhiteSoldiersResult := s.detectThreeWhiteSoldiersWithZone(closedCandles, zoneLow, zoneHigh, log)
 		if threeWhiteSoldiersResult != nil {
@@ -415,7 +408,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
-	// 8. Check for Three Black Crows (bearish) - first candle must originate from zone
+	// 7. Check for Three Black Crows (bearish) - first candle must originate from zone
 	if s.config.ThreeBlackCrowsEnabled && (direction == models.TradeSideShort || direction == models.DirectionBearish) {
 		threeBlackCrowsResult := s.detectThreeBlackCrowsWithZone(closedCandles, zoneLow, zoneHigh, log)
 		if threeBlackCrowsResult != nil {
@@ -424,69 +417,6 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
-	return nil
-}
-
-// detectZoneRejection detects when a candle touches the zone and the next candle closes in the trade direction.
-// For short: candle touches zone (high >= zone_low), next candle closes below zone_low
-// For long: candle touches zone (low <= zone_high), next candle closes above zone_high
-// SL is calculated from extreme of last 5 candles (high for short, low for long).
-func (s *Service) detectZoneRejection(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 2 {
-		return nil
-	}
-
-	// Scan from most recent to oldest
-	for i := len(candles) - 1; i >= 1; i-- {
-		current := &candles[i]
-		previous := &candles[i-1]
-
-		if direction == models.TradeSideShort || direction == models.DirectionBearish {
-			// For short: previous candle touched zone (high >= zone_low), current closes below zone_low
-			prevTouchedZone := previous.High >= zoneLow
-			currentClosedBelow := current.Close < zoneLow
-
-			if prevTouchedZone && currentClosedBelow {
-				sl := s.calculateSLFromCandles(candles, i, direction)
-				log.Debug().
-					Int("candle_idx", i).
-					Float64("prev_high", previous.High).
-					Float64("zone_low", zoneLow).
-					Float64("curr_close", current.Close).
-					Float64("stop_loss", sl).
-					Msg("Zone rejection found (short)")
-				return &models.ConfirmationResult{
-					Type:      "zone_rejection",
-					CandleIdx: i,
-					Candle:    current,
-					StopLoss:  sl,
-				}
-			}
-		} else {
-			// For long: previous candle touched zone (low <= zone_high), current closes above zone_high
-			prevTouchedZone := previous.Low <= zoneHigh
-			currentClosedAbove := current.Close > zoneHigh
-
-			if prevTouchedZone && currentClosedAbove {
-				sl := s.calculateSLFromCandles(candles, i, direction)
-				log.Debug().
-					Int("candle_idx", i).
-					Float64("prev_low", previous.Low).
-					Float64("zone_high", zoneHigh).
-					Float64("curr_close", current.Close).
-					Float64("stop_loss", sl).
-					Msg("Zone rejection found (long)")
-				return &models.ConfirmationResult{
-					Type:      "zone_rejection",
-					CandleIdx: i,
-					Candle:    current,
-					StopLoss:  sl,
-				}
-			}
-		}
-	}
-
-	log.Debug().Int("pairs_checked", len(candles)-1).Msg("No zone rejection pattern found")
 	return nil
 }
 
@@ -1187,6 +1117,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 
 	// Calculate TP
 	var tp float64
+	var tpSource string
 	if s.config.UseWatchlistTP && watchlist.LiquidityTargets != nil {
 		// Use liquidity targets from watchlist
 		// Short trade targets liquidity BELOW (buy-side liquidity = stop losses of longs)
@@ -1196,6 +1127,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 
 		if direction == models.TradeSideShort || direction == models.DirectionBearish {
 			// For short: find nearest buy-side liquidity that meets min R:R
+			log.Debug().Int("buy_side_targets", len(watchlist.LiquidityTargets.BuySideLiquidity)).Float64("entry", entry).Float64("min_rr", minRR).Msg("Checking buy-side liquidity for short TP")
 			for _, target := range watchlist.LiquidityTargets.BuySideLiquidity {
 				if target.Price >= entry {
 					continue // Must be below entry for short TP
@@ -1204,11 +1136,14 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 				rr := tpDistance / slDistance
 				if rr >= minRR {
 					tp = target.Price
+					tpSource = fmt.Sprintf("liquidity_%s", target.Type)
+					log.Debug().Float64("target_price", target.Price).Float64("rr", rr).Str("type", target.Type).Msg("Found valid liquidity target for TP")
 					break // Take nearest valid target
 				}
 			}
 		} else {
 			// For long: find nearest sell-side liquidity that meets min R:R
+			log.Debug().Int("sell_side_targets", len(watchlist.LiquidityTargets.SellSideLiquidity)).Float64("entry", entry).Float64("min_rr", minRR).Msg("Checking sell-side liquidity for long TP")
 			for _, target := range watchlist.LiquidityTargets.SellSideLiquidity {
 				if target.Price <= entry {
 					continue // Must be above entry for long TP
@@ -1217,9 +1152,17 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 				rr := tpDistance / slDistance
 				if rr >= minRR {
 					tp = target.Price
+					tpSource = fmt.Sprintf("liquidity_%s", target.Type)
+					log.Debug().Float64("target_price", target.Price).Float64("rr", rr).Str("type", target.Type).Msg("Found valid liquidity target for TP")
 					break // Take nearest valid target
 				}
 			}
+		}
+	} else {
+		if !s.config.UseWatchlistTP {
+			log.Debug().Msg("UseWatchlistTP disabled, using fallback TP")
+		} else {
+			log.Debug().Msg("No liquidity targets available, using fallback TP")
 		}
 	}
 
@@ -1231,6 +1174,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 		} else {
 			tp = entry + (slDistance * s.config.DefaultTPRiskRewardMultiple)
 		}
+		tpSource = fmt.Sprintf("fallback_%.0fx", s.config.DefaultTPRiskRewardMultiple)
 	}
 
 	// Calculate risk metrics
@@ -1308,6 +1252,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 		Float64("entry", entry).
 		Float64("sl", sl).
 		Float64("tp", tp).
+		Str("tp_source", tpSource).
 		Float64("sl_dist_pct", slDistancePct).
 		Float64("tp_dist_pct", tpDistancePct).
 		Float64("rr", riskReward).
