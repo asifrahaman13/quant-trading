@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker development environment with hot-reload (Air)
 - IST timezone support for development containers
 - **Order Block opposite candle tolerance**: New `order_block_max_opposite_in_move` config parameter allows N opposite candles within an impulsive move sequence (default: 1)
+- **Zone Rejection confirmation pattern**: New LTF confirmation pattern where a candle touches the zone and the next candle closes in the trade direction
+- **FVG filtering based on Order Block impulsive moves**: FVGs that form within an Order Block's impulsive move range are automatically discarded (OB is prioritized as superior entry)
+- **Impulsive move tracking for Order Blocks**: `ImpulsiveStartIdx` and `ImpulsiveEndIdx` fields added to track the full impulsive move range
 
 ### Changed
 - **Stop Loss placement algorithm (BREAKING)**: SL is now placed at the latest **valid** swing point before the entry pattern, not the extreme swing point
@@ -26,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Bullish OB: Displacement = OB High → Highest point of impulsive sequence
   - This prevents wick-inflated ranges from causing false positives
 - **Order Block impulsive sequence detection**: Rewritten to allow configurable opposite candles within the move, making detection more robust for real market conditions
+- **Order Block detection start point**: Now starts 5 candles before the extreme swing point to capture OB candles that form just before the swing high/low
+- **Order Block invalidation rule**: Invalidation check now only considers candles AFTER the impulsive move ends (`ImpulsiveEndIdx + 1`), not candles within the impulsive move itself
+- **Execution service zone entry logic**: Refactored to check if ANY candle touched/penetrated the zone (not just current price in zone)
+- **Engulfing pattern detection**: Now scans ALL available candles instead of just the last two
+- **Engulfing pattern tolerance**: Added 0.1% tolerance to body engulfment check to account for small price gaps
 - Standardized candle color handling with `CandleColorBullish` and `CandleColorBearish` constants
 - Removed all hardcoded default values from code - all config values must be explicitly set in YAML files
 
@@ -33,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Air hot-reload configuration for Docker volumes
 - VCS build errors in containerized development
 - Go 1.24 compatibility for Air tool
+- **Order Block index adjustment**: `ImpulsiveStartIdx` and `ImpulsiveEndIdx` are now properly adjusted when converting from sliced candle array indices back to original array indices
+
+### Code Organization
+- Moved `ConfirmationResult` and `EntryZone` structs to `internal/models/pattern.go`
+- Moved `Position` and `ZoneGeneratorConfig` structs to `internal/models/execution.go`
+- Added comprehensive interfaces to `internal/interfaces/services.go`:
+  - `ConfirmationDetector`, `ZoneRejectionDetector`, `EngulfingDetector`, `RejectionWickDetector`
+  - `EntryZoneFinder`, `ATRCalculator`
+  - `CHOCHDetector`, `OrderBlockDetector`, `FVGDetector`
 
 ### Documentation
 - Added comprehensive "Stop Loss and Take Profit Placement" section to `docs/algorithm.md`

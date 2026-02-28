@@ -644,11 +644,17 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 	}
 
 	// If CHOCH result has an extreme swing index, use that as the starting point
+	// Start 5 candles before the swing to include potential OB candles
+	// (OB candle is typically just before the swing high/low)
 	if chochResult != nil && chochResult.SwingIndex >= 0 {
-		startIdx = chochResult.SwingIndex
+		startIdx = chochResult.SwingIndex - 5
+		if startIdx < 0 {
+			startIdx = 0
+		}
 		debug(cfg, "Order Block detection starting from extreme swing", map[string]any{
 			"direction":         direction,
 			"extreme_swing_idx": chochResult.SwingIndex,
+			"start_idx":         startIdx,
 			"candles_to_scan":   len(candles) - startIdx,
 		})
 	}
@@ -669,6 +675,8 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 	for i := range orderBlocks {
 		orderBlocks[i].StartIdx += startIdx
 		orderBlocks[i].EndIdx += startIdx
+		orderBlocks[i].ImpulsiveStartIdx += startIdx
+		orderBlocks[i].ImpulsiveEndIdx += startIdx
 	}
 
 	// Collect ALL valid order blocks that align with the liquidation zone
@@ -678,23 +686,34 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 			continue
 		}
 
-		// Invalidation check: if any subsequent CLOSED candle closes 50% into the opposite side, OB is invalid
+		// Invalidation check: if any candle AFTER the impulsive move closes 50% into the opposite side, OB is invalid
+		// Only check candles after ImpulsiveEndIdx (not within the impulsive move)
 		// Skip the latest candle (index len-1) as it's still developing
 		obMidPoint := ob.Low + (ob.High-ob.Low)*0.5
 		isInvalidated := false
 		lastClosedIdx := len(candles) - 2 // Exclude the latest developing candle
-		for i := ob.EndIdx + 1; i <= lastClosedIdx; i++ {
+
+		// Start checking from after the impulsive move ends
+		invalidationStartIdx := ob.ImpulsiveEndIdx + 1
+		if invalidationStartIdx <= ob.EndIdx {
+			// Fallback: if ImpulsiveEndIdx is not set properly, use EndIdx + 1
+			invalidationStartIdx = ob.EndIdx + 1
+		}
+
+		for i := invalidationStartIdx; i <= lastClosedIdx; i++ {
 			closePrice := candles[i].Close
 			if internalDirection == models.DirectionBearish {
 				// For bearish OB (short): invalidated if candle closes above 50% of OB
 				if closePrice > obMidPoint {
 					debug(cfg, "Order Block INVALIDATED: candle closed above 50% of OB zone", map[string]any{
-						"direction":      direction,
-						"ob_high":        ob.High,
-						"ob_low":         ob.Low,
-						"ob_mid":         obMidPoint,
-						"invalidate_idx": i,
-						"close_price":    closePrice,
+						"direction":          direction,
+						"ob_high":            ob.High,
+						"ob_low":             ob.Low,
+						"ob_mid":             obMidPoint,
+						"invalidate_idx":     i,
+						"close_price":        closePrice,
+						"impulsive_end_idx":  ob.ImpulsiveEndIdx,
+						"invalidation_start": invalidationStartIdx,
 					})
 					isInvalidated = true
 					break
@@ -703,12 +722,14 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 				// For bullish OB (long): invalidated if candle closes below 50% of OB
 				if closePrice < obMidPoint {
 					debug(cfg, "Order Block INVALIDATED: candle closed below 50% of OB zone", map[string]any{
-						"direction":      direction,
-						"ob_high":        ob.High,
-						"ob_low":         ob.Low,
-						"ob_mid":         obMidPoint,
-						"invalidate_idx": i,
-						"close_price":    closePrice,
+						"direction":          direction,
+						"ob_high":            ob.High,
+						"ob_low":             ob.Low,
+						"ob_mid":             obMidPoint,
+						"invalidate_idx":     i,
+						"close_price":        closePrice,
+						"impulsive_end_idx":  ob.ImpulsiveEndIdx,
+						"invalidation_start": invalidationStartIdx,
 					})
 					isInvalidated = true
 					break

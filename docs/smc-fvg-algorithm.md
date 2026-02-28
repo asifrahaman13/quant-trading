@@ -141,8 +141,50 @@ The algorithm publishes ALL valid FVGs within the timing window. The execution s
 
 1. **Filter**: Only FVGs within valid timing window (extreme swing ↔ last closed candle)
 2. **Validate**: Direction alignment and zone requirements
-3. **Publish**: ALL valid FVGs to Redis
-4. **Monitor**: Execution service checks all zones for price reaction
+3. **Filter OB Overlap**: Discard FVGs that fall within Order Block impulsive move ranges
+4. **Publish**: ALL remaining valid FVGs to Redis
+5. **Monitor**: Execution service checks all zones for price reaction
+
+---
+
+## FVG Filtering: Order Block Impulsive Move Exclusion
+
+When both FVGs and Order Blocks are detected, FVGs that form within an Order Block's impulsive move range are automatically discarded. This is because:
+
+1. **OB is Superior Entry**: Trading from the Order Block origin provides better risk:reward
+2. **Avoid Redundancy**: The FVG is part of the same institutional move as the OB
+3. **Cleaner Zones**: Reduces noise by prioritizing the primary pattern
+
+### Filtering Logic
+
+```go
+// For each FVG, check if it falls within any OB's impulsive move range
+for _, fvg := range fvgPatterns {
+    for _, ob := range obPatterns {
+        if fvg.PatternCandleIdx >= ob.ImpulsiveStartIdx && 
+           fvg.PatternCandleIdx <= ob.ImpulsiveEndIdx {
+            // FVG is within OB impulsive move - DISCARD
+            break
+        }
+    }
+}
+```
+
+### Example
+
+```
+Order Block detected at index 200
+  - ImpulsiveStartIdx: 200 (OB candle)
+  - ImpulsiveEndIdx: 210 (end of impulsive move)
+
+FVG detected at index 205
+  - Falls within OB impulsive range [200, 210]
+  - FVG is DISCARDED
+
+FVG detected at index 215
+  - Outside OB impulsive range
+  - FVG is KEPT
+```
 
 ---
 

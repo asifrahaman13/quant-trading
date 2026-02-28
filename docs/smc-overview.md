@@ -14,6 +14,7 @@
 | [Execution Service](./smc-execution-service.md) | Pattern execution and trade entry (5M timeframe) |
 | [CHOCH Algorithm](./smc-choch-algorithm.md) | Change of Character detection logic |
 | [FVG Algorithm](./smc-fvg-algorithm.md) | Fair Value Gap detection and selection |
+| [Order Block Algorithm](./smc-orderblock-algorithm.md) | Order Block detection, invalidation, and impulsive move tracking |
 | [Entry, SL, TP](./smc-entry-sl-tp.md) | Entry price, stop loss, and take profit calculation |
 | [Risk Management](./smc-risk-management.md) | R:R validation and trade filtering |
 | [Configuration](./smc-configuration.md) | Complete configuration reference |

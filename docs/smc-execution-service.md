@@ -19,14 +19,84 @@
 - **Entry**: 60% mitigation of gap range (configurable via `fvg_entry_level_pct`)
 - **Multi-Zone**: ALL valid FVGs are published; execution monitors all zones
 - **Zone Overlap**: Configurable via `fvg_require_liquidation_zone_touch` (default: false)
+- **FVG Filtering**: FVGs that form within an Order Block's impulsive move range are automatically discarded
 
-### 3. Order Block - SECONDARY ENTRY (Currently Disabled)
+### 3. Order Block - SECONDARY ENTRY
 
 - **Formation**: Opposite candle before impulsive move with displacement validation
 - **Entry**: 50% mitigation of Order Block body (configurable via `order_block_entry_level_pct`)
 - **Impulsive Move**: Requires `order_block_min_impulsive` candles (default: 2), allows up to `order_block_max_opposite_in_move` opposite candles within the sequence (default: 1)
 - **Displacement**: Movement from OB body to extreme point must be >= OB body × `order_block_displacement_mult`
-- **Status**: Disabled by default (`order_block_enabled: false`)
+- **Detection Start**: Begins 5 candles before the extreme swing point to capture OB candles that form just before the swing
+- **Invalidation**: OB is invalidated if any candle AFTER the impulsive move closes 50% into the opposite side of the OB zone
+
+---
+
+## LTF Confirmation Patterns
+
+The execution service uses Lower Timeframe (LTF) confirmation patterns to validate entries. These patterns are checked when price touches or penetrates an entry zone.
+
+### Zone Touch Logic
+
+The system checks if **any** of the last X candles (configurable) touched or penetrated the entry zone, not just the current price:
+
+```go
+// For each candle in the lookback period:
+// - Long: candle.Low <= zoneHigh (touched from above or penetrated)
+// - Short: candle.High >= zoneLow (touched from below or penetrated)
+```
+
+### Confirmation Pattern Types
+
+#### 1. Zone Rejection (Highest Priority)
+
+A candle touches the zone and the next candle closes in the trade direction.
+
+```
+Short Setup:
+  Candle N:   Touches zone (high >= zoneLow)
+  Candle N+1: Closes BELOW the zone (close < zoneLow)
+  → Zone Rejection confirmed
+
+Long Setup:
+  Candle N:   Touches zone (low <= zoneHigh)
+  Candle N+1: Closes ABOVE the zone (close > zoneHigh)
+  → Zone Rejection confirmed
+```
+
+#### 2. Engulfing Pattern
+
+A candle that completely engulfs the previous candle's body, indicating strong reversal momentum.
+
+```
+Bearish Engulfing (Short):
+  - Current candle is bearish (close < open)
+  - Previous candle is bullish (close > open)
+  - Current body engulfs previous body (with 0.1% tolerance)
+  - Current body size >= previous body × min_body_ratio
+
+Bullish Engulfing (Long):
+  - Current candle is bullish (close > open)
+  - Previous candle is bearish (close < open)
+  - Current body engulfs previous body (with 0.1% tolerance)
+  - Current body size >= previous body × min_body_ratio
+```
+
+**Note**: The engulfing detection scans ALL available candles, not just the last two.
+
+#### 3. Rejection Wick
+
+A candle with a significant wick in the trade direction, indicating rejection of price levels.
+
+```
+Short Setup:
+  - Upper wick >= ATR × rejection_wick_atr_mult
+  - Upper wick >= body × rejection_wick_body_mult
+
+Long Setup:
+  - Lower wick >= ATR × rejection_wick_atr_mult
+  - Lower wick >= body × rejection_wick_body_mult
+```
 
 ---
 

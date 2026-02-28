@@ -1,0 +1,249 @@
+# Order Block Algorithm
+
+**This section documents the complete Order Block detection algorithm, including impulsive move tracking, invalidation rules, and FVG filtering.**
+
+---
+
+## Order Block Overview
+
+An Order Block (OB) represents the last opposite-colored candle before a significant impulsive move. It marks an area where institutional orders were placed, making it a high-probability entry zone for future price reactions.
+
+### Core SMC Principles Implemented
+
+1. **Institutional Footprint**: OBs mark areas where smart money accumulated/distributed
+2. **Impulsive Move Validation**: Requires significant displacement after the OB candle
+3. **Invalidation Rules**: OBs become invalid when price closes through them
+4. **FVG Filtering**: FVGs within OB impulsive moves are discarded (OB is superior entry)
+
+---
+
+## Order Block Detection Logic
+
+### Bearish Order Block (Resistance Zone)
+
+```
+Pattern: Last BULLISH candle before impulsive BEARISH move
+Requirements:
+- OB candle is bullish (close > open)
+- Followed by MinImpulsive bearish candles (default: 2)
+- Displacement from OB body to lowest point >= OB body × DisplacementMult
+- Allows up to MaxOppositeInMove opposite candles within the sequence
+```
+
+### Bullish Order Block (Support Zone)
+
+```
+Pattern: Last BEARISH candle before impulsive BULLISH move
+Requirements:
+- OB candle is bearish (close < open)
+- Followed by MinImpulsive bullish candles (default: 2)
+- Displacement from OB body to highest point >= OB body × DisplacementMult
+- Allows up to MaxOppositeInMove opposite candles within the sequence
+```
+
+---
+
+## Detection Start Point
+
+Order Block detection starts **5 candles before the extreme swing point**. This ensures the OB candle that forms just before the swing high/low is included in the scan.
+
+```go
+// Start 5 candles before the swing to include potential OB candles
+startIdx = chochResult.SwingIndex - 5
+if startIdx < 0 {
+    startIdx = 0
+}
+```
+
+### Why 5 Candles Before?
+
+- The OB candle is typically the **last opposite candle before the swing**
+- The swing candle itself might be part of the impulsive move
+- Starting earlier ensures we don't miss valid OBs at the swing point
+
+---
+
+## Impulsive Move Tracking
+
+Each Order Block tracks its impulsive move range using two indices:
+
+| Field | Description |
+|-------|-------------|
+| `ImpulsiveStartIdx` | Index of the OB candle (start of impulsive move) |
+| `ImpulsiveEndIdx` | Index where the impulsive move ends |
+
+### Impulsive Move Detection Algorithm
+
+```go
+// Track impulsive move backwards from most recent candle
+// 1. Start from an impulsive candle
+// 2. Go backwards, counting impulsive candles
+// 3. Allow up to MaxOppositeInMove consecutive opposite candles
+// 4. When we hit MaxOppositeInMove+1 consecutive opposite candles, the move breaks
+// 5. The FIRST opposite candle in the breaking streak is the OB candle
+```
+
+### Index Adjustment
+
+When Order Blocks are detected from a sliced candle array, all indices are adjusted back to the original array:
+
+```go
+for i := range orderBlocks {
+    orderBlocks[i].StartIdx += startIdx
+    orderBlocks[i].EndIdx += startIdx
+    orderBlocks[i].ImpulsiveStartIdx += startIdx
+    orderBlocks[i].ImpulsiveEndIdx += startIdx
+}
+```
+
+---
+
+## Order Block Invalidation
+
+An Order Block is invalidated when any **closed** candle (after the impulsive move) closes 50% into the opposite side of the OB zone.
+
+### Invalidation Rules
+
+| Direction | Invalidation Condition |
+|-----------|------------------------|
+| **Bearish OB** | Any candle closes ABOVE 50% of OB zone |
+| **Bullish OB** | Any candle closes BELOW 50% of OB zone |
+
+### Key Points
+
+1. **Only check candles AFTER the impulsive move ends** (`ImpulsiveEndIdx + 1`)
+2. **Exclude the latest developing candle** (it's not yet closed)
+3. **Candles within the impulsive move do NOT trigger invalidation**
+
+### Invalidation Logic
+
+```go
+obMidPoint := ob.Low + (ob.High-ob.Low)*0.5
+lastClosedIdx := len(candles) - 2  // Exclude developing candle
+
+// Start checking from after the impulsive move ends
+invalidationStartIdx := ob.ImpulsiveEndIdx + 1
+
+for i := invalidationStartIdx; i <= lastClosedIdx; i++ {
+    closePrice := candles[i].Close
+    
+    if direction == "bearish" && closePrice > obMidPoint {
+        // Bearish OB invalidated - candle closed above 50%
+        isInvalidated = true
+        break
+    }
+    
+    if direction == "bullish" && closePrice < obMidPoint {
+        // Bullish OB invalidated - candle closed below 50%
+        isInvalidated = true
+        break
+    }
+}
+```
+
+### Why Only After Impulsive Move?
+
+The impulsive move candles are expected to retrace into the OB zone - this is normal price action. Only candles that form **after** the impulsive move completes should be considered for invalidation.
+
+---
+
+## FVG Filtering Based on OB Impulsive Moves
+
+When both FVGs and Order Blocks are detected, FVGs that form within an Order Block's impulsive move range are automatically discarded.
+
+### Rationale
+
+1. **OB is Superior Entry**: Trading from the OB origin provides better risk:reward
+2. **Avoid Redundancy**: The FVG is part of the same institutional move
+3. **Cleaner Zones**: Reduces noise by prioritizing the primary pattern
+
+### Filtering Logic
+
+```go
+func filterFVGsOutsideOBImpulsiveMoves(fvgPatterns, obPatterns) {
+    for _, fvg := range fvgPatterns {
+        for _, ob := range obPatterns {
+            if fvg.PatternCandleIdx >= ob.ImpulsiveStartIdx && 
+               fvg.PatternCandleIdx <= ob.ImpulsiveEndIdx {
+                // FVG is within OB impulsive move - DISCARD
+                break
+            }
+        }
+    }
+}
+```
+
+### Example
+
+```
+Order Block at index 200:
+  - ImpulsiveStartIdx: 200
+  - ImpulsiveEndIdx: 210
+
+FVG at index 205: DISCARDED (within [200, 210])
+FVG at index 215: KEPT (outside impulsive range)
+```
+
+---
+
+## Configuration Parameters
+
+### Order Block Settings in service_watchlist.yaml
+
+```yaml
+strategy:
+  smart_money_execution:
+    # Order Block Configuration
+    order_block_enabled: true
+    order_block_entry_level_pct: 0.50           # 50% mitigation into OB
+    order_block_min_impulsive: 2                # Minimum impulsive candles
+    order_block_max_lookback: 100               # Maximum candles to scan
+    order_block_displacement_mult: 1.5          # Displacement multiplier
+    order_block_max_opposite_in_move: 1         # Allowed opposite candles in sequence
+    order_block_require_liquidation_zone_touch: false  # OB must touch liquidation zone
+```
+
+---
+
+## Order Block Data Structures
+
+### OrderBlock Model
+
+```go
+type OrderBlock struct {
+    High              float64   // OB zone high (candle high)
+    Low               float64   // OB zone low (candle low)
+    Direction         string    // "bullish" or "bearish"
+    StartIdx          int       // OB candle index
+    EndIdx            int       // End of OB formation
+    IsValid           bool      // Validity status
+    ImpulsiveStartIdx int       // Start of impulsive move (OB candle)
+    ImpulsiveEndIdx   int       // End of impulsive move
+}
+```
+
+### PatternResult for Order Block
+
+```go
+type PatternResult struct {
+    PatternType       string    // "order_block"
+    Direction         string    // Trade direction
+    EntryPrice        float64   // 50% into OB zone
+    PatternSLPrice    float64   // Stop loss price
+    StructureHigh     float64   // OB zone high
+    StructureLow      float64   // OB zone low
+    PatternCandleIdx  int       // OB candle index
+    ImpulsiveStartIdx int       // Start of impulsive move
+    ImpulsiveEndIdx   int       // End of impulsive move
+}
+```
+
+---
+
+## Related Documentation
+
+- [SMC Overview](./smc-overview.md)
+- [FVG Algorithm](./smc-fvg-algorithm.md)
+- [CHOCH Algorithm](./smc-choch-algorithm.md)
+- [Execution Service](./smc-execution-service.md)
+- [Entry, SL, TP](./smc-entry-sl-tp.md)
