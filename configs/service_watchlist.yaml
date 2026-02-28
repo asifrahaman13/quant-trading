@@ -18,9 +18,9 @@ strategy:
     # CHOCH (Change of Character) Configuration
     # ============================================
     choch_enabled: true
-    choch_timeframe: "5m"
-    choch_candles: 500
-    choch_analysis_candles: 490
+    choch_timeframe: "15m"
+    choch_candles: 300
+    choch_analysis_candles: 290
     choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
     choch_max_age_candles: 400
@@ -31,8 +31,8 @@ strategy:
     order_block_enabled: true 
     order_block_require_liquidation_zone_touch: false
     order_block_entry_level_pct: 0.50
-    order_block_min_impulsive: 3
-    order_block_max_lookback: 250
+    order_block_min_impulsive: 2
+    order_block_max_lookback: 300
     order_block_displacement_mult: 1.5
     order_block_max_opposite_in_move: 2
 
@@ -42,7 +42,7 @@ strategy:
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: false
     fvg_entry_level_pct: 0.60
-    fvg_min_gap_atr_pct: 0.3
+    fvg_min_gap_atr_pct: 0.50
 
     # ============================================
     # Entry Zone Settings

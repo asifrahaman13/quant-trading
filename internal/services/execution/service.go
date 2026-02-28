@@ -316,7 +316,7 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		return
 	}
 
-	if len(candles) < 10 {
+	if len(candles) < 3 {
 		log.Debug().Int("candles", len(candles)).Msg("Insufficient candles")
 		return
 	}
@@ -364,16 +364,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		Float64("zone_high", zoneHigh).
 		Msg("Checking LTF confirmation patterns")
 
-	// 1. Check for LTF CHOCH
-	if s.config.LTFCHOCHEnabled {
-		chochResult := s.detectLTFCHOCH(closedCandles, direction)
-		if chochResult != nil {
-			log.Info().Str("symbol", symbol).Str("type", "ltf_choch").Int("candle_idx", chochResult.CandleIdx).Msg("🔄 LTF CHOCH detected")
-			return chochResult
-		}
-	}
-
-	// 2. Check for Engulfing pattern
+	// 1. Check for Engulfing pattern
 	if s.config.EngulfingEnabled {
 		engulfingResult := s.detectEngulfing(lastCandle, prevCandle, direction)
 		if engulfingResult != nil {
@@ -382,61 +373,12 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
-	// 3. Check for Rejection Wick
+	// 2. Check for Rejection Wick
 	if s.config.RejectionWickEnabled {
 		rejectionResult := s.detectRejectionWick(lastCandle, direction, closedCandles)
 		if rejectionResult != nil {
 			log.Info().Str("symbol", symbol).Str("type", "rejection_wick").Msg("🔄 Rejection wick detected")
 			return rejectionResult
-		}
-	}
-
-	return nil
-}
-
-// detectLTFCHOCH detects a Change of Character on the LTF.
-func (s *Service) detectLTFCHOCH(candles models.CandleSlice, direction string) *ConfirmationResult {
-	if len(candles) < 20 {
-		return nil
-	}
-
-	lookback := s.config.LTFCHOCHSwingLookback
-
-	// For short direction, we want to see a bearish CHOCH (break of swing low)
-	// For long direction, we want to see a bullish CHOCH (break of swing high)
-	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		// Look for break of recent swing low (bearish confirmation)
-		for i := len(candles) - 1; i >= lookback*2; i-- {
-			if core.IsSwingLow(candles, i-lookback, lookback) {
-				swingLow := candles[i-lookback].Low
-				// Check if any subsequent candle broke below this swing low
-				for j := i - lookback + 1; j < len(candles); j++ {
-					if candles[j].Close < swingLow {
-						return &ConfirmationResult{
-							Type:      "ltf_choch",
-							CandleIdx: j,
-							Candle:    &candles[j],
-						}
-					}
-				}
-			}
-		}
-	} else {
-		// Look for break of recent swing high (bullish confirmation)
-		for i := len(candles) - 1; i >= lookback*2; i-- {
-			if core.IsSwingHigh(candles, i-lookback, lookback) {
-				swingHigh := candles[i-lookback].High
-				// Check if any subsequent candle broke above this swing high
-				for j := i - lookback + 1; j < len(candles); j++ {
-					if candles[j].Close > swingHigh {
-						return &ConfirmationResult{
-							Type:      "ltf_choch",
-							CandleIdx: j,
-							Candle:    &candles[j],
-						}
-					}
-				}
-			}
 		}
 	}
 
@@ -539,24 +481,11 @@ type EntryZone struct {
 func (s *Service) findBestEntryZone(watchlist *models.WatchlistCacheData, currentPrice float64) *EntryZone {
 	direction := watchlist.Direction
 
-	// Check FVGs first (higher priority)
-	for _, fvg := range watchlist.FVGs {
-		if s.isPriceInZoneForDirection(currentPrice, fvg.GapBottom, fvg.GapTop, direction) {
-			return &EntryZone{
-				Type:       "fvg",
-				High:       fvg.GapTop,
-				Low:        fvg.GapBottom,
-				EntryPrice: fvg.EntryPrice,
-				StopLoss:   fvg.StopLoss,
-			}
-		}
-	}
-
-	// Check Order Blocks
+	// Check Order Blocks first (higher priority)
 	for _, ob := range watchlist.OrderBlocks {
 		if s.isPriceInZoneForDirection(currentPrice, ob.Low, ob.High, direction) {
 			return &EntryZone{
-				Type:       "order_block",
+				Type:       string(models.PatternOrderBlock),
 				High:       ob.High,
 				Low:        ob.Low,
 				EntryPrice: ob.EntryPrice,
@@ -565,7 +494,20 @@ func (s *Service) findBestEntryZone(watchlist *models.WatchlistCacheData, curren
 		}
 	}
 
-	// No FVG or Order Block matches
+	// Check FVGs
+	for _, fvg := range watchlist.FVGs {
+		if s.isPriceInZoneForDirection(currentPrice, fvg.GapBottom, fvg.GapTop, direction) {
+			return &EntryZone{
+				Type:       string(models.PatternFVG),
+				High:       fvg.GapTop,
+				Low:        fvg.GapBottom,
+				EntryPrice: fvg.EntryPrice,
+				StopLoss:   fvg.StopLoss,
+			}
+		}
+	}
+
+	// No Order Block or FVG matches
 	return nil
 }
 
@@ -616,7 +558,22 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 	// TRADE CALCULATION
 	// ========================================
 
-	sl := entryZone.StopLoss
+	// SL is based on the CONFIRMATION CANDLE (tight SL)
+	// For short: SL just above the confirmation candle's high
+	// For long: SL just below the confirmation candle's low
+	if confirmation.Candle == nil {
+		log.Error().Msg("❌ Trade rejected: No confirmation candle for SL calculation")
+		return
+	}
+
+	var sl float64
+	slBuffer := s.config.SLBufferPercent
+	if direction == models.TradeSideShort || direction == models.DirectionBearish {
+		sl = confirmation.Candle.High * (1 + slBuffer)
+	} else {
+		sl = confirmation.Candle.Low * (1 - slBuffer)
+	}
+
 	entry := currentPrice // Market order
 
 	// Calculate TP
