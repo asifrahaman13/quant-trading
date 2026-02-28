@@ -73,6 +73,14 @@ logging:
   file: "logs/bot.log"
   max_bytes: 104857600
   backup_count: 5
+  
+  # OpenTelemetry/Loki configuration for centralized logging
+  # Credentials are loaded from environment variables
+  loki_enabled: true
+  loki_endpoint: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
+  loki_auth_header: "${OTEL_EXPORTER_OTLP_AUTH}"
+  loki_batch_size: 100
+  loki_flush_period_seconds: 5
 
 market:
   # =========================

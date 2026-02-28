@@ -11,6 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
@@ -1024,6 +1028,20 @@ func (s *Service) publishLiquidationData(
 
 // RunAnalysisCycle runs one complete analysis cycle for all symbols.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
+	startTime := time.Now()
+	cycleID := startTime.Unix()
+
+	// Start trace span for the liquidation cycle
+	tracer := otel.Tracer("liquidation-service")
+	ctx, span := tracer.Start(ctx, "liquidation.cycle",
+		trace.WithAttributes(
+			attribute.Int64("cycle.id", cycleID),
+			attribute.Int("symbols.count", len(s.symbols)),
+			attribute.String("exchange", s.exchangeName),
+		),
+	)
+	defer span.End()
+
 	// Clean up stale liquidation data before starting new cycle
 	pattern := s.redis.BuildKey("liquidation", "*")
 	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
@@ -1037,7 +1055,6 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		Int("symbols", len(s.symbols)).
 		Msg("🔄 Starting liquidation analysis cycle")
 
-	startTime := time.Now()
 	results := s.analyzeAllSymbols(ctx)
 	cycleTime := time.Since(startTime)
 
@@ -1048,6 +1065,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		}
 	}
 
+	span.SetAttributes(
+		attribute.Int("zones.published", zonesPublished),
+		attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()),
+	)
+
 	s.logger.Info().
 		Str("duration", cycleTime.String()).
 		Int("published", zonesPublished).
@@ -1057,7 +1079,23 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	// Print liquidation zones summary table
 	s.printLiquidationZonesTable(results)
 
+	s.logCycleComplete(cycleID, cycleTime, len(s.symbols))
+
 	return nil
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
 }
 
 // printLiquidationZonesTable prints a summary table of all selected liquidation zones

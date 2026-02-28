@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -314,6 +315,12 @@ type LoggingConfig struct {
 	File        string `yaml:"file"`
 	MaxBytes    int    `yaml:"max_bytes"`
 	BackupCount int    `yaml:"backup_count"`
+	// OpenTelemetry/Loki configuration
+	LokiEnabled     bool   `yaml:"loki_enabled"`
+	LokiEndpoint    string `yaml:"loki_endpoint"`    // OTLP endpoint (e.g., https://otlp-gateway-prod-ap-south-1.grafana.net/otlp)
+	LokiAuthHeader  string `yaml:"loki_auth_header"` // Pre-encoded Authorization header (Basic xxx)
+	LokiBatchSize   int    `yaml:"loki_batch_size"`
+	LokiFlushPeriod int    `yaml:"loki_flush_period_seconds"`
 }
 
 // TrailingStopConfig holds trailing stop settings.
@@ -360,6 +367,14 @@ type MultiExchangeCredentials struct {
 
 // Load loads configuration from a YAML file.
 func Load(configPath string) (*Config, error) {
+	// Load .env file first so environment variables are available for expansion
+	for _, path := range []string{".env", "../.env", "../../.env"} {
+		if _, err := os.Stat(path); err == nil {
+			_ = godotenv.Load(path)
+			break
+		}
+	}
+
 	// Support split config: if a sibling shared.yaml exists, merge it with the service config.
 	//
 	// Example:
@@ -456,10 +471,39 @@ func (c *Config) setDefaults() {
 		c.MongoDB.Host = envHost
 	}
 
+	// Expand environment variables in Loki/OTel config
+	c.Logging.LokiEndpoint = expandEnvVar(c.Logging.LokiEndpoint)
+	c.Logging.LokiAuthHeader = expandEnvVar(c.Logging.LokiAuthHeader)
+
 	// Debug output for CHOCH config
 	if c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles > 0 {
 		fmt.Printf("DEBUG: CHOCHMaxAgeCandles loaded from config: %d\n", c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles)
 	}
+}
+
+// expandEnvVar expands ${VAR} or $VAR patterns in a string.
+func expandEnvVar(s string) string {
+	// Match ${VAR} pattern
+	re := regexp.MustCompile(`\$\{([^}]+)\}`)
+	result := re.ReplaceAllStringFunc(s, func(match string) string {
+		varName := match[2 : len(match)-1] // Remove ${ and }
+		if val := os.Getenv(varName); val != "" {
+			return val
+		}
+		return match // Keep original if not found
+	})
+
+	// Also handle $VAR pattern (without braces)
+	re2 := regexp.MustCompile(`\$([A-Z_][A-Z0-9_]*)`)
+	result = re2.ReplaceAllStringFunc(result, func(match string) string {
+		varName := match[1:] // Remove $
+		if val := os.Getenv(varName); val != "" {
+			return val
+		}
+		return match
+	})
+
+	return result
 }
 
 // validate checks that basic required config values are present.

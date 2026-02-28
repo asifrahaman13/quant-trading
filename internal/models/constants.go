@@ -1,5 +1,23 @@
 package models
 
+// Service name constants
+const (
+	ServiceDirection    = "service_direction"
+	ServiceExecution    = "service_execution"
+	ServiceLiquidation  = "service_liquidation"
+	ServiceWatchlist    = "service_watchlist"
+	ServiceOrderManager = "service_order_manager"
+)
+
+// Log file path constants
+const (
+	LogFileDirection    = "logs/service_direction.log"
+	LogFileExecution    = "logs/service_execution.log"
+	LogFileLiquidation  = "logs/service_liquidation.log"
+	LogFileWatchlist    = "logs/service_watchlist.log"
+	LogFileOrderManager = "logs/service_order_manager.log"
+)
+
 // Direction constants for market structure
 const (
 	DirectionBullish = "bullish"
