@@ -193,132 +193,6 @@ func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg models.Pattern
 	return detectCHOCH(candles, htfDirection, cfg, symbol)
 }
 
-// validateCHOCHConfirmation checks if the CHOCH is confirmed by a failed attempt to exceed the extreme swing.
-// The confirming swing (LH/HL) can be BEFORE or AFTER the CHOCH break - it just needs to exist in the structure.
-// For bearish: There must be a swing high that FAILS to exceed the extreme swing high (Lower High)
-// For bullish: There must be a swing low that FAILS to go below the extreme swing low (Higher Low)
-// This confirms that buyers/sellers are losing power and the reversal is real.
-func validateCHOCHConfirmation(candles CandleSlice, breakIdx int, extremeSwingPrice float64, htfDirection string, cfg models.PatternConfig, symbol string) bool {
-	// Need minimum candles for swing detection
-	minRequired := cfg.CHOCHSwingLookback*2 + 1
-	if len(candles) < minRequired {
-		debug(cfg, "Not enough candles for swing confirmation", map[string]any{
-			"symbol":        symbol,
-			"total_candles": len(candles),
-			"required":      minRequired,
-		})
-		return false
-	}
-
-	// Search for a confirming swing point ANYWHERE in the candle range (before or after break)
-	// We look from the first valid swing position to the last valid swing position
-	searchStart := cfg.CHOCHSwingLookback
-	searchEnd := len(candles) - cfg.CHOCHSwingLookback
-
-	if htfDirection == models.DirectionBearish {
-		// For bearish CHOCH: Look for ANY swing HIGH that is LOWER than the extreme swing high
-		// This confirms buyers failed to push price higher (lower high = bearish confirmation)
-		for i := searchStart; i < searchEnd; i++ {
-			isSwingHigh := true
-			currentHigh := candles[i].High
-
-			// Check if this is a valid swing high
-			for j := i - cfg.CHOCHSwingLookback; j <= i+cfg.CHOCHSwingLookback; j++ {
-				if j == i {
-					continue
-				}
-				if candles[j].High >= currentHigh {
-					isSwingHigh = false
-					break
-				}
-			}
-
-			if isSwingHigh {
-				// Found a swing high - check if it's lower than the extreme
-				if currentHigh < extremeSwingPrice {
-					position := "before"
-					if i > breakIdx {
-						position = "after"
-					}
-					debug(cfg, "CHOCH Confirmation: Lower High found", map[string]any{
-						"symbol":             symbol,
-						"htf_direction":      htfDirection,
-						"break_idx":          breakIdx,
-						"swing_high_idx":     i,
-						"swing_high":         currentHigh,
-						"extreme_swing_high": extremeSwingPrice,
-						"confirmation":       "LOWER_HIGH",
-						"position":           position,
-					})
-					return true
-				}
-			}
-		}
-
-		// No lower high found anywhere
-		debug(cfg, "CHOCH Confirmation Failed: No Lower High found in structure", map[string]any{
-			"symbol":             symbol,
-			"htf_direction":      htfDirection,
-			"break_idx":          breakIdx,
-			"extreme_swing_high": extremeSwingPrice,
-			"search_start":       searchStart,
-			"search_end":         searchEnd,
-		})
-		return false
-
-	} else {
-		// For bullish CHOCH: Look for ANY swing LOW that is HIGHER than the extreme swing low
-		// This confirms sellers failed to push price lower (higher low = bullish confirmation)
-		for i := searchStart; i < searchEnd; i++ {
-			isSwingLow := true
-			currentLow := candles[i].Low
-
-			// Check if this is a valid swing low
-			for j := i - cfg.CHOCHSwingLookback; j <= i+cfg.CHOCHSwingLookback; j++ {
-				if j == i {
-					continue
-				}
-				if candles[j].Low <= currentLow {
-					isSwingLow = false
-					break
-				}
-			}
-
-			if isSwingLow {
-				// Found a swing low - check if it's higher than the extreme
-				if currentLow > extremeSwingPrice {
-					position := "before"
-					if i > breakIdx {
-						position = "after"
-					}
-					debug(cfg, "CHOCH Confirmation: Higher Low found", map[string]any{
-						"symbol":            symbol,
-						"htf_direction":     htfDirection,
-						"break_idx":         breakIdx,
-						"swing_low_idx":     i,
-						"swing_low":         currentLow,
-						"extreme_swing_low": extremeSwingPrice,
-						"confirmation":      "HIGHER_LOW",
-						"position":          position,
-					})
-					return true
-				}
-			}
-		}
-
-		// No higher low found anywhere
-		debug(cfg, "CHOCH Confirmation Failed: No Higher Low found in structure", map[string]any{
-			"symbol":            symbol,
-			"htf_direction":     htfDirection,
-			"break_idx":         breakIdx,
-			"extreme_swing_low": extremeSwingPrice,
-			"search_start":      searchStart,
-			"search_end":        searchEnd,
-		})
-		return false
-	}
-}
-
 // detectCHOCH implements the CORRECT CHOCH detection algorithm as specified
 func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
@@ -784,25 +658,51 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 		if internalDirection == models.DirectionBullish {
 			swing, found := FindLatestValidSwingLowForSL(slCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
 			if !found {
-				debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
-					"direction":   direction,
-					"ob_idx":      ob.StartIdx,
-					"entry_price": entryPrice,
-				})
-				continue
+				// Fallback: use CHOCH extreme swing if available and valid
+				if chochResult != nil && chochResult.ProtectedSwing > 0 && chochResult.ProtectedSwing < entryPrice {
+					slPrice = chochResult.ProtectedSwing * (1 - buffer)
+					debug(cfg, "Order Block using CHOCH swing for SL (fallback)", map[string]any{
+						"direction":   direction,
+						"ob_idx":      ob.StartIdx,
+						"entry_price": entryPrice,
+						"sl_price":    slPrice,
+						"swing_price": chochResult.ProtectedSwing,
+					})
+				} else {
+					debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
+						"direction":   direction,
+						"ob_idx":      ob.StartIdx,
+						"entry_price": entryPrice,
+					})
+					continue
+				}
+			} else {
+				slPrice = swing.Price * (1 - buffer)
 			}
-			slPrice = swing.Price * (1 - buffer)
 		} else {
 			swing, found := FindLatestValidSwingHighForSL(slCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
 			if !found {
-				debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
-					"direction":   direction,
-					"ob_idx":      ob.StartIdx,
-					"entry_price": entryPrice,
-				})
-				continue
+				// Fallback: use CHOCH extreme swing if available and valid
+				if chochResult != nil && chochResult.ProtectedSwing > 0 && chochResult.ProtectedSwing > entryPrice {
+					slPrice = chochResult.ProtectedSwing * (1 + buffer)
+					debug(cfg, "Order Block using CHOCH swing for SL (fallback)", map[string]any{
+						"direction":   direction,
+						"ob_idx":      ob.StartIdx,
+						"entry_price": entryPrice,
+						"sl_price":    slPrice,
+						"swing_price": chochResult.ProtectedSwing,
+					})
+				} else {
+					debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
+						"direction":   direction,
+						"ob_idx":      ob.StartIdx,
+						"entry_price": entryPrice,
+					})
+					continue
+				}
+			} else {
+				slPrice = swing.Price * (1 + buffer)
 			}
-			slPrice = swing.Price * (1 + buffer)
 		}
 
 		debug(cfg, "Order Block pattern detected", map[string]any{
