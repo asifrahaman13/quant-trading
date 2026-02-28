@@ -5,7 +5,12 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/interfaces"
@@ -120,7 +125,18 @@ func (s *Service) Run(ctx context.Context) error {
 
 // RunCycle runs a single order management cycle.
 func (s *Service) RunCycle(ctx context.Context) {
-	start := time.Now()
+	startTime := time.Now()
+	cycleID := startTime.Unix()
+
+	// Start trace span for the order manager cycle
+	tracer := otel.Tracer("order-manager-service")
+	ctx, span := tracer.Start(ctx, "order_manager.cycle",
+		trace.WithAttributes(
+			attribute.Int64("cycle.id", cycleID),
+			attribute.String("exchange", s.exchangeName),
+		),
+	)
+	defer span.End()
 
 	// Run stale order cancellation
 	cancelled := s.cancelStaleOrders(ctx)
@@ -131,20 +147,53 @@ func (s *Service) RunCycle(ctx context.Context) {
 		trailedPositions = s.runTrailingStopLoss(ctx)
 	}
 
+	cycleTime := time.Since(startTime)
+	span.SetAttributes(
+		attribute.Int("orders.cancelled", cancelled),
+		attribute.Int("positions.trailed", trailedPositions),
+		attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()),
+	)
+
 	s.log.Info().
 		Int("cancelled_orders", cancelled).
 		Int("trailed_positions", trailedPositions).
-		Str("duration", time.Since(start).String()).
+		Str("duration", cycleTime.String()).
 		Msg("✅ Order manager cycle completed")
+
+	s.logCycleComplete(cycleID, cycleTime, cancelled, trailedPositions)
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, cancelled, trailed int) {
+	s.log.Info().Msg("")
+	s.log.Info().Msg("⏱️ ================================================================================")
+	s.log.Info().
+		Int64("cycle_id", cycleID).
+		Int("orders_cancelled", cancelled).
+		Int("positions_trailed", trailed).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.log.Info().Msg("⏱️ ================================================================================")
+	s.log.Info().Msg("")
 }
 
 // cancelStaleOrders cancels orders that have been open too long.
+// Uses parallel processing for maximum performance.
 func (s *Service) cancelStaleOrders(ctx context.Context) int {
 	cancelAfter := time.Duration(s.cfg.CancelAfterMinutes) * time.Minute
 	maxPages := s.cfg.MaxPages
 	pageSize := s.cfg.PageSize
 
-	cancelled := 0
+	// Collect all stale orders first
+	type staleOrder struct {
+		OrderID   string
+		Pair      string
+		Side      string
+		OrderType string
+		Age       time.Duration
+	}
+	var staleOrders []staleOrder
 	checked := 0
 
 	for _, side := range []string{models.OrderSideBuy, models.OrderSideSell} {
@@ -165,11 +214,9 @@ func (s *Service) cancelStaleOrders(ctx context.Context) int {
 				if orderID == "" {
 					continue
 				}
-				// Only cancel if the exchange still reports it as open.
 				if strings.ToLower(o.GetStatus()) != "open" {
 					continue
 				}
-				// Get created time - interface returns interface{} so we need type assertion
 				createdAt, ok := o.GetCreatedAt().(time.Time)
 				if !ok {
 					continue
@@ -178,36 +225,79 @@ func (s *Service) cancelStaleOrders(ctx context.Context) int {
 				if age < cancelAfter {
 					continue
 				}
-				if err := s.api.CancelFuturesOrder(ctx, orderID); err != nil {
-					s.log.Warn().
-						Err(err).
-						Str("id", orderID).
-						Str("pair", o.GetPair()).
-						Str("side", o.GetSide()).
-						Str("order_type", o.GetOrderType()).
-						Dur("age", age).
-						Msg("Failed to cancel stale order")
-					continue
-				}
-				cancelled++
-				s.log.Info().
-					Str("id", orderID).
-					Str("pair", o.GetPair()).
-					Str("side", o.GetSide()).
-					Str("order_type", o.GetOrderType()).
-					Dur("age", age).
-					Msg("🧹 Cancelled stale open order")
+				staleOrders = append(staleOrders, staleOrder{
+					OrderID:   orderID,
+					Pair:      o.GetPair(),
+					Side:      o.GetSide(),
+					OrderType: o.GetOrderType(),
+					Age:       age,
+				})
 			}
 
-			// Pagination heuristic: if less than a full page, stop.
 			if len(orders) < pageSize {
 				break
 			}
 		}
 	}
 
+	if len(staleOrders) == 0 {
+		s.log.Debug().Int("checked", checked).Msg("No stale orders to cancel")
+		return 0
+	}
+
+	// Cancel stale orders using worker pool
+	maxWorkers := s.cfg.MaxWorkers
+	if maxWorkers == 0 {
+		maxWorkers = 100 // Default
+	}
+
+	jobs := make(chan staleOrder, len(staleOrders))
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	cancelled := 0
+
+	// Start workers
+	for w := 0; w < maxWorkers && w < len(staleOrders); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for o := range jobs {
+				if err := s.api.CancelFuturesOrder(ctx, o.OrderID); err != nil {
+					s.log.Warn().
+						Err(err).
+						Str("id", o.OrderID).
+						Str("pair", o.Pair).
+						Str("side", o.Side).
+						Str("order_type", o.OrderType).
+						Dur("age", o.Age).
+						Msg("Failed to cancel stale order")
+					continue
+				}
+				mu.Lock()
+				cancelled++
+				mu.Unlock()
+				s.log.Info().
+					Str("id", o.OrderID).
+					Str("pair", o.Pair).
+					Str("side", o.Side).
+					Str("order_type", o.OrderType).
+					Dur("age", o.Age).
+					Msg("🧹 Cancelled stale open order")
+			}
+		}()
+	}
+
+	// Send jobs
+	for _, order := range staleOrders {
+		jobs <- order
+	}
+	close(jobs)
+
+	wg.Wait()
+
 	s.log.Debug().
 		Int("checked", checked).
+		Int("stale_found", len(staleOrders)).
 		Int("cancelled", cancelled).
 		Msg("Stale order check completed")
 
@@ -215,6 +305,7 @@ func (s *Service) cancelStaleOrders(ctx context.Context) int {
 }
 
 // runTrailingStopLoss checks active positions and updates SL based on market structure.
+// Uses worker pool for controlled parallel processing.
 func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 	cfg := s.cfg.TrailingSL
 
@@ -240,24 +331,32 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 		Side           string
 		AvgPrice       float64
 		CurrentPrice   float64
-		ProfitMultiple float64 // How many times SL distance we've moved in profit
+		ProfitMultiple float64
 		OldSL          float64
 		NewSL          float64
-		UpdateType     string // "breakeven" or "trailing"
+		UpdateType     string
 	}
-	var updates []trailUpdate
 
-	trailed := 0
+	// Position job struct
+	type positionJob struct {
+		PositionID string
+		Pair       string
+		Side       string
+		Quantity   float64
+		AvgPrice   float64
+		CurrentTP  float64
+		CurrentSL  float64
+	}
 
+	// Collect valid positions for processing
+	var validPositions []positionJob
 	for _, pos := range positions {
-		// Extract position details
 		positionID, _ := pos["id"].(string)
 		pair, _ := pos["pair"].(string)
 		side, _ := pos["side"].(string)
 		quantity, _ := pos["quantity"].(float64)
 		avgPrice, _ := pos["avg_price"].(float64)
 
-		// Extract active_pos (can be float64 or int)
 		var activePos float64
 		switch v := pos["active_pos"].(type) {
 		case float64:
@@ -270,13 +369,10 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 			}
 		}
 
-		// Only process positions with active_pos != 0 (actual open positions)
 		if activePos == 0 {
 			continue
 		}
 
-		// Derive side from active_pos if not set
-		// Positive active_pos = long, Negative active_pos = short
 		if side == "" {
 			if activePos > 0 {
 				side = "long"
@@ -285,146 +381,186 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 			}
 		}
 
-		s.log.Debug().
-			Str("position_id", positionID).
-			Str("pair", pair).
-			Str("side", side).
-			Float64("quantity", quantity).
-			Float64("avg_price", avgPrice).
-			Float64("active_pos", activePos).
-			Msg("Processing active position")
-
 		if positionID == "" || pair == "" || avgPrice == 0 {
-			s.log.Debug().
-				Str("position_id", positionID).
-				Str("pair", pair).
-				Msg("Skipping position - missing required fields")
 			continue
 		}
 
-		// Fetch candles for this symbol - NO defaults, must be set in config
-		symbol := s.api.ConvertPairToSymbol(pair)
-		timeframe := cfg.Timeframe
-		lookback := cfg.CandleLookback
-
-		candles, err := s.api.GetKlines(ctx, symbol, timeframe, lookback)
-		if err != nil {
-			s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to fetch candles for trailing SL")
-			continue
-		}
-
-		if len(candles) < 20 {
-			s.log.Debug().Str("symbol", symbol).Int("candles", len(candles)).Msg("Insufficient candles for trailing SL")
-			continue
-		}
-
-		// Get current price (last candle close)
-		currentPrice := candles[len(candles)-1].Close
-
-		// Get TP and SL from position data (take_profit_trigger, stop_loss_trigger)
 		currentTP, _ := pos["take_profit_trigger"].(float64)
 		currentSL, _ := pos["stop_loss_trigger"].(float64)
 
-		// Calculate SL distance and profit multiple for logging
-		var slDistancePct, profitDistancePct, currentMultiple float64
-		if currentSL > 0 && avgPrice > 0 {
-			if side == "long" {
-				if currentSL < avgPrice {
-					slDistancePct = (avgPrice - currentSL) / avgPrice * 100
-				}
-				profitDistancePct = (currentPrice - avgPrice) / avgPrice * 100
-			} else {
-				if currentSL > avgPrice {
-					slDistancePct = (currentSL - avgPrice) / avgPrice * 100
-				}
-				profitDistancePct = (avgPrice - currentPrice) / avgPrice * 100
-			}
-			if slDistancePct > 0 {
-				currentMultiple = profitDistancePct / slDistancePct
-			}
-		}
-
-		// Log current position status
-		s.log.Info().
-			Str("symbol", symbol).
-			Str("side", side).
-			Float64("entry", avgPrice).
-			Float64("current", currentPrice).
-			Float64("sl", currentSL).
-			Float64("profit_pct", profitDistancePct).
-			Float64("sl_pct", slDistancePct).
-			Float64("multiplier", currentMultiple).
-			Float64("breakeven", cfg.BreakevenSLMultiple).
-			Float64("activation", cfg.ActivationSLMultiple).
-			Msg("📊 Position status")
-
-		// Use TrailingSLCalculator for the calculation
-		calculator := NewTrailingSLCalculator(cfg, s.api, s.log)
-		newSL, profitMultiple, shouldUpdate, updateType, err := calculator.CalculateTrailingSL(
-			ctx, symbol, side, avgPrice, currentPrice, currentSL, currentTP,
-		)
-		if err != nil {
-			s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to calculate trailing SL")
-			continue
-		}
-		if !shouldUpdate || newSL == 0 {
-			continue
-		}
-
-		// Log the trailing SL update attempt
-		s.log.Info().
-			Str("symbol", symbol).
-			Str("position_id", positionID).
-			Str("side", side).
-			Str("update_type", updateType).
-			Float64("avg_price", avgPrice).
-			Float64("current_price", currentPrice).
-			Float64("tp_price", currentTP).
-			Float64("current_sl", currentSL).
-			Float64("new_sl", newSL).
-			Float64("profit_sl_multiple", profitMultiple).
-			Msg("🔄 Updating SL")
-
-		// Track for summary
-		updates = append(updates, trailUpdate{
-			Symbol:         symbol,
-			Side:           side,
-			AvgPrice:       avgPrice,
-			CurrentPrice:   currentPrice,
-			ProfitMultiple: profitMultiple,
-			OldSL:          currentSL,
-			NewSL:          newSL,
-			UpdateType:     updateType,
+		validPositions = append(validPositions, positionJob{
+			PositionID: positionID,
+			Pair:       pair,
+			Side:       side,
+			Quantity:   quantity,
+			AvgPrice:   avgPrice,
+			CurrentTP:  currentTP,
+			CurrentSL:  currentSL,
 		})
+	}
 
-		// Update the SL via API
-		result, err := s.api.CreatePositionTPSL(ctx, positionID, pair, 0, newSL)
-		if err != nil {
-			s.log.Error().
-				Err(err).
-				Str("symbol", symbol).
-				Str("position_id", positionID).
-				Float64("new_sl", newSL).
-				Msg("Failed to update trailing SL")
-			continue
-		}
+	if len(validPositions) == 0 {
+		s.log.Debug().Msg("No valid positions to process")
+		return 0
+	}
 
-		// Check result
-		if result.StopLoss != nil && result.StopLoss.Success {
+	// Worker pool setup
+	maxWorkers := s.cfg.MaxWorkers
+	if maxWorkers == 0 {
+		maxWorkers = 100
+	}
+
+	jobs := make(chan positionJob, len(validPositions))
+	type positionResult struct {
+		Update  *trailUpdate
+		Success bool
+	}
+	resultsChan := make(chan positionResult, len(validPositions))
+
+	var wg sync.WaitGroup
+
+	// Start workers
+	for w := 0; w < maxWorkers && w < len(validPositions); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for job := range jobs {
+				symbol := s.api.ConvertPairToSymbol(job.Pair)
+				timeframe := cfg.Timeframe
+				lookback := cfg.CandleLookback
+
+				candles, err := s.api.GetKlines(ctx, symbol, timeframe, lookback)
+				if err != nil {
+					s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to fetch candles for trailing SL")
+					continue
+				}
+
+				if len(candles) < 20 {
+					s.log.Debug().Str("symbol", symbol).Int("candles", len(candles)).Msg("Insufficient candles for trailing SL")
+					continue
+				}
+
+				currentPrice := candles[len(candles)-1].Close
+
+				var slDistancePct, profitDistancePct, currentMultiple float64
+				if job.CurrentSL > 0 && job.AvgPrice > 0 {
+					if job.Side == "long" {
+						if job.CurrentSL < job.AvgPrice {
+							slDistancePct = (job.AvgPrice - job.CurrentSL) / job.AvgPrice * 100
+						}
+						profitDistancePct = (currentPrice - job.AvgPrice) / job.AvgPrice * 100
+					} else {
+						if job.CurrentSL > job.AvgPrice {
+							slDistancePct = (job.CurrentSL - job.AvgPrice) / job.AvgPrice * 100
+						}
+						profitDistancePct = (job.AvgPrice - currentPrice) / job.AvgPrice * 100
+					}
+					if slDistancePct > 0 {
+						currentMultiple = profitDistancePct / slDistancePct
+					}
+				}
+
+				s.log.Info().
+					Str("symbol", symbol).
+					Str("side", job.Side).
+					Float64("entry", job.AvgPrice).
+					Float64("current", currentPrice).
+					Float64("sl", job.CurrentSL).
+					Float64("profit_pct", profitDistancePct).
+					Float64("sl_pct", slDistancePct).
+					Float64("multiplier", currentMultiple).
+					Float64("breakeven", cfg.BreakevenSLMultiple).
+					Float64("activation", cfg.ActivationSLMultiple).
+					Msg("📊 Position status")
+
+				calculator := NewTrailingSLCalculator(cfg, s.api, s.log)
+				newSL, profitMultiple, shouldUpdate, updateType, err := calculator.CalculateTrailingSL(
+					ctx, symbol, job.Side, job.AvgPrice, currentPrice, job.CurrentSL, job.CurrentTP,
+				)
+				if err != nil {
+					s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to calculate trailing SL")
+					continue
+				}
+				if !shouldUpdate || newSL == 0 {
+					continue
+				}
+
+				s.log.Info().
+					Str("symbol", symbol).
+					Str("position_id", job.PositionID).
+					Str("side", job.Side).
+					Str("update_type", updateType).
+					Float64("avg_price", job.AvgPrice).
+					Float64("current_price", currentPrice).
+					Float64("tp_price", job.CurrentTP).
+					Float64("current_sl", job.CurrentSL).
+					Float64("new_sl", newSL).
+					Float64("profit_sl_multiple", profitMultiple).
+					Msg("🔄 Updating SL")
+
+				result, err := s.api.CreatePositionTPSL(ctx, job.PositionID, job.Pair, 0, newSL)
+				if err != nil {
+					s.log.Error().
+						Err(err).
+						Str("symbol", symbol).
+						Str("position_id", job.PositionID).
+						Float64("new_sl", newSL).
+						Msg("Failed to update trailing SL")
+					continue
+				}
+
+				if result.StopLoss != nil && result.StopLoss.Success {
+					s.log.Info().
+						Str("symbol", symbol).
+						Str("side", job.Side).
+						Float64("avg_price", job.AvgPrice).
+						Float64("current_price", currentPrice).
+						Float64("old_sl", job.CurrentSL).
+						Float64("new_sl", newSL).
+						Msg("📈 Trailing SL updated")
+
+					resultsChan <- positionResult{
+						Update: &trailUpdate{
+							Symbol:         symbol,
+							Side:           job.Side,
+							AvgPrice:       job.AvgPrice,
+							CurrentPrice:   currentPrice,
+							ProfitMultiple: profitMultiple,
+							OldSL:          job.CurrentSL,
+							NewSL:          newSL,
+							UpdateType:     updateType,
+						},
+						Success: true,
+					}
+				} else if result.StopLoss != nil {
+					s.log.Warn().
+						Str("symbol", symbol).
+						Str("error", result.StopLoss.Error).
+						Msg("Failed to set trailing SL")
+				}
+			}
+		}()
+	}
+
+	// Send jobs
+	for _, pos := range validPositions {
+		jobs <- pos
+	}
+	close(jobs)
+
+	// Wait for workers in separate goroutine
+	go func() {
+		wg.Wait()
+		close(resultsChan)
+	}()
+
+	// Collect results
+	var updates []trailUpdate
+	trailed := 0
+	for result := range resultsChan {
+		if result.Success && result.Update != nil {
+			updates = append(updates, *result.Update)
 			trailed++
-			s.log.Info().
-				Str("symbol", symbol).
-				Str("side", side).
-				Float64("avg_price", avgPrice).
-				Float64("current_price", currentPrice).
-				Float64("old_sl", currentSL).
-				Float64("new_sl", newSL).
-				Msg("📈 Trailing SL updated")
-		} else if result.StopLoss != nil {
-			s.log.Warn().
-				Str("symbol", symbol).
-				Str("error", result.StopLoss.Error).
-				Msg("Failed to set trailing SL")
 		}
 	}
 

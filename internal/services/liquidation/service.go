@@ -176,7 +176,7 @@ func NewServiceWithExchange(
 		ManipulationFilterEnabled: cfg.Redis.ManipulationFilterEnabled,
 		ManipulationWickThreshold: cfg.Redis.ManipulationWickThreshold,
 		ManipulationATRMultiplier: cfg.Redis.ManipulationATRMultiplier,
-		MaxWorkers:                cfg.Redis.MaxWorkers,
+		MaxWorkers:                cfg.Strategy.SmartMoneyLiquidation.MaxWorkers,
 		ZoneManagement:            cfg.Redis.ZoneManagement,
 
 		// Zone Type Toggles

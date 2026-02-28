@@ -8,6 +8,8 @@ order_manager:
   # Pagination when fetching open orders
   max_pages: 5
   page_size: 100
+  # Worker pool size for parallel processing (uses shared max_workers if not set)
+  max_workers: 400
 
   # Trailing Stop Loss Configuration
   trailing_sl:

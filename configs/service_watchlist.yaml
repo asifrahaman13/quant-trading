@@ -5,6 +5,9 @@ redis:
 strategy:
   smart_money_execution:
     enabled: true
+    
+    # Worker pool configuration for parallel processing
+    max_workers: 400
 
     # Zone verification
     require_verified_zones: false 

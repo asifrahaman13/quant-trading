@@ -73,6 +73,9 @@ type ExecutionConfig struct {
 
 	// Watchlist TTL
 	WatchlistTTLSeconds int
+
+	// Worker pool configuration
+	MaxWorkers int
 }
 
 // Service implements the execution service.
@@ -149,6 +152,7 @@ func NewServiceForExchange(
 		MaxTPDistancePct:            cfg.RiskManagement.MaxTPDistancePct,
 		TradingFeePercent:           cfg.RiskManagement.TradingFeePercent,
 		WatchlistTTLSeconds:         cfg.Redis.WatchlistTTLSeconds,
+		MaxWorkers:                  watcher.MaxWorkers,
 	}
 
 	// Set defaults
@@ -166,6 +170,9 @@ func NewServiceForExchange(
 	}
 	if execCfg.WatchlistTTLSeconds == 0 {
 		execCfg.WatchlistTTLSeconds = 14400 // 4 hours
+	}
+	if execCfg.MaxWorkers == 0 {
+		execCfg.MaxWorkers = 100 // Default worker pool size
 	}
 
 	return &Service{
@@ -242,15 +249,29 @@ func (s *Service) runCycle(ctx context.Context) {
 	span.SetAttributes(attribute.Int("symbols.count", len(watchlistSymbols)))
 	s.logger.Info().Int("symbols", len(watchlistSymbols)).Msg("Processing watchlist symbols")
 
-	// Process each symbol
+	// Process symbols using worker pool for controlled concurrency
+	maxWorkers := s.config.MaxWorkers
+	jobs := make(chan string, len(watchlistSymbols))
 	var wg sync.WaitGroup
-	for _, symbol := range watchlistSymbols {
+
+	// Start workers
+	for w := 0; w < maxWorkers; w++ {
 		wg.Add(1)
-		go func(sym string) {
+		go func() {
 			defer wg.Done()
-			s.processSymbol(ctx, sym)
-		}(symbol)
+			for sym := range jobs {
+				s.processSymbol(ctx, sym)
+			}
+		}()
 	}
+
+	// Send jobs
+	for _, symbol := range watchlistSymbols {
+		jobs <- symbol
+	}
+	close(jobs)
+
+	// Wait for all workers to finish
 	wg.Wait()
 
 	cycleTime := time.Since(startTime)

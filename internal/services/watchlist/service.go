@@ -221,7 +221,7 @@ func NewServiceForExchange(
 		TradeCooldownEnabled:        smc.TradeCooldownEnabled,
 		TradeCooldownMinutes:        smc.TradeCooldownMinutes,
 		APIRateLimiting:             smc.APIRateLimiting,
-		MaxWorkers:                  cfg.Redis.MaxWorkers,
+		MaxWorkers:                  smc.MaxWorkers,
 	}
 
 	bullish := "✅"

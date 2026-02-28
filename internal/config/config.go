@@ -134,6 +134,7 @@ type OrderManagerConfig struct {
 	CancelAfterMinutes int  `yaml:"cancel_after_minutes"`
 	MaxPages           int  `yaml:"max_pages"`
 	PageSize           int  `yaml:"page_size"`
+	MaxWorkers         int  `yaml:"max_workers"` // Worker pool size for parallel processing
 
 	// Trailing Stop Loss Configuration
 	TrailingSL TrailingStopLossConfig `yaml:"trailing_sl"`
@@ -171,6 +172,9 @@ type SmartMoneyLiquidationConfig struct {
 	FibRetracementLow  float64 `yaml:"fib_retracement_low"`
 	FibRetracementHigh float64 `yaml:"fib_retracement_high"`
 
+	// Worker pool configuration
+	MaxWorkers int `yaml:"max_workers"`
+
 	// Zone Type Toggles - enable/disable each zone detection method
 	OTEZonesEnabled        bool `yaml:"ote_zones_enabled"`         // Fib retracement zones (0.618-0.786)
 	OrderBlockZonesEnabled bool `yaml:"order_block_zones_enabled"` // HTF Order Block zones
@@ -196,12 +200,16 @@ type SmartMoneyLiquidationConfig struct {
 
 // SmartMoneyExecutionConfig holds execution settings.
 type SmartMoneyExecutionConfig struct {
-	Enabled                          bool    `yaml:"enabled"`
-	ExecutionEnabled                 bool    `yaml:"execution_enabled"` // If false, skip order placement (dry run mode)
-	RequireVerifiedZones             bool    `yaml:"require_verified_zones"`
-	TradeBullishMarkets              bool    `yaml:"trade_bullish_markets"`
-	TradeBearishMarkets              bool    `yaml:"trade_bearish_markets"`
-	TradeRangedMarkets               bool    `yaml:"trade_ranged_markets"`
+	Enabled              bool `yaml:"enabled"`
+	ExecutionEnabled     bool `yaml:"execution_enabled"` // If false, skip order placement (dry run mode)
+	RequireVerifiedZones bool `yaml:"require_verified_zones"`
+	TradeBullishMarkets  bool `yaml:"trade_bullish_markets"`
+	TradeBearishMarkets  bool `yaml:"trade_bearish_markets"`
+	TradeRangedMarkets   bool `yaml:"trade_ranged_markets"`
+
+	// Worker pool configuration
+	MaxWorkers int `yaml:"max_workers"`
+
 	FVGZonesEnabled                  bool    `yaml:"fvg_zones_enabled"`  // Used by liquidation service
 	FVGATRMultiplier                 float64 `yaml:"fvg_atr_multiplier"` // Used by liquidation service
 	FVGATRPeriod                     int     `yaml:"fvg_atr_period"`     // Used by liquidation service
@@ -258,6 +266,9 @@ type APIRateLimitingConfig struct {
 type WatcherConfig struct {
 	Enabled          bool `yaml:"enabled"`
 	ExecutionEnabled bool `yaml:"execution_enabled"` // If false, skip order placement (dry run mode)
+
+	// Worker pool configuration
+	MaxWorkers int `yaml:"max_workers"`
 
 	// LTF timeframe for confirmation
 	LTFTimeframe string `yaml:"ltf_timeframe"`

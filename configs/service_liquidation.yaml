@@ -19,6 +19,9 @@ redis:
 
 strategy:
   smart_money_liquidation:
+    
+    # Worker pool configuration for parallel processing
+    max_workers: 400
 
     # We have purposefully set the zone tolerance to a very low value to ensure that the zones are as tight as possible.
     # The priority is as follows:

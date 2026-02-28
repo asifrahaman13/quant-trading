@@ -3,6 +3,9 @@ redis:
   direction_ttl: 30000
   analysis_interval_seconds: 600
   
+  # Worker pool configuration for parallel processing
+  max_workers: 400
+  
   # Timeframe for direction analysis
   analysis_timeframe: "4h"
 

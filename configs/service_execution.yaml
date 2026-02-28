@@ -16,6 +16,9 @@ strategy:
     enabled: true
     execution_enabled: false  # Set to false for dry run mode
     
+    # Worker pool configuration for parallel processing
+    max_workers: 400
+    
     # LTF timeframe for confirmation
     ltf_timeframe: "5m"
     ltf_candles: 5  # Only check last 10 candles (~50 min) for fresh confirmations

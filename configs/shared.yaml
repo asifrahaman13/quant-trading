@@ -20,9 +20,6 @@ redis:
   password: null  # set if your Redis requires AUTH
   key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
 
-  # Worker pool configuration for concurrent processing
-  max_workers: 400
-
 mongodb:
   # =========================
   # MongoDB (shared)
