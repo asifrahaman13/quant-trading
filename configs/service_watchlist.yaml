@@ -33,7 +33,7 @@ strategy:
     order_block_entry_level_pct: 0.50
     order_block_min_impulsive: 2
     order_block_max_lookback: 300
-    order_block_displacement_mult: 1.5
+    order_block_displacement_mult: 2.5
     order_block_max_opposite_in_move: 2
 
     # ============================================
