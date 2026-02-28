@@ -18,7 +18,7 @@ strategy:
     
     # LTF timeframe for confirmation
     ltf_timeframe: "5m"
-    ltf_candles: 100  # ~6.5 hours of 4m data for confirmation analysis
+    ltf_candles: 5  # Only check last 10 candles (~50 min) for fresh confirmations
     
     # ============================================
     # Confirmation Methods (all configurable)
