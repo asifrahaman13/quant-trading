@@ -370,7 +370,7 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 
 	// 3. Check for Rejection Wick in ALL candles
 	if s.config.RejectionWickEnabled {
-		rejectionResult := s.detectRejectionWickInCandles(closedCandles, direction, log)
+		rejectionResult := s.detectRejectionWickInCandles(closedCandles, direction, zoneLow, zoneHigh, log)
 		if rejectionResult != nil {
 			log.Info().Str("symbol", symbol).Str("type", "rejection_wick").Int("candle_idx", rejectionResult.CandleIdx).Msg("🔄 Rejection wick detected")
 			return rejectionResult
@@ -510,50 +510,100 @@ func (s *Service) checkEngulfingPair(current, previous *models.Candle, direction
 }
 
 // detectRejectionWickInCandles scans all candles to find a rejection wick pattern.
-func (s *Service) detectRejectionWickInCandles(candles models.CandleSlice, direction string, log *logger.Logger) *models.ConfirmationResult {
+// The candle must be at the extreme swing point (highest high for short, lowest low for long),
+// the wick must tap into the zone, and the close must stay outside (rejection).
+func (s *Service) detectRejectionWickInCandles(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
 	if len(candles) < 1 {
 		return nil
 	}
 
-	// Scan from most recent to oldest
-	for i := len(candles) - 1; i >= 0; i-- {
-		candle := &candles[i]
-		result := s.checkRejectionWick(candle, direction, candles, i)
-		if result != nil {
-			log.Debug().
-				Int("candle_idx", i).
-				Float64("high", candle.High).
-				Float64("low", candle.Low).
-				Float64("open", candle.Open).
-				Float64("close", candle.Close).
-				Msg("Rejection wick pattern found")
-			return result
+	// Find the extreme swing candle index
+	var extremeIdx int
+	if direction == models.TradeSideShort || direction == models.DirectionBearish {
+		// For short: find the candle with the highest high (swing high)
+		highestHigh := candles[0].High
+		extremeIdx = 0
+		for i := 1; i < len(candles); i++ {
+			if candles[i].High > highestHigh {
+				highestHigh = candles[i].High
+				extremeIdx = i
+			}
+		}
+	} else {
+		// For long: find the candle with the lowest low (swing low)
+		lowestLow := candles[0].Low
+		extremeIdx = 0
+		for i := 1; i < len(candles); i++ {
+			if candles[i].Low < lowestLow {
+				lowestLow = candles[i].Low
+				extremeIdx = i
+			}
 		}
 	}
 
-	log.Debug().Int("candles_checked", len(candles)).Msg("No rejection wick pattern found")
+	// Only check the extreme swing candle for rejection wick pattern
+	candle := &candles[extremeIdx]
+	result := s.checkRejectionWick(candle, direction, candles, extremeIdx, zoneLow, zoneHigh)
+	if result != nil {
+		log.Debug().
+			Int("candle_idx", extremeIdx).
+			Float64("high", candle.High).
+			Float64("low", candle.Low).
+			Float64("open", candle.Open).
+			Float64("close", candle.Close).
+			Float64("zone_low", zoneLow).
+			Float64("zone_high", zoneHigh).
+			Str("direction", direction).
+			Msg("Rejection wick pattern found at extreme swing - wick tapped zone, close rejected")
+		return result
+	}
+
+	log.Debug().
+		Int("extreme_idx", extremeIdx).
+		Float64("extreme_high", candle.High).
+		Float64("extreme_low", candle.Low).
+		Str("direction", direction).
+		Msg("No rejection wick pattern at extreme swing candle")
 	return nil
 }
 
 // checkRejectionWick checks if a single candle has a rejection wick pattern.
-func (s *Service) checkRejectionWick(candle *models.Candle, direction string, candles models.CandleSlice, candleIdx int) *models.ConfirmationResult {
+// The wick must tap into the zone but the close must stay outside (showing rejection).
+// For Short: upper wick crosses into zone (high >= zoneLow), but close < zoneLow
+// For Long: lower wick crosses into zone (low <= zoneHigh), but close > zoneHigh
+func (s *Service) checkRejectionWick(candle *models.Candle, direction string, candles models.CandleSlice, candleIdx int, zoneLow, zoneHigh float64) *models.ConfirmationResult {
 	body := math.Abs(candle.Close - candle.Open)
 	if body == 0 {
 		body = 0.0001
 	}
 
 	var wick float64
+	var wickTappedZone, closeRejectedZone bool
+
 	if direction == models.TradeSideShort || direction == models.DirectionBearish {
+		// For short: upper wick must tap into zone, close must be below zone
 		wick = candle.High - math.Max(candle.Open, candle.Close)
+		wickTappedZone = candle.High >= zoneLow    // Wick crossed into zone
+		closeRejectedZone = candle.Close < zoneLow // Close stayed below zone (rejection)
 	} else {
+		// For long: lower wick must tap into zone, close must be above zone
 		wick = math.Min(candle.Open, candle.Close) - candle.Low
+		wickTappedZone = candle.Low <= zoneHigh     // Wick crossed into zone
+		closeRejectedZone = candle.Close > zoneHigh // Close stayed above zone (rejection)
 	}
 
+	// Must have wick tapping zone AND close rejecting (staying outside)
+	if !wickTappedZone || !closeRejectedZone {
+		return nil
+	}
+
+	// Check wick ratio (wick must be >= X times body)
 	wickRatio := wick / body
 	if wickRatio < s.config.RejectionWickRatio {
 		return nil
 	}
 
+	// Check minimum wick size as % of ATR
 	atr := s.calculateATR(candles)
 	if atr > 0 {
 		wickATRPct := wick / atr

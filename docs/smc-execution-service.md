@@ -86,17 +86,25 @@ Bullish Engulfing (Long):
 
 #### 3. Rejection Wick
 
-A candle with a significant wick in the trade direction, indicating rejection of price levels.
+A candle at the **extreme swing point** with a significant wick that **taps into the zone** but **closes outside** (rejection). This shows price tested the zone at the swing extreme but was rejected.
 
 ```
 Short Setup:
-  - Upper wick >= ATR × rejection_wick_atr_mult
-  - Upper wick >= body × rejection_wick_body_mult
+  - Candle must be at the SWING HIGH (highest high among all candles)
+  - Upper wick must cross INTO the zone (high >= zoneLow)
+  - Close must stay BELOW the zone (close < zoneLow) - rejection
+  - Upper wick >= body × rejection_wick_ratio (default: 2.0)
+  - Upper wick >= ATR × rejection_wick_min_atr_pct (default: 0.3)
 
 Long Setup:
-  - Lower wick >= ATR × rejection_wick_atr_mult
-  - Lower wick >= body × rejection_wick_body_mult
+  - Candle must be at the SWING LOW (lowest low among all candles)
+  - Lower wick must cross INTO the zone (low <= zoneHigh)
+  - Close must stay ABOVE the zone (close > zoneHigh) - rejection
+  - Lower wick >= body × rejection_wick_ratio (default: 2.0)
+  - Lower wick >= ATR × rejection_wick_min_atr_pct (default: 0.3)
 ```
+
+**Key Point**: The candle must be at the extreme swing point (highest high for short, lowest low for long). The wick tapping into the zone shows price tested that level at the extreme, while the close staying outside confirms rejection - a strong reversal signal.
 
 ---
 
