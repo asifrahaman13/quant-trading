@@ -11,6 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
@@ -161,22 +165,46 @@ func (s *Service) Close() error {
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, error) {
 	log := s.logger.WithSymbol(symbol)
 
+	// Start trace span for symbol analysis
+	tracer := otel.Tracer("direction-service")
+	ctx, span := tracer.Start(ctx, "analyze.symbol",
+		trace.WithAttributes(
+			attribute.String("symbol", symbol),
+			attribute.String("exchange", s.exchangeName),
+			attribute.String("timeframe", s.config.Timeframe),
+		),
+	)
+	defer span.End()
+
 	// Calculate required candles
 	maxCandles := s.getMaxCandlesRequired()
 	minCandles := s.getMinCandlesRequired()
 
-	// Fetch candle data
+	// Fetch candle data with tracing
+	_, apiSpan := tracer.Start(ctx, "api.get_klines",
+		trace.WithAttributes(
+			attribute.String("symbol", symbol),
+			attribute.Int("max_candles", maxCandles),
+		),
+	)
 	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, maxCandles)
+	apiSpan.End()
+
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to fetch candles")
+		span.RecordError(err)
+		span.SetAttributes(attribute.String("error", "fetch_failed"))
 		return symbol, "error", false, "", 0, err
 	}
+
+	span.SetAttributes(attribute.Int("candles.fetched", len(candles)))
 
 	if len(candles) < minCandles {
 		log.Warn().
 			Int("got", len(candles)).
 			Int("need", minCandles).
 			Msg("Insufficient data")
+		span.SetAttributes(attribute.String("error", "insufficient_data"))
 		return symbol, "error", false, "", 0, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
 	}
 
@@ -193,9 +221,17 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 		chochBrokenLevel = cascadeResult.HTFCHOCHResult.BrokenSwingPoint.Price
 	}
 
+	// Add analysis results to span
+	span.SetAttributes(
+		attribute.String("direction", cascadeResult.Direction),
+		attribute.Bool("has_choch", hasCHOCH),
+		attribute.String("choch_from", chochFrom),
+	)
+
 	// Publish to Redis
 	if err := s.publishDirection(ctx, symbol, cascadeResult); err != nil {
 		log.Error().Err(err).Msg("Failed to publish direction")
+		span.RecordError(err)
 		return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, err
 	}
 
@@ -496,13 +532,26 @@ func (s *Service) setDirection(ctx context.Context, symbol string, data *models.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	cycleID := time.Now().Unix()
 
+	// Start trace span for the analysis cycle
+	tracer := otel.Tracer("direction-service")
+	ctx, span := tracer.Start(ctx, "analysis.cycle",
+		trace.WithAttributes(
+			attribute.Int64("cycle.id", cycleID),
+			attribute.Int("symbols.count", len(s.symbols)),
+			attribute.String("exchange", s.exchangeName),
+		),
+	)
+	defer span.End()
+
 	// Clean up stale direction data before starting new cycle
 	pattern := s.redis.BuildKey("direction", "*")
 	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("⚠️ Failed to clean up stale direction data")
+		span.RecordError(err)
 	} else if deleted > 0 {
 		s.logger.Info().Int64("deleted_keys", deleted).Msg("🧹 Cleaned up stale direction data")
+		span.SetAttributes(attribute.Int64("cleanup.deleted_keys", deleted))
 	}
 
 	s.logger.Info().
@@ -514,7 +563,21 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	results, detailedResults := s.analyzeAllSymbols(ctx)
 	cycleTime := time.Since(startTime)
 
+	// Add results to span
+	span.SetAttributes(
+		attribute.Int("results.bullish", len(results[models.DirectionBullish])),
+		attribute.Int("results.bearish", len(results[models.DirectionBearish])),
+		attribute.Int("results.ranged", len(results[models.DirectionRanged])),
+		attribute.Int("results.errors", len(results["error"])),
+		attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()),
+	)
+
 	s.printCycleSummary(cycleID, cycleTime, results, detailedResults)
+
+	// Log final cycle completion with prominent total time
+	totalSymbols := len(results[models.DirectionBullish]) + len(results[models.DirectionBearish]) + len(results[models.DirectionRanged]) + len(results["error"])
+	s.logCycleComplete(cycleID, cycleTime, totalSymbols)
+
 	return nil
 }
 
@@ -709,6 +772,20 @@ func (s *Service) printDirectionReasonTable(results map[string][]string, detaile
 		Int("normal_count", normalCount).
 		Msg("📊 REASON SUMMARY")
 	s.logger.Info().Msg("========================================================================================")
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
 }
 
 // joinStrings joins strings with a separator.

@@ -16,6 +16,7 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/multiexchange"
 	"github.com/asifr/quant-trading/internal/services/direction"
+	"github.com/asifr/quant-trading/internal/telemetry"
 )
 
 func main() {
@@ -56,6 +57,18 @@ func main() {
 		panic("Failed to load config: " + err.Error())
 	}
 
+	// Initialize OpenTelemetry tracing
+	tp, err := telemetry.Init(telemetry.Config{
+		ServiceName: models.ServiceDirection,
+		Endpoint:    cfg.Logging.LokiEndpoint,
+		AuthHeader:  cfg.Logging.LokiAuthHeader,
+		Enabled:     cfg.Logging.LokiEnabled,
+	})
+	if err != nil {
+		panic("Failed to initialize telemetry: " + err.Error())
+	}
+	defer tp.Shutdown(context.Background())
+
 	// Load multi-exchange credentials
 	exchangeNames := cfg.GetEnabledExchangeNames()
 	creds, err := config.LoadMultiExchangeCredentials(*envPath, exchangeNames)
@@ -65,17 +78,16 @@ func main() {
 
 	// Setup logger
 	log := logger.New(logger.Config{
-		Name:            models.ServiceDirection,
-		Level:           cfg.Logging.Level,
-		LogFile:         models.LogFileDirection,
-		Console:         true,
-		MaxBytes:        cfg.Logging.MaxBytes,
-		BackupCount:     cfg.Logging.BackupCount,
-		LokiEnabled:     cfg.Logging.LokiEnabled,
-		LokiURL:         cfg.Logging.LokiURL,
-		LokiUserID:      cfg.Logging.LokiUserID,
-		LokiAccessToken: cfg.Logging.LokiAccessToken,
-		LokiBatchSize:   cfg.Logging.LokiBatchSize,
+		Name:           models.ServiceDirection,
+		Level:          cfg.Logging.Level,
+		LogFile:        models.LogFileDirection,
+		Console:        true,
+		MaxBytes:       cfg.Logging.MaxBytes,
+		BackupCount:    cfg.Logging.BackupCount,
+		LokiEnabled:    cfg.Logging.LokiEnabled,
+		LokiEndpoint:   cfg.Logging.LokiEndpoint,
+		LokiAuthHeader: cfg.Logging.LokiAuthHeader,
+		LokiBatchSize:  cfg.Logging.LokiBatchSize,
 	})
 	defer log.Close()
 
@@ -105,6 +117,20 @@ func main() {
 
 	// Create runner for multi-exchange operation
 	runner := multiexchange.NewRunner(registry, cfg)
+
+	// Start a trace span for the service lifecycle
+	ctx, span := tp.StartSpan(ctx, "service.run",
+		telemetry.WithAttributes(
+			telemetry.StringAttr("service.name", models.ServiceDirection),
+			telemetry.IntAttr("exchanges.count", registry.Count()),
+		),
+	)
+	defer span.End()
+
+	// Send a test span immediately to verify connectivity
+	_, testSpan := tp.StartSpan(ctx, "service.startup")
+	testSpan.SetAttributes(telemetry.StringAttr("status", "initialized"))
+	testSpan.End()
 
 	// Register direction service factory
 	err = runner.RegisterService("direction", func(

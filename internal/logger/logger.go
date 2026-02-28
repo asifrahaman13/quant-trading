@@ -2,6 +2,7 @@
 package logger
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,7 +15,7 @@ import (
 // Logger wraps zerolog.Logger with additional context.
 type Logger struct {
 	zerolog.Logger
-	lokiWriter *LokiWriter
+	otelWriter *OTelWriter
 }
 
 // Config holds logger configuration.
@@ -25,11 +26,10 @@ type Config struct {
 	Console     bool
 	MaxBytes    int
 	BackupCount int
-	// Loki configuration
+	// OpenTelemetry/Loki configuration
 	LokiEnabled     bool
-	LokiURL         string
-	LokiUserID      string
-	LokiAccessToken string
+	LokiEndpoint    string // OTLP endpoint (e.g., https://otlp-gateway-prod-ap-south-1.grafana.net/otlp)
+	LokiAuthHeader  string // Pre-encoded Authorization header (Basic xxx)
 	LokiBatchSize   int
 	LokiFlushPeriod time.Duration
 }
@@ -40,7 +40,7 @@ func New(cfg Config) *Logger {
 	level := parseLevel(cfg.Level)
 
 	var writers []io.Writer
-	var lokiWriter *LokiWriter
+	var otelWriter *OTelWriter
 
 	// Console output
 	if cfg.Console {
@@ -75,22 +75,26 @@ func New(cfg Config) *Logger {
 		}
 	}
 
-	// Loki output
-	if cfg.LokiEnabled && cfg.LokiURL != "" && cfg.LokiAccessToken != "" {
-		lokiCfg := LokiConfig{
+	// OpenTelemetry output to Loki
+	if cfg.LokiEnabled && cfg.LokiEndpoint != "" && cfg.LokiAuthHeader != "" {
+		otelCfg := OTelConfig{
 			Enabled:     true,
-			URL:         cfg.LokiURL,
-			UserID:      cfg.LokiUserID,
-			AccessToken: cfg.LokiAccessToken,
+			Endpoint:    cfg.LokiEndpoint,
+			AuthHeader:  cfg.LokiAuthHeader,
+			ServiceName: cfg.Name,
 			BatchSize:   cfg.LokiBatchSize,
 			FlushPeriod: cfg.LokiFlushPeriod,
 		}
 		labels := map[string]string{
-			"service": cfg.Name,
-			"app":     "go-scalping",
+			"app": "go-scalping",
 		}
-		lokiWriter = NewLokiWriter(lokiCfg, labels)
-		writers = append(writers, lokiWriter)
+		var err error
+		otelWriter, err = NewOTelWriter(otelCfg, labels)
+		if err != nil {
+			fmt.Printf("OTel: failed to create writer: %v\n", err)
+		} else {
+			writers = append(writers, otelWriter)
+		}
 	}
 
 	// Create multi-writer
@@ -111,13 +115,13 @@ func New(cfg Config) *Logger {
 		Logger().
 		Level(level)
 
-	return &Logger{Logger: logger, lokiWriter: lokiWriter}
+	return &Logger{Logger: logger, otelWriter: otelWriter}
 }
 
 // Close closes the logger and flushes any pending logs.
 func (l *Logger) Close() {
-	if l.lokiWriter != nil {
-		l.lokiWriter.Close()
+	if l.otelWriter != nil {
+		l.otelWriter.Close()
 	}
 }
 
@@ -139,12 +143,12 @@ func parseLevel(level string) zerolog.Level {
 
 // WithSymbol returns a logger with symbol context.
 func (l *Logger) WithSymbol(symbol string) *Logger {
-	return &Logger{Logger: l.With().Str("symbol", symbol).Logger(), lokiWriter: l.lokiWriter}
+	return &Logger{Logger: l.With().Str("symbol", symbol).Logger(), otelWriter: l.otelWriter}
 }
 
 // WithField returns a logger with an additional string field.
 func (l *Logger) WithField(key, value string) *Logger {
-	return &Logger{Logger: l.With().Str(key, value).Logger(), lokiWriter: l.lokiWriter}
+	return &Logger{Logger: l.With().Str(key, value).Logger(), otelWriter: l.otelWriter}
 }
 
 // WithCascade returns a logger with cascade level context.
@@ -155,6 +159,6 @@ func (l *Logger) WithCascade(level int, candles int, lookback int) *Logger {
 			Int("candles", candles).
 			Int("lookback", lookback).
 			Logger(),
-		lokiWriter: l.lokiWriter,
+		otelWriter: l.otelWriter,
 	}
 }

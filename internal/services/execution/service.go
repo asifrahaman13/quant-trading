@@ -12,6 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
@@ -206,20 +210,36 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 
 // runCycle executes one cycle of the watcher service.
 func (s *Service) runCycle(ctx context.Context) {
+	startTime := time.Now()
+	cycleID := startTime.Unix()
+
+	// Start trace span for the execution cycle
+	tracer := otel.Tracer("execution-service")
+	ctx, span := tracer.Start(ctx, "execution.cycle",
+		trace.WithAttributes(
+			attribute.Int64("cycle.id", cycleID),
+			attribute.String("exchange", s.exchangeName),
+		),
+	)
+	defer span.End()
+
 	s.logger.Info().Msg("🔍 Execution cycle starting...")
 
 	// Get all symbols on watchlist
 	watchlistSymbols, err := s.getWatchlistSymbols(ctx)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to get watchlist symbols")
+		span.RecordError(err)
 		return
 	}
 
 	if len(watchlistSymbols) == 0 {
 		s.logger.Info().Msg("No symbols on watchlist")
+		span.SetAttributes(attribute.Int("symbols.count", 0))
 		return
 	}
 
+	span.SetAttributes(attribute.Int("symbols.count", len(watchlistSymbols)))
 	s.logger.Info().Int("symbols", len(watchlistSymbols)).Msg("Processing watchlist symbols")
 
 	// Process each symbol
@@ -233,7 +253,25 @@ func (s *Service) runCycle(ctx context.Context) {
 	}
 	wg.Wait()
 
+	cycleTime := time.Since(startTime)
+	span.SetAttributes(attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()))
+
 	s.logger.Info().Msg("✅ Execution cycle complete")
+	s.logCycleComplete(cycleID, cycleTime, len(watchlistSymbols))
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
 }
 
 // Close closes the service resources.

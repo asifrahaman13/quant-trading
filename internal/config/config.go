@@ -315,11 +315,10 @@ type LoggingConfig struct {
 	File        string `yaml:"file"`
 	MaxBytes    int    `yaml:"max_bytes"`
 	BackupCount int    `yaml:"backup_count"`
-	// Loki configuration
+	// OpenTelemetry/Loki configuration
 	LokiEnabled     bool   `yaml:"loki_enabled"`
-	LokiURL         string `yaml:"loki_url"`
-	LokiUserID      string `yaml:"loki_user_id"`
-	LokiAccessToken string `yaml:"loki_access_token"`
+	LokiEndpoint    string `yaml:"loki_endpoint"`    // OTLP endpoint (e.g., https://otlp-gateway-prod-ap-south-1.grafana.net/otlp)
+	LokiAuthHeader  string `yaml:"loki_auth_header"` // Pre-encoded Authorization header (Basic xxx)
 	LokiBatchSize   int    `yaml:"loki_batch_size"`
 	LokiFlushPeriod int    `yaml:"loki_flush_period_seconds"`
 }
@@ -472,10 +471,9 @@ func (c *Config) setDefaults() {
 		c.MongoDB.Host = envHost
 	}
 
-	// Expand environment variables in Loki config
-	c.Logging.LokiURL = expandEnvVar(c.Logging.LokiURL)
-	c.Logging.LokiUserID = expandEnvVar(c.Logging.LokiUserID)
-	c.Logging.LokiAccessToken = expandEnvVar(c.Logging.LokiAccessToken)
+	// Expand environment variables in Loki/OTel config
+	c.Logging.LokiEndpoint = expandEnvVar(c.Logging.LokiEndpoint)
+	c.Logging.LokiAuthHeader = expandEnvVar(c.Logging.LokiAuthHeader)
 
 	// Debug output for CHOCH config
 	if c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles > 0 {

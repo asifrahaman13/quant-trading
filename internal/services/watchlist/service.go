@@ -11,6 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
@@ -980,6 +984,19 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 // Priority: Limit orders (FVG/OB) sorted by TP distance %, then CHOCH fallback sorted by TP distance %.
 // Executes ALL valid trades in priority order.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
+	startTime := time.Now()
+	cycleID := startTime.Unix()
+
+	// Start trace span for the watchlist cycle
+	tracer := otel.Tracer("watchlist-service")
+	ctx, span := tracer.Start(ctx, "watchlist.cycle",
+		trace.WithAttributes(
+			attribute.Int64("cycle.id", cycleID),
+			attribute.String("exchange", s.exchangeName),
+		),
+	)
+	defer span.End()
+
 	// Clean up stale watchlist data before starting new cycle
 	pattern := s.redis.BuildKey("watchlist", "*")
 	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
@@ -991,13 +1008,15 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	s.logger.Info().Msg("🔄 Starting watchlist analysis cycle")
 
-	startTime := time.Now()
-
 	activeSymbols := s.getActiveSymbols(ctx)
 	s.logger.Info().Int("symbols_with_zones", len(activeSymbols)).Msg("🎯 Active symbols")
+	span.SetAttributes(attribute.Int("symbols.active", len(activeSymbols)))
 
 	if len(activeSymbols) == 0 {
-		s.logger.Info().Str("duration", time.Since(startTime).String()).Msg("✅ Cycle completed")
+		cycleTime := time.Since(startTime)
+		span.SetAttributes(attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()))
+		s.logger.Info().Str("duration", cycleTime.String()).Msg("✅ Cycle completed")
+		s.logCycleComplete(cycleID, cycleTime, 0)
 		return nil
 	}
 
@@ -1226,8 +1245,32 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		Str("duration", time.Since(startTime).String()).
 		Msg("📊 Watchlist cycle summary")
 
-	s.logger.Info().Str("duration", time.Since(startTime).String()).Msg("✅ Cycle completed")
+	cycleTime := time.Since(startTime)
+	span.SetAttributes(
+		attribute.Int("symbols.analyzed", len(activeSymbols)),
+		attribute.Int("symbols.with_patterns", len(symbolTrades)),
+		attribute.Int("symbols.published", publishedCount),
+		attribute.Int("patterns.total", len(limitOrders)),
+		attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()),
+	)
+
+	s.logger.Info().Str("duration", cycleTime.String()).Msg("✅ Cycle completed")
+	s.logCycleComplete(cycleID, cycleTime, len(activeSymbols))
 	return nil
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
 }
 
 // AnalysisResult holds results from analyzing a single symbol
