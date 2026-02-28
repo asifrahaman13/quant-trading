@@ -14,6 +14,7 @@ import (
 	"github.com/asifr/quant-trading/internal/exchange"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
+	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/multiexchange"
 	"github.com/asifr/quant-trading/internal/services/watchlist"
 )
@@ -63,13 +64,19 @@ func main() {
 
 	// Setup logger
 	log := logger.New(logger.Config{
-		Name:        "service_watchlist",
-		Level:       cfg.Logging.Level,
-		LogFile:     "logs/service_watchlist.log",
-		Console:     true,
-		MaxBytes:    cfg.Logging.MaxBytes,
-		BackupCount: cfg.Logging.BackupCount,
+		Name:            models.ServiceWatchlist,
+		Level:           cfg.Logging.Level,
+		LogFile:         models.LogFileWatchlist,
+		Console:         true,
+		MaxBytes:        cfg.Logging.MaxBytes,
+		BackupCount:     cfg.Logging.BackupCount,
+		LokiEnabled:     cfg.Logging.LokiEnabled,
+		LokiURL:         cfg.Logging.LokiURL,
+		LokiUserID:      cfg.Logging.LokiUserID,
+		LokiAccessToken: cfg.Logging.LokiAccessToken,
+		LokiBatchSize:   cfg.Logging.LokiBatchSize,
 	})
+	defer log.Close()
 
 	log.Info().Str("config", cfgPath).Int("exchanges", len(exchangeNames)).Msg("Configuration loaded")
 

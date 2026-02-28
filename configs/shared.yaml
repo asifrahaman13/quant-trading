@@ -73,6 +73,15 @@ logging:
   file: "logs/bot.log"
   max_bytes: 104857600
   backup_count: 5
+  
+  # Loki configuration for centralized logging
+  # Credentials are loaded from environment variables
+  loki_enabled: true
+  loki_url: "${GRAFANA_LOKI_URL}"
+  loki_user_id: "${GRAFANA_LOKI_USER_ID}"
+  loki_access_token: "${GRAFANA_ACCESS_TOKEN}"
+  loki_batch_size: 100
+  loki_flush_period_seconds: 5
 
 market:
   # =========================

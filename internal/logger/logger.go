@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/rs/zerolog"
 	"gopkg.in/natefinch/lumberjack.v2"
@@ -13,6 +14,7 @@ import (
 // Logger wraps zerolog.Logger with additional context.
 type Logger struct {
 	zerolog.Logger
+	lokiWriter *LokiWriter
 }
 
 // Config holds logger configuration.
@@ -23,6 +25,13 @@ type Config struct {
 	Console     bool
 	MaxBytes    int
 	BackupCount int
+	// Loki configuration
+	LokiEnabled     bool
+	LokiURL         string
+	LokiUserID      string
+	LokiAccessToken string
+	LokiBatchSize   int
+	LokiFlushPeriod time.Duration
 }
 
 // New creates a new logger with the given configuration.
@@ -31,6 +40,7 @@ func New(cfg Config) *Logger {
 	level := parseLevel(cfg.Level)
 
 	var writers []io.Writer
+	var lokiWriter *LokiWriter
 
 	// Console output
 	if cfg.Console {
@@ -65,6 +75,24 @@ func New(cfg Config) *Logger {
 		}
 	}
 
+	// Loki output
+	if cfg.LokiEnabled && cfg.LokiURL != "" && cfg.LokiAccessToken != "" {
+		lokiCfg := LokiConfig{
+			Enabled:     true,
+			URL:         cfg.LokiURL,
+			UserID:      cfg.LokiUserID,
+			AccessToken: cfg.LokiAccessToken,
+			BatchSize:   cfg.LokiBatchSize,
+			FlushPeriod: cfg.LokiFlushPeriod,
+		}
+		labels := map[string]string{
+			"service": cfg.Name,
+			"app":     "go-scalping",
+		}
+		lokiWriter = NewLokiWriter(lokiCfg, labels)
+		writers = append(writers, lokiWriter)
+	}
+
 	// Create multi-writer
 	var writer io.Writer
 	if len(writers) == 0 {
@@ -83,7 +111,14 @@ func New(cfg Config) *Logger {
 		Logger().
 		Level(level)
 
-	return &Logger{Logger: logger}
+	return &Logger{Logger: logger, lokiWriter: lokiWriter}
+}
+
+// Close closes the logger and flushes any pending logs.
+func (l *Logger) Close() {
+	if l.lokiWriter != nil {
+		l.lokiWriter.Close()
+	}
 }
 
 // parseLevel converts a string log level to zerolog.Level.
@@ -104,12 +139,12 @@ func parseLevel(level string) zerolog.Level {
 
 // WithSymbol returns a logger with symbol context.
 func (l *Logger) WithSymbol(symbol string) *Logger {
-	return &Logger{Logger: l.With().Str("symbol", symbol).Logger()}
+	return &Logger{Logger: l.With().Str("symbol", symbol).Logger(), lokiWriter: l.lokiWriter}
 }
 
 // WithField returns a logger with an additional string field.
 func (l *Logger) WithField(key, value string) *Logger {
-	return &Logger{Logger: l.With().Str(key, value).Logger()}
+	return &Logger{Logger: l.With().Str(key, value).Logger(), lokiWriter: l.lokiWriter}
 }
 
 // WithCascade returns a logger with cascade level context.
@@ -120,5 +155,6 @@ func (l *Logger) WithCascade(level int, candles int, lookback int) *Logger {
 			Int("candles", candles).
 			Int("lookback", lookback).
 			Logger(),
+		lokiWriter: l.lokiWriter,
 	}
 }
