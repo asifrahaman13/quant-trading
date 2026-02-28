@@ -32,6 +32,13 @@ type PatternResult struct {
 	StructureHigh float64 // High of the detected structure (Order Block or FVG)
 	StructureLow  float64 // Low of the detected structure (Order Block or FVG)
 
+	// Pattern candle index (for filtering FVGs within OB impulsive moves)
+	PatternCandleIdx int // Index of the pattern candle (OB candle or FVG C3 candle)
+
+	// Order Block specific: Impulsive move range (for FVG filtering)
+	ImpulsiveStartIdx int // Index where impulsive move starts (OB candle index)
+	ImpulsiveEndIdx   int // Index where impulsive move ends
+
 	// CHOCH Swing Point Information (for database analytics)
 	CHOCHSwingPoint *CHOCHSwingPointInfo
 }
@@ -123,14 +130,16 @@ type CHOCHResult struct {
 
 // OrderBlock represents an Order Block structure for SMC
 type OrderBlock struct {
-	StartIdx  int     // Start index of the order block
-	EndIdx    int     // End index of the order block
-	High      float64 // High of the order block
-	Low       float64 // Low of the order block
-	Direction string  // "bullish" or "bearish"
-	Age       int     // Age in candles
-	Strength  float64 // Strength score (0.0 to 1.0)
-	IsValid   bool    // Is the order block still valid
+	StartIdx          int     // Start index of the order block
+	EndIdx            int     // End index of the order block
+	High              float64 // High of the order block
+	Low               float64 // Low of the order block
+	Direction         string  // "bullish" or "bearish"
+	Age               int     // Age in candles
+	Strength          float64 // Strength score (0.0 to 1.0)
+	IsValid           bool    // Is the order block still valid
+	ImpulsiveStartIdx int     // Index where impulsive move starts (OB candle index)
+	ImpulsiveEndIdx   int     // Index where impulsive move ends
 }
 
 // OrderBlockConfig holds configuration for Order Block detection.

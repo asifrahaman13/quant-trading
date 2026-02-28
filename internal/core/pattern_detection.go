@@ -793,14 +793,17 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 		})
 
 		results = append(results, &models.PatternResult{
-			PatternType:    models.PatternOrderBlock,
-			Direction:      models.TradeDirection(direction),
-			PatternSLPrice: slPrice,
-			PatternCandle:  nil,
-			SwingCandle:    nil,
-			EntryPrice:     entryPrice,
-			StructureHigh:  ob.High,
-			StructureLow:   ob.Low,
+			PatternType:       models.PatternOrderBlock,
+			Direction:         models.TradeDirection(direction),
+			PatternSLPrice:    slPrice,
+			PatternCandle:     nil,
+			SwingCandle:       nil,
+			EntryPrice:        entryPrice,
+			StructureHigh:     ob.High,
+			StructureLow:      ob.Low,
+			PatternCandleIdx:  ob.StartIdx,
+			ImpulsiveStartIdx: ob.ImpulsiveStartIdx,
+			ImpulsiveEndIdx:   ob.ImpulsiveEndIdx,
 		})
 	}
 
@@ -854,14 +857,15 @@ func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh
 	var patterns []*models.PatternResult
 	for _, result := range results {
 		patterns = append(patterns, &models.PatternResult{
-			PatternType:    models.PatternFVG,
-			Direction:      models.TradeDirection(direction),
-			PatternSLPrice: result.StopLoss,
-			PatternCandle:  result.FVG.POICandle,
-			SwingCandle:    nil,
-			EntryPrice:     result.EntryPrice,
-			StructureHigh:  result.FVG.GapTop,
-			StructureLow:   result.FVG.GapBottom,
+			PatternType:      models.PatternFVG,
+			Direction:        models.TradeDirection(direction),
+			PatternSLPrice:   result.StopLoss,
+			PatternCandle:    result.FVG.POICandle,
+			SwingCandle:      nil,
+			EntryPrice:       result.EntryPrice,
+			StructureHigh:    result.FVG.GapTop,
+			StructureLow:     result.FVG.GapBottom,
+			PatternCandleIdx: result.FVG.FVGCandleIdx,
 		})
 	}
 	return patterns
@@ -895,14 +899,16 @@ func DetectOrderBlocks(candles CandleSlice, direction string, cfg models.Pattern
 	var orderBlocks []models.OrderBlock
 	for _, r := range results {
 		orderBlocks = append(orderBlocks, models.OrderBlock{
-			StartIdx:  r.CandleIdx,
-			EndIdx:    r.CandleIdx,
-			High:      r.High,
-			Low:       r.Low,
-			Direction: r.Direction,
-			Strength:  r.Strength,
-			IsValid:   true,
-			Age:       r.Age,
+			StartIdx:          r.CandleIdx,
+			EndIdx:            r.CandleIdx,
+			High:              r.High,
+			Low:               r.Low,
+			Direction:         r.Direction,
+			Strength:          r.Strength,
+			IsValid:           true,
+			Age:               r.Age,
+			ImpulsiveStartIdx: r.ImpulsiveStartIdx,
+			ImpulsiveEndIdx:   r.ImpulsiveEndIdx,
 		})
 	}
 

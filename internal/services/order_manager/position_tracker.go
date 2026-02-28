@@ -6,6 +6,7 @@ import (
 
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // PositionTracker implements interfaces.PositionTracker.
@@ -26,13 +27,13 @@ func NewPositionTracker(api interfaces.ExchangeAPI, log *logger.Logger) *Positio
 }
 
 // GetActivePositions returns all active positions (non-zero active_pos).
-func (t *PositionTracker) GetActivePositions(ctx context.Context) ([]interfaces.Position, error) {
+func (t *PositionTracker) GetActivePositions(ctx context.Context) ([]models.Position, error) {
 	positions, err := t.api.GetOpenPositions(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	var activePositions []interfaces.Position
+	var activePositions []models.Position
 
 	for _, pos := range positions {
 		// Extract active_pos (can be float64 or int)
@@ -76,7 +77,7 @@ func (t *PositionTracker) GetActivePositions(ctx context.Context) ([]interfaces.
 		// Convert pair to symbol
 		symbol := t.api.ConvertPairToSymbol(pair)
 
-		activePositions = append(activePositions, interfaces.Position{
+		activePositions = append(activePositions, models.Position{
 			ID:               positionID,
 			Pair:             pair,
 			Symbol:           symbol,

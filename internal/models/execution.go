@@ -36,3 +36,33 @@ type TradeResult struct {
 	Direction string
 	Error     error
 }
+
+// Position represents an active trading position.
+type Position struct {
+	ID               string
+	Pair             string
+	Symbol           string
+	Side             string  // "long" or "short"
+	ActivePos        float64 // Positive for long, negative for short
+	AvgPrice         float64
+	CurrentSL        float64 // stop_loss_trigger
+	CurrentTP        float64 // take_profit_trigger
+	Leverage         float64
+	MarkPrice        float64
+	LiquidationPrice float64
+}
+
+// ZoneGeneratorConfig holds configuration for zone generation.
+type ZoneGeneratorConfig struct {
+	// OTE (Fib retracement) settings
+	FibRetracementLow  float64
+	FibRetracementHigh float64
+
+	// Order Block settings
+	OrderBlockMinImpulsive     int
+	OrderBlockMaxLookback      int
+	OrderBlockDisplacementMult float64
+
+	// FVG settings
+	FVGMinGapATRPct float64
+}
