@@ -334,8 +334,8 @@ func (d *OrderBlockDetector) createOrderBlockResult(
 	displacement, obBody float64,
 	lastIdx int,
 ) models.OrderBlockResult {
-	zoneLow := math.Min(obCandle.Open, obCandle.Close)
-	zoneHigh := math.Max(obCandle.Open, obCandle.Close)
+	zoneLow := obCandle.Low
+	zoneHigh := obCandle.High
 
 	return models.OrderBlockResult{
 		CandleIdx:         obCandleIdx,
