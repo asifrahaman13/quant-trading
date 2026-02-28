@@ -16,11 +16,12 @@ import (
 // MongoDBConfig holds MongoDB connection configuration.
 type MongoDBConfig struct {
 	Enabled  bool
-	Host     string
-	Port     int
+	URI      string // MongoDB connection URI (for Atlas/cloud)
+	Host     string // Legacy: host for local MongoDB
+	Port     int    // Legacy: port for local MongoDB
 	Database string
-	Username *string
-	Password *string
+	Username *string // Legacy: username for local MongoDB
+	Password *string // Legacy: password for local MongoDB
 }
 
 // MongoDBRepository provides generic MongoDB operations.
@@ -42,17 +43,20 @@ func (m *MongoDBRepository) Connect(ctx context.Context) error {
 		return nil
 	}
 
-	uri := ""
-	if m.cfg.Username != nil && m.cfg.Password != nil {
-		uri = fmt.Sprintf("mongodb://%s:%s@%s:%d/%s", *m.cfg.Username, *m.cfg.Password, m.cfg.Host, m.cfg.Port, m.cfg.Database)
-	} else {
-		uri = fmt.Sprintf("mongodb://%s:%d/%s", m.cfg.Host, m.cfg.Port, m.cfg.Database)
+	// Use URI if provided (for cloud/Atlas), otherwise build from host/port
+	uri := m.cfg.URI
+	if uri == "" {
+		if m.cfg.Username != nil && m.cfg.Password != nil {
+			uri = fmt.Sprintf("mongodb://%s:%s@%s:%d/%s", *m.cfg.Username, *m.cfg.Password, m.cfg.Host, m.cfg.Port, m.cfg.Database)
+		} else {
+			uri = fmt.Sprintf("mongodb://%s:%d/%s", m.cfg.Host, m.cfg.Port, m.cfg.Database)
+		}
 	}
 
 	opts := options.Client().ApplyURI(uri).
-		SetServerSelectionTimeout(5 * time.Second).
-		SetConnectTimeout(5 * time.Second).
-		SetSocketTimeout(5 * time.Second)
+		SetServerSelectionTimeout(10 * time.Second).
+		SetConnectTimeout(10 * time.Second).
+		SetSocketTimeout(30 * time.Second)
 
 	client, err := mongo.Connect(ctx, opts)
 	if err != nil {
@@ -65,11 +69,15 @@ func (m *MongoDBRepository) Connect(ctx context.Context) error {
 
 	m.client = client
 	m.db = client.Database(m.cfg.Database)
-	m.log.Info().
-		Str("host", m.cfg.Host).
-		Int("port", m.cfg.Port).
-		Str("database", m.cfg.Database).
-		Msg("✅ Connected to MongoDB")
+
+	// Log connection info (mask URI for security)
+	logMsg := m.log.Info().Str("database", m.cfg.Database)
+	if m.cfg.URI != "" {
+		logMsg.Str("connection", "cloud/atlas")
+	} else {
+		logMsg.Str("host", m.cfg.Host).Int("port", m.cfg.Port)
+	}
+	logMsg.Msg("✅ Connected to MongoDB")
 
 	return nil
 }

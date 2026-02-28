@@ -14,10 +14,14 @@ redis:
   # - Service A publishes direction -> Redis
   # - Service B consumes direction and publishes liquidation zones -> Redis
   # - Service C consumes liquidation zones (and may publish execution/trade state)
-  host: "localhost"
-  port: 6379
+  # 
+  # For cloud Redis, set these environment variables:
+  #   REDIS_HOST, REDIS_PORT, REDIS_USERNAME, REDIS_PASSWORD
+  host: "${REDIS_HOST}"
+  port: 18019
   db: 0
-  password: null  # set if your Redis requires AUTH
+  username: "${REDIS_USERNAME}"
+  password: "${REDIS_PASSWORD}"
   key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
 
 mongodb:
@@ -25,12 +29,11 @@ mongodb:
   # MongoDB (shared)
   # =========================
   # Used to persist trades/executions (primarily Service C).
+  # 
+  # For MongoDB Atlas, set MONGODB_URI environment variable
   enabled: true
-  host: "localhost"
-  port: 27017
+  uri: "${MONGODB_URI}"
   database: "smart_money_trading"
-  username: null
-  password: null
 
 # =========================
 # Multi-Exchange Configuration

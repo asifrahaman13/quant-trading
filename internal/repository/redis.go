@@ -16,6 +16,7 @@ type RedisConfig struct {
 	Host      string
 	Port      int
 	DB        int
+	Username  string
 	Password  string
 	KeyPrefix string
 }
@@ -31,6 +32,7 @@ type RedisRepository struct {
 func NewRedisRepository(cfg RedisConfig, log *logger.Logger) (*RedisRepository, error) {
 	client := redis.NewClient(&redis.Options{
 		Addr:     fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
+		Username: cfg.Username,
 		Password: cfg.Password,
 		DB:       cfg.DB,
 	})

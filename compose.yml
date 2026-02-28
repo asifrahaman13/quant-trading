@@ -2,6 +2,7 @@
 # ===========================
 #
 # Optimized production builds with minimal images.
+# Uses cloud Redis and MongoDB (configured via environment variables).
 #
 # Usage:
 #   docker compose -f compose.yml up -d
@@ -10,42 +11,7 @@
 
 services:
   # ============================================================================
-  # Infrastructure Services
-  # ============================================================================
-  
-  redis:
-    image: redis:7-alpine
-    container_name: scalping-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  mongodb:
-    image: mongo:7
-    container_name: scalping-mongodb
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongodb_data:/data/db
-    environment:
-      - MONGO_INITDB_DATABASE=smart_money_trading
-    healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  # ============================================================================
-  # Trading Services
+  # Trading Services (No local infrastructure - uses cloud Redis/MongoDB)
   # ============================================================================
 
   direction:
@@ -54,14 +20,18 @@ services:
       dockerfile: cmd/service_direction/Dockerfile
       target: production
     container_name: scalping-direction
-    depends_on:
-      redis:
-        condition: service_healthy
+    env_file:
+      - .env
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
       - ./configs:/app/configs:ro
       - ./logs:/app/logs
@@ -74,15 +44,20 @@ services:
       target: production
     container_name: scalping-liquidation
     depends_on:
-      redis:
-        condition: service_healthy
       direction:
         condition: service_started
+    env_file:
+      - .env
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
       - ./configs:/app/configs:ro
       - ./logs:/app/logs
@@ -95,17 +70,20 @@ services:
       target: production
     container_name: scalping-watchlist
     depends_on:
-      redis:
-        condition: service_healthy
-      mongodb:
-        condition: service_healthy
       liquidation:
         condition: service_started
+    env_file:
+      - .env
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
       - ./configs:/app/configs:ro
       - ./logs:/app/logs
@@ -118,15 +96,20 @@ services:
       target: production
     container_name: scalping-execution
     depends_on:
-      redis:
-        condition: service_healthy
       watchlist:
         condition: service_started
+    env_file:
+      - .env
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
       - ./configs:/app/configs:ro
       - ./logs:/app/logs
@@ -138,22 +121,22 @@ services:
       dockerfile: cmd/service_order_manager/Dockerfile
       target: production
     container_name: scalping-order-manager
-    depends_on:
-      redis:
-        condition: service_healthy
+    env_file:
+      - .env
     environment:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
       - ./configs:/app/configs:ro
       - ./logs:/app/logs
     restart: unless-stopped
-
-volumes:
-  redis_data:
-  mongodb_data:
 
 networks:
   default:

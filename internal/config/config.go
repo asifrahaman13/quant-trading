@@ -30,6 +30,7 @@ type RedisConfig struct {
 	Host                     string  `yaml:"host"`
 	Port                     int     `yaml:"port"`
 	DB                       int     `yaml:"db"`
+	Username                 *string `yaml:"username"`
 	Password                 *string `yaml:"password"`
 	KeyPrefix                string  `yaml:"key_prefix"`
 	DirectionTTL             int     `yaml:"direction_ttl"`
@@ -97,11 +98,12 @@ type StructureChangeHandlingConfig struct {
 // MongoDBConfig holds MongoDB connection settings.
 type MongoDBConfig struct {
 	Enabled  bool    `yaml:"enabled"`
-	Host     string  `yaml:"host"`
-	Port     int     `yaml:"port"`
+	URI      string  `yaml:"uri"`  // MongoDB connection URI (for Atlas)
+	Host     string  `yaml:"host"` // Legacy: host for local MongoDB
+	Port     int     `yaml:"port"` // Legacy: port for local MongoDB
 	Database string  `yaml:"database"`
-	Username *string `yaml:"username"`
-	Password *string `yaml:"password"`
+	Username *string `yaml:"username"` // Legacy: username for local MongoDB
+	Password *string `yaml:"password"` // Legacy: password for local MongoDB
 }
 
 // RiskManagementConfig holds risk management parameters.
@@ -481,6 +483,20 @@ func (c *Config) setDefaults() {
 	if envHost := os.Getenv("MONGODB_HOST"); envHost != "" {
 		c.MongoDB.Host = envHost
 	}
+
+	// Expand environment variables in Redis config
+	c.Redis.Host = expandEnvVar(c.Redis.Host)
+	if c.Redis.Username != nil {
+		expanded := expandEnvVar(*c.Redis.Username)
+		c.Redis.Username = &expanded
+	}
+	if c.Redis.Password != nil {
+		expanded := expandEnvVar(*c.Redis.Password)
+		c.Redis.Password = &expanded
+	}
+
+	// Expand environment variables in MongoDB config
+	c.MongoDB.URI = expandEnvVar(c.MongoDB.URI)
 
 	// Expand environment variables in Loki/OTel config
 	c.Logging.LokiEndpoint = expandEnvVar(c.Logging.LokiEndpoint)

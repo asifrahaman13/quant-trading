@@ -138,6 +138,9 @@ func NewServiceForExchange(
 		DB:        cfg.Redis.DB,
 		KeyPrefix: keyPrefix,
 	}
+	if cfg.Redis.Username != nil {
+		redisCfg.Username = *cfg.Redis.Username
+	}
 	if cfg.Redis.Password != nil {
 		redisCfg.Password = *cfg.Redis.Password
 	}
@@ -270,6 +273,7 @@ func NewServiceForExchange(
 
 	mongoCfg := repository.MongoDBConfig{
 		Enabled:  cfg.MongoDB.Enabled,
+		URI:      cfg.MongoDB.URI,
 		Host:     cfg.MongoDB.Host,
 		Port:     cfg.MongoDB.Port,
 		Database: cfg.MongoDB.Database,
