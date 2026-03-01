@@ -114,6 +114,15 @@ type Service struct {
 	rateLimiter  *rate.Limiter // API rate limiter shared across all goroutines
 }
 
+// simpleTickerResult wraps a price value to implement interfaces.TickerResult.
+type simpleTickerResult struct {
+	price float64
+}
+
+func (s *simpleTickerResult) GetLastPrice() float64 {
+	return s.price
+}
+
 // Compile-time interface verification
 var _ interfaces.ExecutionService = (*Service)(nil)
 
@@ -615,17 +624,41 @@ func (s *Service) validateAndCalculateTrade(
 // AnalyzeSymbol analyzes a symbol and returns potential trades.
 // Does NOT execute trades - just collects valid candidates for prioritization.
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*PotentialTrade {
+	// Fetch zone data from Redis
+	zoneData, err := s.getLiquidationFull(ctx, symbol)
+	if err != nil || zoneData == nil {
+		s.logger.WithSymbol(symbol).Debug().Msg("No liquidation data in Redis (skipping)")
+		return nil
+	}
+	// Fetch ticker price (fallback for non-batch usage)
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil || ticker == nil {
+		s.logger.WithSymbol(symbol).Error().Err(err).Msg("Failed to get market price")
+		return nil
+	}
+	return s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
+}
+
+// AnalyzeSymbolWithData analyzes a symbol with pre-fetched zone data and market price.
+// This is the optimized version that avoids redundant Redis reads and API calls.
+func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) []*PotentialTrade {
 	log := s.logger.WithSymbol(symbol)
 
 	// Collect limit order trade candidates (FVG/OB)
 	var limitOrderTrades []*PotentialTrade
 
-	// Get zone data
-	zoneData, err := s.getLiquidationFull(ctx, symbol)
-	if err != nil || zoneData == nil {
-		log.Debug().Msg("No liquidation data in Redis (skipping)")
+	if zoneData == nil {
+		log.Debug().Msg("No liquidation data (skipping)")
 		return nil
 	}
+
+	if marketPriceValue <= 0 {
+		log.Debug().Msg("Invalid market price (skipping)")
+		return nil
+	}
+
+	// Wrap the price in a simple struct that implements TickerResult
+	marketPrice := &simpleTickerResult{price: marketPriceValue}
 
 	// Extract direction
 	marketStructure := zoneData.GetDirection()
@@ -684,6 +717,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 			}
 		}
 
+		var err error
 		chochCandles, err = s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, pcfg.CHOCHCandles)
 		if err != nil {
 			log.Debug().
@@ -706,6 +740,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 			}
 		}
 
+		var err error
 		candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
 		if err != nil {
 			log.Debug().Err(err).Msg("Failed to fetch candles")
@@ -718,13 +753,6 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 		log.Debug().
 			Int("available", len(candles)).
 			Msg("Insufficient candles")
-		return nil
-	}
-
-	// Get current market price for distance validation
-	marketPrice, err := s.api.GetTicker(ctx, symbol)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to get market price")
 		return nil
 	}
 
@@ -964,8 +992,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
-// Uses parallel fetching for better performance with cloud Redis.
-func (s *Service) getActiveSymbols(ctx context.Context) []string {
+// Returns symbols along with their pre-fetched zone data to avoid double Redis reads.
+func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*models.LiquidationCacheDataFull {
 	symbols, err := s.getActiveLiquidationSymbols(ctx)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to get active symbols")
@@ -978,8 +1006,8 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 
 	// Fetch liquidation data in parallel
 	type result struct {
-		symbol  string
-		hasZone bool
+		symbol   string
+		zoneData *models.LiquidationCacheDataFull
 	}
 
 	resultsChan := make(chan result, len(symbols))
@@ -997,8 +1025,11 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 			defer wg.Done()
 			for symbol := range jobs {
 				zoneData, err := s.getLiquidationFull(ctx, symbol)
-				hasZone := err == nil && zoneData != nil && len(zoneData.LiquidationZones) > 0
-				resultsChan <- result{symbol: symbol, hasZone: hasZone}
+				if err == nil && zoneData != nil && len(zoneData.LiquidationZones) > 0 {
+					resultsChan <- result{symbol: symbol, zoneData: zoneData}
+				} else {
+					resultsChan <- result{symbol: symbol, zoneData: nil}
+				}
 			}
 		}()
 	}
@@ -1013,10 +1044,10 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 		close(resultsChan)
 	}()
 
-	var activeSymbols []string
+	activeSymbols := make(map[string]*models.LiquidationCacheDataFull)
 	for r := range resultsChan {
-		if r.hasZone {
-			activeSymbols = append(activeSymbols, r.symbol)
+		if r.zoneData != nil {
+			activeSymbols[r.symbol] = r.zoneData
 		}
 	}
 
@@ -1051,11 +1082,20 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	s.logger.Info().Msg("🔄 Starting watchlist analysis cycle")
 
-	activeSymbols := s.getActiveSymbols(ctx)
-	s.logger.Info().Int("symbols_with_zones", len(activeSymbols)).Msg("🎯 Active symbols")
-	span.SetAttributes(attribute.Int("symbols.active", len(activeSymbols)))
+	// Fetch ALL ticker prices in a single API call (major optimization)
+	allPrices, err := s.api.GetAllTickers(ctx)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("Failed to fetch batch ticker prices")
+		return fmt.Errorf("failed to fetch batch ticker prices: %w", err)
+	}
+	s.logger.Info().Int("tickers_fetched", len(allPrices)).Msg("📊 Batch ticker prices fetched")
 
-	if len(activeSymbols) == 0 {
+	// Get active symbols WITH their zone data (avoids double Redis reads)
+	activeSymbolsData := s.getActiveSymbolsWithData(ctx)
+	s.logger.Info().Int("symbols_with_zones", len(activeSymbolsData)).Msg("🎯 Active symbols")
+	span.SetAttributes(attribute.Int("symbols.active", len(activeSymbolsData)))
+
+	if len(activeSymbolsData) == 0 {
 		cycleTime := time.Since(startTime)
 		span.SetAttributes(attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()))
 		s.logger.Info().Str("duration", cycleTime.String()).Msg("✅ Cycle completed")
@@ -1063,8 +1103,8 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		return nil
 	}
 
-	// Analyze all symbols - collect limit order candidates
-	limitOrders := s.analyzeAllSymbols(ctx, activeSymbols)
+	// Analyze all symbols - collect limit order candidates (pass pre-fetched zone data AND prices)
+	limitOrders := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
 
 	s.logger.Info().
 		Int("limit_order_candidates", len(limitOrders)).
@@ -1300,7 +1340,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	}
 
 	s.logger.Info().
-		Int("symbols_analyzed", len(activeSymbols)).
+		Int("symbols_analyzed", len(activeSymbolsData)).
 		Int("symbols_with_patterns", len(symbolTrades)).
 		Int("symbols_published", publishedCount).
 		Int("total_entry_zones", len(publishedSymbols)).
@@ -1310,7 +1350,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	cycleTime := time.Since(startTime)
 	span.SetAttributes(
-		attribute.Int("symbols.analyzed", len(activeSymbols)),
+		attribute.Int("symbols.analyzed", len(activeSymbolsData)),
 		attribute.Int("symbols.with_patterns", len(symbolTrades)),
 		attribute.Int("symbols.published", publishedCount),
 		attribute.Int("patterns.total", len(limitOrders)),
@@ -1318,7 +1358,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	)
 
 	s.logger.Info().Str("duration", cycleTime.String()).Msg("✅ Cycle completed")
-	s.logCycleComplete(cycleID, cycleTime, len(activeSymbols))
+	s.logCycleComplete(cycleID, cycleTime, len(activeSymbolsData))
 	return nil
 }
 
@@ -1341,20 +1381,27 @@ type AnalysisResult struct {
 	LimitOrders []*PotentialTrade
 }
 
-// analyzeAllSymbols analyzes all symbols concurrently.
-// Returns all limit order candidates.
-func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) []*PotentialTrade {
+// AnalysisJob represents a job for the worker pool with pre-fetched data.
+type AnalysisJob struct {
+	Symbol      string
+	ZoneData    *models.LiquidationCacheDataFull
+	MarketPrice float64
+}
+
+// analyzeAllSymbolsWithData analyzes all symbols concurrently with pre-fetched zone data and prices.
+// This avoids double Redis reads and per-symbol ticker API calls.
+func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) []*PotentialTrade {
 	maxWorkers := s.config.MaxWorkers
-	jobs := make(chan string, len(symbols))
-	resultsChan := make(chan AnalysisResult, len(symbols))
+	jobs := make(chan AnalysisJob, len(symbolsData))
+	resultsChan := make(chan AnalysisResult, len(symbolsData))
 
 	var wg sync.WaitGroup
 	for w := 0; w < maxWorkers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for symbol := range jobs {
-				limitOrders := s.AnalyzeSymbol(ctx, symbol)
+			for job := range jobs {
+				limitOrders := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
 				resultsChan <- AnalysisResult{
 					LimitOrders: limitOrders,
 				}
@@ -1362,8 +1409,13 @@ func (s *Service) analyzeAllSymbols(ctx context.Context, symbols []string) []*Po
 		}()
 	}
 
-	for _, symbol := range symbols {
-		jobs <- symbol
+	for symbol, zoneData := range symbolsData {
+		price := allPrices[symbol]
+		if price <= 0 {
+			s.logger.Debug().Str("symbol", symbol).Msg("No price in batch ticker, skipping")
+			continue
+		}
+		jobs <- AnalysisJob{Symbol: symbol, ZoneData: zoneData, MarketPrice: price}
 	}
 	close(jobs)
 

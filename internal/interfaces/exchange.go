@@ -35,6 +35,10 @@ type MarketDataProvider interface {
 
 	// GetTicker fetches the current ticker price for a symbol.
 	GetTicker(ctx context.Context, symbol string) (TickerResult, error)
+
+	// GetAllTickers fetches all ticker prices in a single API call.
+	// Returns a map of symbol (e.g., "BTCUSDT") to last price.
+	GetAllTickers(ctx context.Context) (map[string]float64, error)
 }
 
 // TradingOperations defines methods for order management.

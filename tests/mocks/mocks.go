@@ -104,6 +104,15 @@ func (m *MockExchangeAPI) GetTicker(ctx context.Context, symbol string) (interfa
 	return &MockTickerResult{LastPrice: 100.0}, nil
 }
 
+// GetAllTickers implements MarketDataProvider.
+func (m *MockExchangeAPI) GetAllTickers(ctx context.Context) (map[string]float64, error) {
+	// Return a default map with common test symbols
+	return map[string]float64{
+		"BTCUSDT": 50000.0,
+		"ETHUSDT": 3000.0,
+	}, nil
+}
+
 // PlaceOrder implements TradingOperations.
 func (m *MockExchangeAPI) PlaceOrder(ctx context.Context, symbol string, price float64, side string, orderType string, quantity float64, stopLoss float64, takeProfit float64, leverage int) (interfaces.OrderResult, error) {
 	m.mu.Lock()

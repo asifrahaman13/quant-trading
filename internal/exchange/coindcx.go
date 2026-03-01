@@ -92,20 +92,12 @@ func (api *CoinDCXAPI) ConvertPairToSymbol(pair string) string {
 }
 
 // CandlestickResponse represents the API response for candlesticks.
-type CandlestickResponse struct {
-	Status string            `json:"s"`
-	Data   []CandlestickData `json:"data"`
-}
+// Alias to models.CandlestickResponse for backward compatibility.
+type CandlestickResponse = models.CandlestickResponse
 
 // CandlestickData represents a single candlestick from the API.
-type CandlestickData struct {
-	Time   int64   `json:"time"`
-	Open   float64 `json:"open"`
-	High   float64 `json:"high"`
-	Low    float64 `json:"low"`
-	Close  float64 `json:"close"`
-	Volume float64 `json:"volume"`
-}
+// Alias to models.CandlestickData for backward compatibility.
+type CandlestickData = models.CandlestickData
 
 func parseCandleTime(t int64) time.Time {
 	// Python implementation treats candlesticks "time" as milliseconds:
@@ -119,16 +111,12 @@ func parseCandleTime(t int64) time.Time {
 }
 
 // RetryConfig holds configuration for retry behavior.
-type RetryConfig struct {
-	MaxRetries     int
-	InitialBackoff time.Duration
-	MaxBackoff     time.Duration
-	BackoffFactor  float64
-}
+// Alias to models.RetryConfig for backward compatibility.
+type RetryConfig = models.RetryConfig
 
 // DefaultRetryConfig returns the default retry configuration.
-func DefaultRetryConfig() RetryConfig {
-	return RetryConfig{
+func DefaultRetryConfig() models.RetryConfig {
+	return models.RetryConfig{
 		MaxRetries:     3,
 		InitialBackoff: 100 * time.Millisecond,
 		MaxBackoff:     2 * time.Second,
@@ -137,7 +125,7 @@ func DefaultRetryConfig() RetryConfig {
 }
 
 // withRetry executes a function with retry logic and exponential backoff.
-func withRetry[T any](ctx context.Context, cfg RetryConfig, operation func() (T, error)) (T, error) {
+func withRetry[T any](ctx context.Context, cfg models.RetryConfig, operation func() (T, error)) (T, error) {
 	var zero T
 	var lastErr error
 	backoff := cfg.InitialBackoff
@@ -253,24 +241,18 @@ func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval strin
 }
 
 // TickerData represents ticker information.
-type TickerData struct {
-	LastPrice float64 `json:"last_price"`
-}
-
-// GetLastPrice implements interfaces.TickerResult.
-func (t *TickerData) GetLastPrice() float64 {
-	return t.LastPrice
-}
+// Alias to models.TickerData for backward compatibility.
+type TickerData = models.TickerData
 
 // GetTicker fetches the current ticker price for a symbol with retry logic.
-func (api *CoinDCXAPI) GetTicker(ctx context.Context, symbol string) (*TickerData, error) {
-	return withRetry(ctx, DefaultRetryConfig(), func() (*TickerData, error) {
+func (api *CoinDCXAPI) GetTicker(ctx context.Context, symbol string) (*models.TickerData, error) {
+	return withRetry(ctx, DefaultRetryConfig(), func() (*models.TickerData, error) {
 		return api.getTickerOnce(ctx, symbol)
 	})
 }
 
 // getTickerOnce performs a single attempt to fetch ticker data.
-func (api *CoinDCXAPI) getTickerOnce(ctx context.Context, symbol string) (*TickerData, error) {
+func (api *CoinDCXAPI) getTickerOnce(ctx context.Context, symbol string) (*models.TickerData, error) {
 	pair := api.ConvertSymbolToPair(symbol)
 	url := fmt.Sprintf("%s/exchange/v1/derivatives/futures/data/trades?pair=%s", api.baseURL, pair)
 
@@ -322,73 +304,57 @@ func (api *CoinDCXAPI) getTickerOnce(ctx context.Context, symbol string) (*Ticke
 		return nil, fmt.Errorf("invalid price %f", price)
 	}
 
-	return &TickerData{LastPrice: price}, nil
+	return &models.TickerData{LastPrice: price}, nil
+}
+
+// GetAllTickers fetches all futures ticker prices in a single API call.
+// Returns a map of symbol (e.g., "BTCUSDT") to last price.
+func (api *CoinDCXAPI) GetAllTickers(ctx context.Context) (map[string]float64, error) {
+	url := "https://public.coindcx.com/market_data/v3/current_prices/futures/rt"
+
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := api.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("batch ticker API returned status %d", resp.StatusCode)
+	}
+
+	var response models.AllTickersResponse
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	// Convert to simple symbol -> price map
+	// CoinDCX uses "B-BTC_USDT" format, convert to "BTCUSDT"
+	prices := make(map[string]float64, len(response.Prices))
+	for pair, ticker := range response.Prices {
+		if ticker.LastPrice <= 0 {
+			continue
+		}
+		// Convert "B-BTC_USDT" to "BTCUSDT"
+		symbol := api.ConvertPairToSymbol(pair)
+		prices[symbol] = ticker.LastPrice
+	}
+
+	return prices, nil
 }
 
 // OrderResult represents the result of placing an order.
-type OrderResult struct {
-	OrderID  string      `json:"order_id"`
-	Symbol   string      `json:"symbol"`
-	Price    float64     `json:"price"`
-	Quantity float64     `json:"quantity"`
-	Side     string      `json:"side"`
-	Status   string      `json:"status"`
-	Raw      interface{} `json:"-"`
-}
-
-// GetOrderID implements interfaces.OrderResult.
-func (o *OrderResult) GetOrderID() string { return o.OrderID }
-
-// GetSymbol implements interfaces.OrderResult.
-func (o *OrderResult) GetSymbol() string { return o.Symbol }
-
-// GetPrice implements interfaces.OrderResult.
-func (o *OrderResult) GetPrice() float64 { return o.Price }
-
-// GetQuantity implements interfaces.OrderResult.
-func (o *OrderResult) GetQuantity() float64 { return o.Quantity }
-
-// GetSide implements interfaces.OrderResult.
-func (o *OrderResult) GetSide() string { return o.Side }
-
-// GetStatus implements interfaces.OrderResult.
-func (o *OrderResult) GetStatus() string { return o.Status }
-
-// GetRaw implements interfaces.OrderResult.
-func (o *OrderResult) GetRaw() interface{} { return o.Raw }
+// Alias to models.OrderResult for backward compatibility.
+type OrderResult = models.OrderResult
 
 // FuturesOrder represents a futures order returned by CoinDCX.
-type FuturesOrder struct {
-	ID        string                 `json:"id"`
-	Pair      string                 `json:"pair"`
-	Side      string                 `json:"side"`
-	Status    string                 `json:"status"`
-	OrderType string                 `json:"order_type"`
-	CreatedAt time.Time              `json:"-"`
-	UpdatedAt time.Time              `json:"-"`
-	Raw       map[string]interface{} `json:"-"`
-}
-
-// GetID implements interfaces.FuturesOrder.
-func (o FuturesOrder) GetID() string { return o.ID }
-
-// GetPair implements interfaces.FuturesOrder.
-func (o FuturesOrder) GetPair() string { return o.Pair }
-
-// GetSide implements interfaces.FuturesOrder.
-func (o FuturesOrder) GetSide() string { return o.Side }
-
-// GetStatus implements interfaces.FuturesOrder.
-func (o FuturesOrder) GetStatus() string { return o.Status }
-
-// GetOrderType implements interfaces.FuturesOrder.
-func (o FuturesOrder) GetOrderType() string { return o.OrderType }
-
-// GetCreatedAt implements interfaces.FuturesOrder.
-func (o FuturesOrder) GetCreatedAt() interface{} { return o.CreatedAt }
-
-// GetUpdatedAt implements interfaces.FuturesOrder.
-func (o FuturesOrder) GetUpdatedAt() interface{} { return o.UpdatedAt }
+// Alias to models.FuturesOrder for backward compatibility.
+type FuturesOrder = models.FuturesOrder
 
 func parseMillisField(v interface{}) (time.Time, bool) {
 	switch x := v.(type) {
@@ -946,6 +912,11 @@ func NewCoinDCXAPIAdapter(api *CoinDCXAPI) *CoinDCXAPIAdapter {
 // GetTicker implements interfaces.MarketDataProvider.
 func (a *CoinDCXAPIAdapter) GetTicker(ctx context.Context, symbol string) (interfaces.TickerResult, error) {
 	return a.CoinDCXAPI.GetTicker(ctx, symbol)
+}
+
+// GetAllTickers implements interfaces.MarketDataProvider.
+func (a *CoinDCXAPIAdapter) GetAllTickers(ctx context.Context) (map[string]float64, error) {
+	return a.CoinDCXAPI.GetAllTickers(ctx)
 }
 
 // PlaceOrder implements interfaces.TradingOperations.
