@@ -33,6 +33,7 @@ type RedisConfig struct {
 	Username                 *string `yaml:"username"`
 	Password                 *string `yaml:"password"`
 	KeyPrefix                string  `yaml:"key_prefix"`
+	TLS                      bool    `yaml:"tls"` // Enable TLS for cloud Redis
 	DirectionTTL             int     `yaml:"direction_ttl"`
 	LiquidationTTL           int     `yaml:"liquidation_ttl"`
 	AnalysisIntervalSeconds  int     `yaml:"analysis_interval_seconds"`

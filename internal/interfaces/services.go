@@ -14,8 +14,9 @@ import (
 // DirectionService defines the contract for direction analysis service (Service A).
 type DirectionService interface {
 	// AnalyzeSymbol analyzes market direction for a single symbol.
-	// Returns symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, and any error.
-	AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, error)
+	// Returns symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, directionData, and any error.
+	// The directionData is pre-built for bulk publishing (nil if error occurred).
+	AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, *models.DirectionCacheData, error)
 
 	// RunAnalysisCycle runs one complete analysis cycle for all symbols.
 	RunAnalysisCycle(ctx context.Context) error

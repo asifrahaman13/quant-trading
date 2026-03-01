@@ -23,6 +23,7 @@ redis:
   username: "${REDIS_USERNAME}"
   password: "${REDIS_PASSWORD}"
   key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
+  tls: false  # Set to true only if Redis Cloud requires TLS
 
 mongodb:
   # =========================

@@ -3,12 +3,14 @@ package repository
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/asifr/quant-trading/internal/logger"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // RedisConfig holds Redis connection configuration.
@@ -19,6 +21,7 @@ type RedisConfig struct {
 	Username  string
 	Password  string
 	KeyPrefix string
+	TLS       bool // Enable TLS for cloud Redis
 }
 
 // RedisRepository provides generic Redis operations.
@@ -30,12 +33,21 @@ type RedisRepository struct {
 
 // NewRedisRepository creates a new Redis repository.
 func NewRedisRepository(cfg RedisConfig, log *logger.Logger) (*RedisRepository, error) {
-	client := redis.NewClient(&redis.Options{
+	opts := &redis.Options{
 		Addr:     fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
 		Username: cfg.Username,
 		Password: cfg.Password,
 		DB:       cfg.DB,
-	})
+	}
+
+	// Enable TLS for cloud Redis connections
+	if cfg.TLS {
+		opts.TLSConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+		}
+	}
+
+	client := redis.NewClient(opts)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -151,4 +163,31 @@ func (r *RedisRepository) DeleteByPattern(ctx context.Context, pattern string) (
 		return 0, err
 	}
 	return deleted, nil
+}
+
+// BulkSet stores multiple key-value pairs in a single pipeline operation.
+// This is much more efficient than individual Set calls for large batches.
+func (r *RedisRepository) BulkSet(ctx context.Context, items []models.BulkSetItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+
+	pipe := r.client.Pipeline()
+
+	for _, item := range items {
+		if item.TTL > 0 {
+			pipe.SetEx(ctx, item.Key, item.Value, item.TTL)
+		} else {
+			pipe.Set(ctx, item.Key, item.Value, 0)
+		}
+	}
+
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		r.logger.Error().Err(err).Int("items", len(items)).Msg("Failed to execute bulk set pipeline")
+		return err
+	}
+
+	r.logger.Debug().Int("items", len(items)).Msg("✅ Bulk set completed")
+	return nil
 }

@@ -119,6 +119,7 @@ func NewServiceForExchange(
 		Port:      cfg.Redis.Port,
 		DB:        cfg.Redis.DB,
 		KeyPrefix: keyPrefix,
+		TLS:       cfg.Redis.TLS,
 	}
 	if cfg.Redis.Username != nil {
 		redisCfg.Username = *cfg.Redis.Username
@@ -300,6 +301,7 @@ func (s *Service) getDirectionData(ctx context.Context, symbol string) (*models.
 }
 
 // AnalyzeSymbol analyzes liquidation zones for a single symbol.
+// Returns the result with pre-built cache data for bulk publishing.
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationResult {
 	log := s.logger.WithSymbol(symbol)
 
@@ -371,13 +373,18 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
 	}
 
-	// Publish only the selected relevant zone to Redis
-	if err := s.publishLiquidationData(ctx, symbol, directionData, []LiquidationZone{*selectedZone}); err != nil {
-		log.Error().Err(err).Msg("Failed to publish liquidation data")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Zones: zones, Success: false, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
-	}
+	// Build cache data for bulk publishing (don't publish yet)
+	cacheData := s.buildLiquidationCacheData(ctx, symbol, directionData, []LiquidationZone{*selectedZone}, currentPrice, liquidityTargets)
 
-	return LiquidationResult{Symbol: symbol, Direction: direction, Zones: []LiquidationZone{*selectedZone}, Success: true, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
+	return LiquidationResult{
+		Symbol:           symbol,
+		Direction:        direction,
+		Zones:            []LiquidationZone{*selectedZone},
+		Success:          true,
+		CurrentPrice:     currentPrice,
+		LiquidityTargets: liquidityTargetsForResult,
+		CacheData:        cacheData,
+	}
 }
 
 // selectRelevantZone selects the most relevant zone based on price context:
@@ -805,32 +812,34 @@ func (s *Service) buildLiquidationZone(
 	}
 }
 
-// publishLiquidationData publishes liquidation zone data to Redis.
-func (s *Service) publishLiquidationData(
+// buildLiquidationCacheData builds the cache data structure without publishing.
+// This is used for bulk publishing at the end of the cycle.
+func (s *Service) buildLiquidationCacheData(
 	ctx context.Context,
 	symbol string,
 	directionData *models.DirectionCacheData,
 	zones []LiquidationZone,
-) error {
+	currentPrice float64,
+	liquidityTargets *models.LiquidityTargetsCacheData,
+) *models.LiquidationCacheData {
 	// Check if existing data is locked (manual override protection)
 	existingData, err := s.getLiquidationFull(ctx, symbol)
 	isLocked := false
-	var existingZones []LiquidationZone
 	var existingManualOverride bool
 
 	if err == nil && existingData != nil {
 		isLocked = existingData.Locked
 		existingManualOverride = existingData.ManualOverride
 
-		// If locked, preserve existing zone data but update price/distance info
+		// If locked, preserve existing zone data
 		if isLocked {
 			s.logger.WithSymbol(symbol).Info().
 				Bool("locked", true).
 				Msg("🔒 Data is locked: preserving zones, updating price/distance only")
 
-			// Convert existing zones back to our format for distance calculation
+			// Convert existing zones back to our format
+			var existingZones []LiquidationZone
 			for _, zone := range existingData.LiquidationZones {
-				// Convert models.CandleCacheData to models.CandleData
 				var originCandle *models.CandleData
 				if zone.OriginCandle != nil {
 					originCandle = &models.CandleData{
@@ -856,7 +865,6 @@ func (s *Service) publishLiquidationData(
 					OriginCandle:    originCandle,
 				})
 			}
-			// Use existing zones instead of new ones
 			zones = existingZones
 		}
 	}
@@ -882,7 +890,7 @@ func (s *Service) publishLiquidationData(
 		zonesData[i] = zoneMap
 	}
 
-	// Store the full direction data object like Python does
+	// Store the full direction data object
 	directionDataMap := map[string]interface{}{
 		"symbol":           directionData.Symbol,
 		"direction":        directionData.Direction,
@@ -896,16 +904,9 @@ func (s *Service) publishLiquidationData(
 		directionDataMap["last_candle"] = directionData.LastCandle
 	}
 
-	// Get current price from the last candle
-	currentPrice := 0.0
-	if directionData.LastCandle != nil {
-		currentPrice = directionData.LastCandle.Close
-	}
-
 	// Convert zones to the format needed for distance calculation
 	var liquidationZones []models.LiquidationZoneCacheData
 	for _, zone := range zones {
-		// Convert models.CandleData to models.CandleCacheData
 		var originCandle *models.CandleCacheData
 		if zone.OriginCandle != nil {
 			originCandle = &models.CandleCacheData{
@@ -935,42 +936,9 @@ func (s *Service) publishLiquidationData(
 	// Calculate distances to nearest zones
 	nearestSupport, nearestResistance := s.calculateZoneDistances(currentPrice, liquidationZones)
 
-	// Generate liquidity targets for TP calculation
-	liquidityTargets := s.generateLiquidityTargets(directionData, currentPrice)
-
-	// Log distance information
-	if currentPrice > 0 {
-		s.logger.WithSymbol(symbol).Info().
-			Float64("current_price", currentPrice).
-			Msg("📍 Current price recorded")
-
-		if nearestSupport != nil {
-			s.logger.WithSymbol(symbol).Info().
-				Float64("support_distance", nearestSupport.Distance).
-				Float64("support_distance_pct", nearestSupport.DistancePercent).
-				Float64("support_zone_low", nearestSupport.ZoneLow).
-				Float64("support_zone_high", nearestSupport.ZoneHigh).
-				Msg("🟢 Nearest support zone identified")
-		}
-
-		if nearestResistance != nil {
-			s.logger.WithSymbol(symbol).Info().
-				Float64("resistance_distance", nearestResistance.Distance).
-				Float64("resistance_distance_pct", nearestResistance.DistancePercent).
-				Float64("resistance_zone_low", nearestResistance.ZoneLow).
-				Float64("resistance_zone_high", nearestResistance.ZoneHigh).
-				Msg("🔴 Nearest resistance zone identified")
-		}
-	}
-
-	// Preserve locked status from existing data (if any)
-	locked := isLocked
-	manualOverride := existingManualOverride
-
-	liquidationData := &models.LiquidationCacheData{
-		Symbol:    symbol,
-		Direction: directionDataMap,
-		// Match Python's datetime.now().isoformat() (no timezone, microsecond-ish)
+	return &models.LiquidationCacheData{
+		Symbol:            symbol,
+		Direction:         directionDataMap,
 		Timestamp:         time.Now().Format("2006-01-02T15:04:05.999999"),
 		Timeframe:         s.config.Timeframe,
 		POIZones:          zonesData,
@@ -978,55 +946,10 @@ func (s *Service) publishLiquidationData(
 		CurrentPrice:      currentPrice,
 		NearestSupport:    nearestSupport,
 		NearestResistance: nearestResistance,
-		Locked:            locked,
-		ManualOverride:    manualOverride,
+		Locked:            isLocked,
+		ManualOverride:    existingManualOverride,
 		LiquidityTargets:  liquidityTargets,
 	}
-
-	if err := s.setLiquidation(ctx, symbol, liquidationData); err != nil {
-		return err
-	}
-
-	s.logger.Info().
-		Str("symbol", symbol).
-		Str("direction", directionData.Direction).
-		Int("zones", len(zones)).
-		Msg("📤 Published liquidation zones")
-	s.logger.WithSymbol(symbol).Info().Msgf("📤 [%s] %s zones: %d (direction=%s, TTL: %ds, price: %.8f, locked: %v)",
-		symbol,
-		func() string {
-			if locked {
-				return "Updated locked"
-			} else {
-				return "Published"
-			}
-		}(),
-		len(zones),
-		strings.ToUpper(directionData.Direction),
-		s.config.LiquidationTTL,
-		currentPrice,
-		locked,
-	)
-	for i, z := range zones {
-		// This is intentionally human-readable (Python-like) for quick inspection.
-		originTS := ""
-		if z.OriginCandle != nil {
-			originTS = z.OriginCandle.Timestamp
-		}
-		s.logger.WithSymbol(symbol).Info().Msgf(
-			"   └─ ZONE #%d type=%s low=%.8f high=%.8f raw_low=%.8f raw_high=%.8f size_pct=%.4f origin_ts=%s",
-			i+1,
-			z.ZoneType,
-			z.Low,
-			z.High,
-			z.RawLow,
-			z.RawHigh,
-			z.SizePercent,
-			originTS,
-		)
-	}
-
-	return nil
 }
 
 // RunAnalysisCycle runs one complete analysis cycle for all symbols.
@@ -1623,7 +1546,7 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 	return zones
 }
 
-// analyzeAllSymbols analyzes all symbols concurrently.
+// analyzeAllSymbols analyzes all symbols concurrently and bulk writes to Redis.
 func (s *Service) analyzeAllSymbols(ctx context.Context) []LiquidationResult {
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan string, len(s.symbols))
@@ -1651,9 +1574,38 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) []LiquidationResult {
 		close(resultsChan)
 	}()
 
+	// Collect results and prepare bulk write items
 	var results []LiquidationResult
+	var bulkItems []models.BulkSetItem
+	ttl := time.Duration(s.config.LiquidationTTL) * time.Second
+
 	for result := range resultsChan {
 		results = append(results, result)
+
+		// Prepare bulk write item if we have cache data
+		if result.Success && result.CacheData != nil {
+			key := s.redis.BuildKey("liquidation", result.Symbol)
+			jsonData, err := json.Marshal(result.CacheData)
+			if err != nil {
+				s.logger.Error().Err(err).Str("symbol", result.Symbol).Msg("Failed to marshal liquidation data")
+				continue
+			}
+			bulkItems = append(bulkItems, models.BulkSetItem{
+				Key:   key,
+				Value: string(jsonData),
+				TTL:   ttl,
+			})
+		}
+	}
+
+	// Bulk write all results to Redis in a single pipeline
+	if len(bulkItems) > 0 {
+		s.logger.Info().Int("items", len(bulkItems)).Msg("📤 Bulk publishing liquidation zones to Redis...")
+		if err := s.redis.BulkSet(ctx, bulkItems); err != nil {
+			s.logger.Error().Err(err).Msg("❌ Failed to bulk publish liquidation zones")
+		} else {
+			s.logger.Info().Int("items", len(bulkItems)).Msg("✅ Bulk published all liquidation zones to Redis")
+		}
 	}
 
 	return results
@@ -2172,17 +2124,6 @@ func (s *Service) getLiquidationFull(ctx context.Context, symbol string) (*model
 		return nil, err
 	}
 	return &result, nil
-}
-
-// setLiquidation stores liquidation data in Redis.
-func (s *Service) setLiquidation(ctx context.Context, symbol string, data *models.LiquidationCacheData) error {
-	key := s.redis.BuildKey("liquidation", symbol)
-	jsonData, err := json.Marshal(data)
-	if err != nil {
-		s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal liquidation data")
-		return err
-	}
-	return s.redis.Set(ctx, key, string(jsonData), time.Duration(s.config.LiquidationTTL)*time.Second)
 }
 
 // calculateZoneDistances calculates distance from current price to nearest support and resistance zones.

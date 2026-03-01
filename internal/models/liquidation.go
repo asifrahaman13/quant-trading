@@ -46,6 +46,7 @@ type LiquidationResult struct {
 	Success          bool
 	CurrentPrice     float64                    // Current price at time of analysis
 	LiquidityTargets *LiquidityTargetsForResult // Liquidity targets for TP calculation
+	CacheData        *LiquidationCacheData      // Pre-built cache data for bulk publishing
 }
 
 // LiquidityTargetsForResult holds liquidity targets for display in results.
