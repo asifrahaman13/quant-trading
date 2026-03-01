@@ -15,6 +15,7 @@
 | [CHOCH Algorithm](./smc-choch-algorithm.md) | Change of Character detection logic |
 | [FVG Algorithm](./smc-fvg-algorithm.md) | Fair Value Gap detection and selection |
 | [Order Block Algorithm](./smc-orderblock-algorithm.md) | Order Block detection, invalidation, and impulsive move tracking |
+| [Candlestick Patterns](./smc-candlestick-patterns.md) | LTF confirmation patterns (Engulfing, Star, Tweezer, Soldiers/Crows) |
 | [Entry, SL, TP](./smc-entry-sl-tp.md) | Entry price, stop loss, and take profit calculation |
 | [Risk Management](./smc-risk-management.md) | R:R validation and trade filtering |
 | [Configuration](./smc-configuration.md) | Complete configuration reference |
@@ -109,22 +110,49 @@ Executes trades based on SMC patterns within HTF context.
 
 ## Technical Implementation Files
 
-### Key Files
+### Core Pattern Detection
 
 | File | Description |
 |------|-------------|
+| `internal/core/pattern_detection.go` | CHOCH + FVG + OB integration orchestrator |
+| `internal/core/orderblock.go` | Order Block detection with impulsive move tracking |
 | `internal/core/fvg_analysis.go` | Core FVG detection and gap testing |
 | `internal/core/fvg_detection.go` | FVG detection pipeline with modular components |
-| `internal/core/pattern_detection.go` | CHOCH + FVG integration orchestrator |
+| `internal/core/candlestick_patterns.go` | LTF confirmation patterns (Engulfing, Star, Tweezer, Soldiers/Crows) |
 | `internal/core/swing_analysis.go` | Swing point detection algorithms |
-| `internal/interfaces/services.go` | FVG interfaces (Filter, Selector, Calculator, Validator) |
+
+### Interfaces
+
+| File | Description |
+|------|-------------|
+| `internal/interfaces/services.go` | Service, pattern detector, and FVG interfaces |
+| `internal/interfaces/exchange.go` | Exchange API interfaces |
+| `internal/interfaces/repository.go` | Repository interfaces |
+
+### Models
+
+| File | Description |
+|------|-------------|
 | `internal/models/fvg.go` | FVG data structures |
+| `internal/models/pattern.go` | Pattern result structures |
 | `internal/models/liquidation.go` | Liquidation zone and liquidity target models |
-| `internal/repository/redis.go` | Redis data structures including LiquidityTargets |
+| `internal/models/order_manager.go` | Order manager data structures |
+
+### Services
+
+| File | Description |
+|------|-------------|
 | `internal/services/direction/service.go` | Direction detection with HTF CHOCH |
 | `internal/services/liquidation/service.go` | Liquidation zone and liquidity target generation |
 | `internal/services/liquidation/zone_generators.go` | Modular zone generators (OTE, OB, FVG) |
-| `internal/services/execution/service.go` | Trade execution with HTF liquidity-based TP |
+| `internal/services/execution/service.go` | Trade execution with LTF confirmation |
+| `internal/services/order_manager/service.go` | Order management and trailing SL |
+
+### Repository
+
+| File | Description |
+|------|-------------|
+| `internal/repository/redis.go` | Redis data structures including LiquidityTargets |
 
 ### Configuration Files
 

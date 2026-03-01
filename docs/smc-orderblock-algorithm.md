@@ -240,6 +240,50 @@ type PatternResult struct {
 
 ---
 
+## Code Organization
+
+### File Structure
+
+```
+internal/
+├── core/
+│   └── orderblock.go              ← Order Block detection logic
+│       ├── OrderBlockConfig       ← Configuration struct
+│       ├── OrderBlockDetector     ← Main detector struct
+│       ├── DetectOrderBlocks()    ← Detection algorithm
+│       └── DetectMostRecentOrderBlock() ← Single OB detection
+│
+├── interfaces/
+│   └── services.go
+│       └── OrderBlockDetector     ← Interface definition
+│
+└── models/
+    └── pattern.go
+        └── OrderBlock             ← Data structure
+```
+
+### Interface Definition
+
+```go
+// OrderBlockDetector defines the interface for Order Block detection.
+type OrderBlockDetector interface {
+    // DetectOrderBlocks finds all valid Order Blocks in the candle data.
+    DetectOrderBlocks(candles models.CandleSlice, direction string) []models.OrderBlock
+
+    // DetectMostRecentOrderBlock finds the most recent valid Order Block.
+    DetectMostRecentOrderBlock(candles models.CandleSlice, direction string) *models.OrderBlock
+}
+```
+
+### Compile-Time Verification
+
+```go
+// Ensures OrderBlockDetector implements the interface
+var _ interfaces.OrderBlockDetector = (*OrderBlockDetector)(nil)
+```
+
+---
+
 ## Related Documentation
 
 - [SMC Overview](./smc-overview.md)

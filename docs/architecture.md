@@ -269,8 +269,12 @@ zone_invalidation:
   - **Pure SMC Patterns**: `internal/core/pattern_detection.go`
     - CHOCH (Change of Character) detection with Lower High/Higher Low confirmation
     - Fair Value Gap analysis with modular pipeline
+  - **Order Block Detection**: `internal/core/orderblock.go`
+    - Impulsive move tracking with displacement validation
   - **FVG Detection Pipeline**: `internal/core/fvg_detection.go`
     - Modular filter/selector/calculator architecture
+  - **Candlestick Patterns**: `internal/core/candlestick_patterns.go`
+    - LTF confirmation patterns (Engulfing, Morning/Evening Star, Tweezer, Three Soldiers/Crows)
   - **Zone Validation**: Pattern overlap checking with 4H liquidity zones
   - **Risk Management**: HTF liquidity-based TP with minimum R:R enforcement
 

@@ -293,6 +293,7 @@ type WatcherConfig struct {
 	ThreeWhiteSoldiersEnabled bool    `yaml:"three_white_soldiers_enabled"`
 	ThreeBlackCrowsEnabled    bool    `yaml:"three_black_crows_enabled"`
 	ThreeConsecutiveMinBody   float64 `yaml:"three_consecutive_min_body"`
+	ThreeConsecutiveMaxWick   float64 `yaml:"three_consecutive_max_wick"` // Max wick as % of range
 
 	// Zone Touch Detection
 	ZoneTouchBufferPct float64 `yaml:"zone_touch_buffer_pct"`

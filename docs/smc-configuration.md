@@ -166,6 +166,58 @@ risk_management:
 
 ---
 
+## LTF Candlestick Pattern Configuration
+
+```yaml
+# configs/service_execution.yaml
+strategy:
+  watcher:
+    # Engulfing Pattern
+    engulfing_enabled: true
+    engulfing_min_body_ratio: 1.2        # Current body >= 1.2x previous body
+
+    # Star Patterns (Morning Star, Evening Star)
+    morning_star_enabled: true
+    evening_star_enabled: true
+    star_body_ratio: 0.3                 # Star body <= 30% of candle range
+
+    # Tweezer Patterns
+    tweezer_top_enabled: true
+    tweezer_bottom_enabled: true
+    tweezer_tolerance_pct: 0.1           # 0.1% tolerance for matching highs/lows
+
+    # Three White Soldiers / Three Black Crows
+    three_white_soldiers_enabled: false  # Disabled by default
+    three_black_crows_enabled: false     # Disabled by default
+    three_consecutive_min_body: 0.5      # Body >= 50% of candle range
+    three_consecutive_max_wick: 0.2      # Rejection wick <= 20% of range
+
+    # Zone Touch
+    zone_touch_buffer_pct: 0.1           # 0.1% buffer for zone touch detection
+```
+
+### Candlestick Pattern Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `engulfing_enabled` | `true` | Enable engulfing pattern detection |
+| `engulfing_min_body_ratio` | `1.2` | Minimum body ratio for engulfing |
+| `morning_star_enabled` | `true` | Enable Morning Star pattern |
+| `evening_star_enabled` | `true` | Enable Evening Star pattern |
+| `star_body_ratio` | `0.3` | Maximum body ratio for star candle |
+| `tweezer_top_enabled` | `true` | Enable Tweezer Top pattern |
+| `tweezer_bottom_enabled` | `true` | Enable Tweezer Bottom pattern |
+| `tweezer_tolerance_pct` | `0.1` | Tolerance for matching highs/lows |
+| `three_white_soldiers_enabled` | `false` | Enable Three White Soldiers |
+| `three_black_crows_enabled` | `false` | Enable Three Black Crows |
+| `three_consecutive_min_body` | `0.5` | Minimum body size for soldiers/crows |
+| `three_consecutive_max_wick` | `0.2` | Maximum rejection wick for soldiers/crows |
+| `zone_touch_buffer_pct` | `0.1` | Buffer for zone touch detection |
+
+**See**: [Candlestick Patterns Documentation](./smc-candlestick-patterns.md) for detailed pattern descriptions with visual diagrams.
+
+---
+
 ## Parameter Quick Reference
 
 ### Direction Service Parameters
@@ -214,4 +266,5 @@ risk_management:
 - [SMC Overview](./smc-overview.md)
 - [Direction Service](./smc-direction-service.md)
 - [Execution Service](./smc-execution-service.md)
+- [Candlestick Patterns](./smc-candlestick-patterns.md)
 - [Risk Management](./smc-risk-management.md)

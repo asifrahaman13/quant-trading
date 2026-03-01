@@ -130,7 +130,10 @@ type CHOCHDetector interface {
 // OrderBlockDetector defines the contract for Order Block detection.
 type OrderBlockDetector interface {
 	// DetectOrderBlocks detects Order Block patterns in the candle data.
-	DetectOrderBlocks(candles models.CandleSlice, direction string, config models.OrderBlockConfig) []models.OrderBlockResult
+	DetectOrderBlocks(candles models.CandleSlice, direction string) []models.OrderBlockResult
+
+	// DetectMostRecentOrderBlock finds the most recent Order Block.
+	DetectMostRecentOrderBlock(candles models.CandleSlice, direction string) *models.OrderBlockResult
 }
 
 // =============================================================================
@@ -204,6 +207,30 @@ type CompositeZoneGenerator interface {
 // =============================================================================
 // LTF Confirmation Detection Interfaces
 // =============================================================================
+
+// CandlestickPatternDetector defines the interface for candlestick pattern detection.
+type CandlestickPatternDetector interface {
+	// CheckEngulfingPair checks if a candle pair forms an engulfing pattern.
+	CheckEngulfingPair(current, previous *models.Candle, direction string, candleIdx int) *models.ConfirmationResult
+
+	// IsMorningStar checks if three candles form a Morning Star pattern.
+	IsMorningStar(first, star, third *models.Candle) bool
+
+	// IsEveningStar checks if three candles form an Evening Star pattern.
+	IsEveningStar(first, star, third *models.Candle) bool
+
+	// IsTweezerBottom checks if two candles form a Tweezer Bottom pattern.
+	IsTweezerBottom(first, second *models.Candle) bool
+
+	// IsTweezerTop checks if two candles form a Tweezer Top pattern.
+	IsTweezerTop(first, second *models.Candle) bool
+
+	// IsThreeWhiteSoldiers checks if three candles form Three White Soldiers pattern.
+	IsThreeWhiteSoldiers(first, second, third *models.Candle) bool
+
+	// IsThreeBlackCrows checks if three candles form Three Black Crows pattern.
+	IsThreeBlackCrows(first, second, third *models.Candle) bool
+}
 
 // ConfirmationDetector defines the interface for LTF confirmation pattern detection.
 type ConfirmationDetector interface {

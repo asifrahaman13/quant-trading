@@ -46,9 +46,10 @@ strategy:
     tweezer_tolerance_pct: 0.1  # Price tolerance for matching highs/lows
     
     # Three White Soldiers (bullish) / Three Black Crows (bearish) - 3 candle continuation
-    three_white_soldiers_enabled: true
-    three_black_crows_enabled: true
+    three_white_soldiers_enabled: false
+    three_black_crows_enabled: false
     three_consecutive_min_body: 0.5  # Min body size as % of range
+    three_consecutive_max_wick: 0.2  # Max rejection wick as % of range (upper for soldiers, lower for crows)
     
     # ============================================
     # Zone Touch Detection

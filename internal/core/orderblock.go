@@ -4,6 +4,7 @@ package core
 import (
 	"math"
 
+	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/rs/zerolog"
 )
@@ -13,6 +14,9 @@ type OrderBlockDetector struct {
 	config models.OrderBlockConfig
 	log    zerolog.Logger
 }
+
+// Compile-time interface verification
+var _ interfaces.OrderBlockDetector = (*OrderBlockDetector)(nil)
 
 // NewOrderBlockDetector creates a new Order Block detector.
 func NewOrderBlockDetector(cfg models.OrderBlockConfig, log zerolog.Logger) *OrderBlockDetector {

@@ -36,6 +36,8 @@
 
 The execution service uses Lower Timeframe (LTF) confirmation patterns to validate entries. These patterns are checked when price touches or penetrates an entry zone.
 
+All pattern detection logic is centralized in `internal/core/candlestick_patterns.go` and implements the `CandlestickPatternDetector` interface.
+
 ### Zone Touch Logic
 
 The system checks if **any** of the last X candles (configurable) touched or penetrated the entry zone, not just the current price:
@@ -46,65 +48,34 @@ The system checks if **any** of the last X candles (configurable) touched or pen
 // - Short: candle.High >= zoneLow (touched from below or penetrated)
 ```
 
-### Confirmation Pattern Types
+### Available Confirmation Patterns
 
-#### 1. Zone Rejection (Highest Priority)
+| Pattern | Direction | Candles | Description |
+|---------|-----------|---------|-------------|
+| **Engulfing** | Both | 2 | Current candle engulfs previous body |
+| **Morning Star** | Bullish | 3 | Large bearish → Small body → Large bullish |
+| **Evening Star** | Bearish | 3 | Large bullish → Small body → Large bearish |
+| **Tweezer Bottom** | Bullish | 2 | Matching lows with reversal |
+| **Tweezer Top** | Bearish | 2 | Matching highs with reversal |
+| **Three White Soldiers** | Bullish | 3 | Three consecutive bullish with small upper wicks |
+| **Three Black Crows** | Bearish | 3 | Three consecutive bearish with small lower wicks |
 
-A candle touches the zone and the next candle closes in the trade direction.
+**For detailed pattern descriptions with visual diagrams, see [Candlestick Patterns](./smc-candlestick-patterns.md).**
 
-```
-Short Setup:
-  Candle N:   Touches zone (high >= zoneLow)
-  Candle N+1: Closes BELOW the zone (close < zoneLow)
-  → Zone Rejection confirmed
+### Pattern Priority
 
-Long Setup:
-  Candle N:   Touches zone (low <= zoneHigh)
-  Candle N+1: Closes ABOVE the zone (close > zoneHigh)
-  → Zone Rejection confirmed
-```
+Patterns are checked in this order (first match wins):
 
-#### 2. Engulfing Pattern
+1. Engulfing Pattern
+2. Morning Star (bullish) / Evening Star (bearish)
+3. Tweezer Bottom (bullish) / Tweezer Top (bearish)
+4. Three White Soldiers (bullish) / Three Black Crows (bearish)
 
-A candle that completely engulfs the previous candle's body, indicating strong reversal momentum.
+### Stop Loss Calculation
 
-```
-Bearish Engulfing (Short):
-  - Current candle is bearish (close < open)
-  - Previous candle is bullish (close > open)
-  - Current body engulfs previous body (with 0.1% tolerance)
-  - Current body size >= previous body × min_body_ratio
-
-Bullish Engulfing (Long):
-  - Current candle is bullish (close > open)
-  - Previous candle is bearish (close < open)
-  - Current body engulfs previous body (with 0.1% tolerance)
-  - Current body size >= previous body × min_body_ratio
-```
-
-**Note**: The engulfing detection scans ALL available candles, not just the last two.
-
-#### 3. Rejection Wick
-
-A candle at the **extreme swing point** with a significant wick that **taps into the zone** but **closes outside** (rejection). This shows price tested the zone at the swing extreme but was rejected.
-
-```
-Short Setup:
-  - Candle must be at the SWING HIGH (highest high among all candles)
-  - Upper wick must cross INTO the zone (high >= zoneLow)
-  - Close must stay BELOW the zone (close < zoneLow) - rejection
-  - Upper wick >= body × rejection_wick_ratio (default: 2.0)
-  - Upper wick >= ATR × rejection_wick_min_atr_pct (default: 0.3)
-
-Long Setup:
-  - Candle must be at the SWING LOW (lowest low among all candles)
-  - Lower wick must cross INTO the zone (low <= zoneHigh)
-  - Close must stay ABOVE the zone (close > zoneHigh) - rejection
-  - Lower wick >= body × rejection_wick_ratio (default: 2.0)
-  - Lower wick >= ATR × rejection_wick_min_atr_pct (default: 0.3)
-```
-
-**Key Point**: The candle must be at the extreme swing point (highest high for short, lowest low for long). The wick tapping into the zone shows price tested that level at the extreme, while the close staying outside confirms rejection - a strong reversal signal.
+All patterns calculate SL from the **extreme of the last 5 candles**:
+- **Long**: SL = lowest low among last 5 candles
+- **Short**: SL = highest high among last 5 candles
 
 ---
 
@@ -248,4 +219,6 @@ func validateEntryVsZone(direction, entryPrice, zoneLow, zoneHigh) bool {
 - [SMC Overview](./smc-overview.md)
 - [CHOCH Algorithm](./smc-choch-algorithm.md)
 - [FVG Algorithm](./smc-fvg-algorithm.md)
+- [Order Block Algorithm](./smc-orderblock-algorithm.md)
+- [Candlestick Patterns](./smc-candlestick-patterns.md)
 - [Entry, SL, TP](./smc-entry-sl-tp.md)
