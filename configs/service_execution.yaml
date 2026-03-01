@@ -14,7 +14,7 @@ strategy:
     # LTF Confirmation Settings
     # ============================================
     enabled: true
-    execution_enabled: false  # Set to false for dry run mode
+    execution_enabled: true  # Set to false for dry run mode
     
     # Worker pool configuration for parallel processing
     max_workers: 400
@@ -65,7 +65,7 @@ strategy:
     order_type: "market"  # Market order for immediate execution on confirmation
     
     # Position sizing
-    trade_amount_usdt: 10.0
+    trade_amount_usdt: 100.0
     
     # Cooldown after trade
     trade_cooldown_enabled: true
