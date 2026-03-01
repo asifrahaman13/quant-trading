@@ -223,6 +223,9 @@ type WatchlistFVGData struct {
 	StopLoss     float64 `json:"stop_loss"`   // Calculated SL from swing
 	GapSize      float64 `json:"gap_size"`
 	ATR          float64 `json:"atr"`
+	// Refined zone after mitigation requirement
+	RefinedTop    float64 `json:"refined_top"`    // Refined zone top after mitigation
+	RefinedBottom float64 `json:"refined_bottom"` // Refined zone bottom after mitigation
 }
 
 // WatchlistOrderBlockData represents an Order Block entry zone.

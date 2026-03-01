@@ -91,6 +91,7 @@ type PatternConfig struct {
 	FVGRequireLiquidationZoneTouch bool    // FVG MUST be within liquidation zone - non negotiable
 	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
 	FVGMinGapATRPct                float64 // Minimum gap size as % of ATR (0.30 = 30%)
+	FVGMitigationPct               float64 // Required retracement into FVG (0.618 = 61.8%)
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig

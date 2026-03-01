@@ -243,6 +243,7 @@ type SmartMoneyExecutionConfig struct {
 	FVGRequireLiquidationZoneTouch bool    `yaml:"fvg_require_liquidation_zone_touch"`
 	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
 	FVGMinGapATRPct                float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR (0.30 = 30%)
+	FVGMitigationPct               float64 `yaml:"fvg_mitigation_pct"`  // Required retracement into FVG (0.618 = 61.8%)
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidationEnabled     bool    `yaml:"liquidity_invalidation_enabled"`

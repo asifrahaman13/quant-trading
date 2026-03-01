@@ -192,6 +192,7 @@ func NewServiceForExchange(
 		FVGRequireLiquidationZoneTouch:        smc.FVGRequireLiquidationZoneTouch,
 		FVGEntryLevelPct:                      smc.FVGEntryLevelPct,
 		FVGMinGapATRPct:                       smc.FVGMinGapATRPct,
+		FVGMitigationPct:                      smc.FVGMitigationPct,
 		SLBufferPercent:                       smc.SLBufferPercent,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
 			Enabled:                 smc.LiquidityInvalidationEnabled,
@@ -1118,15 +1119,18 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	// Collect published symbols data for tabular summary
 	type publishedSymbolInfo struct {
-		Symbol    string
-		OrderType string // long or short
-		ZoneLow   float64
-		ZoneHigh  float64
-		ZoneType  string // FVG, OB, or CHOCH
-		SLPrice   float64
-		TPPrice   float64
-		SLDistPct float64
-		TPDistPct float64
+		Symbol        string
+		OrderType     string // long or short
+		ZoneLow       float64
+		ZoneHigh      float64
+		ZoneType      string // FVG, OB, or CHOCH
+		SLPrice       float64
+		TPPrice       float64
+		SLDistPct     float64
+		TPDistPct     float64
+		RefinedLow    float64 // Refined zone low (for FVG)
+		RefinedHigh   float64 // Refined zone high (for FVG)
+		HasRefinement bool    // Whether this zone has refinement
 	}
 	var publishedSymbols []publishedSymbolInfo
 
@@ -1171,14 +1175,28 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 			switch pattern.PatternType {
 			case models.PatternFVG:
+				// Calculate refined zone based on mitigation percentage
+				mitigationPct := s.config.PatternConfig.FVGMitigationPct
+				if mitigationPct <= 0 {
+					mitigationPct = 1.0 // Default to full zone if not configured
+				}
+				refinedTop, refinedBottom := calculateRefinedFVGZone(
+					pattern.StructureHigh,
+					pattern.StructureLow,
+					string(pattern.Direction),
+					mitigationPct,
+				)
+
 				fvgData := models.WatchlistFVGData{
-					GapTop:       pattern.StructureHigh,
-					GapBottom:    pattern.StructureLow,
-					FVGCandleIdx: 0, // Not tracked in PatternResult
-					FVGType:      string(pattern.Direction),
-					EntryPrice:   trade.EntryPrice,
-					StopLoss:     trade.SLPrice,
-					GapSize:      pattern.StructureHigh - pattern.StructureLow,
+					GapTop:        pattern.StructureHigh,
+					GapBottom:     pattern.StructureLow,
+					FVGCandleIdx:  0, // Not tracked in PatternResult
+					FVGType:       string(pattern.Direction),
+					EntryPrice:    trade.EntryPrice,
+					StopLoss:      trade.SLPrice,
+					GapSize:       pattern.StructureHigh - pattern.StructureLow,
+					RefinedTop:    refinedTop,
+					RefinedBottom: refinedBottom,
 				}
 				watchlistData.FVGs = append(watchlistData.FVGs, fvgData)
 
@@ -1245,15 +1263,18 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				}
 			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
-				Symbol:    symbol,
-				OrderType: watchlistData.Direction,
-				ZoneLow:   fvg.GapBottom,
-				ZoneHigh:  fvg.GapTop,
-				ZoneType:  "FVG",
-				SLPrice:   slPrice,
-				TPPrice:   tpPrice,
-				SLDistPct: slDistPct,
-				TPDistPct: tpDistPct,
+				Symbol:        symbol,
+				OrderType:     watchlistData.Direction,
+				ZoneLow:       fvg.GapBottom,
+				ZoneHigh:      fvg.GapTop,
+				ZoneType:      "FVG",
+				SLPrice:       slPrice,
+				TPPrice:       tpPrice,
+				SLDistPct:     slDistPct,
+				TPDistPct:     tpDistPct,
+				RefinedLow:    fvg.RefinedBottom,
+				RefinedHigh:   fvg.RefinedTop,
+				HasRefinement: true,
 			})
 		}
 
@@ -1326,16 +1347,20 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	// Print tabular summary
 	if len(publishedSymbols) > 0 {
 		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
-		s.logger.Info().Msg("│                                    📋 WATCHLIST PUBLISHED TO REDIS                                                 │")
-		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬───────────┬────────────┬────────────┬─────────┬─────────────┤")
-		s.logger.Info().Msg("│ Symbol       │ Order Type │ Zone Range               │ Zone Type │ SL Price   │ TP Price   │ SL %    │ TP %        │")
-		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼───────────┼────────────┼────────────┼─────────┼─────────────┤")
+		s.logger.Info().Msg("┌───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
+		s.logger.Info().Msg("│                                           📋 WATCHLIST PUBLISHED TO REDIS                                                                        │")
+		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬──────────────────────────┬───────────┬────────────┬────────────┬─────────┬─────────────┤")
+		s.logger.Info().Msg("│ Symbol       │ Order Type │ Original Zone            │ Refined Zone             │ Zone Type │ SL Price   │ TP Price   │ SL %    │ TP %        │")
+		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼──────────────────────────┼───────────┼────────────┼────────────┼─────────┼─────────────┤")
 		for _, info := range publishedSymbols {
-			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %-9s │ %10.6f │ %10.6f │ %6.2f%% │ %10.2f%% │",
-				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, info.ZoneType, info.SLPrice, info.TPPrice, info.SLDistPct, info.TPDistPct)
+			refinedZone := "        -             "
+			if info.HasRefinement {
+				refinedZone = fmt.Sprintf("%10.6f - %-10.6f", info.RefinedLow, info.RefinedHigh)
+			}
+			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %s │ %-9s │ %10.6f │ %10.6f │ %6.2f%% │ %10.2f%% │",
+				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, refinedZone, info.ZoneType, info.SLPrice, info.TPPrice, info.SLDistPct, info.TPDistPct)
 		}
-		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴───────────┴────────────┴────────────┴─────────┴─────────────┘")
+		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴──────────────────────────┴───────────┴────────────┴────────────┴─────────┴─────────────┘")
 		s.logger.Info().Msg("")
 	}
 
@@ -1537,4 +1562,26 @@ func filterFVGsOutsideOBImpulsiveMoves(fvgPatterns, obPatterns []*models.Pattern
 		}
 	}
 	return filtered
+}
+
+// calculateRefinedFVGZone calculates the refined FVG zone after applying mitigation percentage.
+// For bullish FVG: We want price to retrace DOWN into the gap, so refined zone is the lower portion.
+// For bearish FVG: We want price to retrace UP into the gap, so refined zone is the upper portion.
+// mitigationPct of 0.618 means we want 61.8% retracement into the FVG.
+func calculateRefinedFVGZone(gapTop, gapBottom float64, direction string, mitigationPct float64) (refinedTop, refinedBottom float64) {
+	gapSize := gapTop - gapBottom
+	mitigationSize := gapSize * mitigationPct
+
+	if direction == models.DirectionBullish || direction == models.TradeSideLong {
+		// Bullish FVG: Price retraces DOWN into gap
+		// Refined zone is the lower portion (deeper retracement = better entry)
+		refinedTop = gapBottom + mitigationSize
+		refinedBottom = gapBottom
+	} else {
+		// Bearish FVG: Price retraces UP into gap
+		// Refined zone is the upper portion (deeper retracement = better entry)
+		refinedTop = gapTop
+		refinedBottom = gapTop - mitigationSize
+	}
+	return refinedTop, refinedBottom
 }

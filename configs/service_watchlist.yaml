@@ -46,6 +46,7 @@ strategy:
     fvg_require_liquidation_zone_touch: false
     fvg_entry_level_pct: 0.60
     fvg_min_gap_atr_pct: 0.50
+    fvg_mitigation_pct: 0.618  # Required retracement into FVG (0.618 = 61.8% - golden ratio)
 
     # ============================================
     # Entry Zone Settings

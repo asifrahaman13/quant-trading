@@ -370,10 +370,10 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	// This checks if any candle in the lookback period touched the zone
 	entryZone := s.findZoneTouchedByCandles(watchlistData, candles, log)
 	if entryZone == nil {
-		// Build zone ranges string for logging
+		// Build zone ranges string for logging (show refined zones for FVGs)
 		var zoneRanges []string
 		for _, fvg := range watchlistData.FVGs {
-			zoneRanges = append(zoneRanges, fmt.Sprintf("FVG:%.4f-%.4f", fvg.GapBottom, fvg.GapTop))
+			zoneRanges = append(zoneRanges, fmt.Sprintf("FVG:%.4f-%.4f(refined:%.4f-%.4f)", fvg.GapBottom, fvg.GapTop, fvg.RefinedBottom, fvg.RefinedTop))
 		}
 		for _, ob := range watchlistData.OrderBlocks {
 			zoneRanges = append(zoneRanges, fmt.Sprintf("OB:%.4f-%.4f", ob.Low, ob.High))
@@ -815,22 +815,24 @@ func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData,
 		}
 	}
 
-	// Check FVGs
+	// Check FVGs - always use refined zone
 	for _, fvg := range watchlist.FVGs {
 		for i, candle := range candles {
-			if s.didCandleTouchZone(&candle, fvg.GapBottom, fvg.GapTop, direction) {
+			if s.didCandleTouchZone(&candle, fvg.RefinedBottom, fvg.RefinedTop, direction) {
 				log.Debug().
 					Int("candle_idx", i).
 					Float64("candle_high", candle.High).
 					Float64("candle_low", candle.Low).
-					Float64("zone_low", fvg.GapBottom).
-					Float64("zone_high", fvg.GapTop).
+					Float64("zone_low", fvg.RefinedBottom).
+					Float64("zone_high", fvg.RefinedTop).
+					Float64("original_low", fvg.GapBottom).
+					Float64("original_high", fvg.GapTop).
 					Str("zone_type", "fvg").
-					Msg("Candle touched FVG zone")
+					Msg("Candle touched FVG refined zone")
 				return &models.EntryZone{
 					Type:           string(models.PatternFVG),
-					High:           fvg.GapTop,
-					Low:            fvg.GapBottom,
+					High:           fvg.RefinedTop,
+					Low:            fvg.RefinedBottom,
 					EntryPrice:     fvg.EntryPrice,
 					StopLoss:       fvg.StopLoss,
 					TouchCandleIdx: i,

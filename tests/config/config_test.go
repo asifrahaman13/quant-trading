@@ -64,10 +64,13 @@ redis:
 		t.Fatalf("Failed to write test config: %v", err)
 	}
 
-	_, err := config.Load(configPath)
-	if err == nil {
-		t.Error("Load() should return error for invalid YAML")
-	}
+	defer func() {
+		if r := recover(); r == nil {
+			t.Error("Load() should panic for invalid YAML")
+		}
+	}()
+
+	config.Load(configPath)
 }
 
 func TestLoad_MissingRequiredValues(t *testing.T) {
