@@ -137,6 +137,7 @@ func NewServiceForExchange(
 		Port:      cfg.Redis.Port,
 		DB:        cfg.Redis.DB,
 		KeyPrefix: keyPrefix,
+		TLS:       cfg.Redis.TLS,
 	}
 	if cfg.Redis.Username != nil {
 		redisCfg.Username = *cfg.Redis.Username
@@ -963,6 +964,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
+// Uses parallel fetching for better performance with cloud Redis.
 func (s *Service) getActiveSymbols(ctx context.Context) []string {
 	symbols, err := s.getActiveLiquidationSymbols(ctx)
 	if err != nil {
@@ -970,14 +972,51 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 		return nil
 	}
 
-	var activeSymbols []string
+	if len(symbols) == 0 {
+		return nil
+	}
+
+	// Fetch liquidation data in parallel
+	type result struct {
+		symbol  string
+		hasZone bool
+	}
+
+	resultsChan := make(chan result, len(symbols))
+	maxWorkers := s.config.MaxWorkers
+	if maxWorkers > len(symbols) {
+		maxWorkers = len(symbols)
+	}
+
+	jobs := make(chan string, len(symbols))
+	var wg sync.WaitGroup
+
+	for w := 0; w < maxWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for symbol := range jobs {
+				zoneData, err := s.getLiquidationFull(ctx, symbol)
+				hasZone := err == nil && zoneData != nil && len(zoneData.LiquidationZones) > 0
+				resultsChan <- result{symbol: symbol, hasZone: hasZone}
+			}
+		}()
+	}
+
 	for _, symbol := range symbols {
-		zoneData, err := s.getLiquidationFull(ctx, symbol)
-		if err != nil || zoneData == nil {
-			continue
-		}
-		if len(zoneData.LiquidationZones) > 0 {
-			activeSymbols = append(activeSymbols, symbol)
+		jobs <- symbol
+	}
+	close(jobs)
+
+	go func() {
+		wg.Wait()
+		close(resultsChan)
+	}()
+
+	var activeSymbols []string
+	for r := range resultsChan {
+		if r.hasZone {
+			activeSymbols = append(activeSymbols, r.symbol)
 		}
 	}
 
@@ -1051,7 +1090,10 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	}
 	var publishedSymbols []publishedSymbolInfo
 
-	// Publish each symbol's patterns to Redis watchlist
+	// Build watchlist data for each symbol (collect for bulk write)
+	var bulkItems []models.BulkSetItem
+	ttl := 4 * time.Hour // Watchlist TTL
+
 	publishedCount := 0
 	for symbol, trades := range symbolTrades {
 		if len(trades) == 0 {
@@ -1130,11 +1172,18 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			}
 		}
 
-		// Publish to Redis
-		if err := s.setWatchlist(ctx, symbol, watchlistData); err != nil {
-			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to publish watchlist")
+		// Prepare bulk write item
+		key := s.redis.BuildKey("watchlist", symbol)
+		jsonData, err := json.Marshal(watchlistData)
+		if err != nil {
+			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal watchlist data")
 			continue
 		}
+		bulkItems = append(bulkItems, models.BulkSetItem{
+			Key:   key,
+			Value: string(jsonData),
+			TTL:   ttl,
+		})
 
 		publishedCount++
 
@@ -1221,6 +1270,16 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				SLDistPct: slDistPct,
 				TPDistPct: tpDistPct,
 			})
+		}
+	}
+
+	// Bulk write all watchlist data to Redis in a single pipeline
+	if len(bulkItems) > 0 {
+		s.logger.Info().Int("items", len(bulkItems)).Msg("📤 Bulk publishing watchlist to Redis...")
+		if err := s.redis.BulkSet(ctx, bulkItems); err != nil {
+			s.logger.Error().Err(err).Msg("❌ Failed to bulk publish watchlist")
+		} else {
+			s.logger.Info().Int("items", len(bulkItems)).Msg("✅ Bulk published all watchlist data to Redis")
 		}
 	}
 
@@ -1368,19 +1427,6 @@ func (s *Service) getLiquidationFull(ctx context.Context, symbol string) (*model
 		return nil, err
 	}
 	return &result, nil
-}
-
-// setWatchlist stores watchlist data in Redis for the watcher service.
-func (s *Service) setWatchlist(ctx context.Context, symbol string, data *models.WatchlistCacheData) error {
-	key := s.redis.BuildKey("watchlist", symbol)
-	jsonData, err := json.Marshal(data)
-	if err != nil {
-		s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal watchlist data")
-		return err
-	}
-	// Use 4 hour TTL for watchlist entries (configurable via WatchlistTTLSeconds)
-	ttl := 4 * time.Hour
-	return s.redis.Set(ctx, key, string(jsonData), ttl)
 }
 
 // isTradeCooldownActive checks if a trade cooldown is active for a symbol.

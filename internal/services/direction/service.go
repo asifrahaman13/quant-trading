@@ -87,6 +87,7 @@ func NewServiceForExchange(
 		Port:      cfg.Redis.Port,
 		DB:        cfg.Redis.DB,
 		KeyPrefix: keyPrefix,
+		TLS:       cfg.Redis.TLS,
 	}
 	if cfg.Redis.Username != nil {
 		redisCfg.Username = *cfg.Redis.Username
@@ -165,7 +166,7 @@ func (s *Service) Close() error {
 
 // AnalyzeSymbol analyzes market direction for a single symbol.
 // Returns (symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, error)
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, error) {
+func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, *models.DirectionCacheData, error) {
 	log := s.logger.WithSymbol(symbol)
 
 	// Start trace span for symbol analysis
@@ -197,7 +198,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 		log.Error().Err(err).Msg("Failed to fetch candles")
 		span.RecordError(err)
 		span.SetAttributes(attribute.String("error", "fetch_failed"))
-		return symbol, "error", false, "", 0, err
+		return symbol, "error", false, "", 0, nil, err
 	}
 
 	span.SetAttributes(attribute.Int("candles.fetched", len(candles)))
@@ -208,7 +209,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 			Int("need", minCandles).
 			Msg("Insufficient data")
 		span.SetAttributes(attribute.String("error", "insufficient_data"))
-		return symbol, "error", false, "", 0, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
+		return symbol, "error", false, "", 0, nil, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
 	}
 
 	// Run cascade detection
@@ -231,14 +232,10 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 		attribute.String("choch_from", chochFrom),
 	)
 
-	// Publish to Redis
-	if err := s.publishDirection(ctx, symbol, cascadeResult); err != nil {
-		log.Error().Err(err).Msg("Failed to publish direction")
-		span.RecordError(err)
-		return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, err
-	}
+	// Build direction cache data (but don't publish yet - will be bulk published)
+	directionData := s.buildDirectionCacheData(symbol, cascadeResult)
 
-	return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, nil
+	return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, directionData, nil
 }
 
 // getMaxCandlesRequired returns the maximum candles required from cascade config.
@@ -441,8 +438,8 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 	return finalResult
 }
 
-// publishDirection publishes direction data to Redis.
-func (s *Service) publishDirection(ctx context.Context, symbol string, result CascadeResult) error {
+// buildDirectionCacheData builds the cache data structure from cascade result.
+func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *models.DirectionCacheData {
 	// Convert swing points to cache format
 	filteredHighs := make([]models.SwingPointData, len(result.FilteredHighs))
 	for i, sp := range result.FilteredHighs {
@@ -501,34 +498,7 @@ func (s *Service) publishDirection(ctx context.Context, symbol string, result Ca
 		}
 	}
 
-	// Serialize and store using generic repository
-	if err := s.setDirection(ctx, symbol, data); err != nil {
-		return err
-	}
-
-	s.logger.Info().
-		Str("symbol", symbol).
-		Str("direction", result.Direction).
-		Int("ttl", s.config.DirectionTTL).
-		Msg("📤 Published direction")
-	s.logger.WithSymbol(symbol).Info().Msgf("📤 [%s] Published: %s (TTL: %ds)",
-		symbol,
-		strings.ToUpper(result.Direction),
-		s.config.DirectionTTL,
-	)
-
-	return nil
-}
-
-// setDirection stores direction data in Redis.
-func (s *Service) setDirection(ctx context.Context, symbol string, data *models.DirectionCacheData) error {
-	key := s.redis.BuildKey("direction", symbol)
-	jsonData, err := json.Marshal(data)
-	if err != nil {
-		s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal direction data")
-		return err
-	}
-	return s.redis.Set(ctx, key, string(jsonData), time.Duration(s.config.DirectionTTL)*time.Second)
+	return data
 }
 
 // RunAnalysisCycle runs one complete analysis cycle for all symbols.
@@ -585,6 +555,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 }
 
 // analyzeAllSymbols analyzes all symbols concurrently using a worker pool.
+// Results are collected first, then bulk-written to Redis at the end.
 func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, map[string]AnalysisResult) {
 	results := map[string][]string{
 		models.DirectionBullish: {},
@@ -610,7 +581,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 		go func() {
 			defer wg.Done()
 			for symbol := range jobs {
-				_, direction, hasCHOCH, chochFrom, chochBrokenLevel, err := s.AnalyzeSymbol(ctx, symbol)
+				_, direction, hasCHOCH, chochFrom, chochBrokenLevel, directionData, err := s.AnalyzeSymbol(ctx, symbol)
 				resultsChan <- AnalysisResult{
 					Symbol:           symbol,
 					Direction:        direction,
@@ -618,6 +589,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 					HasCHOCH:         hasCHOCH,
 					CHOCHFrom:        chochFrom,
 					CHOCHBrokenLevel: chochBrokenLevel,
+					DirectionData:    directionData,
 				}
 			}
 		}()
@@ -635,15 +607,43 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 		close(resultsChan)
 	}()
 
-	// Collect results
+	// Collect results (no Redis writes yet)
+	var bulkItems []models.BulkSetItem
+	ttl := time.Duration(s.config.DirectionTTL) * time.Second
+
 	for result := range resultsChan {
 		detailedResults[result.Symbol] = result
 		if result.Error != nil {
 			results["error"] = append(results["error"], result.Symbol)
 		} else if _, ok := results[result.Direction]; ok {
 			results[result.Direction] = append(results[result.Direction], result.Symbol)
+
+			// Prepare bulk write item if we have direction data
+			if result.DirectionData != nil {
+				key := s.redis.BuildKey("direction", result.Symbol)
+				jsonData, err := json.Marshal(result.DirectionData)
+				if err != nil {
+					s.logger.Error().Err(err).Str("symbol", result.Symbol).Msg("Failed to marshal direction data")
+					continue
+				}
+				bulkItems = append(bulkItems, models.BulkSetItem{
+					Key:   key,
+					Value: string(jsonData),
+					TTL:   ttl,
+				})
+			}
 		} else {
 			results["error"] = append(results["error"], result.Symbol)
+		}
+	}
+
+	// Bulk write all results to Redis in a single pipeline
+	if len(bulkItems) > 0 {
+		s.logger.Info().Int("items", len(bulkItems)).Msg("📤 Bulk publishing directions to Redis...")
+		if err := s.redis.BulkSet(ctx, bulkItems); err != nil {
+			s.logger.Error().Err(err).Msg("❌ Failed to bulk publish directions")
+		} else {
+			s.logger.Info().Int("items", len(bulkItems)).Msg("✅ Bulk published all directions to Redis")
 		}
 	}
 

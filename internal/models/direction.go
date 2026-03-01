@@ -72,7 +72,8 @@ type AnalysisResult struct {
 	Symbol           string
 	Direction        string
 	Error            error
-	HasCHOCH         bool    // Whether CHOCH was detected for this symbol
-	CHOCHFrom        string  // Previous direction before CHOCH (e.g., "bearish" -> "bullish")
-	CHOCHBrokenLevel float64 // The swing level that was broken to trigger CHOCH
+	HasCHOCH         bool                // Whether CHOCH was detected for this symbol
+	CHOCHFrom        string              // Previous direction before CHOCH (e.g., "bearish" -> "bullish")
+	CHOCHBrokenLevel float64             // The swing level that was broken to trigger CHOCH
+	DirectionData    *DirectionCacheData // Pre-built cache data for bulk publishing
 }

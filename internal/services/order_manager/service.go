@@ -50,6 +50,7 @@ func NewServiceForExchange(
 		Port:      cfg.Redis.Port,
 		DB:        cfg.Redis.DB,
 		KeyPrefix: keyPrefix,
+		TLS:       cfg.Redis.TLS,
 	}
 	if cfg.Redis.Username != nil {
 		redisCfg.Username = *cfg.Redis.Username
