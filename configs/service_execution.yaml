@@ -43,11 +43,11 @@ strategy:
     # Tweezer Top (bearish) / Tweezer Bottom (bullish) - 2 candle reversal
     tweezer_top_enabled: true
     tweezer_bottom_enabled: true
-    tweezer_tolerance_pct: 0.1  # Price tolerance for matching highs/lows
+    tweezer_tolerance_pct: 0  # Highs/lows must be exactly equal
     
     # Three White Soldiers (bullish) / Three Black Crows (bearish) - 3 candle continuation
-    three_white_soldiers_enabled: false
-    three_black_crows_enabled: false
+    three_white_soldiers_enabled: true  
+    three_black_crows_enabled: true 
     three_consecutive_min_body: 0.5  # Min body size as % of range
     three_consecutive_max_wick: 0.2  # Max rejection wick as % of range (upper for soldiers, lower for crows)
     

@@ -502,12 +502,12 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 // For bearish: first candle (green) must have range touching zone (high >= zone_low)
 // For bullish: first candle (red) must have range touching zone (low <= zone_high)
 func (s *Service) detectEngulfingWithZone(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 2 {
+	if len(candles) < 3 {
 		return nil
 	}
 
-	// Scan from most recent to oldest (we want the most recent pattern)
-	for i := len(candles) - 1; i >= 1; i-- {
+	// Start from len-2 (last closed candle), skip len-1 (developing candle)
+	for i := len(candles) - 2; i >= 1; i-- {
 		current := &candles[i]
 		previous := &candles[i-1]
 
@@ -547,11 +547,12 @@ func (s *Service) detectEngulfingWithZone(candles models.CandleSlice, direction 
 // detectMorningStarWithZone detects Morning Star pattern where first candle must touch zone.
 // Morning Star: Large bearish -> Small body (doji) -> Large bullish (bullish reversal)
 func (s *Service) detectMorningStarWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 3 {
+	if len(candles) < 4 {
 		return nil
 	}
 
-	for i := len(candles) - 1; i >= 2; i-- {
+	// Start from len-2 (last closed candle), skip len-1 (developing candle)
+	for i := len(candles) - 2; i >= 2; i-- {
 		first := &candles[i-2]
 		star := &candles[i-1]
 		third := &candles[i]
@@ -585,11 +586,12 @@ func (s *Service) detectMorningStarWithZone(candles models.CandleSlice, zoneLow,
 // detectEveningStarWithZone detects Evening Star pattern where first candle must touch zone.
 // Evening Star: Large bullish -> Small body (doji) -> Large bearish (bearish reversal)
 func (s *Service) detectEveningStarWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 3 {
+	if len(candles) < 4 {
 		return nil
 	}
 
-	for i := len(candles) - 1; i >= 2; i-- {
+	// Start from len-2 (last closed candle), skip len-1 (developing candle)
+	for i := len(candles) - 2; i >= 2; i-- {
 		first := &candles[i-2]
 		star := &candles[i-1]
 		third := &candles[i]
@@ -623,11 +625,12 @@ func (s *Service) detectEveningStarWithZone(candles models.CandleSlice, zoneLow,
 // detectTweezerBottomWithZone detects Tweezer Bottom where wicks reject from inside zone.
 // Both candle lows must be inside the zone.
 func (s *Service) detectTweezerBottomWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 2 {
+	if len(candles) < 3 {
 		return nil
 	}
 
-	for i := len(candles) - 1; i >= 1; i-- {
+	// Start from len-2 (last closed candle), skip len-1 (developing candle)
+	for i := len(candles) - 2; i >= 1; i-- {
 		first := &candles[i-1]
 		second := &candles[i]
 
@@ -665,11 +668,12 @@ func (s *Service) detectTweezerBottomWithZone(candles models.CandleSlice, zoneLo
 // detectTweezerTopWithZone detects Tweezer Top where wicks reject from inside zone.
 // Both candle highs must be inside the zone.
 func (s *Service) detectTweezerTopWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 2 {
+	if len(candles) < 3 {
 		return nil
 	}
 
-	for i := len(candles) - 1; i >= 1; i-- {
+	// Start from len-2 (last closed candle), skip len-1 (developing candle)
+	for i := len(candles) - 2; i >= 1; i-- {
 		first := &candles[i-1]
 		second := &candles[i]
 
@@ -706,11 +710,12 @@ func (s *Service) detectTweezerTopWithZone(candles models.CandleSlice, zoneLow, 
 
 // detectThreeWhiteSoldiersWithZone detects Three White Soldiers where first candle originates from zone.
 func (s *Service) detectThreeWhiteSoldiersWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 3 {
+	if len(candles) < 4 {
 		return nil
 	}
 
-	for i := len(candles) - 1; i >= 2; i-- {
+	// Start from len-2 (last closed candle), skip len-1 (developing candle)
+	for i := len(candles) - 2; i >= 2; i-- {
 		first := &candles[i-2]
 		second := &candles[i-1]
 		third := &candles[i]
@@ -743,11 +748,12 @@ func (s *Service) detectThreeWhiteSoldiersWithZone(candles models.CandleSlice, z
 
 // detectThreeBlackCrowsWithZone detects Three Black Crows where first candle originates from zone.
 func (s *Service) detectThreeBlackCrowsWithZone(candles models.CandleSlice, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
-	if len(candles) < 3 {
+	if len(candles) < 4 {
 		return nil
 	}
 
-	for i := len(candles) - 1; i >= 2; i-- {
+	// Start from len-2 (last closed candle), skip len-1 (developing candle)
+	for i := len(candles) - 2; i >= 2; i-- {
 		first := &candles[i-2]
 		second := &candles[i-1]
 		third := &candles[i]

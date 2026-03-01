@@ -207,7 +207,7 @@ strategy:
 | `star_body_ratio` | `0.3` | Maximum body ratio for star candle |
 | `tweezer_top_enabled` | `true` | Enable Tweezer Top pattern |
 | `tweezer_bottom_enabled` | `true` | Enable Tweezer Bottom pattern |
-| `tweezer_tolerance_pct` | `0.1` | Tolerance for matching highs/lows |
+| `tweezer_tolerance_pct` | `0.02` | Tolerance for matching highs/lows (0.02% = nearly exact) |
 | `three_white_soldiers_enabled` | `false` | Enable Three White Soldiers |
 | `three_black_crows_enabled` | `false` | Enable Three Black Crows |
 | `three_consecutive_min_body` | `0.5` | Minimum body size for soldiers/crows |

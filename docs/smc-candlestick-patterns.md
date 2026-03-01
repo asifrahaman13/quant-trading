@@ -8,6 +8,24 @@
 
 Candlestick patterns are used to confirm entries after price touches or penetrates an entry zone (Order Block, FVG, or OTE zone). All pattern detection logic is centralized in `internal/core/candlestick_patterns.go`.
 
+### Critical Rule: Skip Developing Candle
+
+**All pattern detection starts from `len(candles) - 2` (the last CLOSED candle), NOT `len(candles) - 1` (the developing candle).**
+
+The developing candle is still forming and its final shape is unknown. Using it for pattern detection would lead to false signals.
+
+```
+Index:     0    1    2    ...   len-3   len-2   len-1
+           │    │    │           │       │       │
+           ▼    ▼    ▼           ▼       ▼       ▼
+        ┌────┬────┬────┬─────┬────────┬────────┬────────┐
+        │ C0 │ C1 │ C2 │ ... │ C(n-3) │ C(n-2) │ C(n-1) │
+        └────┴────┴────┴─────┴────────┴────────┴────────┘
+                                         ↑         ↑
+                                    Last Closed  Developing
+                                    (use this)   (SKIP!)
+```
+
 ### Pattern Detection Flow
 
 ```
@@ -171,9 +189,11 @@ A two-candle pattern with matching lows, indicating support.
 ```
 - First candle: Bearish (close < open)
 - Second candle: Bullish (close > open)
-- Lows match within tolerance (tweezer_tolerance_pct, default: 0.1%)
+- Lows match within tolerance (tweezer_tolerance_pct, default: 0.02%)
 - Both candles must touch/reject from the zone
 ```
+
+**Note**: The tolerance should be very tight (0.02%) for a valid Tweezer. Highs/lows must be nearly identical - this represents price hitting the exact same resistance/support level twice.
 
 ### Visual
 
@@ -199,9 +219,11 @@ A two-candle pattern with matching highs, indicating resistance.
 ```
 - First candle: Bullish (close > open)
 - Second candle: Bearish (close < open)
-- Highs match within tolerance (tweezer_tolerance_pct, default: 0.1%)
+- Highs match within tolerance (tweezer_tolerance_pct, default: 0.02%)
 - Both candles must touch/reject from the zone
 ```
+
+**Note**: The tolerance should be very tight (0.02%) for a valid Tweezer. Highs/lows must be nearly identical - this represents price hitting the exact same resistance/support level twice.
 
 ### Visual
 
