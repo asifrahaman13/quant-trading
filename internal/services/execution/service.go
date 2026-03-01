@@ -36,6 +36,7 @@ type ExecutionConfig struct {
 	// Confirmation methods
 	EngulfingEnabled      bool
 	EngulfingMinBodyRatio float64
+	EngulfingMaxWickRatio float64
 
 	// Classic Candlestick Patterns
 	MorningStarEnabled        bool
@@ -133,6 +134,7 @@ func NewServiceForExchange(
 		LTFCandles:                  watcher.LTFCandles,
 		EngulfingEnabled:            watcher.EngulfingEnabled,
 		EngulfingMinBodyRatio:       watcher.EngulfingMinBodyRatio,
+		EngulfingMaxWickRatio:       watcher.EngulfingMaxWickRatio,
 		MorningStarEnabled:          watcher.MorningStarEnabled,
 		EveningStarEnabled:          watcher.EveningStarEnabled,
 		StarBodyRatio:               watcher.StarBodyRatio,
@@ -173,6 +175,9 @@ func NewServiceForExchange(
 	if execCfg.EngulfingMinBodyRatio == 0 {
 		execCfg.EngulfingMinBodyRatio = 1.2
 	}
+	if execCfg.EngulfingMaxWickRatio == 0 {
+		execCfg.EngulfingMaxWickRatio = 0.3 // Default 30% max wick
+	}
 	if execCfg.DefaultTPRiskRewardMultiple == 0 {
 		execCfg.DefaultTPRiskRewardMultiple = 3.0
 	}
@@ -186,6 +191,7 @@ func NewServiceForExchange(
 	// Create candlestick pattern detector
 	candlestickDetector := core.NewCandlestickDetector(core.CandlestickConfig{
 		EngulfingMinBodyRatio:   execCfg.EngulfingMinBodyRatio,
+		EngulfingMaxWickRatio:   execCfg.EngulfingMaxWickRatio,
 		StarBodyRatio:           execCfg.StarBodyRatio,
 		ThreeConsecutiveMinBody: execCfg.ThreeConsecutiveMinBody,
 		TweezerTolerancePct:     execCfg.TweezerTolerancePct,

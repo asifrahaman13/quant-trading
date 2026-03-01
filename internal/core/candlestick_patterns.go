@@ -12,6 +12,7 @@ import (
 type CandlestickConfig struct {
 	// Engulfing pattern
 	EngulfingMinBodyRatio float64
+	EngulfingMaxWickRatio float64 // Max wick as % of candle range (0.3 = 30%)
 
 	// Star patterns (Morning Star, Evening Star)
 	StarBodyRatio           float64
@@ -40,6 +41,38 @@ func NewCandlestickDetector(cfg CandlestickConfig) *CandlestickDetector {
 	return &CandlestickDetector{config: cfg}
 }
 
+// GetRejectionWickRatio calculates the rejection wick ratio for a candle.
+// For bullish direction: rejection wick is the upper wick (selling pressure)
+// For bearish direction: rejection wick is the lower wick (buying pressure)
+// Returns the wick size as a ratio of the total candle range (0.0 to 1.0).
+func GetRejectionWickRatio(candle *models.Candle, direction string) float64 {
+	candleRange := candle.High - candle.Low
+	if candleRange == 0 {
+		return 0
+	}
+
+	var rejectionWick float64
+	if direction == models.TradeSideShort || direction == models.DirectionBearish {
+		// For bearish: lower wick is rejection (buying pressure that failed)
+		rejectionWick = math.Min(candle.Open, candle.Close) - candle.Low
+	} else {
+		// For bullish: upper wick is rejection (selling pressure that failed)
+		rejectionWick = candle.High - math.Max(candle.Open, candle.Close)
+	}
+
+	return rejectionWick / candleRange
+}
+
+// ValidateWickRatio checks if a candle's rejection wick is within the allowed ratio.
+// Returns true if the wick is acceptable (below maxRatio), false otherwise.
+// If maxRatio is 0 or negative, validation is skipped (returns true).
+func ValidateWickRatio(candle *models.Candle, direction string, maxRatio float64) bool {
+	if maxRatio <= 0 {
+		return true
+	}
+	return GetRejectionWickRatio(candle, direction) <= maxRatio
+}
+
 // CheckEngulfingPair checks if a single candle pair forms an engulfing pattern.
 func (d *CandlestickDetector) CheckEngulfingPair(current, previous *models.Candle, direction string, candleIdx int) *models.ConfirmationResult {
 	currentBody := math.Abs(current.Close - current.Open)
@@ -51,6 +84,11 @@ func (d *CandlestickDetector) CheckEngulfingPair(current, previous *models.Candl
 
 	bodyRatio := currentBody / previousBody
 	if bodyRatio < d.config.EngulfingMinBodyRatio {
+		return nil
+	}
+
+	// Wick validation for the engulfing (current) candle
+	if !ValidateWickRatio(current, direction, d.config.EngulfingMaxWickRatio) {
 		return nil
 	}
 

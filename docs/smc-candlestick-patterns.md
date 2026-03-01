@@ -63,13 +63,14 @@ Requirements:
 - Previous candle: Bearish (close < open)
 - Current candle: Bullish (close > open)
 - Current body engulfs previous body
-- Body ratio >= engulfing_min_body_ratio (default: 1.2)
+- Body ratio >= engulfing_min_body_ratio (default: 1.3)
+- Upper wick (rejection) <= engulfing_max_wick_ratio of candle range (default: 30%)
 - First candle must touch the zone
 ```
 
 ```
          ┌─────┐
-         │     │
+         │     │  ← Upper wick must be small (< 30% of range)
     ┌────┤█████│  ← Current (GREEN) engulfs previous
     │████│█████│
     │████│█████│
@@ -87,7 +88,8 @@ Requirements:
 - Previous candle: Bullish (close > open)
 - Current candle: Bearish (close < open)
 - Current body engulfs previous body
-- Body ratio >= engulfing_min_body_ratio (default: 1.2)
+- Body ratio >= engulfing_min_body_ratio (default: 1.3)
+- Lower wick (rejection) <= engulfing_max_wick_ratio of candle range (default: 30%)
 - First candle must touch the zone
 ```
 
@@ -97,7 +99,7 @@ Requirements:
     │████│█████│
     │████│█████│
     └────┤█████│  ← Current (RED) engulfs previous
-         │     │
+         │     │  ← Lower wick must be small (< 30% of range)
          └─────┘
       ↑      ↑
    Previous  Current
@@ -360,7 +362,8 @@ strategy:
   watcher:
     # Engulfing Pattern
     engulfing_enabled: true
-    engulfing_min_body_ratio: 1.2  # Current body >= 1.2x previous body
+    engulfing_min_body_ratio: 1.3  # Current body >= 1.3x previous body
+    engulfing_max_wick_ratio: 0.3  # Max rejection wick as % of candle range (30%)
 
     # Star Patterns (Morning Star, Evening Star)
     morning_star_enabled: true

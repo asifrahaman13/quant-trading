@@ -283,6 +283,7 @@ type WatcherConfig struct {
 	// Confirmation Methods
 	EngulfingEnabled      bool    `yaml:"engulfing_enabled"`
 	EngulfingMinBodyRatio float64 `yaml:"engulfing_min_body_ratio"`
+	EngulfingMaxWickRatio float64 `yaml:"engulfing_max_wick_ratio"` // Max wick as % of candle range (0.3 = 30%)
 
 	// Classic Candlestick Patterns
 	MorningStarEnabled        bool    `yaml:"morning_star_enabled"`
