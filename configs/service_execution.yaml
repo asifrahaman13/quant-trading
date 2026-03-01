@@ -63,7 +63,7 @@ strategy:
     # ============================================
     # Order Execution Settings
     # ============================================
-    order_type: "market"  # Market order for immediate execution on confirmation
+    order_type: "market_order"  # Market order for immediate execution on confirmation
     
     # Position sizing
     trade_amount_usdt: 100.0

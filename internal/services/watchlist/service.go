@@ -24,21 +24,6 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Type aliases for backward compatibility - data structs are now in models package
-type SLType = models.SLType
-type OrderType = models.OrderType
-type TPBracket = models.TPBracket
-type PatternTPConfig = models.PatternTPConfig
-type TradeResult = models.TradeResult
-
-// Re-export constants for backward compatibility
-const (
-	SLTypeBehindCandle  = models.SLTypeBehindCandle
-	SLTypeLiquidityZone = models.SLTypeLiquidityZone
-	OrderTypeMarket     = models.OrderTypeMarket
-	OrderTypeLimit      = models.OrderTypeLimit
-)
-
 // PotentialTrade represents a trade candidate found during analysis.
 // Used to collect and prioritize trades before execution.
 type PotentialTrade struct {
@@ -49,7 +34,7 @@ type PotentialTrade struct {
 	MarketStructure  string
 	MarketPrice      interfaces.TickerResult
 	LiquidityTargets *models.LiquidityTargetsCacheData
-	OrderType        OrderType // Limit or Market
+	OrderType        models.OrderType // Limit or Market
 
 	// Pre-calculated trade parameters for prioritization
 	EntryPrice       float64
@@ -203,15 +188,15 @@ func NewServiceForExchange(
 	}
 
 	// Parse SL type
-	slType := SLTypeBehindCandle
+	slType := models.SLTypeBehindCandle
 	if smc.SLType == "liquidity_zone" {
-		slType = SLTypeLiquidityZone
+		slType = models.SLTypeLiquidityZone
 	}
 
 	// Parse order type
-	orderType := OrderTypeMarket
-	if smc.OrderType == "limit" {
-		orderType = OrderTypeLimit
+	orderType := models.OrderTypeMarket
+	if smc.OrderType == string(models.OrderTypeLimit) {
+		orderType = models.OrderTypeLimit
 	}
 
 	execCfg := ExecutionConfig{
@@ -343,7 +328,7 @@ func (s *Service) calculateSLTP(
 	buffer := s.config.SLBufferPercent
 
 	// Calculate SL
-	if s.config.SLType == SLTypeBehindCandle && patternSLPrice > 0 {
+	if s.config.SLType == models.SLTypeBehindCandle && patternSLPrice > 0 {
 		// Pattern SL already has buffer applied in pattern detection
 		// Use it directly without applying buffer again
 		slPrice = patternSLPrice
@@ -499,9 +484,9 @@ func (s *Service) calculateLimitEntryPrice(pattern *models.PatternResult, zoneLo
 	}
 }
 
-func (s *Service) determineEntryPrice(symbol string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
-	if s.config.OrderType != OrderTypeLimit {
-		return marketPrice, OrderTypeMarket
+func (s *Service) determineEntryPrice(symbol string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, models.OrderType) {
+	if s.config.OrderType != models.OrderTypeLimit {
+		return marketPrice, models.OrderTypeMarket
 	}
 
 	limitPrice, ok := s.calculateLimitEntryPrice(pattern, zoneLow, zoneHigh)
@@ -510,11 +495,11 @@ func (s *Service) determineEntryPrice(symbol string, pattern *models.PatternResu
 			Float64("limit", limitPrice).
 			Float64("market", marketPrice).
 			Msg("Using LIMIT order entry")
-		return limitPrice, OrderTypeLimit
+		return limitPrice, models.OrderTypeLimit
 	}
 
 	s.logger.WithSymbol(symbol).Warn().Msg("Limit price calc failed; falling back to MARKET")
-	return marketPrice, OrderTypeMarket
+	return marketPrice, models.OrderTypeMarket
 }
 
 func validateEntryVsZone(direction string, entryPrice float64, zoneLow float64, zoneHigh float64) bool {

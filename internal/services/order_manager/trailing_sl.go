@@ -69,7 +69,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	if breakevenMultiple > 0 && profitMultiple >= breakevenMultiple {
 		// Check if SL is not already at or better than break-even
 		isAlreadyBreakeven := false
-		if side == "long" || side == "buy" {
+		if side == models.TradeSideLong || side == models.OrderSideBuy {
 			// For long: break-even means SL >= entry
 			isAlreadyBreakeven = currentSL >= avgPrice
 		} else {
@@ -130,7 +130,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	// Calculate new SL based on position side - NO defaults, must be set in config
 	slBuffer := c.cfg.SLBufferPct
 
-	if side == "short" || side == "sell" {
+	if side == models.TradeSideShort || side == models.OrderSideSell {
 		newSL = c.calculateShortTrailingSL(swingHighs, slBuffer, currentPrice)
 	} else {
 		newSL = c.calculateLongTrailingSL(swingLows, slBuffer, currentPrice)
@@ -142,7 +142,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 
 	// Check if new SL is better (only_improve)
 	if c.cfg.OnlyImprove && currentSL > 0 {
-		if side == "short" || side == "sell" {
+		if side == models.TradeSideShort || side == models.OrderSideSell {
 			if newSL >= currentSL {
 				c.log.Debug().
 					Str("symbol", symbol).
@@ -176,7 +176,7 @@ func (c *TrailingSLCalculator) calculateSLDistance(
 		return 0
 	}
 
-	if side == "buy" || side == "long" {
+	if side == models.OrderSideBuy || side == models.TradeSideLong {
 		// For long: SL is below entry, distance = (entry - SL) / entry
 		if currentSL < avgPrice {
 			return (avgPrice - currentSL) / avgPrice
@@ -200,7 +200,7 @@ func (c *TrailingSLCalculator) calculateProfitDistance(
 		return 0
 	}
 
-	if side == "buy" || side == "long" {
+	if side == models.OrderSideBuy || side == models.TradeSideLong {
 		// For long: profit when price > entry
 		return (currentPrice - avgPrice) / avgPrice
 	}

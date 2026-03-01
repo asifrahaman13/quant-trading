@@ -502,7 +502,7 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 func (s *Service) logPositionStatus(symbol string, job models.PositionJob, currentPrice float64, cfg config.TrailingStopLossConfig) {
 	var slDistancePct, profitDistancePct, currentMultiple float64
 	if job.CurrentSL > 0 && job.AvgPrice > 0 {
-		if job.Side == "long" {
+		if job.Side == models.TradeSideLong {
 			if job.CurrentSL < job.AvgPrice {
 				slDistancePct = (job.AvgPrice - job.CurrentSL) / job.AvgPrice * 100
 			}

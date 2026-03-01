@@ -514,18 +514,8 @@ func (api *CoinDCXAPI) PlaceOrder(
 			Msg("Market info cache is nil - proceeding with raw values")
 	}
 
-	apiOrderType := ""
-	switch strings.ToLower(orderType) {
-	case "limit":
-		apiOrderType = "limit_order"
-	case "market":
-		apiOrderType = "market_order"
-	default:
-		apiOrderType = strings.ToLower(orderType) + "_order"
-	}
-
 	return withRetry(ctx, DefaultRetryConfig(), func() (*OrderResult, error) {
-		return api.placeOrderOnce(ctx, symbol, pair, price, side, apiOrderType, quantity, stopLoss, takeProfit, leverage)
+		return api.placeOrderOnce(ctx, symbol, pair, price, side, orderType, quantity, stopLoss, takeProfit, leverage)
 	})
 }
 

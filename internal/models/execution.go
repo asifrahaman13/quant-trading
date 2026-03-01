@@ -8,12 +8,12 @@ const (
 	SLTypeLiquidityZone SLType = "liquidity_zone"
 )
 
-// OrderType represents order type.
+// OrderType represents order type (API format).
 type OrderType string
 
 const (
-	OrderTypeMarket OrderType = "market"
-	OrderTypeLimit  OrderType = "limit"
+	OrderTypeMarket OrderType = "market_order"
+	OrderTypeLimit  OrderType = "limit_order"
 )
 
 // TPBracket represents a TP multiplier bracket.

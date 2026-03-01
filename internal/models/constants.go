@@ -69,6 +69,24 @@ func IsValidDirection(direction string) bool {
 	return direction == DirectionBullish || direction == DirectionBearish || direction == DirectionRanged
 }
 
+// DirectionToOrderSide converts a trade direction to order side
+func DirectionToOrderSide(direction string) string {
+	if direction == TradeSideLong || direction == DirectionBullish {
+		return OrderSideBuy
+	}
+	return OrderSideSell
+}
+
+// IsBullishDirection checks if direction is bullish/long
+func IsBullishDirection(direction string) bool {
+	return direction == TradeSideLong || direction == DirectionBullish
+}
+
+// IsBearishDirection checks if direction is bearish/short
+func IsBearishDirection(direction string) bool {
+	return direction == TradeSideShort || direction == DirectionBearish
+}
+
 // IsValidZoneType checks if a zone type string is valid
 func IsValidZoneType(zoneType string) bool {
 	return zoneType == ZoneTypeSupport || zoneType == ZoneTypeResistance ||

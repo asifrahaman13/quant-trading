@@ -1063,13 +1063,10 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 	}
 
 	// Place market order
-	side := "buy"
-	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		side = "sell"
-	}
+	side := models.DirectionToOrderSide(direction)
 
 	// For market orders, price is 0
-	orderResp, err := s.api.PlaceOrder(ctx, symbol, 0, side, "market", quantity, sl, tp, s.config.Leverage)
+	orderResp, err := s.api.PlaceOrder(ctx, symbol, 0, side, string(models.OrderTypeMarket), quantity, sl, tp, s.config.Leverage)
 	if err != nil {
 		log.Error().Err(err).Msg("❌ Failed to place market order")
 		return
@@ -1196,11 +1193,11 @@ func (s *Service) hasPendingOrder(ctx context.Context, symbol, direction string)
 	var sides []string
 	switch direction {
 	case models.TradeSideLong, models.DirectionBullish:
-		sides = []string{"buy"}
+		sides = []string{models.OrderSideBuy}
 	case models.TradeSideShort, models.DirectionBearish:
-		sides = []string{"sell"}
+		sides = []string{models.OrderSideSell}
 	default:
-		sides = []string{"buy", "sell"}
+		sides = []string{models.OrderSideBuy, models.OrderSideSell}
 	}
 
 	targetPair := s.api.ConvertSymbolToPair(symbol)
