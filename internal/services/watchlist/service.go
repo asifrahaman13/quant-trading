@@ -964,6 +964,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
+// Uses parallel fetching for better performance with cloud Redis.
 func (s *Service) getActiveSymbols(ctx context.Context) []string {
 	symbols, err := s.getActiveLiquidationSymbols(ctx)
 	if err != nil {
@@ -971,14 +972,51 @@ func (s *Service) getActiveSymbols(ctx context.Context) []string {
 		return nil
 	}
 
-	var activeSymbols []string
+	if len(symbols) == 0 {
+		return nil
+	}
+
+	// Fetch liquidation data in parallel
+	type result struct {
+		symbol  string
+		hasZone bool
+	}
+
+	resultsChan := make(chan result, len(symbols))
+	maxWorkers := s.config.MaxWorkers
+	if maxWorkers > len(symbols) {
+		maxWorkers = len(symbols)
+	}
+
+	jobs := make(chan string, len(symbols))
+	var wg sync.WaitGroup
+
+	for w := 0; w < maxWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for symbol := range jobs {
+				zoneData, err := s.getLiquidationFull(ctx, symbol)
+				hasZone := err == nil && zoneData != nil && len(zoneData.LiquidationZones) > 0
+				resultsChan <- result{symbol: symbol, hasZone: hasZone}
+			}
+		}()
+	}
+
 	for _, symbol := range symbols {
-		zoneData, err := s.getLiquidationFull(ctx, symbol)
-		if err != nil || zoneData == nil {
-			continue
-		}
-		if len(zoneData.LiquidationZones) > 0 {
-			activeSymbols = append(activeSymbols, symbol)
+		jobs <- symbol
+	}
+	close(jobs)
+
+	go func() {
+		wg.Wait()
+		close(resultsChan)
+	}()
+
+	var activeSymbols []string
+	for r := range resultsChan {
+		if r.hasZone {
+			activeSymbols = append(activeSymbols, r.symbol)
 		}
 	}
 

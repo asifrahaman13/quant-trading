@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -28,7 +29,8 @@ type Config struct {
 // RedisConfig holds Redis connection and SMC analysis parameters.
 type RedisConfig struct {
 	Host                     string  `yaml:"host"`
-	Port                     int     `yaml:"port"`
+	PortStr                  string  `yaml:"port"` // String to support env var expansion
+	Port                     int     `yaml:"-"`    // Actual port (set after expansion)
 	DB                       int     `yaml:"db"`
 	Username                 *string `yaml:"username"`
 	Password                 *string `yaml:"password"`
@@ -487,6 +489,27 @@ func (c *Config) setDefaults() {
 
 	// Expand environment variables in Redis config
 	c.Redis.Host = expandEnvVar(c.Redis.Host)
+	c.Redis.PortStr = expandEnvVar(c.Redis.PortStr)
+
+	// Convert port string to int
+	if c.Redis.PortStr != "" {
+		if port, err := strconv.Atoi(c.Redis.PortStr); err == nil {
+			c.Redis.Port = port
+		}
+	}
+	// Fallback to REDIS_PORT env var if not set
+	if c.Redis.Port == 0 {
+		if envPort := os.Getenv("REDIS_PORT"); envPort != "" {
+			if port, err := strconv.Atoi(envPort); err == nil {
+				c.Redis.Port = port
+			}
+		}
+	}
+	// Default to 6379 if still not set
+	if c.Redis.Port == 0 {
+		c.Redis.Port = 6379
+	}
+
 	if c.Redis.Username != nil {
 		expanded := expandEnvVar(*c.Redis.Username)
 		c.Redis.Username = &expanded

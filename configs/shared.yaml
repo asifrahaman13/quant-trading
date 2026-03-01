@@ -15,10 +15,10 @@ redis:
   # - Service B consumes direction and publishes liquidation zones -> Redis
   # - Service C consumes liquidation zones (and may publish execution/trade state)
   # 
-  # For cloud Redis, set these environment variables:
-  #   REDIS_HOST, REDIS_PORT, REDIS_USERNAME, REDIS_PASSWORD
+  # For local Redis: REDIS_HOST=localhost, REDIS_PORT=6379, no username/password
+  # For cloud Redis: set REDIS_HOST, REDIS_PORT, REDIS_USERNAME, REDIS_PASSWORD
   host: "${REDIS_HOST}"
-  port: 18019
+  port: "${REDIS_PORT}"
   db: 0
   username: "${REDIS_USERNAME}"
   password: "${REDIS_PASSWORD}"
