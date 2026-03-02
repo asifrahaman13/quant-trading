@@ -124,6 +124,24 @@ services:
       - .:/app
       - go_mod_cache:/go/pkg/mod
 
+  # ============================================================================
+  # Documentation Server
+  # ============================================================================
+
+  docs:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: scalping-docs-dev
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./docs:/app/docs:ro
+      - ./README.md:/app/README.md:ro
+      - ./CONTRIBUTING.md:/app/CONTRIBUTING.md:ro
+      - ./CHANGELOG.md:/app/CHANGELOG.md:ro
+      - ./SECURITY.md:/app/SECURITY.md:ro
+
 volumes:
   redis_data_dev:
   go_mod_cache:

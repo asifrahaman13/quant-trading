@@ -1,7 +1,7 @@
 # Go Scalping Trading System Makefile
 # Makes development and running services much easier!
 
-.PHONY: help build test clean run-* stop kill logs
+.PHONY: help build test clean run-* stop kill logs docs
 
 # Default target
 help: ## Show this help message
@@ -45,6 +45,10 @@ build: ## 🔨 Build all services
 		go build -o bin/$$service ./cmd/$$service; \
 	done
 	@echo "✅ All services built successfully!"
+
+docs: ## 📚 Run documentation server (http://localhost:3000)
+	@echo "📚 Starting Documentation Server..."
+	go run ./server -port 3000
 
 test: ## 🧪 Run all tests
 	@echo "🧪 Running tests..."
@@ -261,9 +265,9 @@ solusdt: ## 🎯 Quick analysis for SOLUSDT
 # 📖 DOCUMENTATION
 # ============================================================================
 
-docs: ## 📖 Show available documentation
+docs-list: ## 📖 List available documentation files
 	@echo "📖 Available documentation:"
-	@find docs/ -name "*.md" 2>/dev/null | head -10 || echo "No docs/ directory found"
+	@find docs/ -name "*.md" 2>/dev/null | head -20 || echo "No docs/ directory found"
 
 # ============================================================================
 # 🎨 DEVELOPMENT HELPERS

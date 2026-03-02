@@ -133,6 +133,19 @@ services:
       - ./logs:/app/logs
     restart: unless-stopped
 
+  # ============================================================================
+  # Documentation Server
+  # ============================================================================
+
+  docs:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: scalping-docs
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
 networks:
   default:
     name: scalping-network
