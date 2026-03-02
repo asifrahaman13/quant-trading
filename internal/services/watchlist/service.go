@@ -110,7 +110,6 @@ type Service struct {
 	redis        *repository.RedisRepository
 	api          interfaces.ExchangeAPI // Use centralized interface
 	logger       *logger.Logger
-	mongo        *repository.MongoDBStorage
 	rateLimiter  *rate.Limiter // API rate limiter shared across all goroutines
 }
 
@@ -282,25 +281,6 @@ func NewServiceForExchange(
 		Str("markets", fmt.Sprintf("Bullish=%s Bearish=%s Ranged=%s", bullish, bearish, ranged)).
 		Msg("🚀 Execution Service (Service C) initialized - Pure SMC")
 
-	mongoCfg := repository.MongoDBConfig{
-		Enabled:  cfg.MongoDB.Enabled,
-		URI:      cfg.MongoDB.URI,
-		Host:     cfg.MongoDB.Host,
-		Port:     cfg.MongoDB.Port,
-		Database: cfg.MongoDB.Database,
-		Username: cfg.MongoDB.Username,
-		Password: cfg.MongoDB.Password,
-	}
-	mongo := repository.NewMongoDBStorage(mongoCfg, log)
-	// Connect only when enabled; log failures (don’t silently ignore).
-	if cfg.MongoDB.Enabled {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := mongo.Connect(ctx); err != nil {
-			log.Error().Err(err).Msg("MongoDB connect failed (Mongo persistence disabled for this run)")
-		}
-	}
-
 	// Initialize API rate limiter if enabled
 	var rateLimiter *rate.Limiter
 	if execCfg.APIRateLimiting.Enabled {
@@ -321,14 +301,12 @@ func NewServiceForExchange(
 		redis:       redis,
 		api:         api,
 		logger:      log,
-		mongo:       mongo,
 		rateLimiter: rateLimiter,
 	}, nil
 }
 
 // Close closes all connections.
 func (s *Service) Close() error {
-	_ = s.mongo.Close(context.Background())
 	return s.redis.Close()
 }
 

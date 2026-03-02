@@ -467,6 +467,38 @@ func (api *CoinDCXAPI) cancelFuturesOrderOnce(ctx context.Context, id string) er
 	return nil
 }
 
+// ExitPosition closes an open position by position ID with retry logic.
+func (api *CoinDCXAPI) ExitPosition(ctx context.Context, positionID string) error {
+	_, err := withRetry(ctx, DefaultRetryConfig(), func() (struct{}, error) {
+		return struct{}{}, api.exitPositionOnce(ctx, positionID)
+	})
+	return err
+}
+
+// exitPositionOnce performs a single attempt to exit/close a position.
+func (api *CoinDCXAPI) exitPositionOnce(ctx context.Context, positionID string) error {
+	body := map[string]interface{}{
+		"id": positionID,
+	}
+	resp, _, err := api.doAuthedJSON(ctx, "POST", "/exchange/v1/derivatives/futures/positions/exit", body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		msg := strings.TrimSpace(string(bodyBytes))
+		return fmt.Errorf("exit_position status %d: %s", resp.StatusCode, msg)
+	}
+
+	api.logger.Info().
+		Str("position_id", positionID).
+		Msg("Position exit request successful")
+
+	return nil
+}
+
 // PlaceOrder places a new order on the exchange with retry logic.
 func (api *CoinDCXAPI) PlaceOrder(
 	ctx context.Context,

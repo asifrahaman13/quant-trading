@@ -67,7 +67,7 @@ strategy:
     order_type: "market"  # Market order for immediate execution on confirmation
     
     # Position sizing
-    trade_amount_usdt: 100.0
+    trade_amount_usdt: 97.0
     
     # Cooldown after trade
     trade_cooldown_enabled: true
@@ -78,7 +78,7 @@ strategy:
     # ============================================
     # SL placement relative to zone
     sl_type: "zone_extreme"  # Place SL beyond zone extreme
-    sl_buffer_percent: 0.002  # 0.2% buffer beyond zone
+    sl_buffer_percent: 0.001  # 0.1% buffer beyond zone
     
     # TP from watchlist data (uses HTF liquidity targets)
     use_watchlist_tp: true

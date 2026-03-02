@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/asifr/quant-trading/internal/models"
 	"github.com/joho/godotenv"
 	"gopkg.in/yaml.v3"
 )
@@ -16,7 +17,6 @@ import (
 // Config represents the complete application configuration.
 type Config struct {
 	Redis          RedisConfig          `yaml:"redis"`
-	MongoDB        MongoDBConfig        `yaml:"mongodb"`
 	RiskManagement RiskManagementConfig `yaml:"risk_management"`
 	Strategy       StrategyConfig       `yaml:"strategy"`
 	OrderManager   OrderManagerConfig   `yaml:"order_manager"`
@@ -98,17 +98,6 @@ type StructureChangeHandlingConfig struct {
 	BreakoutZoneConfidence  float64 `yaml:"breakout_zone_confidence"`
 }
 
-// MongoDBConfig holds MongoDB connection settings.
-type MongoDBConfig struct {
-	Enabled  bool    `yaml:"enabled"`
-	URI      string  `yaml:"uri"`  // MongoDB connection URI (for Atlas)
-	Host     string  `yaml:"host"` // Legacy: host for local MongoDB
-	Port     int     `yaml:"port"` // Legacy: port for local MongoDB
-	Database string  `yaml:"database"`
-	Username *string `yaml:"username"` // Legacy: username for local MongoDB
-	Password *string `yaml:"password"` // Legacy: password for local MongoDB
-}
-
 // RiskManagementConfig holds risk management parameters.
 type RiskManagementConfig struct {
 	// Position sizing
@@ -158,17 +147,30 @@ type TrailingStopLossConfig struct {
 	// Swing point detection lookback (number of candles on each side)
 	SwingLookback int `yaml:"swing_lookback"`
 
-	// Break-even: move SL to entry when profit reaches this multiple of SL distance (0 to disable)
-	BreakevenSLMultiple float64 `yaml:"breakeven_sl_multiple"`
-
-	// Trailing: activate swing-based trailing when profit reaches this multiple of SL distance
-	ActivationSLMultiple float64 `yaml:"activation_sl_multiple"`
-
 	// Buffer percentage beyond swing point for SL placement (e.g., 0.002 = 0.2%)
 	SLBufferPct float64 `yaml:"sl_buffer_pct"`
 
 	// Only trail if new SL is better than current SL (closer to entry but still in profit)
 	OnlyImprove bool `yaml:"only_improve"`
+
+	// Dynamic SL tiers based on SL distance percentage
+	// Each tier defines breakeven and activation multiples for a given SL range
+	SLTiers []models.TrailingSLTier `yaml:"sl_tiers"`
+}
+
+// GetTierForSLDistance returns the appropriate trailing SL tier based on the SL distance percentage.
+// Returns nil if no matching tier is found.
+func (c *TrailingStopLossConfig) GetTierForSLDistance(slDistancePct float64) *models.TrailingSLTier {
+	for i := range c.SLTiers {
+		if slDistancePct <= c.SLTiers[i].MaxSLDistancePct {
+			return &c.SLTiers[i]
+		}
+	}
+	// If no tier matches, return the last tier as fallback (if exists)
+	if len(c.SLTiers) > 0 {
+		return &c.SLTiers[len(c.SLTiers)-1]
+	}
+	return nil
 }
 
 // SmartMoneyLiquidationConfig holds liquidation zone settings.
@@ -482,12 +484,9 @@ func deepMerge(base map[string]any, override map[string]any) map[string]any {
 // setDefaults only handles environment variable overrides - NO default values.
 // All config values MUST be set in YAML files. Missing values will cause panic.
 func (c *Config) setDefaults() {
-	// Environment variable overrides for infrastructure (Redis, MongoDB)
+	// Environment variable overrides for infrastructure (Redis)
 	if envHost := os.Getenv("REDIS_HOST"); envHost != "" {
 		c.Redis.Host = envHost
-	}
-	if envHost := os.Getenv("MONGODB_HOST"); envHost != "" {
-		c.MongoDB.Host = envHost
 	}
 
 	// Expand environment variables in Redis config
@@ -521,9 +520,6 @@ func (c *Config) setDefaults() {
 		expanded := expandEnvVar(*c.Redis.Password)
 		c.Redis.Password = &expanded
 	}
-
-	// Expand environment variables in MongoDB config
-	c.MongoDB.URI = expandEnvVar(c.MongoDB.URI)
 
 	// Expand environment variables in Loki/OTel config
 	c.Logging.LokiEndpoint = expandEnvVar(c.Logging.LokiEndpoint)

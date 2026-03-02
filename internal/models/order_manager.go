@@ -2,6 +2,13 @@ package models
 
 import "time"
 
+// TrailingSLUpdateType constants for trailing SL update types.
+const (
+	TSLUpdateTypeBreakeven     = "breakeven"
+	TSLUpdateTypeTrailing      = "trailing"
+	TSLUpdateTypeClosePosition = "close_position"
+)
+
 // TrailingSLUpdate represents a trailing stop loss update result.
 type TrailingSLUpdate struct {
 	Symbol         string
@@ -38,4 +45,22 @@ type StaleOrder struct {
 	Side      string
 	OrderType string
 	Age       time.Duration
+}
+
+// TrailingSLTier defines trailing SL behavior for a specific SL distance range.
+// Tiers are evaluated in order - first matching tier (sl_distance_pct <= MaxSLDistancePct) is used.
+type TrailingSLTier struct {
+	// Maximum SL distance percentage for this tier (e.g., 0.5 means SL <= 0.5%)
+	// Use a large value (e.g., 100) for the "catch-all" tier
+	MaxSLDistancePct float64 `yaml:"max_sl_distance_pct"`
+
+	// Break-even: move SL to entry when profit reaches this multiple of SL distance (0 to disable)
+	BreakevenSLMultiple float64 `yaml:"breakeven_sl_multiple"`
+
+	// Trailing: activate swing-based trailing when profit reaches this multiple of SL distance
+	ActivationSLMultiple float64 `yaml:"activation_sl_multiple"`
+
+	// Max TP payout: close position to book profit when profit reaches this multiple of SL distance
+	// Set to 0 to disable (use existing TP from order)
+	MaxTPPayout float64 `yaml:"max_tp_payout"`
 }

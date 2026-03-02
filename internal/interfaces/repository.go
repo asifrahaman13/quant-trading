@@ -4,9 +4,6 @@ package interfaces
 import (
 	"context"
 	"time"
-
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 // =============================================================================
@@ -41,46 +38,4 @@ type KeyValueRepository interface {
 
 	// Ping tests the connection.
 	Ping(ctx context.Context) error
-}
-
-// DocumentRepository defines generic document storage operations.
-type DocumentRepository interface {
-	// InsertOne inserts a single document.
-	InsertOne(ctx context.Context, collection string, document interface{}) (*mongo.InsertOneResult, error)
-
-	// InsertMany inserts multiple documents.
-	InsertMany(ctx context.Context, collection string, documents []interface{}) (*mongo.InsertManyResult, error)
-
-	// FindOne finds a single document.
-	FindOne(ctx context.Context, collection string, filter interface{}) *mongo.SingleResult
-
-	// Find finds multiple documents.
-	Find(ctx context.Context, collection string, filter interface{}, opts ...*options.FindOptions) (*mongo.Cursor, error)
-
-	// UpdateOne updates a single document.
-	UpdateOne(ctx context.Context, collection string, filter interface{}, update interface{}) (*mongo.UpdateResult, error)
-
-	// UpdateMany updates multiple documents.
-	UpdateMany(ctx context.Context, collection string, filter interface{}, update interface{}) (*mongo.UpdateResult, error)
-
-	// DeleteOne deletes a single document.
-	DeleteOne(ctx context.Context, collection string, filter interface{}) (*mongo.DeleteResult, error)
-
-	// DeleteMany deletes multiple documents.
-	DeleteMany(ctx context.Context, collection string, filter interface{}) (*mongo.DeleteResult, error)
-
-	// Count returns the number of documents matching a filter.
-	Count(ctx context.Context, collection string, filter interface{}) (int64, error)
-
-	// IsEnabled returns whether the repository is enabled.
-	IsEnabled() bool
-
-	// GetDB returns the underlying database.
-	GetDB() *mongo.Database
-
-	// GetCollection returns a collection by name.
-	GetCollection(name string) *mongo.Collection
-
-	// Close closes the connection.
-	Close(ctx context.Context) error
 }

@@ -28,21 +28,6 @@ services:
       timeout: 5s
       retries: 5
 
-  mongodb:
-    image: mongo:7
-    container_name: scalping-mongodb-dev
-    ports:
-      - "27018:27017"  # Use 27018 to avoid conflict with local MongoDB
-    volumes:
-      - mongodb_data_dev:/data/db
-    environment:
-      - MONGO_INITDB_DATABASE=smart_money_trading
-    healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   # ============================================================================
   # Trading Services (Development with Hot Reload)
   # ============================================================================
@@ -61,7 +46,6 @@ services:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
       - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
@@ -80,7 +64,6 @@ services:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
       - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
@@ -94,14 +77,11 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      mongodb:
-        condition: service_healthy
     environment:
       - TZ=Asia/Kolkata
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
       - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
@@ -122,7 +102,6 @@ services:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
       - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
@@ -141,14 +120,12 @@ services:
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
       - REDIS_HOST=redis
-      - MONGODB_HOST=mongodb
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
 
 volumes:
   redis_data_dev:
-  mongodb_data_dev:
   go_mod_cache:
 
 networks:

@@ -16,7 +16,7 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 ### 2. **Microservice Architecture**
 - **Service Separation**: Each service has a single, focused responsibility
 - **Redis Communication**: Asynchronous service communication via Redis pub/sub
-- **MongoDB Persistence**: Trade signals and execution history for analytics
+- **Redis Persistence**: Trade data stored in Redis for trailing SL calculations
 - **Config-Driven Behavior**: All SMC parameters controlled via YAML configuration
 
 ### 3. **Institutional Grade Quality**
@@ -51,9 +51,9 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
          │                       │                       │
          ▼                       ▼                       ▼
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│    MongoDB      │    │  Exchange API   │    │ Service D (Opt) │
-│ Signal & Trade  │    │ Order Execution │    │ Order Manager   │
-│  Persistence    │    │                 │    │ + Trailing SL   │
+│  Trade Data     │    │  Exchange API   │    │ Service D (Opt) │
+│  (Redis KV)     │    │ Order Execution │    │ Order Manager   │
+│                 │    │                 │    │ + Trailing SL   │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
 ```
 
@@ -61,7 +61,7 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 
 1. **Service A**: Analyzes 4H swing structure + HTF CHOCH → Publishes market direction to Redis
 2. **Service B**: Creates 4H liquidity zones (OB/FVG) + Liquidity targets (swing highs/lows) → Publishes to Redis  
-3. **Service C**: Detects 5M SMC patterns (CHOCH + FVG) → Uses HTF liquidity for TP → Executes trades → Stores in MongoDB
+3. **Service C**: Detects 5M SMC patterns (CHOCH + FVG) → Uses HTF liquidity for TP → Executes trades → Stores trade data in Redis
 4. **Service D**: Order management with trailing stop loss functionality
 
 ---
@@ -454,23 +454,23 @@ strategy:
     trade_amount_usdt: 90.0
 ```
 
-### MongoDB Signal Storage
+### Redis Trade Data Storage
 ```json
 {
+  "pair": "B-BTC_USDT",
   "symbol": "BTCUSDT",
-  "direction": "short",  
-  "pattern": "order_block",
-  "entry_price": 44750.0,
-  "stop_loss": 45100.0,
-  "take_profit": 44050.0,
-  "zone_type": "resistance",
-  "zone_low": 44500.0,
-  "zone_high": 45000.0,
-  "structure_high": 44800.0,    # Pattern-specific bounds
-  "structure_low": 44700.0,     # Pattern-specific bounds
-  "structure_range": 100.0,     # Pattern width
-  "market_structure": "bearish",
-  "timestamp": "2026-02-07T15:30:00Z"
+  "exchange": "coindcx",
+  "order_id": "abc123",
+  "side": "short",
+  "direction": "short",
+  "entry": 44750.0,
+  "quantity": 0.002,
+  "original_sl": 45100.0,
+  "original_tp": 44050.0,
+  "original_sl_distance_pct": 0.78,
+  "entry_zone_type": "order_block",
+  "confirmation_type": "engulfing",
+  "created_at": "2026-02-07T15:30:00Z"
 }
 ```
 
@@ -553,12 +553,8 @@ strategy:
 - **Direction Data**: `smc:direction:{symbol}` (Service A → Service B)
 - **Liquidation Zones**: `smc:liquidation:{symbol}` (Service B → Service C)  
 - **Execution Payloads**: `smc:execution:{symbol}` (Service C output)
-- **TTL Management**: Auto-expiring keys prevent stale data consumption
-
-### MongoDB Collections
-- **Signals**: SMC pattern detections with entry/exit levels
-- **Trades**: Executed trade records with exchange order details
-- **Analytics**: Performance metrics and trade statistics
+- **Trade Data**: `smc:trade:{pair}` (Original SL/TP for trailing SL calculations)
+- **TTL Management**: Auto-expiring keys prevent stale data consumption (trade data has no TTL)
 
 ---
 
@@ -622,18 +618,16 @@ strategy:
 ENV COINDCX_API_KEY=...
 ENV COINDCX_SECRET_KEY=...
 ENV REDIS_URL=redis://redis:6379
-ENV MONGODB_URL=mongodb://mongo:27017
 ```
 
 ### Service Dependencies
 ```yaml
 # Docker Compose Example
 services:
-  redis:        # Required for service communication
-  mongodb:      # Required for trade persistence  
+  redis:        # Required for service communication and trade data
   direction:    # 4H direction analysis
   liquidation:  # 4H liquidation zones
-  execution:    # 15M SMC execution
+  execution:    # 5M SMC execution
   order_manager: # Order management + trailing SL
 ```
 

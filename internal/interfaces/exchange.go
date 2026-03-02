@@ -79,6 +79,10 @@ type TradingOperations interface {
 
 	// CancelFuturesOrder cancels a futures order by ID.
 	CancelFuturesOrder(ctx context.Context, orderID string) error
+
+	// ExitPosition closes an open position by position ID.
+	// This is cleaner than placing an opposite order.
+	ExitPosition(ctx context.Context, positionID string) error
 }
 
 // AccountOperations defines methods for account management.

@@ -25,17 +25,6 @@ redis:
   key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
   tls: false  # Set to true only if Redis Cloud requires TLS
 
-mongodb:
-  # =========================
-  # MongoDB (shared)
-  # =========================
-  # Used to persist trades/executions (primarily Service C).
-  # 
-  # For MongoDB Atlas, set MONGODB_URI environment variable
-  enabled: true
-  uri: "${MONGODB_URI}"
-  database: "smart_money_trading"
-
 # =========================
 # Multi-Exchange Configuration
 # =========================

@@ -2,7 +2,7 @@
 # ===========================
 #
 # Optimized production builds with minimal images.
-# Uses cloud Redis and MongoDB (configured via environment variables).
+# Uses cloud Redis (configured via environment variables).
 #
 # Usage:
 #   docker compose -f compose.yml up -d
@@ -11,7 +11,7 @@
 
 services:
   # ============================================================================
-  # Trading Services (No local infrastructure - uses cloud Redis/MongoDB)
+  # Trading Services (No local infrastructure - uses cloud Redis)
   # ============================================================================
 
   direction:
@@ -29,7 +29,6 @@ services:
       - REDIS_PORT=${REDIS_PORT}
       - REDIS_USERNAME=${REDIS_USERNAME}
       - REDIS_PASSWORD=${REDIS_PASSWORD}
-      - MONGODB_URI=${MONGODB_URI}
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
       - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
@@ -55,7 +54,6 @@ services:
       - REDIS_PORT=${REDIS_PORT}
       - REDIS_USERNAME=${REDIS_USERNAME}
       - REDIS_PASSWORD=${REDIS_PASSWORD}
-      - MONGODB_URI=${MONGODB_URI}
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
       - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
@@ -81,7 +79,6 @@ services:
       - REDIS_PORT=${REDIS_PORT}
       - REDIS_USERNAME=${REDIS_USERNAME}
       - REDIS_PASSWORD=${REDIS_PASSWORD}
-      - MONGODB_URI=${MONGODB_URI}
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
       - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
@@ -107,7 +104,6 @@ services:
       - REDIS_PORT=${REDIS_PORT}
       - REDIS_USERNAME=${REDIS_USERNAME}
       - REDIS_PASSWORD=${REDIS_PASSWORD}
-      - MONGODB_URI=${MONGODB_URI}
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
       - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:
@@ -130,7 +126,6 @@ services:
       - REDIS_PORT=${REDIS_PORT}
       - REDIS_USERNAME=${REDIS_USERNAME}
       - REDIS_PASSWORD=${REDIS_PASSWORD}
-      - MONGODB_URI=${MONGODB_URI}
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
       - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
     volumes:

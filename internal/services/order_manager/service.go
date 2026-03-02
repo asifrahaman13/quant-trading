@@ -481,16 +481,26 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 	s.logPositionStatus(symbol, job, currentPrice, cfg)
 
 	// Calculate trailing SL
-	calculator := NewTrailingSLCalculator(cfg, s.api, s.log)
+	calculator := NewTrailingSLCalculator(cfg, s.api, s.redis, s.log)
 	newSL, profitMultiple, shouldUpdate, updateType, err := calculator.CalculateTrailingSL(
-		ctx, symbol, job.Side, job.AvgPrice, currentPrice, job.CurrentSL, job.CurrentTP,
+		ctx, job.Pair, symbol, job.Side, job.AvgPrice, currentPrice, job.CurrentSL, job.CurrentTP,
 	)
 	if err != nil {
 		s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to calculate trailing SL")
 		return nil
 	}
 
-	if !shouldUpdate || newSL == 0 {
+	if !shouldUpdate {
+		return nil
+	}
+
+	// Handle close_position (max_tp_payout reached)
+	if updateType == models.TSLUpdateTypeClosePosition {
+		return s.closePositionForProfit(ctx, symbol, job, profitMultiple, currentPrice)
+	}
+
+	// For breakeven/trailing, newSL must be valid
+	if newSL == 0 {
 		return nil
 	}
 
@@ -502,7 +512,7 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 func (s *Service) logPositionStatus(symbol string, job models.PositionJob, currentPrice float64, cfg config.TrailingStopLossConfig) {
 	var slDistancePct, profitDistancePct, currentMultiple float64
 	if job.CurrentSL > 0 && job.AvgPrice > 0 {
-		if job.Side == "long" {
+		if job.Side == models.TradeSideLong {
 			if job.CurrentSL < job.AvgPrice {
 				slDistancePct = (job.AvgPrice - job.CurrentSL) / job.AvgPrice * 100
 			}
@@ -518,6 +528,17 @@ func (s *Service) logPositionStatus(symbol string, job models.PositionJob, curre
 		}
 	}
 
+	// Get the appropriate tier for this position's SL distance
+	tier := cfg.GetTierForSLDistance(slDistancePct)
+	var breakevenMultiple, activationMultiple, maxTPPayout float64
+	var tierMaxSL float64
+	if tier != nil {
+		breakevenMultiple = tier.BreakevenSLMultiple
+		activationMultiple = tier.ActivationSLMultiple
+		maxTPPayout = tier.MaxTPPayout
+		tierMaxSL = tier.MaxSLDistancePct
+	}
+
 	s.log.Info().
 		Str("symbol", symbol).
 		Str("side", job.Side).
@@ -527,9 +548,60 @@ func (s *Service) logPositionStatus(symbol string, job models.PositionJob, curre
 		Float64("profit_pct", profitDistancePct).
 		Float64("sl_pct", slDistancePct).
 		Float64("multiplier", currentMultiple).
-		Float64("breakeven", cfg.BreakevenSLMultiple).
-		Float64("activation", cfg.ActivationSLMultiple).
+		Float64("tier_max_sl", tierMaxSL).
+		Float64("breakeven", breakevenMultiple).
+		Float64("activation", activationMultiple).
+		Float64("max_tp_payout", maxTPPayout).
 		Msg("Position status")
+}
+
+// closePositionForProfit closes a position to book profit when max_tp_payout is reached.
+func (s *Service) closePositionForProfit(ctx context.Context, symbol string, job models.PositionJob, profitMultiple float64, currentPrice float64) *models.PositionResult {
+	s.log.Info().
+		Str("symbol", symbol).
+		Str("position_id", job.PositionID).
+		Str("side", job.Side).
+		Float64("avg_price", job.AvgPrice).
+		Float64("current_price", currentPrice).
+		Float64("quantity", job.Quantity).
+		Float64("profit_multiple", profitMultiple).
+		Msg("💰 Closing position to book profit (max_tp_payout reached)")
+
+	// Use the position exit API - cleaner than placing opposite order
+	err := s.api.ExitPosition(ctx, job.PositionID)
+	if err != nil {
+		s.log.Error().
+			Err(err).
+			Str("symbol", symbol).
+			Str("position_id", job.PositionID).
+			Float64("quantity", job.Quantity).
+			Msg("Failed to close position for profit")
+		return nil
+	}
+
+	s.log.Info().
+		Str("symbol", symbol).
+		Str("side", job.Side).
+		Str("position_id", job.PositionID).
+		Float64("avg_price", job.AvgPrice).
+		Float64("current_price", currentPrice).
+		Float64("quantity", job.Quantity).
+		Float64("profit_multiple", profitMultiple).
+		Msg("✅ Position closed successfully - profit booked")
+
+	return &models.PositionResult{
+		Update: &models.TrailingSLUpdate{
+			Symbol:         symbol,
+			Side:           job.Side,
+			AvgPrice:       job.AvgPrice,
+			CurrentPrice:   currentPrice,
+			ProfitMultiple: profitMultiple,
+			OldSL:          job.CurrentSL,
+			NewSL:          0, // Position closed, no new SL
+			UpdateType:     models.TSLUpdateTypeClosePosition,
+		},
+		Success: true,
+	}
 }
 
 // updatePositionSL updates the stop loss for a position.

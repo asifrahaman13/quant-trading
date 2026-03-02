@@ -2,19 +2,22 @@ package order_manager
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
+	"github.com/asifr/quant-trading/internal/repository"
 )
 
 // TrailingSLCalculator implements interfaces.TrailingSLCalculator.
 type TrailingSLCalculator struct {
-	cfg config.TrailingStopLossConfig
-	api interfaces.ExchangeAPI
-	log *logger.Logger
+	cfg   config.TrailingStopLossConfig
+	api   interfaces.ExchangeAPI
+	redis *repository.RedisRepository
+	log   *logger.Logger
 }
 
 // Compile-time interface verification
@@ -24,12 +27,14 @@ var _ interfaces.TrailingSLCalculator = (*TrailingSLCalculator)(nil)
 func NewTrailingSLCalculator(
 	cfg config.TrailingStopLossConfig,
 	api interfaces.ExchangeAPI,
+	redis *repository.RedisRepository,
 	log *logger.Logger,
 ) *TrailingSLCalculator {
 	return &TrailingSLCalculator{
-		cfg: cfg,
-		api: api,
-		log: log,
+		cfg:   cfg,
+		api:   api,
+		redis: redis,
+		log:   log,
 	}
 }
 
@@ -38,6 +43,7 @@ func NewTrailingSLCalculator(
 // updateType: "breakeven" or "trailing"
 func (c *TrailingSLCalculator) CalculateTrailingSL(
 	ctx context.Context,
+	pair string,
 	symbol string,
 	side string,
 	avgPrice float64,
@@ -45,31 +51,89 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	currentSL float64,
 	currentTP float64,
 ) (newSL float64, profitMultiple float64, shouldUpdate bool, updateType string, err error) {
-	// Calculate SL distance (as a ratio of entry price)
-	slDistance := c.calculateSLDistance(side, avgPrice, currentSL)
-	if slDistance <= 0 {
+	// Try to get original SL distance from Redis by pair
+	var slDistancePct float64
+	var originalSL float64
+
+	trade := c.getOriginalTrade(ctx, pair)
+	if trade != nil && trade.OriginalSLDistancePct > 0 {
+		// Use original SL distance from when trade was placed
+		slDistancePct = trade.OriginalSLDistancePct
+		originalSL = trade.OriginalSL
 		c.log.Debug().
 			Str("symbol", symbol).
-			Float64("avg_price", avgPrice).
+			Str("pair", pair).
+			Float64("original_sl", originalSL).
+			Float64("original_sl_distance_pct", slDistancePct).
 			Float64("current_sl", currentSL).
-			Msg("Invalid SL distance, cannot calculate activation")
+			Msg("Using original SL from Redis")
+	} else {
+		// Fallback: calculate from current SL (only works if SL hasn't been moved)
+		slDistance := c.calculateSLDistance(side, avgPrice, currentSL)
+		if slDistance <= 0 {
+			c.log.Debug().
+				Str("symbol", symbol).
+				Float64("avg_price", avgPrice).
+				Float64("current_sl", currentSL).
+				Msg("Invalid SL distance and no original SL in Redis, cannot calculate activation")
+			return 0, 0, false, "", nil
+		}
+		slDistancePct = slDistance * 100
+		originalSL = currentSL
+	}
+
+	// Get the appropriate tier based on original SL distance
+	tier := c.cfg.GetTierForSLDistance(slDistancePct)
+	if tier == nil {
+		c.log.Debug().
+			Str("symbol", symbol).
+			Float64("sl_distance_pct", slDistancePct).
+			Msg("No matching SL tier found, skipping trailing SL")
 		return 0, 0, false, "", nil
 	}
+
+	// Calculate original SL distance as ratio for profit multiple calculation
+	originalSLDistanceRatio := slDistancePct / 100
 
 	// Calculate current profit distance (as a ratio of entry price)
 	profitDistance := c.calculateProfitDistance(side, avgPrice, currentPrice)
 
-	// Calculate how many times the SL distance we've moved in profit
-	profitMultiple = profitDistance / slDistance
+	// Calculate how many times the ORIGINAL SL distance we've moved in profit
+	profitMultiple = profitDistance / originalSLDistanceRatio
 
-	breakevenMultiple := c.cfg.BreakevenSLMultiple
-	activationMultiple := c.cfg.ActivationSLMultiple
+	// Use tier-specific multiples
+	breakevenMultiple := tier.BreakevenSLMultiple
+	activationMultiple := tier.ActivationSLMultiple
+	maxTPPayout := tier.MaxTPPayout
+
+	c.log.Debug().
+		Str("symbol", symbol).
+		Float64("original_sl_distance_pct", slDistancePct).
+		Float64("tier_max_sl", tier.MaxSLDistancePct).
+		Float64("breakeven_multiple", breakevenMultiple).
+		Float64("activation_multiple", activationMultiple).
+		Float64("max_tp_payout", maxTPPayout).
+		Float64("profit_multiple", profitMultiple).
+		Msg("Using dynamic SL tier")
+
+	// Check if we should close position to book profit (max_tp_payout)
+	if maxTPPayout > 0 && profitMultiple >= maxTPPayout {
+		c.log.Info().
+			Str("symbol", symbol).
+			Float64("profit_multiple", profitMultiple).
+			Float64("max_tp_payout", maxTPPayout).
+			Float64("entry_price", avgPrice).
+			Float64("current_price", currentPrice).
+			Float64("sl_distance_pct", slDistancePct).
+			Msg("💰 Max TP payout reached - closing position to book profit")
+		return 0, profitMultiple, true, models.TSLUpdateTypeClosePosition, nil
+	}
 
 	// Check if we should move to break-even first
 	if breakevenMultiple > 0 && profitMultiple >= breakevenMultiple {
 		// Check if SL is not already at or better than break-even
 		isAlreadyBreakeven := false
-		if side == "long" || side == "buy" {
+		if side == models.TradeSideLong || side == models.OrderSideBuy {
 			// For long: break-even means SL >= entry
 			isAlreadyBreakeven = currentSL >= avgPrice
 		} else {
@@ -86,7 +150,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 				Float64("entry_price", avgPrice).
 				Float64("current_sl", currentSL).
 				Msg("🔒 Moving SL to break-even")
-			return avgPrice, profitMultiple, true, "breakeven", nil
+			return avgPrice, profitMultiple, true, models.TSLUpdateTypeBreakeven, nil
 		}
 	}
 
@@ -96,7 +160,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 			Str("symbol", symbol).
 			Float64("profit_multiple", profitMultiple).
 			Float64("activation_multiple", activationMultiple).
-			Float64("sl_distance_pct", slDistance*100).
+			Float64("sl_distance_pct", slDistancePct).
 			Float64("profit_distance_pct", profitDistance*100).
 			Msg("Position not yet at trailing activation threshold")
 		return 0, profitMultiple, false, "", nil
@@ -130,7 +194,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	// Calculate new SL based on position side - NO defaults, must be set in config
 	slBuffer := c.cfg.SLBufferPct
 
-	if side == "short" || side == "sell" {
+	if side == models.TradeSideShort || side == models.OrderSideSell {
 		newSL = c.calculateShortTrailingSL(swingHighs, slBuffer, currentPrice)
 	} else {
 		newSL = c.calculateLongTrailingSL(swingLows, slBuffer, currentPrice)
@@ -142,7 +206,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 
 	// Check if new SL is better (only_improve)
 	if c.cfg.OnlyImprove && currentSL > 0 {
-		if side == "short" || side == "sell" {
+		if side == models.TradeSideShort || side == models.OrderSideSell {
 			if newSL >= currentSL {
 				c.log.Debug().
 					Str("symbol", symbol).
@@ -163,7 +227,7 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 		}
 	}
 
-	return newSL, profitMultiple, true, "trailing", nil
+	return newSL, profitMultiple, true, models.TSLUpdateTypeTrailing, nil
 }
 
 // calculateSLDistance calculates the SL distance as a ratio of entry price.
@@ -176,7 +240,7 @@ func (c *TrailingSLCalculator) calculateSLDistance(
 		return 0
 	}
 
-	if side == "buy" || side == "long" {
+	if side == models.OrderSideBuy || side == models.TradeSideLong {
 		// For long: SL is below entry, distance = (entry - SL) / entry
 		if currentSL < avgPrice {
 			return (avgPrice - currentSL) / avgPrice
@@ -200,7 +264,7 @@ func (c *TrailingSLCalculator) calculateProfitDistance(
 		return 0
 	}
 
-	if side == "buy" || side == "long" {
+	if side == models.OrderSideBuy || side == models.TradeSideLong {
 		// For long: profit when price > entry
 		return (currentPrice - avgPrice) / avgPrice
 	}
@@ -300,4 +364,28 @@ func (c *TrailingSLCalculator) calculateLongTrailingSL(
 		Msg("Calculated trailing SL for long position (latest swing)")
 
 	return newSL
+}
+
+// getOriginalTrade fetches the original trade data from Redis by pair.
+func (c *TrailingSLCalculator) getOriginalTrade(ctx context.Context, pair string) *models.Trade {
+	if c.redis == nil {
+		return nil
+	}
+
+	key := c.redis.BuildKey("trade", pair)
+	data, err := c.redis.Get(ctx, key)
+	if err != nil || data == "" {
+		return nil
+	}
+
+	var trade models.Trade
+	if err := json.Unmarshal([]byte(data), &trade); err != nil {
+		c.log.Debug().
+			Err(err).
+			Str("pair", pair).
+			Msg("Failed to decode trade from Redis")
+		return nil
+	}
+
+	return &trade
 }
