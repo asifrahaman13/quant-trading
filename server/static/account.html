@@ -104,6 +104,23 @@
             padding: 3rem;
             color: var(--text-muted);
         }
+
+        .btn-table {
+            padding: 0.375rem 0.75rem;
+            font-size: 0.75rem;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .btn-table:hover {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            border-color: var(--text-muted);
+        }
     </style>
 </head>
 <body>
@@ -155,7 +172,7 @@
                 <div class="card">
                     <div class="card-header">
                         <h2 class="section-title">Open Positions</h2>
-                        <button class="btn btn-secondary" onclick="loadPositions()">Refresh</button>
+                        <button class="btn-table" onclick="loadPositions()">Refresh</button>
                     </div>
                     <div id="positions-container">
                         <div class="empty-state">Loading positions...</div>
@@ -166,6 +183,27 @@
     </div>
 
     <script>
+        let totalUnrealizedPnL = 0;
+        let tickerPrices = {};
+
+        async function loadTicker() {
+            try {
+                const res = await fetch('/api/ticker');
+                if (res.ok) {
+                    tickerPrices = await res.json();
+                }
+            } catch (err) {
+                console.error('Failed to load ticker:', err);
+            }
+        }
+
+        // Convert pair format B-ACH_USDT to ACHUSDT for ticker lookup
+        function pairToSymbol(pair) {
+            if (!pair) return '';
+            // B-ACH_USDT -> ACHUSDT
+            return pair.replace('B-', '').replace('_', '');
+        }
+
         async function loadAccountData() {
             try {
                 const res = await fetch('/api/account/balance');
@@ -173,21 +211,17 @@
                 const data = await res.json();
 
                 document.getElementById('available-balance').textContent = 
-                    (data.available_balance_cross || 0).toFixed(2);
+                    formatNumber(data.available_balance_cross || data.available_wallet_balance || 0);
                 document.getElementById('total-equity').textContent = 
-                    (data.total_account_equity || 0).toFixed(2);
-                
-                const pnl = data.pnl || 0;
-                const pnlEl = document.getElementById('unrealized-pnl');
-                pnlEl.textContent = pnl.toFixed(2);
-                pnlEl.className = 'stat-value ' + (pnl >= 0 ? 'positive' : 'negative');
+                    formatNumber(data.total_account_equity || data.total_wallet_balance || 0);
 
                 document.getElementById('margin-used').textContent = 
-                    (data.total_initial_margin || 0).toFixed(2);
+                    formatNumber(data.total_initial_margin || 0);
 
                 document.getElementById('status-text').textContent = 'Connected';
                 document.getElementById('connection-status').classList.remove('offline');
             } catch (err) {
+                console.error('Failed to load account data:', err);
                 document.getElementById('status-text').textContent = 'Offline';
                 document.getElementById('connection-status').classList.add('offline');
             }
@@ -197,12 +231,22 @@
             const container = document.getElementById('positions-container');
             
             try {
+                // Fetch ticker prices first
+                await loadTicker();
+
                 const res = await fetch('/api/chart/positions');
                 if (!res.ok) throw new Error('Failed to fetch');
-                const positions = await res.json();
+                const allPositions = await res.json();
+
+                // Filter to only show positions with active_pos != 0
+                const positions = allPositions.filter(p => p.active_pos && p.active_pos !== 0);
+
+                // Calculate total unrealized PnL from all positions
+                totalUnrealizedPnL = 0;
 
                 if (!positions || positions.length === 0) {
                     container.innerHTML = '<div class="empty-state">No open positions</div>';
+                    updateUnrealizedPnL();
                     return;
                 }
 
@@ -214,27 +258,57 @@
                                 <th>Side</th>
                                 <th>Size</th>
                                 <th>Entry Price</th>
-                                <th>Mark Price</th>
-                                <th>PnL</th>
+                                <th>Current Price</th>
+                                <th>Unrealized PnL</th>
+                                <th>TP / SL</th>
+                                <th>Margin</th>
                             </tr>
                         </thead>
                         <tbody>
                 `;
 
                 positions.forEach(pos => {
-                    const side = pos.side || '';
-                    const sideClass = side.toLowerCase() === 'long' ? 'side-long' : 'side-short';
-                    const pnl = parseFloat(pos.pnl || 0);
-                    const pnlClass = pnl >= 0 ? 'positive' : 'negative';
+                    const activePos = pos.active_pos || 0;
+                    const side = activePos > 0 ? 'LONG' : 'SHORT';
+                    const sideClass = activePos > 0 ? 'side-long' : 'side-short';
+                    const size = Math.abs(activePos);
+                    
+                    const entryPrice = pos.avg_price || 0;
+                    
+                    // Get current price from ticker (real-time) instead of mark_price
+                    const symbol = pairToSymbol(pos.pair);
+                    const currentPrice = tickerPrices[symbol] || pos.mark_price || 0;
+                    
+                    // Calculate unrealized PnL
+                    let pnl = 0;
+                    if (entryPrice > 0 && currentPrice > 0) {
+                        if (activePos > 0) {
+                            // Long: profit when current > entry
+                            pnl = (currentPrice - entryPrice) * size;
+                        } else {
+                            // Short: profit when entry > current
+                            pnl = (entryPrice - currentPrice) * size;
+                        }
+                    }
+                    totalUnrealizedPnL += pnl;
+                    const pnlClass = pnl >= 0 ? 'side-long' : 'side-short';
+
+                    const tp = pos.take_profit_trigger || 0;
+                    const sl = pos.stop_loss_trigger || 0;
 
                     html += `
                         <tr>
-                            <td>${pos.pair || pos.symbol || '--'}</td>
-                            <td class="${sideClass}">${side.toUpperCase()}</td>
-                            <td>${pos.quantity || pos.size || '--'}</td>
-                            <td>${parseFloat(pos.avg_price || 0).toFixed(4)}</td>
-                            <td>${parseFloat(pos.mark_price || 0).toFixed(4)}</td>
-                            <td class="${pnlClass}">${pnl.toFixed(2)}</td>
+                            <td><strong>${pos.pair || '--'}</strong></td>
+                            <td class="${sideClass}">${side}</td>
+                            <td>${formatQty(size)}</td>
+                            <td>${formatPrice(entryPrice)}</td>
+                            <td>${formatPrice(currentPrice)}</td>
+                            <td class="${pnlClass}">${pnl >= 0 ? '+' : ''}${formatNumber(pnl)}</td>
+                            <td>
+                                <span class="side-long">${formatPrice(tp)}</span> / 
+                                <span class="side-short">${formatPrice(sl)}</span>
+                            </td>
+                            <td>${formatNumber(pos.locked_user_margin || pos.locked_margin || 0)}</td>
                         </tr>
                     `;
                 });
@@ -242,9 +316,42 @@
                 html += '</tbody></table>';
                 container.innerHTML = html;
 
+                // Update the unrealized PnL in the stats
+                updateUnrealizedPnL();
+
             } catch (err) {
+                console.error('Failed to load positions:', err);
                 container.innerHTML = '<div class="empty-state">Failed to load positions</div>';
             }
+        }
+
+        function updateUnrealizedPnL() {
+            const pnlEl = document.getElementById('unrealized-pnl');
+            const prefix = totalUnrealizedPnL >= 0 ? '+' : '';
+            pnlEl.textContent = prefix + formatNumber(totalUnrealizedPnL);
+            pnlEl.className = 'stat-value ' + (totalUnrealizedPnL >= 0 ? 'positive' : 'negative');
+        }
+
+        function formatNumber(num) {
+            if (num === null || num === undefined) return '--';
+            return parseFloat(num).toFixed(2);
+        }
+
+        function formatPrice(price) {
+            if (!price) return '--';
+            if (price < 0.0001) return price.toFixed(8);
+            if (price < 0.01) return price.toFixed(6);
+            if (price < 1) return price.toFixed(4);
+            if (price < 100) return price.toFixed(3);
+            return price.toFixed(2);
+        }
+
+        function formatQty(qty) {
+            if (!qty) return '--';
+            if (qty < 0.001) return qty.toFixed(6);
+            if (qty < 1) return qty.toFixed(4);
+            if (qty < 100) return qty.toFixed(2);
+            return qty.toFixed(0);
         }
 
         document.addEventListener('DOMContentLoaded', () => {

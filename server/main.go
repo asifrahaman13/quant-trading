@@ -6,12 +6,30 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+
+	"github.com/joho/godotenv"
 )
 
 //go:embed static/*
 var staticFiles embed.FS
 
 func main() {
+	// Load .env file
+	if err := godotenv.Load(); err != nil {
+		// Try parent directory
+		if err := godotenv.Load("../.env"); err != nil {
+			log.Printf("Warning: .env file not found, using environment variables")
+		}
+	}
+
+	// Debug: print if API keys are loaded
+	if os.Getenv("COINDCX_API_KEY") != "" {
+		log.Printf("✓ CoinDCX API credentials loaded")
+	} else {
+		log.Printf("⚠ CoinDCX API credentials not found")
+	}
+
 	port := flag.Int("port", 3000, "Port to serve on")
 	docsDir := flag.String("docs", "docs", "Documentation directory")
 	rootDir := flag.String("root", ".", "Root directory for README, etc.")
@@ -49,6 +67,7 @@ func main() {
 
 	// Account API routes
 	http.HandleFunc("/api/account/balance", srv.HandleAccountBalance)
+	http.HandleFunc("/api/ticker", HandleTicker)
 
 	// Config API routes
 	http.HandleFunc("/api/config/symbols", srv.HandleSymbols)

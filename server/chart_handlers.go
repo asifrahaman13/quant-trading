@@ -591,6 +591,56 @@ func (s *Server) HandleAccountBalance(w http.ResponseWriter, r *http.Request) {
 	w.Write(bodyBytes)
 }
 
+// HandleTicker fetches current market prices from CoinDCX.
+func HandleTicker(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.coindcx.com/exchange/ticker", nil)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{})
+		return
+	}
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{})
+		return
+	}
+	defer resp.Body.Close()
+
+	var tickers []map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&tickers); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{})
+		return
+	}
+
+	// Convert to map keyed by market for easy lookup
+	priceMap := make(map[string]float64)
+	for _, t := range tickers {
+		market, ok := t["market"].(string)
+		if !ok {
+			continue
+		}
+		lastPrice, ok := t["last_price"].(string)
+		if !ok {
+			continue
+		}
+		price, err := strconv.ParseFloat(lastPrice, 64)
+		if err != nil {
+			continue
+		}
+		priceMap[market] = price
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(priceMap)
+}
+
 // HandleSymbols returns the list of symbols from config.
 func (s *Server) HandleSymbols(w http.ResponseWriter, r *http.Request) {
 	symbols := loadSymbolsFromConfig()
