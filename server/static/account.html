@@ -342,6 +342,7 @@
         let tradeHistory = [];
         let pnlBarChart, winLossChart, sessionChart;
         let selectedTradeCount = 100;
+        let baseEquity = 0; // Store base equity from API
 
         // Chart.js global config for dark theme
         Chart.defaults.color = '#9ca3af';
@@ -405,8 +406,11 @@
 
                 document.getElementById('available-balance').textContent = 
                     formatNumber(data.available_balance_cross || data.available_wallet_balance || 0);
-                document.getElementById('total-equity').textContent = 
-                    formatNumber(data.total_account_equity || data.total_wallet_balance || 0);
+                
+                // Store base equity (wallet balance without unrealized PnL)
+                baseEquity = parseFloat(data.total_account_equity || data.total_wallet_balance || 0);
+                document.getElementById('total-equity').textContent = formatNumber(baseEquity);
+                
                 document.getElementById('margin-used').textContent = 
                     formatNumber(data.total_initial_margin || 0);
 
@@ -788,6 +792,11 @@
             const prefix = totalUnrealizedPnL >= 0 ? '+' : '';
             pnlEl.textContent = prefix + formatNumber(totalUnrealizedPnL);
             pnlEl.className = 'stat-value ' + (totalUnrealizedPnL >= 0 ? 'positive' : 'negative');
+            
+            // Update total equity = base equity + unrealized PnL
+            const totalEquity = baseEquity + totalUnrealizedPnL;
+            const equityEl = document.getElementById('total-equity');
+            equityEl.textContent = formatNumber(totalEquity);
         }
 
         function formatNumber(num) {
