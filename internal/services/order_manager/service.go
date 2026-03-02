@@ -557,37 +557,18 @@ func (s *Service) logPositionStatus(symbol string, job models.PositionJob, curre
 
 // closePositionForProfit closes a position to book profit when max_tp_payout is reached.
 func (s *Service) closePositionForProfit(ctx context.Context, symbol string, job models.PositionJob, profitMultiple float64, currentPrice float64) *models.PositionResult {
-	// Determine the opposite side to close the position
-	var closeSide string
-	if job.Side == models.TradeSideLong || job.Side == models.OrderSideBuy {
-		closeSide = models.OrderSideSell
-	} else {
-		closeSide = models.OrderSideBuy
-	}
-
 	s.log.Info().
 		Str("symbol", symbol).
 		Str("position_id", job.PositionID).
 		Str("side", job.Side).
-		Str("close_side", closeSide).
 		Float64("avg_price", job.AvgPrice).
 		Float64("current_price", currentPrice).
 		Float64("quantity", job.Quantity).
 		Float64("profit_multiple", profitMultiple).
 		Msg("💰 Closing position to book profit (max_tp_payout reached)")
 
-	// Place a market order to close the position
-	result, err := s.api.PlaceOrder(
-		ctx,
-		symbol,
-		0, // price = 0 for market order
-		closeSide,
-		string(models.OrderTypeMarket),
-		job.Quantity,
-		0, // no SL for closing order
-		0, // no TP for closing order
-		1, // leverage (not relevant for closing)
-	)
+	// Use the position exit API - cleaner than placing opposite order
+	err := s.api.ExitPosition(ctx, job.PositionID)
 	if err != nil {
 		s.log.Error().
 			Err(err).
@@ -598,40 +579,29 @@ func (s *Service) closePositionForProfit(ctx context.Context, symbol string, job
 		return nil
 	}
 
-	// Check if order was placed successfully (order ID exists)
-	orderID := result.GetOrderID()
-	if orderID != "" {
-		s.log.Info().
-			Str("symbol", symbol).
-			Str("side", job.Side).
-			Str("order_id", orderID).
-			Float64("avg_price", job.AvgPrice).
-			Float64("current_price", currentPrice).
-			Float64("quantity", job.Quantity).
-			Float64("profit_multiple", profitMultiple).
-			Msg("✅ Position closed successfully - profit booked")
-
-		return &models.PositionResult{
-			Update: &models.TrailingSLUpdate{
-				Symbol:         symbol,
-				Side:           job.Side,
-				AvgPrice:       job.AvgPrice,
-				CurrentPrice:   currentPrice,
-				ProfitMultiple: profitMultiple,
-				OldSL:          job.CurrentSL,
-				NewSL:          0, // Position closed, no new SL
-				UpdateType:     "close_position",
-			},
-			Success: true,
-		}
-	}
-
-	s.log.Warn().
+	s.log.Info().
 		Str("symbol", symbol).
-		Str("status", result.GetStatus()).
-		Msg("Failed to close position for profit")
+		Str("side", job.Side).
+		Str("position_id", job.PositionID).
+		Float64("avg_price", job.AvgPrice).
+		Float64("current_price", currentPrice).
+		Float64("quantity", job.Quantity).
+		Float64("profit_multiple", profitMultiple).
+		Msg("✅ Position closed successfully - profit booked")
 
-	return nil
+	return &models.PositionResult{
+		Update: &models.TrailingSLUpdate{
+			Symbol:         symbol,
+			Side:           job.Side,
+			AvgPrice:       job.AvgPrice,
+			CurrentPrice:   currentPrice,
+			ProfitMultiple: profitMultiple,
+			OldSL:          job.CurrentSL,
+			NewSL:          0, // Position closed, no new SL
+			UpdateType:     models.TSLUpdateTypeClosePosition,
+		},
+		Success: true,
+	}
 }
 
 // updatePositionSL updates the stop loss for a position.
