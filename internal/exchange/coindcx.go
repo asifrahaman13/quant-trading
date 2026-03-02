@@ -886,6 +886,45 @@ func (api *CoinDCXAPI) getFuturesWalletsOnce(ctx context.Context) ([]map[string]
 	return out, nil
 }
 
+// GetCrossMarginDetails retrieves cross margin account details including available balance.
+func (api *CoinDCXAPI) GetCrossMarginDetails(ctx context.Context) (*models.CrossMarginDetails, error) {
+	return withRetry(ctx, DefaultRetryConfig(), func() (*models.CrossMarginDetails, error) {
+		return api.getCrossMarginDetailsOnce(ctx)
+	})
+}
+
+// getCrossMarginDetailsOnce performs a single attempt to fetch cross margin details.
+func (api *CoinDCXAPI) getCrossMarginDetailsOnce(ctx context.Context) (*models.CrossMarginDetails, error) {
+	body := map[string]interface{}{
+		"timestamp": time.Now().UnixMilli(),
+	}
+
+	resp, _, err := api.doAuthedJSON(ctx, "GET", "/exchange/v1/derivatives/futures/positions/cross_margin_details", body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("cross margin details status %d", resp.StatusCode)
+	}
+
+	var details models.CrossMarginDetails
+	if err := json.NewDecoder(resp.Body).Decode(&details); err != nil {
+		return nil, fmt.Errorf("parse cross margin details response: %w", err)
+	}
+	return &details, nil
+}
+
+// GetAvailableBalance returns the available USDT balance for trading in cross margin mode.
+func (api *CoinDCXAPI) GetAvailableBalance(ctx context.Context) (float64, error) {
+	details, err := api.GetCrossMarginDetails(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("get cross margin details: %w", err)
+	}
+	return details.AvailableBalanceCross, nil
+}
+
 // instrumentResponse wraps the API response which nests data under "instrument" key.
 type instrumentResponse struct {
 	Instrument models.InstrumentData `json:"instrument"`

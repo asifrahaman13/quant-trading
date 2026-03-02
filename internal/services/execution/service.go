@@ -56,7 +56,7 @@ type ExecutionConfig struct {
 
 	// Order execution
 	OrderType            string
-	TradeAmountUSDT      float64
+	TradeAmountPercent   float64
 	TradeCooldownEnabled bool
 	TradeCooldownMinutes int
 
@@ -148,7 +148,7 @@ func NewServiceForExchange(
 		ZoneTouchBufferPct:          watcher.ZoneTouchBufferPct,
 		RequireZoneEntry:            watcher.RequireZoneEntry,
 		OrderType:                   watcher.OrderType,
-		TradeAmountUSDT:             watcher.TradeAmountUSDT,
+		TradeAmountPercent:          watcher.TradeAmountPercent,
 		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
 		SLType:                      watcher.SLType,
@@ -323,6 +323,28 @@ func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbo
 // Close closes the service resources.
 func (s *Service) Close() error {
 	return s.redis.Close()
+}
+
+// calculateTradeAmount determines the USDT amount to trade based on available balance percentage.
+func (s *Service) calculateTradeAmount(ctx context.Context, log *logger.Logger) (float64, error) {
+	if s.config.TradeAmountPercent <= 0 {
+		return 0, fmt.Errorf("trade_amount_percent must be > 0")
+	}
+
+	availableBalance, err := s.api.GetAvailableBalance(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("get available balance: %w", err)
+	}
+
+	tradeAmount := availableBalance * (s.config.TradeAmountPercent / 100.0)
+
+	log.Info().
+		Float64("available_balance", availableBalance).
+		Float64("trade_percent", s.config.TradeAmountPercent).
+		Float64("trade_amount", tradeAmount).
+		Msg("💰 Calculated trade amount from balance percentage")
+
+	return tradeAmount, nil
 }
 
 // processSymbol processes a single symbol from the watchlist.
@@ -1042,8 +1064,15 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 		}
 	}
 
+	// Calculate trade amount
+	tradeAmountUSDT, err := s.calculateTradeAmount(ctx, log)
+	if err != nil {
+		log.Error().Err(err).Msg("❌ Failed to calculate trade amount")
+		return
+	}
+
 	// Calculate quantity
-	quantity := s.config.TradeAmountUSDT / entry
+	quantity := tradeAmountUSDT / entry
 
 	log.Info().
 		Str("direction", direction).
@@ -1056,6 +1085,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 		Float64("sl_dist_pct", slDistancePct).
 		Float64("tp_dist_pct", tpDistancePct).
 		Float64("rr", riskReward).
+		Float64("trade_amount_usdt", tradeAmountUSDT).
 		Float64("quantity", quantity).
 		Msg("📈 Executing MARKET order")
 

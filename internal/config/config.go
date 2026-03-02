@@ -256,7 +256,7 @@ type SmartMoneyExecutionConfig struct {
 	ExecutionTimeframe   string                `yaml:"execution_timeframe"`
 	TradeCooldownEnabled bool                  `yaml:"trade_cooldown_enabled"`
 	TradeCooldownMinutes int                   `yaml:"trade_cooldown_minutes"`
-	TradeAmountUSDT      float64               `yaml:"trade_amount_usdt"`
+	TradeAmountPercent   float64               `yaml:"trade_amount_percent"`
 	SLType               string                `yaml:"sl_type"`
 	SLBufferPercent      float64               `yaml:"sl_buffer_percent"`
 	OrderType            string                `yaml:"order_type"`
@@ -305,7 +305,7 @@ type WatcherConfig struct {
 
 	// Order Execution
 	OrderType            string  `yaml:"order_type"`
-	TradeAmountUSDT      float64 `yaml:"trade_amount_usdt"`
+	TradeAmountPercent   float64 `yaml:"trade_amount_percent"` // Percentage of available balance (0-100)
 	TradeCooldownEnabled bool    `yaml:"trade_cooldown_enabled"`
 	TradeCooldownMinutes int     `yaml:"trade_cooldown_minutes"`
 

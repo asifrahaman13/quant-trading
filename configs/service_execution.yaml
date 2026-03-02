@@ -66,8 +66,8 @@ strategy:
     # ============================================
     order_type: "market"  # Market order for immediate execution on confirmation
     
-    # Position sizing
-    trade_amount_usdt: 97.0
+    # Position sizing - percentage of available balance (0-100)
+    trade_amount_percent: 98  # e.g., 98 = 98% of available balance
     
     # Cooldown after trade
     trade_cooldown_enabled: true

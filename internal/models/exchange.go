@@ -100,3 +100,21 @@ func (o FuturesOrder) GetCreatedAt() interface{} { return o.CreatedAt }
 
 // GetUpdatedAt implements interfaces.FuturesOrder.
 func (o FuturesOrder) GetUpdatedAt() interface{} { return o.UpdatedAt }
+
+// CrossMarginDetails represents the response from the cross margin details API.
+type CrossMarginDetails struct {
+	PnL                              float64 `json:"pnl"`
+	MaintenanceMargin                float64 `json:"maintenance_margin"`
+	AvailableWalletBalance           float64 `json:"available_wallet_balance"`
+	TotalWalletBalance               float64 `json:"total_wallet_balance"`
+	TotalInitialMargin               float64 `json:"total_initial_margin"`
+	TotalInitialMarginIsolated       float64 `json:"total_initial_margin_isolated"`
+	TotalInitialMarginCrossed        float64 `json:"total_initial_margin_crossed"`
+	TotalOpenOrderInitialMarginCross float64 `json:"total_open_order_initial_margin_crossed"`
+	AvailableBalanceCross            float64 `json:"available_balance_cross"`
+	AvailableBalanceIsolated         float64 `json:"available_balance_isolated"`
+	MarginRatioCross                 float64 `json:"margin_ratio_cross"`
+	WithdrawableBalance              float64 `json:"withdrawable_balance"`
+	TotalAccountEquity               float64 `json:"total_account_equity"`
+	UpdatedAt                        int64   `json:"updated_at"`
+}

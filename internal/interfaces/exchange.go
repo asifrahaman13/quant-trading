@@ -92,6 +92,9 @@ type AccountOperations interface {
 
 	// GetFuturesWallets retrieves futures wallet balances.
 	GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error)
+
+	// GetAvailableBalance returns the available USDT balance for trading.
+	GetAvailableBalance(ctx context.Context) (float64, error)
 }
 
 // InstrumentDataProvider defines methods for fetching instrument/market details.
