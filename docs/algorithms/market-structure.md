@@ -17,7 +17,7 @@ Find all swing highs and swing lows in the candle data.
 ### Step 2: Subsequence Analysis
 Apply LIS (Longest Increasing Subsequence) and LDS (Longest Decreasing Subsequence) to both swing highs and swing lows.
 
-```
+```text
 Swing Highs: [100, 105, 103, 108, 106, 110]
 LIS: [100, 105, 108, 110] → Length 4 (Higher Highs pattern)
 LDS: [105, 103] → Length 2
@@ -30,7 +30,7 @@ LDS: [98, 97] → Length 2
 ### Step 3: Threshold Check
 If LIS length ≥ threshold% of total swings → Pattern detected
 
-```
+```text
 Threshold = 50%
 Total Swing Highs = 6
 Required LIS Length = 6 × 0.5 = 3
@@ -51,7 +51,7 @@ LIS Length (4) ≥ Required (3) → Higher Highs confirmed
 When both bullish and bearish patterns are detected:
 
 1. Calculate delta from first to last swing:
-   ```
+   ```text
    deltaHighs = (lastHigh - firstHigh) / firstHigh × 100
    deltaLows = (lastLow - firstLow) / firstLow × 100
    ```
@@ -106,7 +106,7 @@ fmt.Printf("LIS Highs: %d, LIS Lows: %d\n", result.LISHighsLength, result.LISLow
 ## Visual Example
 
 **Bullish Structure:**
-```
+```text
      HH3
     /
    HH2
@@ -119,7 +119,7 @@ fmt.Printf("LIS Highs: %d, LIS Lows: %d\n", result.LISHighsLength, result.LISLow
 ```
 
 **Bearish Structure:**
-```
+```text
 LH1
  \
   LH2

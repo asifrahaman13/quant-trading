@@ -69,7 +69,7 @@ func findHighestSwingPoint(candles, startIdx, endIdx, lookback):
 
 ### Visual Example
 
-```
+```text
 Lookback = 3, Finding LOWEST swing point
 
 Candle Lows: [100, 98, 95, 92, 94, 96, 90, 88, 91, 93, 85, 87, 89]
@@ -152,7 +152,7 @@ Step 6: Set SL behind LOWEST swing point (extreme swing)
 
 ### The "First Break Only" Rule
 
-```
+```text
 CRITICAL PRINCIPLE: Only the FIRST break of a swing point matters.
 Once a swing is broken, it becomes invalid forever - no second chances.
 ```
@@ -188,7 +188,7 @@ if firstBreakIdx != -1 {
 
 ### Real Example
 
-```
+```text
 Symbol: 1000000MOGUSDT (from actual logs)
 
 Extreme Swing (HIGHEST): 0.1717 @ Index 295 (21:45:00)
@@ -214,7 +214,7 @@ Later breaks at indices 350, 400, 450, etc. → COMPLETELY IGNORED
 
 After a CHOCH break is detected, the algorithm looks for a swing point that confirms the reversal:
 
-```
+```text
 1. CHOCH Break Detected (Initial validation passes)
    ├── Age validation: candlesAgo <= choch_max_age_candles
    └── Break detection: price closes beyond target swing
@@ -237,7 +237,7 @@ After a CHOCH break is detected, the algorithm looks for a swing point that conf
 
 ### Visual Example: Bearish CHOCH with Lower High Confirmation
 
-```
+```text
         [HIGHEST Swing High] ← Extreme point (e.g., 100.00)
               /\
              /  \
@@ -256,7 +256,7 @@ After a CHOCH break is detected, the algorithm looks for a swing point that conf
 ### Practical Examples
 
 #### Example 1: Bearish CHOCH with Lower High Confirmation
-```
+```text
 Extreme Swing High: 1.2600
 Target Swing Low: 1.2500
 Break Candle: Close at 1.2495 (✅ breaks below target swing low)
@@ -269,7 +269,7 @@ Result: CHOCH CONFIRMED ✅
 ```
 
 #### Example 2: Bearish CHOCH with Failed Confirmation
-```
+```text
 Extreme Swing High: 1.2600
 Target Swing Low: 1.2500
 Break Candle: Close at 1.2495 (✅ breaks below target swing low)
@@ -282,7 +282,7 @@ Result: CHOCH REJECTED ❌
 ```
 
 #### Example 3: Bullish CHOCH with Higher Low Confirmation
-```
+```text
 Extreme Swing Low: 1.2400
 Target Swing High: 1.2500
 Break Candle: Close at 1.2505 (✅ breaks above target swing high)

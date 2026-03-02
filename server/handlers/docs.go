@@ -348,7 +348,13 @@ var DocsTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/yaml.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/bash.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/json.min.js"></script>
-    <script>hljs.highlightAll();</script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/plaintext.min.js"></script>
+    <script>
+        document.querySelectorAll('pre code:not([class])').forEach(el => {
+            el.classList.add('language-plaintext');
+        });
+        hljs.highlightAll();
+    </script>
     <script src="/static/app.js"></script>
 </body>
 </html>

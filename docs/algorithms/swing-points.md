@@ -8,7 +8,7 @@ A **swing high** is a candle whose high is greater than all neighboring candles 
 
 ## Algorithm
 
-```
+```text
 For each candle at index i (where lookback ≤ i < n - lookback):
   
   Swing High Check:
@@ -81,7 +81,7 @@ for _, sh := range swingHighs {
 
 ## Visual Representation
 
-```
+```text
 Price
   │     ╱╲ Swing High
   │    ╱  ╲

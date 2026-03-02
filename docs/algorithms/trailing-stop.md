@@ -9,7 +9,7 @@ TSL activates after a position reaches a minimum profit threshold, then trails p
 ## Algorithm
 
 ### Activation Phase
-```
+```text
 For LONG position:
   activationPrice = entryPrice × (1 + activationPercent)
   if currentPrice >= activationPrice:
@@ -22,7 +22,7 @@ For SHORT position:
 ```
 
 ### Trailing Phase
-```
+```text
 For LONG position (TSL active):
   newSL = currentPrice × (1 - trailPercent)
   if newSL > currentSL:
@@ -45,7 +45,7 @@ trailing_stop:
 
 ## Example: Long Position
 
-```
+```text
 Entry: $100.00
 Initial SL: $98.00
 Activation: 0.5% → $100.50
@@ -94,7 +94,7 @@ func (t *TrailingSL) Update(currentPrice float64) {
 
 ## Visual Representation
 
-```
+```text
 Price
   │         ╱╲
   │        ╱  ╲ Peak

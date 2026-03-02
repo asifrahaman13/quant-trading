@@ -13,7 +13,7 @@ The candle BEFORE the break becomes a Point of Interest (POI) zone.
 
 ### Bullish BOS Detection
 
-```
+```text
 For each swing high:
   1. Find the first candle AFTER the swing that:
      - Closes ABOVE the swing high price
@@ -23,7 +23,7 @@ For each swing high:
 
 ### Bearish BOS Detection
 
-```
+```text
 For each swing low:
   1. Find the first candle AFTER the swing that:
      - Closes BELOW the swing low price
@@ -83,7 +83,7 @@ type BOSZone struct {
 ## Visual Example
 
 **Bullish BOS:**
-```
+```text
 Price
   │           ╱ BOS Candle (closes above swing high)
   │          ╱
@@ -96,7 +96,7 @@ Price
 ```
 
 **Bearish BOS:**
-```
+```text
 Price
   │╲    ╲   Swing Low
   │ ╲    ╲ ╱

@@ -5,7 +5,7 @@ ATR measures market volatility by calculating the average range of price movemen
 ## Formula
 
 **True Range (TR)** for each candle:
-```
+```text
 TR = max(
     High - Low,
     |High - Previous Close|,
@@ -14,7 +14,7 @@ TR = max(
 ```
 
 **ATR** is the Simple Moving Average of TR over N periods:
-```
+```text
 ATR = SMA(TR, period)
 ```
 
@@ -99,7 +99,7 @@ minFVGSize := latestATR * 0.30
 
 ## Visual Interpretation
 
-```
+```text
 High ATR = High Volatility = Wider stops, larger FVG threshold
 Low ATR  = Low Volatility  = Tighter stops, smaller FVG threshold
 

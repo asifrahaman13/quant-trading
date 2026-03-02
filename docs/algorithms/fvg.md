@@ -31,7 +31,7 @@ The algorithm publishes ALL valid entry zones (FVGs and Order Blocks) to Redis. 
 
 ### Bullish FVG (Support Zone)
 
-```
+```text
 Pattern: C1 → C2 → C3
 Condition: C3.Low > C1.High (upward gap exists)
 Requirements:
@@ -42,7 +42,7 @@ Requirements:
 
 ### Bearish FVG (Resistance Zone)
 
-```
+```text
 Pattern: C1 → C2 → C3  
 Condition: C1.Low > C3.High (downward gap exists)
 Requirements:
@@ -108,13 +108,13 @@ if fvg.FVGCandleIdx >= extremeSwingIdx && fvg.FVGCandleIdx <= lastClosedCandleId
 ### Timing Window Examples
 
 #### Bearish Market Setup
-```
+```text
 Highest Swing (idx=100) → FVG1 (idx=120) → CHOCH Break (idx=160) → FVG2 (idx=180) → Current (idx=200)
                            ✅ VALID                                  ✅ VALID        ❌ INVALID (developing)
 ```
 
 #### Bullish Market Setup
-```
+```text
 Lowest Swing (idx=100) → FVG1 (idx=120) → CHOCH Break (idx=160) → FVG2 (idx=180) → Current (idx=200)
                           ✅ VALID                                  ✅ VALID        ❌ INVALID (developing)
 ```
@@ -172,7 +172,7 @@ for _, fvg := range fvgPatterns {
 
 ### Example
 
-```
+```text
 Order Block detected at index 200
   - ImpulsiveStartIdx: 200 (OB candle)
   - ImpulsiveEndIdx: 210 (end of impulsive move)
@@ -192,7 +192,7 @@ FVG detected at index 215
 
 ### CHOCH + FVG Trading Flow
 
-```
+```text
 1. Market Analysis (Service A) → Direction: Bearish/Bullish
 2. Liquidation Zone Detection (Service B) → Zones: Support/Resistance  
 3. CHOCH Detection (Service C):

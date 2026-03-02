@@ -14,7 +14,7 @@ Candlestick patterns are used to confirm entries after price touches or penetrat
 
 The developing candle is still forming and its final shape is unknown. Using it for pattern detection would lead to false signals.
 
-```
+```text
 Index:     0    1    2    ...   len-3   len-2   len-1
            │    │    │           │       │       │
            ▼    ▼    ▼           ▼       ▼       ▼
@@ -28,7 +28,7 @@ Index:     0    1    2    ...   len-3   len-2   len-1
 
 ### Pattern Detection Flow
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │                  LTF Confirmation Flow                          │
 ├─────────────────────────────────────────────────────────────────┤
@@ -58,7 +58,7 @@ A two-candle reversal pattern where the second candle completely engulfs the bod
 
 ### Bullish Engulfing (Long Entry)
 
-```
+```text
 Requirements:
 - Previous candle: Bearish (close < open)
 - Current candle: Bullish (close > open)
@@ -68,7 +68,7 @@ Requirements:
 - First candle must touch the zone
 ```
 
-```
+```text
          ┌─────┐
          │     │  ← Upper wick must be small (< 30% of range)
     ┌────┤█████│  ← Current (GREEN) engulfs previous
@@ -83,7 +83,7 @@ Requirements:
 
 ### Bearish Engulfing (Short Entry)
 
-```
+```text
 Requirements:
 - Previous candle: Bullish (close > open)
 - Current candle: Bearish (close < open)
@@ -93,7 +93,7 @@ Requirements:
 - First candle must touch the zone
 ```
 
-```
+```text
 ═══════════════════  ← Zone
     ┌────┬─────┐
     │████│█████│
@@ -114,7 +114,7 @@ A three-candle bullish reversal pattern indicating a potential bottom.
 
 ### Requirements
 
-```
+```text
 - First candle: Large bearish body (body/range >= three_consecutive_min_body)
 - Star candle: Small body (body/range <= star_body_ratio, default: 0.3)
 - Third candle: Large bullish body (body/range >= three_consecutive_min_body)
@@ -125,7 +125,7 @@ A three-candle bullish reversal pattern indicating a potential bottom.
 
 ### Visual
 
-```
+```text
     ┌─────┐
     │█████│  ← 1st: Large bearish
     │█████│
@@ -151,7 +151,7 @@ A three-candle bearish reversal pattern indicating a potential top.
 
 ### Requirements
 
-```
+```text
 - First candle: Large bullish body (body/range >= three_consecutive_min_body)
 - Star candle: Small body (body/range <= star_body_ratio, default: 0.3)
 - Third candle: Large bearish body (body/range >= three_consecutive_min_body)
@@ -162,7 +162,7 @@ A three-candle bearish reversal pattern indicating a potential top.
 
 ### Visual
 
-```
+```text
 ═══════════════  ← Zone (1st candle touches)
     ┌─────┐
     │█████│
@@ -188,7 +188,7 @@ A two-candle pattern with matching lows, indicating support.
 
 ### Requirements
 
-```
+```text
 - First candle: Bearish (close < open)
 - Second candle: Bullish (close > open)
 - Lows match within tolerance (tweezer_tolerance_pct, default: 0.02%)
@@ -199,7 +199,7 @@ A two-candle pattern with matching lows, indicating support.
 
 ### Visual
 
-```
+```text
     ┌─────┐  ┌─────┐
     │█████│  │     │
     │█████│  │█████│
@@ -218,7 +218,7 @@ A two-candle pattern with matching highs, indicating resistance.
 
 ### Requirements
 
-```
+```text
 - First candle: Bullish (close > open)
 - Second candle: Bearish (close < open)
 - Highs match within tolerance (tweezer_tolerance_pct, default: 0.02%)
@@ -229,7 +229,7 @@ A two-candle pattern with matching highs, indicating resistance.
 
 ### Visual
 
-```
+```text
 ═══════════════════  ← Zone
        ┌────────┐  ← Matching highs (within tolerance)
        │        │
@@ -248,7 +248,7 @@ A three-candle bullish pattern showing strong buying momentum.
 
 ### Requirements
 
-```
+```text
 - All three candles: Bullish (close > open)
 - Each closes higher than the previous
 - Each opens within the body of the previous candle
@@ -259,7 +259,7 @@ A three-candle bullish pattern showing strong buying momentum.
 
 ### Visual
 
-```
+```text
                  ┌───┐
                  │███│  ← 3rd (highest close, small upper wick)
               ┌──┴───┘
@@ -272,7 +272,7 @@ A three-candle bullish pattern showing strong buying momentum.
 
 ### Why Small Upper Wicks Matter
 
-```
+```text
 ✅ Valid Soldier (strong momentum):     ❌ Invalid Soldier (rejection):
        │                                        │
     ┌──┴──┐  ← small wick (≤20%)               │
@@ -291,7 +291,7 @@ A three-candle bearish pattern showing strong selling momentum.
 
 ### Requirements
 
-```
+```text
 - All three candles: Bearish (close < open)
 - Each closes lower than the previous
 - Each opens within the body of the previous candle
@@ -302,7 +302,7 @@ A three-candle bearish pattern showing strong selling momentum.
 
 ### Visual
 
-```
+```text
 ═══════════════════════  ← Zone
            ┌───┐
            │███│        ← 1st (originates from zone, small lower wick)
@@ -315,7 +315,7 @@ A three-candle bearish pattern showing strong selling momentum.
 
 ### Why Small Lower Wicks Matter
 
-```
+```text
 ✅ Valid Crow (strong momentum):        ❌ Invalid Crow (rejection):
     ┌─────┐                                 ┌─────┐
     │█████│                                 │█████│
@@ -339,7 +339,7 @@ For all patterns, the stop loss is calculated from the **extreme of the last 5 c
 
 ### Visual
 
-```
+```text
 Long Entry SL Calculation:
     
     Candle 1   Candle 2   Candle 3   Candle 4   Candle 5 (Pattern)
@@ -389,7 +389,7 @@ strategy:
 
 ## Code Organization
 
-```
+```text
 internal/
 ├── core/
 │   └── candlestick_patterns.go    ← Pattern detection logic
