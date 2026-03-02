@@ -664,34 +664,52 @@ type TradeHistoryItem struct {
 
 // HandleTradeHistory fetches completed trades from CoinDCX and calculates PnL.
 func HandleTradeHistory(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
-	// Fetch filled orders
-	body := map[string]interface{}{
-		"status":                     "filled",
-		"page":                       "1",
-		"size":                       "100",
-		"margin_currency_short_name": []string{"USDT"},
+	// Fetch multiple pages of filled orders
+	var allOrders []map[string]interface{}
+	maxPages := 5 // Fetch up to 5 pages (500 orders)
+
+	for page := 1; page <= maxPages; page++ {
+		body := map[string]interface{}{
+			"status":                     "filled",
+			"page":                       strconv.Itoa(page),
+			"size":                       "100",
+			"margin_currency_short_name": []string{"USDT"},
+		}
+
+		resp, err := doAuthedRequest(ctx, "POST", "/exchange/v1/derivatives/futures/orders", body)
+		if err != nil {
+			log.Printf("Failed to fetch orders page %d: %v", page, err)
+			break
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			break
+		}
+
+		var orders []map[string]interface{}
+		if err := json.NewDecoder(resp.Body).Decode(&orders); err != nil {
+			resp.Body.Close()
+			break
+		}
+		resp.Body.Close()
+
+		if len(orders) == 0 {
+			break
+		}
+
+		allOrders = append(allOrders, orders...)
+
+		// If we got less than 100, no more pages
+		if len(orders) < 100 {
+			break
+		}
 	}
 
-	resp, err := doAuthedRequest(ctx, "POST", "/exchange/v1/derivatives/futures/orders", body)
-	if err != nil {
-		log.Printf("Failed to fetch orders: %v", err)
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode([]TradeHistoryItem{})
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode([]TradeHistoryItem{})
-		return
-	}
-
-	var orders []map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&orders); err != nil {
+	if len(allOrders) == 0 {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode([]TradeHistoryItem{})
 		return
@@ -699,7 +717,7 @@ func HandleTradeHistory(w http.ResponseWriter, r *http.Request) {
 
 	// Group orders by pair
 	pairOrders := make(map[string][]map[string]interface{})
-	for _, order := range orders {
+	for _, order := range allOrders {
 		pair, _ := order["pair"].(string)
 		pairOrders[pair] = append(pairOrders[pair], order)
 	}
