@@ -1,4 +1,4 @@
-# Quant Trading System v3.4
+# Quant Trading System
 
 A Go-based **Pure Smart Money Concept (SMC)** trading engine for cryptocurrency futures, featuring CHOCH confirmation, Fair Value Gap analysis, and HTF liquidity-based take profit targeting. Supports multiple exchanges with a modular multi-exchange architecture.
 
