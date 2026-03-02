@@ -591,17 +591,19 @@ func (s *Server) HandleAccountBalance(w http.ResponseWriter, r *http.Request) {
 	w.Write(bodyBytes)
 }
 
-// HandleTicker fetches current market prices from CoinDCX.
+// HandleTicker fetches current futures market prices from CoinDCX.
 func HandleTicker(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.coindcx.com/exchange/ticker", nil)
+	// Use the futures real-time prices endpoint
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://public.coindcx.com/market_data/v3/current_prices/futures/rt", nil)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{})
 		return
 	}
+	req.Header.Set("Content-Type", "application/json")
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
@@ -612,29 +614,29 @@ func HandleTicker(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
-	var tickers []map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&tickers); err != nil {
+	// Response format: {"ts":..., "prices": {"B-BTC_USDT": {"ls": 12345.67, ...}, ...}}
+	var response struct {
+		Prices map[string]struct {
+			LastPrice float64 `json:"ls"`
+			MarkPrice float64 `json:"mp"`
+		} `json:"prices"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{})
 		return
 	}
 
-	// Convert to map keyed by market for easy lookup
+	// Convert to map keyed by symbol (e.g., "BTCUSDT") for easy lookup
 	priceMap := make(map[string]float64)
-	for _, t := range tickers {
-		market, ok := t["market"].(string)
-		if !ok {
+	for pair, ticker := range response.Prices {
+		if ticker.LastPrice <= 0 {
 			continue
 		}
-		lastPrice, ok := t["last_price"].(string)
-		if !ok {
-			continue
-		}
-		price, err := strconv.ParseFloat(lastPrice, 64)
-		if err != nil {
-			continue
-		}
-		priceMap[market] = price
+		// Convert "B-BTC_USDT" to "BTCUSDT"
+		symbol := strings.TrimPrefix(pair, "B-")
+		symbol = strings.ReplaceAll(symbol, "_", "")
+		priceMap[symbol] = ticker.LastPrice
 	}
 
 	w.Header().Set("Content-Type", "application/json")
