@@ -17,7 +17,6 @@ import (
 // Config represents the complete application configuration.
 type Config struct {
 	Redis          RedisConfig          `yaml:"redis"`
-	MongoDB        MongoDBConfig        `yaml:"mongodb"`
 	RiskManagement RiskManagementConfig `yaml:"risk_management"`
 	Strategy       StrategyConfig       `yaml:"strategy"`
 	OrderManager   OrderManagerConfig   `yaml:"order_manager"`
@@ -97,17 +96,6 @@ type StructureChangeHandlingConfig struct {
 	PostChangeLookback      int     `yaml:"post_change_lookback"`
 	IncludeBreakoutZone     bool    `yaml:"include_breakout_zone"`
 	BreakoutZoneConfidence  float64 `yaml:"breakout_zone_confidence"`
-}
-
-// MongoDBConfig holds MongoDB connection settings.
-type MongoDBConfig struct {
-	Enabled  bool    `yaml:"enabled"`
-	URI      string  `yaml:"uri"`  // MongoDB connection URI (for Atlas)
-	Host     string  `yaml:"host"` // Legacy: host for local MongoDB
-	Port     int     `yaml:"port"` // Legacy: port for local MongoDB
-	Database string  `yaml:"database"`
-	Username *string `yaml:"username"` // Legacy: username for local MongoDB
-	Password *string `yaml:"password"` // Legacy: password for local MongoDB
 }
 
 // RiskManagementConfig holds risk management parameters.
@@ -496,12 +484,9 @@ func deepMerge(base map[string]any, override map[string]any) map[string]any {
 // setDefaults only handles environment variable overrides - NO default values.
 // All config values MUST be set in YAML files. Missing values will cause panic.
 func (c *Config) setDefaults() {
-	// Environment variable overrides for infrastructure (Redis, MongoDB)
+	// Environment variable overrides for infrastructure (Redis)
 	if envHost := os.Getenv("REDIS_HOST"); envHost != "" {
 		c.Redis.Host = envHost
-	}
-	if envHost := os.Getenv("MONGODB_HOST"); envHost != "" {
-		c.MongoDB.Host = envHost
 	}
 
 	// Expand environment variables in Redis config
@@ -535,9 +520,6 @@ func (c *Config) setDefaults() {
 		expanded := expandEnvVar(*c.Redis.Password)
 		c.Redis.Password = &expanded
 	}
-
-	// Expand environment variables in MongoDB config
-	c.MongoDB.URI = expandEnvVar(c.MongoDB.URI)
 
 	// Expand environment variables in Loki/OTel config
 	c.Logging.LokiEndpoint = expandEnvVar(c.Logging.LokiEndpoint)

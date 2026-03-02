@@ -55,9 +55,8 @@ docker compose logs -f
 ### Option 2: Manual Setup
 
 ```bash
-# Start Redis & MongoDB
+# Start Redis
 docker run -d --name redis -p 6379:6379 redis:alpine
-docker run -d --name mongo -p 27017:27017 mongo:latest
 
 # Run services (in separate terminals)
 make direction      # Direction Service
@@ -90,8 +89,6 @@ Direction Service (4H) ──→ Liquidation Service (4H) ──→ Execution Se
                                       Redis
                                         │
                         Execution Service ──→ Exchange API (Order Execution)
-                                │
-                                └──→ MongoDB (Signals & Trades)
 
 Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 ```
@@ -100,7 +97,7 @@ Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 
 1. **Direction Service**: Analyzes 4H swings → Publishes market direction to Redis
 2. **Liquidation Service**: Creates 4H liquidity zones → Publishes POI zones to Redis
-3. **Execution Service**: Monitors zones + detects 5M SMC patterns → Executes trades → Stores in MongoDB
+3. **Execution Service**: Monitors zones + detects 5M SMC patterns → Executes trades
 
 ---
 
@@ -160,7 +157,7 @@ quant-trading/
 │   ├── exchange/                    # Exchange API integrations
 │   ├── interfaces/                  # Centralized interfaces
 │   ├── multiexchange/               # Multi-exchange orchestration
-│   ├── repository/                  # Redis & MongoDB data access
+│   ├── repository/                  # Redis data access
 │   └── services/                    # Service implementations
 │       ├── direction/               # Direction Service implementation
 │       ├── liquidation/             # Liquidation Service implementation  
@@ -312,8 +309,7 @@ strategy:
 
 - **Go**: `go 1.24+` (see `go.mod`)
 - **Docker**: For containerized deployment
-- **Redis**: For service communication
-- **MongoDB**: For trade data persistence
+- **Redis**: For service communication and trade data persistence
 - **Exchange Account**: With futures trading enabled
 
 ---

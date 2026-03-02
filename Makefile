@@ -417,15 +417,15 @@ docker-liquidation: ## 🐳 Start only Liquidation Service (production)
 
 docker-execution: ## 🐳 Start only Execution Service (production)
 	@echo "🐳 Starting Execution Service..."
-	docker compose up -d redis mongodb execution
+	docker compose up -d redis execution
 
 docker-order-manager: ## 🐳 Start only Order Manager (production)
 	@echo "🐳 Starting Order Manager..."
 	docker compose up -d redis order_manager
 
-docker-infra: ## 🐳 Start only infrastructure (Redis + MongoDB)
+docker-infra: ## 🐳 Start only infrastructure (Redis)
 	@echo "🐳 Starting infrastructure services..."
-	docker compose up -d redis mongodb
+	docker compose up -d redis
 
 # Quick Docker shortcuts
 dc-up: docker-up ## 🔥 Quick shortcut for docker-up

@@ -5,13 +5,12 @@ This guide explains how to set up your environment, run the Go services, and run
 ## Prerequisites
 
 - **Go 1.21+**
-- **Redis** (required)
-- **MongoDB** (optional; used for trade persistence by Execution Service when enabled)
+- **Redis** (required for service communication and trade data persistence)
 - **CoinDCX API credentials** in a `.env` file (required for live API calls)
 
 ## Repo layout (Go)
 
-- `configs/shared.yaml`: shared config (redis, exchange base url, logging, market symbols, risk management, mongodb, etc.)
+- `configs/shared.yaml`: shared config (redis, exchange base url, logging, market symbols, risk management, etc.)
 - `configs/service_direction.yaml`: Direction Service overrides
 - `configs/service_liquidation.yaml`: Liquidation Service overrides (zone types, liquidity targets)
 - `configs/service_execution.yaml`: Execution Service overrides (CHOCH, FVG, risk management)
@@ -54,7 +53,7 @@ Most commands accept:
 The easiest way to run all services is using Docker Compose:
 
 ```bash
-# Start all services (Redis, MongoDB, and all trading services)
+# Start all services (Redis and all trading services)
 docker compose up -d
 
 # Or build and start
@@ -75,14 +74,6 @@ See the [Docker Commands](#docker-commands) section below for more details.
 
 ```bash
 redis-cli ping
-```
-
-#### MongoDB (optional)
-
-If enabled in `configs/shared.yaml`:
-
-```bash
-mongosh --eval 'db.runCommand({ ping: 1 })'
 ```
 
 ## Building
@@ -540,7 +531,6 @@ docker compose -f compose.dev.yml down -v
 
 **Note:** Development uses different ports to avoid conflicts with local services:
 - Redis: `6380` (instead of 6379)
-- MongoDB: `27018` (instead of 27017)
 
 ### View Logs
 
@@ -564,8 +554,8 @@ docker compose -f compose.dev.yml logs -f direction
 Start only the services you need:
 
 ```bash
-# Infrastructure only (Redis + MongoDB)
-docker compose up -d redis mongodb
+# Infrastructure only (Redis)
+docker compose up -d redis
 
 # Direction Service with dependencies
 docker compose up -d redis direction
@@ -574,13 +564,13 @@ docker compose up -d redis direction
 docker compose up -d redis liquidation
 
 # Execution Service with dependencies
-docker compose up -d redis mongodb execution
+docker compose up -d redis execution
 
 # Order Manager with dependencies
 docker compose up -d redis order_manager
 
 # All services
-docker compose up -d redis mongodb direction liquidation execution order_manager
+docker compose up -d redis direction liquidation execution order_manager
 ```
 
 ### Container Management
@@ -644,7 +634,7 @@ make docker-direction   # Start Direction Service
 make docker-liquidation # Start Liquidation Service
 make docker-execution   # Start Execution Service
 make docker-order-manager # Start Order Manager
-make docker-infra       # Start Redis + MongoDB
+make docker-infra       # Start Redis
 
 # Utilities
 make docker-shell SERVICE=direction  # Shell into container
@@ -673,7 +663,7 @@ The services have the following dependencies:
 |---------|------------|
 | direction | redis |
 | liquidation | redis, direction (for data) |
-| execution | redis, mongodb, liquidation (for data) |
+| execution | redis, liquidation (for data) |
 | order_manager | redis |
 
 ### Ports
@@ -681,4 +671,3 @@ The services have the following dependencies:
 | Service | Production | Development |
 |---------|------------|-------------|
 | Redis | 6379 | 6380 |
-| MongoDB | 27017 | 27018 |
