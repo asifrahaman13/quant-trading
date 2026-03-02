@@ -1,69 +1,69 @@
-// Mobile menu toggle
+// Sidebar toggle for mobile
 function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('open');
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar) {
+        sidebar.classList.toggle('open');
+    }
 }
 
-// Close sidebar on link click (mobile)
-document.querySelectorAll('.nav-item').forEach(link => {
-    link.addEventListener('click', () => {
-        if (window.innerWidth <= 768) {
-            document.getElementById('sidebar').classList.remove('open');
-        }
-    });
-});
-
 // Search functionality
-const searchInput = document.getElementById('search');
-const searchResults = document.getElementById('search-results');
-let searchTimeout;
-
-searchInput.addEventListener('input', (e) => {
-    clearTimeout(searchTimeout);
-    const query = e.target.value.trim();
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('search');
+    const searchResults = document.getElementById('search-results');
     
-    if (query.length < 2) {
-        searchResults.classList.remove('active');
-        return;
-    }
-
-    searchTimeout = setTimeout(() => {
-        fetch('/api/search?q=' + encodeURIComponent(query))
-            .then(res => res.json())
-            .then(results => {
+    if (!searchInput || !searchResults) return;
+    
+    let debounceTimer;
+    
+    searchInput.addEventListener('input', function() {
+        clearTimeout(debounceTimer);
+        const query = this.value.trim();
+        
+        if (query.length < 2) {
+            searchResults.classList.remove('active');
+            return;
+        }
+        
+        debounceTimer = setTimeout(async () => {
+            try {
+                const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+                const results = await response.json();
+                
                 if (results.length === 0) {
                     searchResults.innerHTML = '<div class="search-result-item">No results found</div>';
                 } else {
                     searchResults.innerHTML = results.map(r => 
-                        '<div class="search-result-item" onclick="window.location.href=\'/doc/' + r.slug + '\'">' + r.title + '</div>'
+                        `<div class="search-result-item" onclick="window.location.href='/doc/${r.slug}'">${r.title}</div>`
                     ).join('');
                 }
                 searchResults.classList.add('active');
-            });
-    }, 200);
-});
-
-// Close search on click outside
-document.addEventListener('click', (e) => {
-    if (!e.target.closest('.search-box')) {
-        searchResults.classList.remove('active');
+            } catch (err) {
+                console.error('Search error:', err);
+            }
+        }, 200);
+    });
+    
+    // Close search results when clicking outside
+    document.addEventListener('click', function(e) {
+        if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
+            searchResults.classList.remove('active');
+        }
+    });
+    
+    // Keyboard shortcut (Cmd/Ctrl + K)
+    document.addEventListener('keydown', function(e) {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+            e.preventDefault();
+            searchInput.focus();
+        }
+        if (e.key === 'Escape') {
+            searchResults.classList.remove('active');
+            searchInput.blur();
+        }
+    });
+    
+    // Syntax highlighting
+    if (typeof hljs !== 'undefined') {
+        hljs.highlightAll();
     }
 });
-
-// Keyboard navigation
-searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        searchResults.classList.remove('active');
-        searchInput.blur();
-    }
-});
-
-// Global search shortcut (Ctrl+K)
-document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        searchInput.focus();
-    }
-});
-
-// Syntax highlighting
-hljs.highlightAll();

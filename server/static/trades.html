@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trades - Go Scalping</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .trades-page {
+            padding: 2rem;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .page-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 2rem;
+        }
+
+        .page-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .filter-bar {
+            display: flex;
+            gap: 0.75rem;
+            align-items: center;
+        }
+
+        .trades-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .trades-table th,
+        .trades-table td {
+            padding: 0.875rem 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .trades-table th {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            background: var(--bg-secondary);
+            position: sticky;
+            top: var(--header-height);
+        }
+
+        .trades-table td {
+            font-size: 0.875rem;
+        }
+
+        .trades-table tbody tr:hover {
+            background: var(--bg-tertiary);
+        }
+
+        .side-buy {
+            color: var(--success);
+        }
+
+        .side-sell {
+            color: var(--error);
+        }
+
+        .pnl-positive {
+            color: var(--success);
+        }
+
+        .pnl-negative {
+            color: var(--error);
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+
+        .status-filled {
+            background: rgba(34, 197, 94, 0.15);
+            color: var(--success);
+        }
+
+        .status-cancelled {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--error);
+        }
+
+        .status-pending {
+            background: rgba(234, 179, 8, 0.15);
+            color: var(--warning);
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 4rem 2rem;
+            color: var(--text-muted);
+        }
+
+        .empty-state-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        .pagination {
+            display: flex;
+            justify-content: center;
+            gap: 0.5rem;
+            margin-top: 2rem;
+        }
+
+        .pagination button {
+            padding: 0.5rem 1rem;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .pagination button:hover:not(:disabled) {
+            background: var(--bg-card);
+            color: var(--text-primary);
+        }
+
+        .pagination button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .pagination button.active {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <a href="/" class="header-logo">
+            <span>⚡</span> Go Scalping
+        </a>
+        <nav class="header-nav">
+            <a href="/account">Account</a>
+            <a href="/chart">Charts</a>
+            <a href="/liquidation">Liquidation</a>
+            <a href="/trades" class="active">Trades</a>
+        </nav>
+        <div class="header-right">
+            <div class="header-status">
+                <span class="status-dot"></span>
+                <span>Online</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <main class="main full-width">
+            <div class="trades-page">
+                <div class="page-header">
+                    <h1 class="page-title">Trade History</h1>
+                    <div class="filter-bar">
+                        <select class="form-control" id="symbol-filter">
+                            <option value="">All Symbols</option>
+                        </select>
+                        <select class="form-control" id="side-filter">
+                            <option value="">All Sides</option>
+                            <option value="buy">Buy</option>
+                            <option value="sell">Sell</option>
+                        </select>
+                        <button class="btn btn-secondary" onclick="loadTrades()">Refresh</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div id="trades-container">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📊</div>
+                            <div>Loading trade history...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let currentPage = 1;
+        const pageSize = 50;
+
+        async function loadTrades() {
+            const container = document.getElementById('trades-container');
+            const symbol = document.getElementById('symbol-filter').value;
+            const side = document.getElementById('side-filter').value;
+
+            try {
+                let url = `/api/trades?page=${currentPage}&limit=${pageSize}`;
+                if (symbol) url += `&symbol=${symbol}`;
+                if (side) url += `&side=${side}`;
+
+                const res = await fetch(url);
+                
+                if (!res.ok) {
+                    throw new Error('API not available');
+                }
+
+                const data = await res.json();
+                const trades = data.trades || data || [];
+
+                if (!trades || trades.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📭</div>
+                            <div>No trades found</div>
+                            <p style="margin-top: 0.5rem; font-size: 0.875rem;">
+                                Trade history will appear here once you start trading.
+                            </p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                let html = `
+                    <table class="trades-table">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Symbol</th>
+                                <th>Side</th>
+                                <th>Type</th>
+                                <th>Price</th>
+                                <th>Quantity</th>
+                                <th>Total</th>
+                                <th>PnL</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+
+                trades.forEach(trade => {
+                    const time = new Date(trade.timestamp || trade.created_at).toLocaleString();
+                    const side = trade.side || 'buy';
+                    const sideClass = side.toLowerCase() === 'buy' ? 'side-buy' : 'side-sell';
+                    const pnl = parseFloat(trade.pnl || 0);
+                    const pnlClass = pnl >= 0 ? 'pnl-positive' : 'pnl-negative';
+                    const status = trade.status || 'filled';
+                    const statusClass = `status-${status.toLowerCase()}`;
+
+                    html += `
+                        <tr>
+                            <td>${time}</td>
+                            <td>${trade.symbol || trade.pair || '--'}</td>
+                            <td class="${sideClass}">${side.toUpperCase()}</td>
+                            <td>${trade.order_type || 'market'}</td>
+                            <td>${parseFloat(trade.price || 0).toFixed(4)}</td>
+                            <td>${parseFloat(trade.quantity || 0).toFixed(4)}</td>
+                            <td>${parseFloat(trade.total || trade.price * trade.quantity || 0).toFixed(2)}</td>
+                            <td class="${pnlClass}">${pnl.toFixed(2)}</td>
+                            <td><span class="status-badge ${statusClass}">${status}</span></td>
+                        </tr>
+                    `;
+                });
+
+                html += '</tbody></table>';
+                container.innerHTML = html;
+
+            } catch (err) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📭</div>
+                        <div>No trades found</div>
+                        <p style="margin-top: 0.5rem; font-size: 0.875rem;">
+                            Trade history will appear here once you start trading.
+                        </p>
+                    </div>
+                `;
+            }
+        }
+
+        async function loadSymbols() {
+            try {
+                const res = await fetch('/api/config/symbols');
+                const symbols = await res.json();
+                const select = document.getElementById('symbol-filter');
+                select.innerHTML = '<option value="">All Symbols</option>' + 
+                    symbols.map(s => `<option value="${s}">${s}</option>`).join('');
+            } catch (err) {
+                console.error('Failed to load symbols:', err);
+            }
+        }
+
+        document.getElementById('symbol-filter').addEventListener('change', loadTrades);
+        document.getElementById('side-filter').addEventListener('change', loadTrades);
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            await loadSymbols();
+            loadTrades();
+        });
+    </script>
+</body>
+</html>

@@ -63,7 +63,7 @@ func (s *Server) HandleDoc(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// HandleStatic serves static files (CSS, JS).
+// HandleStatic serves static files (CSS, JS, HTML).
 func (s *Server) HandleStatic(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/")
 	content, err := s.staticFiles.ReadFile(path)
@@ -77,7 +77,53 @@ func (s *Server) HandleStatic(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css")
 	case strings.HasSuffix(path, ".js"):
 		w.Header().Set("Content-Type", "application/javascript")
+	case strings.HasSuffix(path, ".html"):
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	}
+	w.Write(content)
+}
+
+// HandleAccount serves the account page.
+func (s *Server) HandleAccount(w http.ResponseWriter, r *http.Request) {
+	content, err := s.staticFiles.ReadFile("static/account.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(content)
+}
+
+// HandleChart serves the chart page.
+func (s *Server) HandleChart(w http.ResponseWriter, r *http.Request) {
+	content, err := s.staticFiles.ReadFile("static/chart.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(content)
+}
+
+// HandleTrades serves the trades page.
+func (s *Server) HandleTrades(w http.ResponseWriter, r *http.Request) {
+	content, err := s.staticFiles.ReadFile("static/trades.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(content)
+}
+
+// HandleLiquidation serves the liquidation page.
+func (s *Server) HandleLiquidation(w http.ResponseWriter, r *http.Request) {
+	content, err := s.staticFiles.ReadFile("static/liquidation.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write(content)
 }
 

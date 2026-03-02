@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Charts - Go Scalping</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .chart-page {
+            height: calc(100vh - var(--header-height));
+            display: flex;
+            flex-direction: column;
+        }
+
+        .chart-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.625rem 1rem;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border-color);
+            flex-wrap: wrap;
+        }
+
+        .toolbar-section {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .toolbar-divider {
+            width: 1px;
+            height: 28px;
+            background: var(--border-color);
+        }
+
+        .symbol-select {
+            width: 140px;
+        }
+
+        .timeframe-select {
+            width: 72px;
+        }
+
+        .chart-wrapper {
+            flex: 1;
+            position: relative;
+            background: var(--bg-primary);
+        }
+
+        #chart {
+            width: 100%;
+            height: 100%;
+        }
+
+        .chart-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: var(--text-muted);
+            display: none;
+        }
+
+        .chart-overlay.visible {
+            display: block;
+        }
+
+        .chart-overlay .spinner {
+            width: 32px;
+            height: 32px;
+            border: 3px solid var(--border-color);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 1rem;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .chart-legend {
+            position: absolute;
+            top: 0.75rem;
+            right: 0.75rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0.625rem 0.875rem;
+            font-size: 0.6875rem;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.25rem;
+        }
+
+        .legend-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 4px;
+            border-radius: 1px;
+        }
+
+        .legend-color.zone-support {
+            background: rgba(34, 197, 94, 0.8);
+            height: 8px;
+        }
+
+        .legend-color.zone-resistance {
+            background: rgba(239, 68, 68, 0.8);
+            height: 8px;
+        }
+
+        .legend-color.target-bsl {
+            background: rgba(34, 197, 94, 0.8);
+            border-top: 2px dashed rgba(34, 197, 94, 0.8);
+            height: 0;
+        }
+
+        .legend-color.target-ssl {
+            background: rgba(239, 68, 68, 0.8);
+            border-top: 2px dashed rgba(239, 68, 68, 0.8);
+            height: 0;
+        }
+
+        .chart-status {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.5rem 1rem;
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border-color);
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        .price-info {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--text-secondary);
+            font-size: 0.6875rem;
+        }
+
+        .price-info span {
+            margin-right: 0.75rem;
+        }
+
+        .price-info .label {
+            color: var(--text-muted);
+        }
+
+        /* Toggle Button Styles */
+        .toggle-group {
+            display: flex;
+            align-items: center;
+            gap: 0.375rem;
+            background: var(--bg-tertiary);
+            padding: 0.25rem;
+            border-radius: 6px;
+        }
+
+        .toggle-btn {
+            display: flex;
+            align-items: center;
+            gap: 0.375rem;
+            padding: 0.375rem 0.625rem;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            background: transparent;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+
+        .toggle-btn:hover {
+            color: var(--text-secondary);
+        }
+
+        .toggle-btn.active {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+        }
+
+        .toggle-btn .indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 2px;
+        }
+
+        .toggle-btn .indicator.green {
+            background: var(--success);
+        }
+
+        .toggle-btn .indicator.red {
+            background: var(--error);
+        }
+
+        .toggle-btn:not(.active) .indicator {
+            opacity: 0.3;
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <a href="/" class="header-logo">
+            <span>⚡</span> Go Scalping
+        </a>
+        <nav class="header-nav">
+            <a href="/account">Account</a>
+            <a href="/chart" class="active">Charts</a>
+            <a href="/liquidation">Liquidation</a>
+            <a href="/trades">Trades</a>
+        </nav>
+        <div class="header-right">
+            <div class="header-status">
+                <span class="status-dot" id="connection-status"></span>
+                <span id="status-text">Connected</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <main class="main full-width">
+            <div class="chart-page">
+                <div class="chart-toolbar">
+                    <!-- Symbol & Timeframe -->
+                    <div class="toolbar-section">
+                        <select id="symbol" class="form-control symbol-select">
+                            <option value="BTCUSDT">Loading...</option>
+                        </select>
+                        <select id="timeframe" class="form-control timeframe-select">
+                            <option value="1m">1m</option>
+                            <option value="5m">5m</option>
+                            <option value="15m" selected>15m</option>
+                            <option value="1h">1H</option>
+                            <option value="4h">4H</option>
+                            <option value="1d">1D</option>
+                        </select>
+                    </div>
+
+                    <div class="toolbar-divider"></div>
+
+                    <!-- Overlay Toggles -->
+                    <div class="toolbar-section">
+                        <div class="toggle-group">
+                            <button class="toggle-btn active" id="toggle-zones" onclick="toggleOverlay('zones')">
+                                <span class="indicator green"></span>
+                                Zones
+                            </button>
+                            <button class="toggle-btn active" id="toggle-targets" onclick="toggleOverlay('targets')">
+                                <span class="indicator red"></span>
+                                Liquidity
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="toolbar-divider"></div>
+
+                    <!-- Load Button -->
+                    <div class="toolbar-section">
+                        <button class="btn btn-primary" onclick="loadChart()" style="padding: 0.375rem 1rem; font-size: 0.8125rem;">
+                            Load Chart
+                        </button>
+                    </div>
+                </div>
+
+                <div class="chart-wrapper">
+                    <div id="chart"></div>
+                    
+                    <div class="chart-overlay" id="loading">
+                        <div class="spinner"></div>
+                        <div>Loading chart data...</div>
+                    </div>
+
+                    <div class="chart-legend" id="chart-legend">
+                        <div class="legend-item" id="legend-support">
+                            <div class="legend-color zone-support"></div>
+                            <span>Support Zone</span>
+                        </div>
+                        <div class="legend-item" id="legend-resistance">
+                            <div class="legend-color zone-resistance"></div>
+                            <span>Resistance Zone</span>
+                        </div>
+                        <div class="legend-item" id="legend-bsl">
+                            <div class="legend-color target-bsl"></div>
+                            <span>Buy-side Liquidity</span>
+                        </div>
+                        <div class="legend-item" id="legend-ssl">
+                            <div class="legend-color target-ssl"></div>
+                            <span>Sell-side Liquidity</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chart-status">
+                    <div id="status-message">Ready</div>
+                    <div class="price-info" id="price-info"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <script>
+        let chart = null;
+        let candleSeries = null;
+        let liquidationZones = [];
+        let zoneSeriesList = [];
+        
+        // Toggle states
+        let showZones = true;
+        let showTargets = true;
+
+        function toggleOverlay(type) {
+            if (type === 'zones') {
+                showZones = !showZones;
+                document.getElementById('toggle-zones').classList.toggle('active', showZones);
+                document.getElementById('legend-support').style.display = showZones ? 'flex' : 'none';
+                document.getElementById('legend-resistance').style.display = showZones ? 'flex' : 'none';
+            } else if (type === 'targets') {
+                showTargets = !showTargets;
+                document.getElementById('toggle-targets').classList.toggle('active', showTargets);
+                document.getElementById('legend-bsl').style.display = showTargets ? 'flex' : 'none';
+                document.getElementById('legend-ssl').style.display = showTargets ? 'flex' : 'none';
+            }
+            loadChart();
+        }
+
+        function initChart() {
+            const container = document.getElementById('chart');
+            
+            chart = LightweightCharts.createChart(container, {
+                layout: {
+                    background: { type: 'solid', color: '#0a0a0a' },
+                    textColor: '#a1a1a1',
+                    fontFamily: 'Inter, sans-serif',
+                },
+                grid: {
+                    vertLines: { color: '#1a1a1a' },
+                    horzLines: { color: '#1a1a1a' },
+                },
+                crosshair: {
+                    mode: LightweightCharts.CrosshairMode.Normal,
+                    vertLine: {
+                        color: '#525252',
+                        labelBackgroundColor: '#262626',
+                    },
+                    horzLine: {
+                        color: '#525252',
+                        labelBackgroundColor: '#262626',
+                    },
+                },
+                rightPriceScale: {
+                    borderColor: '#262626',
+                    scaleMargins: { top: 0.1, bottom: 0.1 },
+                },
+                timeScale: {
+                    borderColor: '#262626',
+                    timeVisible: true,
+                    secondsVisible: false,
+                },
+            });
+
+            candleSeries = chart.addCandlestickSeries({
+                upColor: '#22c55e',
+                downColor: '#ef4444',
+                borderDownColor: '#ef4444',
+                borderUpColor: '#22c55e',
+                wickDownColor: '#ef4444',
+                wickUpColor: '#22c55e',
+            });
+
+            window.addEventListener('resize', () => {
+                chart.applyOptions({
+                    width: container.clientWidth,
+                    height: container.clientHeight,
+                });
+            });
+
+            chart.subscribeCrosshairMove((param) => {
+                const priceInfo = document.getElementById('price-info');
+                if (param.time) {
+                    const data = param.seriesData.get(candleSeries);
+                    if (data) {
+                        const formatPrice = (p) => p.toFixed(p < 1 ? 6 : 2);
+                        priceInfo.innerHTML = `
+                            <span><span class="label">O</span> ${formatPrice(data.open)}</span>
+                            <span><span class="label">H</span> ${formatPrice(data.high)}</span>
+                            <span><span class="label">L</span> ${formatPrice(data.low)}</span>
+                            <span><span class="label">C</span> ${formatPrice(data.close)}</span>
+                        `;
+                    }
+                } else {
+                    priceInfo.innerHTML = '';
+                }
+            });
+        }
+
+        async function loadSymbols() {
+            try {
+                const res = await fetch('/api/config/symbols');
+                const symbols = await res.json();
+                const select = document.getElementById('symbol');
+                select.innerHTML = symbols.map(s => `<option value="${s}">${s}</option>`).join('');
+            } catch (err) {
+                console.error('Failed to load symbols:', err);
+            }
+        }
+
+        async function loadChart() {
+            const symbol = document.getElementById('symbol').value.toUpperCase();
+            const timeframe = document.getElementById('timeframe').value;
+            const loading = document.getElementById('loading');
+            const statusMsg = document.getElementById('status-message');
+
+            loading.classList.add('visible');
+            statusMsg.textContent = `Loading ${symbol} ${timeframe}...`;
+
+            try {
+                const candleRes = await fetch(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}`);
+                if (!candleRes.ok) throw new Error('Failed to fetch candles');
+                const candles = await candleRes.json();
+
+                // Clear existing overlays
+                liquidationZones.forEach(zone => {
+                    if (zone.priceLine) candleSeries.removePriceLine(zone.priceLine);
+                });
+                liquidationZones = [];
+                
+                zoneSeriesList.forEach(s => chart.removeSeries(s));
+                zoneSeriesList = [];
+
+                candleSeries.setData(candles);
+                
+                // Get time range for zones
+                const firstTime = candles.length > 0 ? candles[0].time : 0;
+                const lastTime = candles.length > 0 ? candles[candles.length - 1].time : 0;
+
+                // Fetch liquidation data
+                const liqRes = await fetch(`/api/chart/liquidation?symbol=${symbol}`);
+                const allZones = liqRes.ok ? await liqRes.json() : [];
+                
+                let zoneCount = 0;
+                let targetCount = 0;
+
+                allZones.forEach(zone => {
+                    const isBuy = zone.side === 'buy';
+                    const isZone = zone.low && zone.high && zone.low !== zone.high;
+                    const isTarget = zone.type === 'liquidity_target';
+                    
+                    // Skip based on toggle state
+                    if (isZone && !showZones) return;
+                    if (isTarget && !showTargets) return;
+                    
+                    const lineColor = isBuy ? 'rgba(34, 197, 94, 0.8)' : 'rgba(239, 68, 68, 0.8)';
+                    const fillColor = isBuy ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)';
+                    
+                    if (isZone) {
+                        // Draw filled rectangle for zones
+                        const zoneSeries = chart.addBaselineSeries({
+                            baseValue: { type: 'price', price: zone.low },
+                            topLineColor: lineColor,
+                            topFillColor1: fillColor,
+                            topFillColor2: fillColor,
+                            bottomLineColor: lineColor,
+                            bottomFillColor1: fillColor,
+                            bottomFillColor2: fillColor,
+                            lineWidth: 1,
+                            priceLineVisible: false,
+                            lastValueVisible: false,
+                        });
+                        
+                        const zoneData = [];
+                        const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
+                        for (let t = firstTime; t <= lastTime; t += step) {
+                            zoneData.push({ time: Math.floor(t), value: zone.high });
+                        }
+                        if (zoneData.length > 0 && zoneData[zoneData.length - 1].time < lastTime) {
+                            zoneData.push({ time: lastTime, value: zone.high });
+                        }
+                        
+                        if (zoneData.length > 1) {
+                            zoneSeries.setData(zoneData);
+                            zoneSeriesList.push(zoneSeries);
+                        }
+                        
+                        // Add label
+                        const priceLine = candleSeries.createPriceLine({
+                            price: (zone.low + zone.high) / 2,
+                            color: lineColor,
+                            lineWidth: 0,
+                            axisLabelVisible: true,
+                            title: isBuy ? 'Support' : 'Resistance',
+                        });
+                        liquidationZones.push({ ...zone, priceLine });
+                        zoneCount++;
+                    } else {
+                        // Draw dashed line for liquidity targets
+                        const priceLine = candleSeries.createPriceLine({
+                            price: zone.price,
+                            color: lineColor,
+                            lineWidth: 1,
+                            lineStyle: LightweightCharts.LineStyle.Dashed,
+                            axisLabelVisible: true,
+                            title: isBuy ? 'BSL' : 'SSL',
+                        });
+                        liquidationZones.push({ ...zone, priceLine });
+                        targetCount++;
+                    }
+                });
+
+                // Update status
+                let statusParts = [`${symbol}`, `${candles.length} candles`];
+                if (showZones) statusParts.push(`${zoneCount} zones`);
+                if (showTargets) statusParts.push(`${targetCount} targets`);
+                statusMsg.textContent = statusParts.join(' · ');
+
+                chart.timeScale().fitContent();
+                loading.classList.remove('visible');
+
+            } catch (err) {
+                loading.classList.remove('visible');
+                statusMsg.textContent = `Error: ${err.message}`;
+                console.error(err);
+            }
+        }
+
+        // Event listeners
+        document.getElementById('symbol').addEventListener('change', loadChart);
+        document.getElementById('timeframe').addEventListener('change', loadChart);
+
+        // Get symbol from URL
+        function getUrlSymbol() {
+            const params = new URLSearchParams(window.location.search);
+            return params.get('symbol');
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', async () => {
+            initChart();
+            await loadSymbols();
+            
+            // Set symbol from URL if provided
+            const urlSymbol = getUrlSymbol();
+            if (urlSymbol) {
+                const select = document.getElementById('symbol');
+                const option = Array.from(select.options).find(o => o.value === urlSymbol);
+                if (option) {
+                    select.value = urlSymbol;
+                }
+            }
+            
+            loadChart();
+        });
+    </script>
+</body>
+</html>

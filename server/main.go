@@ -26,11 +26,32 @@ func main() {
 	// Create server
 	srv := NewServer(loader, staticFiles)
 
-	// Register routes
+	// Main navigation pages
+	http.HandleFunc("/account", srv.HandleAccount)
+	http.HandleFunc("/chart", srv.HandleChart)
+	http.HandleFunc("/liquidation", srv.HandleLiquidation)
+	http.HandleFunc("/trades", srv.HandleTrades)
+
+	// Documentation routes
 	http.HandleFunc("/", srv.HandleIndex)
 	http.HandleFunc("/doc/", srv.HandleDoc)
 	http.HandleFunc("/static/", srv.HandleStatic)
 	http.HandleFunc("/api/search", srv.HandleSearch)
+
+	// Chart API routes
+	http.HandleFunc("/api/chart/candles", srv.HandleChartCandles)
+	http.HandleFunc("/api/chart/liquidation", srv.HandleChartLiquidation)
+	http.HandleFunc("/api/chart/positions", srv.HandleChartPositions)
+	http.HandleFunc("/api/chart/watchlist", srv.HandleChartWatchlist)
+
+	// Liquidation API routes
+	http.HandleFunc("/api/liquidation/all", srv.HandleAllLiquidation)
+
+	// Account API routes
+	http.HandleFunc("/api/account/balance", srv.HandleAccountBalance)
+
+	// Config API routes
+	http.HandleFunc("/api/config/symbols", srv.HandleSymbols)
 
 	addr := fmt.Sprintf(":%d", *port)
 	log.Printf("📚 Documentation server running at http://localhost%s", addr)

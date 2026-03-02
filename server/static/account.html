@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Account - Go Scalping</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .account-page {
+            padding: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .page-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin-bottom: 2rem;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1.25rem;
+        }
+
+        .stat-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.5rem;
+        }
+
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .stat-value.positive {
+            color: var(--success);
+        }
+
+        .stat-value.negative {
+            color: var(--error);
+        }
+
+        .stat-change {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-top: 0.25rem;
+        }
+
+        .section-title {
+            font-size: 1rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+
+        .positions-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .positions-table th,
+        .positions-table td {
+            padding: 0.75rem 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .positions-table th {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+        }
+
+        .positions-table td {
+            font-size: 0.875rem;
+        }
+
+        .side-long {
+            color: var(--success);
+        }
+
+        .side-short {
+            color: var(--error);
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 3rem;
+            color: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <a href="/" class="header-logo">
+            <span>⚡</span> Go Scalping
+        </a>
+        <nav class="header-nav">
+            <a href="/account" class="active">Account</a>
+            <a href="/chart">Charts</a>
+            <a href="/liquidation">Liquidation</a>
+            <a href="/trades">Trades</a>
+        </nav>
+        <div class="header-right">
+            <div class="header-status">
+                <span class="status-dot" id="connection-status"></span>
+                <span id="status-text">Loading...</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <main class="main full-width">
+            <div class="account-page">
+                <h1 class="page-title">Account Overview</h1>
+
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label">Available Balance</div>
+                        <div class="stat-value" id="available-balance">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Total Equity</div>
+                        <div class="stat-value" id="total-equity">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Unrealized PnL</div>
+                        <div class="stat-value" id="unrealized-pnl">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Margin Used</div>
+                        <div class="stat-value" id="margin-used">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="section-title">Open Positions</h2>
+                        <button class="btn btn-secondary" onclick="loadPositions()">Refresh</button>
+                    </div>
+                    <div id="positions-container">
+                        <div class="empty-state">Loading positions...</div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        async function loadAccountData() {
+            try {
+                const res = await fetch('/api/account/balance');
+                if (!res.ok) throw new Error('Failed to fetch');
+                const data = await res.json();
+
+                document.getElementById('available-balance').textContent = 
+                    (data.available_balance_cross || 0).toFixed(2);
+                document.getElementById('total-equity').textContent = 
+                    (data.total_account_equity || 0).toFixed(2);
+                
+                const pnl = data.pnl || 0;
+                const pnlEl = document.getElementById('unrealized-pnl');
+                pnlEl.textContent = pnl.toFixed(2);
+                pnlEl.className = 'stat-value ' + (pnl >= 0 ? 'positive' : 'negative');
+
+                document.getElementById('margin-used').textContent = 
+                    (data.total_initial_margin || 0).toFixed(2);
+
+                document.getElementById('status-text').textContent = 'Connected';
+                document.getElementById('connection-status').classList.remove('offline');
+            } catch (err) {
+                document.getElementById('status-text').textContent = 'Offline';
+                document.getElementById('connection-status').classList.add('offline');
+            }
+        }
+
+        async function loadPositions() {
+            const container = document.getElementById('positions-container');
+            
+            try {
+                const res = await fetch('/api/chart/positions');
+                if (!res.ok) throw new Error('Failed to fetch');
+                const positions = await res.json();
+
+                if (!positions || positions.length === 0) {
+                    container.innerHTML = '<div class="empty-state">No open positions</div>';
+                    return;
+                }
+
+                let html = `
+                    <table class="positions-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Side</th>
+                                <th>Size</th>
+                                <th>Entry Price</th>
+                                <th>Mark Price</th>
+                                <th>PnL</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+
+                positions.forEach(pos => {
+                    const side = pos.side || '';
+                    const sideClass = side.toLowerCase() === 'long' ? 'side-long' : 'side-short';
+                    const pnl = parseFloat(pos.pnl || 0);
+                    const pnlClass = pnl >= 0 ? 'positive' : 'negative';
+
+                    html += `
+                        <tr>
+                            <td>${pos.pair || pos.symbol || '--'}</td>
+                            <td class="${sideClass}">${side.toUpperCase()}</td>
+                            <td>${pos.quantity || pos.size || '--'}</td>
+                            <td>${parseFloat(pos.avg_price || 0).toFixed(4)}</td>
+                            <td>${parseFloat(pos.mark_price || 0).toFixed(4)}</td>
+                            <td class="${pnlClass}">${pnl.toFixed(2)}</td>
+                        </tr>
+                    `;
+                });
+
+                html += '</tbody></table>';
+                container.innerHTML = html;
+
+            } catch (err) {
+                container.innerHTML = '<div class="empty-state">Failed to load positions</div>';
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadAccountData();
+            loadPositions();
+            
+            // Auto refresh every 30 seconds
+            setInterval(() => {
+                loadAccountData();
+                loadPositions();
+            }, 30000);
+        });
+    </script>
+</body>
+</html>

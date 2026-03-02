@@ -1,0 +1,525 @@
+package main
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"gopkg.in/yaml.v3"
+)
+
+// ChartCandle represents a candle for the chart API.
+type ChartCandle struct {
+	Time  int64   `json:"time"`
+	Open  float64 `json:"open"`
+	High  float64 `json:"high"`
+	Low   float64 `json:"low"`
+	Close float64 `json:"close"`
+}
+
+// LiquidationZone represents a liquidation zone for the chart.
+type LiquidationZone struct {
+	Price float64 `json:"price"`
+	Side  string  `json:"side"` // "buy" or "sell"
+	Type  string  `json:"type"` // "swing_high", "swing_low", etc.
+	Low   float64 `json:"low,omitempty"`
+	High  float64 `json:"high,omitempty"`
+}
+
+// LiquidationCacheData represents the full liquidation data from Redis.
+type LiquidationCacheData struct {
+	Symbol            string                `json:"symbol"`
+	Direction         interface{}           `json:"direction"`
+	Timestamp         string                `json:"timestamp"`
+	Timeframe         string                `json:"timeframe"`
+	LiquidationZones  []LiquidationZoneData `json:"liquidation_zones"`
+	CurrentPrice      float64               `json:"current_price,omitempty"`
+	NearestSupport    *ZoneDistanceData     `json:"nearest_support,omitempty"`
+	NearestResistance *ZoneDistanceData     `json:"nearest_resistance,omitempty"`
+	LiquidityTargets  *LiquidityTargetsData `json:"liquidity_targets,omitempty"`
+}
+
+// LiquidationZoneData represents a single zone from Redis.
+type LiquidationZoneData struct {
+	Low       float64 `json:"low"`
+	High      float64 `json:"high"`
+	Type      string  `json:"type"`
+	Direction string  `json:"direction"`
+}
+
+// ZoneDistanceData represents distance to nearest zone.
+type ZoneDistanceData struct {
+	Type            string  `json:"type"`
+	Distance        float64 `json:"distance"`
+	DistancePercent float64 `json:"distance_pct"`
+	ZoneLow         float64 `json:"zone_low"`
+	ZoneHigh        float64 `json:"zone_high"`
+}
+
+// LiquidityTargetsData represents liquidity targets.
+type LiquidityTargetsData struct {
+	SellSideLiquidity []LiquidityTargetData `json:"sell_side_liquidity,omitempty"`
+	BuySideLiquidity  []LiquidityTargetData `json:"buy_side_liquidity,omitempty"`
+}
+
+// LiquidityTargetData represents a single liquidity target.
+type LiquidityTargetData struct {
+	Price       float64 `json:"price"`
+	DistancePct float64 `json:"distance_pct"`
+}
+
+// HandleChartCandles fetches candles from CoinDCX public API.
+func (s *Server) HandleChartCandles(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	timeframe := r.URL.Query().Get("timeframe")
+
+	if symbol == "" {
+		symbol = "BTCUSDT"
+	}
+	if timeframe == "" {
+		timeframe = "15m"
+	}
+
+	// Convert symbol to CoinDCX pair format
+	pair := convertSymbolToPair(symbol)
+
+	// Convert timeframe to resolution
+	resolution := map[string]string{
+		"1m": "1", "5m": "5", "15m": "15", "30m": "30",
+		"1h": "60", "2h": "120", "4h": "240", "1d": "1D", "1w": "1W",
+	}[timeframe]
+	if resolution == "" {
+		resolution = "15"
+	}
+
+	// Calculate time range (last 500 candles)
+	limit := 500
+	endTime := time.Now().Unix()
+	intervalMinutes := map[string]int{
+		"1m": 1, "5m": 5, "15m": 15, "30m": 30,
+		"1h": 60, "2h": 120, "4h": 240, "1d": 1440, "1w": 10080,
+	}[timeframe]
+	if intervalMinutes == 0 {
+		intervalMinutes = 15
+	}
+	startTime := endTime - int64(limit*intervalMinutes*60)
+
+	// Fetch from CoinDCX public API
+	url := fmt.Sprintf("https://public.coindcx.com/market_data/candlesticks?pair=%s&from=%d&to=%d&resolution=%s&pcode=f",
+		pair, startTime, endTime, resolution)
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		http.Error(w, "Failed to create request", http.StatusInternalServerError)
+		return
+	}
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "Failed to fetch candles: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		http.Error(w, "CoinDCX API error: "+resp.Status, http.StatusBadGateway)
+		return
+	}
+
+	var apiResp struct {
+		Status string `json:"s"`
+		Data   []struct {
+			Time   int64   `json:"time"`
+			Open   float64 `json:"open"`
+			High   float64 `json:"high"`
+			Low    float64 `json:"low"`
+			Close  float64 `json:"close"`
+			Volume float64 `json:"volume"`
+		} `json:"data"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+		http.Error(w, "Failed to parse response", http.StatusInternalServerError)
+		return
+	}
+
+	// Convert to chart format (time in seconds for lightweight-charts)
+	candles := make([]ChartCandle, 0, len(apiResp.Data))
+	for _, c := range apiResp.Data {
+		// CoinDCX returns time in milliseconds
+		timeSeconds := c.Time
+		if timeSeconds > 1_000_000_000_000 {
+			timeSeconds = c.Time / 1000
+		}
+		candles = append(candles, ChartCandle{
+			Time:  timeSeconds,
+			Open:  c.Open,
+			High:  c.High,
+			Low:   c.Low,
+			Close: c.Close,
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(candles)
+}
+
+// HandleChartLiquidation fetches liquidation zones from Redis.
+func (s *Server) HandleChartLiquidation(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	if symbol == "" {
+		symbol = "BTCUSDT"
+	}
+
+	data := fetchLiquidationDataFromRedis(symbol)
+	if data == nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]LiquidationZone{})
+		return
+	}
+
+	// Convert to chart zones format
+	var zones []LiquidationZone
+	for _, z := range data.LiquidationZones {
+		side := "sell"
+		if strings.Contains(strings.ToLower(z.Type), "support") {
+			side = "buy"
+		}
+		zones = append(zones, LiquidationZone{
+			Price: (z.Low + z.High) / 2,
+			Low:   z.Low,
+			High:  z.High,
+			Side:  side,
+			Type:  z.Type,
+		})
+	}
+
+	// Also add liquidity targets
+	if data.LiquidityTargets != nil {
+		for _, t := range data.LiquidityTargets.SellSideLiquidity {
+			zones = append(zones, LiquidationZone{
+				Price: t.Price,
+				Side:  "sell",
+				Type:  "liquidity_target",
+			})
+		}
+		for _, t := range data.LiquidityTargets.BuySideLiquidity {
+			zones = append(zones, LiquidationZone{
+				Price: t.Price,
+				Side:  "buy",
+				Type:  "liquidity_target",
+			})
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(zones)
+}
+
+// getRedisClient creates a Redis client.
+func getRedisClient() *redis.Client {
+	host := os.Getenv("REDIS_HOST")
+	if host == "" {
+		host = "localhost"
+	}
+	port := os.Getenv("REDIS_PORT")
+	if port == "" {
+		port = "6379"
+	}
+	password := os.Getenv("REDIS_PASSWORD")
+	useTLS := os.Getenv("REDIS_TLS") == "true"
+
+	db := 0
+	if dbStr := os.Getenv("REDIS_DB"); dbStr != "" {
+		if d, err := strconv.Atoi(dbStr); err == nil {
+			db = d
+		}
+	}
+
+	opts := &redis.Options{
+		Addr:     fmt.Sprintf("%s:%s", host, port),
+		Password: password,
+		DB:       db,
+	}
+
+	if useTLS {
+		opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+
+	return redis.NewClient(opts)
+}
+
+// getRedisKeyPrefix returns the Redis key prefix from config or env.
+func getRedisKeyPrefix() string {
+	prefix := os.Getenv("REDIS_KEY_PREFIX")
+	if prefix != "" {
+		return prefix
+	}
+
+	// Try to read from config
+	configPaths := []string{"configs/shared.yaml", "../configs/shared.yaml", "/app/configs/shared.yaml"}
+	for _, p := range configPaths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var cfg struct {
+			Redis struct {
+				KeyPrefix string `yaml:"key_prefix"`
+			} `yaml:"redis"`
+		}
+		if yaml.Unmarshal(data, &cfg) == nil && cfg.Redis.KeyPrefix != "" {
+			return cfg.Redis.KeyPrefix
+		}
+	}
+
+	return "smc_go"
+}
+
+// fetchLiquidationDataFromRedis fetches full liquidation data for a symbol.
+func fetchLiquidationDataFromRedis(symbol string) *LiquidationCacheData {
+	client := getRedisClient()
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	prefix := getRedisKeyPrefix()
+	// Key format: {prefix}:coindcx:liquidation:{symbol}
+	key := fmt.Sprintf("%s:coindcx:liquidation:%s", prefix, symbol)
+
+	data, err := client.Get(ctx, key).Result()
+	if err != nil {
+		return nil
+	}
+
+	var result LiquidationCacheData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		return nil
+	}
+
+	return &result
+}
+
+// HandleAllLiquidation fetches liquidation data for all symbols.
+func (s *Server) HandleAllLiquidation(w http.ResponseWriter, r *http.Request) {
+	client := getRedisClient()
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	prefix := getRedisKeyPrefix()
+	// Key format: {prefix}:coindcx:liquidation:*
+	pattern := fmt.Sprintf("%s:coindcx:liquidation:*", prefix)
+
+	keys, err := client.Keys(ctx, pattern).Result()
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte("[]"))
+		return
+	}
+
+	results := make([]LiquidationCacheData, 0)
+	for _, key := range keys {
+		data, err := client.Get(ctx, key).Result()
+		if err != nil {
+			continue
+		}
+
+		var item LiquidationCacheData
+		if err := json.Unmarshal([]byte(data), &item); err != nil {
+			continue
+		}
+		results = append(results, item)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(results)
+}
+
+func convertSymbolToPair(symbol string) string {
+	symbol = strings.ToUpper(symbol)
+	if strings.HasPrefix(symbol, "B-") || strings.HasPrefix(symbol, "KC-") {
+		return symbol
+	}
+	if strings.HasSuffix(symbol, "USDT") {
+		base := strings.TrimSuffix(symbol, "USDT")
+		return fmt.Sprintf("B-%s_USDT", base)
+	}
+	return symbol
+}
+
+// doAuthedRequest makes an authenticated request to CoinDCX API.
+func doAuthedRequest(ctx context.Context, method, endpoint string, body map[string]interface{}) (*http.Response, error) {
+	apiKey := os.Getenv("COINDCX_API_KEY")
+	apiSecret := os.Getenv("COINDCX_API_SECRET")
+
+	if apiKey == "" || apiSecret == "" {
+		return nil, fmt.Errorf("API credentials not configured")
+	}
+
+	jsonBody, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	mac := hmac.New(sha256.New, []byte(apiSecret))
+	mac.Write(jsonBody)
+	signature := hex.EncodeToString(mac.Sum(nil))
+
+	url := "https://api.coindcx.com" + endpoint
+	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-AUTH-APIKEY", apiKey)
+	req.Header.Set("X-AUTH-SIGNATURE", signature)
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	return client.Do(req)
+}
+
+// HandleChartPositions fetches open positions for display on chart.
+func (s *Server) HandleChartPositions(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	body := map[string]interface{}{
+		"margin_currency_short_name": []string{"USDT"},
+	}
+
+	resp, err := doAuthedRequest(ctx, "POST", "/exchange/v1/derivatives/futures/positions", body)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]interface{}{})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]interface{}{})
+		return
+	}
+
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(bodyBytes)
+}
+
+// HandleChartWatchlist fetches watchlist data from Redis.
+func (s *Server) HandleChartWatchlist(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	if symbol == "" {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{})
+		return
+	}
+
+	// TODO: Fetch from Redis
+	// Key format: scalping:coindcx:watchlist:{symbol}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{})
+}
+
+// HandleAccountBalance fetches account balance from CoinDCX.
+func (s *Server) HandleAccountBalance(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	body := map[string]interface{}{
+		"timestamp": time.Now().UnixMilli(),
+	}
+
+	resp, err := doAuthedRequest(ctx, "GET", "/exchange/v1/derivatives/futures/positions/cross_margin_details", body)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{"error": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{"error": "API error: " + resp.Status})
+		return
+	}
+
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(bodyBytes)
+}
+
+// HandleSymbols returns the list of symbols from config.
+func (s *Server) HandleSymbols(w http.ResponseWriter, r *http.Request) {
+	symbols := loadSymbolsFromConfig()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(symbols)
+}
+
+// loadSymbolsFromConfig reads symbols from shared.yaml config.
+func loadSymbolsFromConfig() []string {
+	configPaths := []string{
+		"configs/shared.yaml",
+		"../configs/shared.yaml",
+		"/app/configs/shared.yaml",
+	}
+
+	var configPath string
+	for _, p := range configPaths {
+		if _, err := os.Stat(p); err == nil {
+			configPath = p
+			break
+		}
+		absPath, _ := filepath.Abs(p)
+		if _, err := os.Stat(absPath); err == nil {
+			configPath = absPath
+			break
+		}
+	}
+
+	if configPath == "" {
+		return []string{"BTCUSDT", "ETHUSDT"}
+	}
+
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return []string{"BTCUSDT", "ETHUSDT"}
+	}
+
+	var config struct {
+		Market struct {
+			Symbols []string `yaml:"symbols"`
+		} `yaml:"market"`
+	}
+
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		return []string{"BTCUSDT", "ETHUSDT"}
+	}
+
+	if len(config.Market.Symbols) == 0 {
+		return []string{"BTCUSDT", "ETHUSDT"}
+	}
+
+	return config.Market.Symbols
+}

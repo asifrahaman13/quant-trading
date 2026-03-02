@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Liquidation - Go Scalping</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .liquidation-page {
+            padding: 1.5rem;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        .page-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.5rem;
+        }
+
+        .page-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .filter-bar {
+            display: flex;
+            gap: 0.75rem;
+            align-items: center;
+        }
+
+        .stats-row {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .stat-pill {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 0.875rem;
+        }
+
+        .stat-pill .count {
+            font-weight: 600;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .stat-pill.bullish .count { color: var(--success); }
+        .stat-pill.bearish .count { color: var(--error); }
+        .stat-pill.ranged .count { color: var(--warning); }
+
+        .symbols-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 1rem;
+        }
+
+        .symbol-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            overflow: hidden;
+            transition: border-color 0.15s;
+        }
+
+        .symbol-card:hover {
+            border-color: var(--text-muted);
+        }
+
+        .symbol-card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .symbol-name {
+            font-weight: 600;
+            font-size: 1rem;
+        }
+
+        .direction-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.375rem;
+            padding: 0.25rem 0.625rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            text-transform: uppercase;
+        }
+
+        .direction-badge.bullish {
+            background: rgba(34, 197, 94, 0.15);
+            color: var(--success);
+        }
+
+        .direction-badge.bearish {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--error);
+        }
+
+        .direction-badge.ranged {
+            background: rgba(234, 179, 8, 0.15);
+            color: var(--warning);
+        }
+
+        .symbol-card-body {
+            padding: 1rem;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.5rem 0;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.875rem;
+        }
+
+        .info-row:last-child {
+            border-bottom: none;
+        }
+
+        .info-label {
+            color: var(--text-muted);
+        }
+
+        .info-value {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--text-primary);
+        }
+
+        .info-value.positive { color: var(--success); }
+        .info-value.negative { color: var(--error); }
+
+        .symbol-card-actions {
+            display: flex;
+            gap: 0.5rem;
+            padding: 1rem;
+            border-top: 1px solid var(--border-color);
+            background: var(--bg-secondary);
+        }
+
+        .symbol-card-actions .btn {
+            flex: 1;
+            font-size: 0.8125rem;
+        }
+
+        .zones-list {
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .zone-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.5rem;
+            background: var(--bg-tertiary);
+            border-radius: 6px;
+            margin-bottom: 0.5rem;
+            font-size: 0.8125rem;
+        }
+
+        .zone-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .zone-type {
+            font-weight: 500;
+        }
+
+        .zone-type.support { color: var(--success); }
+        .zone-type.resistance { color: var(--error); }
+
+        .zone-range {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--text-secondary);
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 4rem 2rem;
+            color: var(--text-muted);
+        }
+
+        .empty-state-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        .loading-spinner {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 4rem;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border-color);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+        }
+
+        .modal {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            width: 90%;
+            max-width: 500px;
+            max-height: 80vh;
+            overflow: hidden;
+        }
+
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .modal-title {
+            font-size: 1.125rem;
+            font-weight: 600;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.5rem;
+            cursor: pointer;
+            padding: 0;
+            line-height: 1;
+        }
+
+        .modal-close:hover {
+            color: var(--text-primary);
+        }
+
+        .modal-body {
+            padding: 1.5rem;
+            overflow-y: auto;
+            max-height: calc(80vh - 60px);
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <a href="/" class="header-logo">
+            <span>⚡</span> Go Scalping
+        </a>
+        <nav class="header-nav">
+            <a href="/account">Account</a>
+            <a href="/chart">Charts</a>
+            <a href="/liquidation" class="active">Liquidation</a>
+            <a href="/trades">Trades</a>
+        </nav>
+        <div class="header-right">
+            <div class="header-status">
+                <span class="status-dot" id="connection-status"></span>
+                <span id="status-text">Loading...</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <main class="main full-width">
+            <div class="liquidation-page">
+                <div class="page-header">
+                    <h1 class="page-title">Liquidation Zones</h1>
+                    <div class="filter-bar">
+                        <select class="form-control" id="direction-filter">
+                            <option value="">All Directions</option>
+                            <option value="bullish">Bullish</option>
+                            <option value="bearish">Bearish</option>
+                            <option value="ranged">Ranged</option>
+                        </select>
+                        <button class="btn btn-secondary" onclick="loadData()">Refresh</button>
+                    </div>
+                </div>
+
+                <div class="stats-row" id="stats-row">
+                    <div class="stat-pill">
+                        <span>Total:</span>
+                        <span class="count" id="total-count">--</span>
+                    </div>
+                    <div class="stat-pill bullish">
+                        <span>Bullish:</span>
+                        <span class="count" id="bullish-count">--</span>
+                    </div>
+                    <div class="stat-pill bearish">
+                        <span>Bearish:</span>
+                        <span class="count" id="bearish-count">--</span>
+                    </div>
+                    <div class="stat-pill ranged">
+                        <span>Ranged:</span>
+                        <span class="count" id="ranged-count">--</span>
+                    </div>
+                </div>
+
+                <div id="content">
+                    <div class="loading-spinner">
+                        <div class="spinner"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Zones Modal -->
+    <div class="modal-overlay" id="zones-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modal-title">Zones</h3>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="modal-body"></div>
+        </div>
+    </div>
+
+    <script>
+        let allData = [];
+
+        async function loadData() {
+            const content = document.getElementById('content');
+            content.innerHTML = '<div class="loading-spinner"><div class="spinner"></div></div>';
+
+            try {
+                const res = await fetch('/api/liquidation/all');
+                if (!res.ok) throw new Error('Failed to fetch');
+                allData = await res.json();
+
+                updateStats();
+                renderCards();
+
+                document.getElementById('status-text').textContent = 'Connected';
+                document.getElementById('connection-status').classList.remove('offline');
+            } catch (err) {
+                console.error(err);
+                document.getElementById('status-text').textContent = 'Offline';
+                document.getElementById('connection-status').classList.add('offline');
+                content.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📡</div>
+                        <div>Unable to connect to Redis</div>
+                        <p style="margin-top: 0.5rem; font-size: 0.875rem;">
+                            Make sure the liquidation service is running and Redis is accessible.
+                        </p>
+                    </div>
+                `;
+            }
+        }
+
+        function updateStats() {
+            const bullish = allData.filter(d => getDirection(d) === 'bullish').length;
+            const bearish = allData.filter(d => getDirection(d) === 'bearish').length;
+            const ranged = allData.filter(d => getDirection(d) === 'ranged').length;
+
+            document.getElementById('total-count').textContent = allData.length;
+            document.getElementById('bullish-count').textContent = bullish;
+            document.getElementById('bearish-count').textContent = bearish;
+            document.getElementById('ranged-count').textContent = ranged;
+        }
+
+        function getDirection(data) {
+            if (!data.direction) return 'ranged';
+            if (typeof data.direction === 'string') return data.direction.toLowerCase();
+            if (typeof data.direction === 'object' && data.direction.direction) {
+                return data.direction.direction.toLowerCase();
+            }
+            return 'ranged';
+        }
+
+        function renderCards() {
+            const filter = document.getElementById('direction-filter').value;
+            const content = document.getElementById('content');
+
+            let filtered = allData;
+            if (filter) {
+                filtered = allData.filter(d => getDirection(d) === filter);
+            }
+
+            if (filtered.length === 0) {
+                content.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📭</div>
+                        <div>No liquidation data found</div>
+                    </div>
+                `;
+                return;
+            }
+
+            const html = `
+                <div class="symbols-grid">
+                    ${filtered.map(data => renderCard(data)).join('')}
+                </div>
+            `;
+            content.innerHTML = html;
+        }
+
+        function renderCard(data) {
+            const direction = getDirection(data);
+            const zones = data.liquidation_zones || [];
+            const price = data.current_price || 0;
+            const nearestSupport = data.nearest_support;
+            const nearestResistance = data.nearest_resistance;
+
+            let supportDist = '--';
+            let resistanceDist = '--';
+
+            if (nearestSupport) {
+                supportDist = nearestSupport.distance_pct.toFixed(2) + '%';
+            }
+            if (nearestResistance) {
+                resistanceDist = nearestResistance.distance_pct.toFixed(2) + '%';
+            }
+
+            return `
+                <div class="symbol-card">
+                    <div class="symbol-card-header">
+                        <span class="symbol-name">${data.symbol}</span>
+                        <span class="direction-badge ${direction}">
+                            ${direction === 'bullish' ? '↑' : direction === 'bearish' ? '↓' : '↔'}
+                            ${direction}
+                        </span>
+                    </div>
+                    <div class="symbol-card-body">
+                        <div class="info-row">
+                            <span class="info-label">Current Price</span>
+                            <span class="info-value">${formatPrice(price)}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Nearest Support</span>
+                            <span class="info-value positive">${supportDist}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Nearest Resistance</span>
+                            <span class="info-value negative">${resistanceDist}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Zones</span>
+                            <span class="info-value">${zones.length}</span>
+                        </div>
+                    </div>
+                    <div class="symbol-card-actions">
+                        <button class="btn btn-primary" onclick="openChart('${data.symbol}')">
+                            📊 Chart
+                        </button>
+                        <button class="btn btn-secondary" onclick="showZones('${data.symbol}')">
+                            🎯 Zones (${zones.length})
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function formatPrice(price) {
+            if (!price) return '--';
+            if (price < 0.01) return price.toFixed(6);
+            if (price < 1) return price.toFixed(4);
+            if (price < 100) return price.toFixed(3);
+            return price.toFixed(2);
+        }
+
+        function openChart(symbol) {
+            window.location.href = `/chart?symbol=${symbol}`;
+        }
+
+        function showZones(symbol) {
+            const data = allData.find(d => d.symbol === symbol);
+            if (!data) return;
+
+            const zones = data.liquidation_zones || [];
+            const modal = document.getElementById('zones-modal');
+            const title = document.getElementById('modal-title');
+            const body = document.getElementById('modal-body');
+
+            title.textContent = `${symbol} Liquidation Zones`;
+
+            if (zones.length === 0) {
+                body.innerHTML = '<div class="empty-state">No zones found</div>';
+            } else {
+                body.innerHTML = `
+                    <div class="zones-list">
+                        ${zones.map(zone => `
+                            <div class="zone-item">
+                                <div>
+                                    <span class="zone-type ${zone.type?.includes('support') ? 'support' : 'resistance'}">
+                                        ${zone.type || 'Zone'}
+                                    </span>
+                                </div>
+                                <div class="zone-range">
+                                    ${formatPrice(zone.low)} - ${formatPrice(zone.high)}
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+
+            modal.classList.add('active');
+        }
+
+        function closeModal() {
+            document.getElementById('zones-modal').classList.remove('active');
+        }
+
+        // Close modal on escape
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeModal();
+        });
+
+        // Close modal on overlay click
+        document.getElementById('zones-modal').addEventListener('click', (e) => {
+            if (e.target.classList.contains('modal-overlay')) closeModal();
+        });
+
+        // Filter change
+        document.getElementById('direction-filter').addEventListener('change', renderCards);
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', loadData);
+    </script>
+</body>
+</html>
