@@ -1088,6 +1088,11 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 		Str("status", orderResp.GetStatus()).
 		Msg("✅ Market order placed")
 
+	// Save trade to Redis for trailing SL calculations (keyed by pair, upsert)
+	pair := s.api.ConvertSymbolToPair(symbol)
+	orderID := orderResp.GetOrderID()
+	s.saveTradeToRedis(ctx, pair, symbol, orderID, direction, entry, sl, tp, slDistancePct, quantity, entryZone.Type, confirmation.Type, log)
+
 	// Set trade cooldown
 	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
 		ttl := time.Duration(s.config.TradeCooldownMinutes) * time.Minute
@@ -1234,4 +1239,47 @@ func (s *Service) hasPendingOrder(ctx context.Context, symbol, direction string)
 	}
 
 	return false, nil
+}
+
+// saveTradeToRedis saves trade data to Redis for trailing SL calculations.
+// Keyed by pair - upserts (replaces) existing data for the same pair.
+// No TTL - data persists until replaced by a new trade on the same pair.
+func (s *Service) saveTradeToRedis(ctx context.Context, pair, symbol, orderID, direction string, entry, sl, tp, slDistancePct, quantity float64, entryZoneType, confirmationType string, log *logger.Logger) {
+	trade := models.Trade{
+		Pair:                  pair,
+		Symbol:                symbol,
+		Exchange:              s.exchangeName,
+		OrderID:               orderID,
+		Side:                  direction,
+		Direction:             direction,
+		Entry:                 entry,
+		Quantity:              quantity,
+		OriginalSL:            sl,
+		OriginalTP:            tp,
+		OriginalSLDistancePct: slDistancePct,
+		EntryZoneType:         entryZoneType,
+		ConfirmationType:      confirmationType,
+		CreatedAt:             time.Now().UTC(),
+	}
+
+	data, err := json.Marshal(trade)
+	if err != nil {
+		log.Warn().Err(err).Str("pair", pair).Msg("⚠️ Failed to marshal trade data")
+		return
+	}
+
+	// Store with no TTL (0 = no expiration)
+	key := s.redis.BuildKey("trade", pair)
+	if err := s.redis.Set(ctx, key, string(data), 0); err != nil {
+		log.Warn().Err(err).Str("pair", pair).Msg("⚠️ Failed to save trade to Redis")
+		return
+	}
+
+	log.Info().
+		Str("pair", pair).
+		Str("order_id", orderID).
+		Float64("entry", entry).
+		Float64("original_sl", sl).
+		Float64("sl_distance_pct", slDistancePct).
+		Msg("💾 Trade saved to Redis")
 }

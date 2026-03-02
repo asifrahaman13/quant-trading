@@ -78,6 +78,7 @@ type TrailingSLCalculator interface {
 	// updateType is "breakeven" or "trailing"
 	CalculateTrailingSL(
 		ctx context.Context,
+		pair string,
 		symbol string,
 		side string,
 		avgPrice float64,

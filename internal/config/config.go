@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/asifr/quant-trading/internal/models"
 	"github.com/joho/godotenv"
 	"gopkg.in/yaml.v3"
 )
@@ -158,17 +159,30 @@ type TrailingStopLossConfig struct {
 	// Swing point detection lookback (number of candles on each side)
 	SwingLookback int `yaml:"swing_lookback"`
 
-	// Break-even: move SL to entry when profit reaches this multiple of SL distance (0 to disable)
-	BreakevenSLMultiple float64 `yaml:"breakeven_sl_multiple"`
-
-	// Trailing: activate swing-based trailing when profit reaches this multiple of SL distance
-	ActivationSLMultiple float64 `yaml:"activation_sl_multiple"`
-
 	// Buffer percentage beyond swing point for SL placement (e.g., 0.002 = 0.2%)
 	SLBufferPct float64 `yaml:"sl_buffer_pct"`
 
 	// Only trail if new SL is better than current SL (closer to entry but still in profit)
 	OnlyImprove bool `yaml:"only_improve"`
+
+	// Dynamic SL tiers based on SL distance percentage
+	// Each tier defines breakeven and activation multiples for a given SL range
+	SLTiers []models.TrailingSLTier `yaml:"sl_tiers"`
+}
+
+// GetTierForSLDistance returns the appropriate trailing SL tier based on the SL distance percentage.
+// Returns nil if no matching tier is found.
+func (c *TrailingStopLossConfig) GetTierForSLDistance(slDistancePct float64) *models.TrailingSLTier {
+	for i := range c.SLTiers {
+		if slDistancePct <= c.SLTiers[i].MaxSLDistancePct {
+			return &c.SLTiers[i]
+		}
+	}
+	// If no tier matches, return the last tier as fallback (if exists)
+	if len(c.SLTiers) > 0 {
+		return &c.SLTiers[len(c.SLTiers)-1]
+	}
+	return nil
 }
 
 // SmartMoneyLiquidationConfig holds liquidation zone settings.
