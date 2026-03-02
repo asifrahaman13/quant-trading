@@ -641,6 +641,230 @@ func HandleTicker(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(priceMap)
 }
 
+// TradeHistoryItem represents a completed trade with PnL.
+type TradeHistoryItem struct {
+	Pair       string  `json:"pair"`
+	Symbol     string  `json:"symbol"`
+	Side       string  `json:"side"`
+	EntryPrice float64 `json:"entry_price"`
+	ExitPrice  float64 `json:"exit_price"`
+	Quantity   float64 `json:"quantity"`
+	EntryValue float64 `json:"entry_value"`
+	ExitValue  float64 `json:"exit_value"`
+	PnL        float64 `json:"pnl"`
+	PnLPercent float64 `json:"pnl_percent"`
+	Fees       float64 `json:"fees"`
+	NetPnL     float64 `json:"net_pnl"`
+	Result     string  `json:"result"`
+	ExitReason string  `json:"exit_reason"`
+	EntryTime  int64   `json:"entry_time"`
+	ExitTime   int64   `json:"exit_time"`
+	Duration   string  `json:"duration"`
+}
+
+// HandleTradeHistory fetches completed trades from CoinDCX and calculates PnL.
+func HandleTradeHistory(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	// Fetch filled orders
+	body := map[string]interface{}{
+		"status":                     "filled",
+		"page":                       "1",
+		"size":                       "100",
+		"margin_currency_short_name": []string{"USDT"},
+	}
+
+	resp, err := doAuthedRequest(ctx, "POST", "/exchange/v1/derivatives/futures/orders", body)
+	if err != nil {
+		log.Printf("Failed to fetch orders: %v", err)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]TradeHistoryItem{})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]TradeHistoryItem{})
+		return
+	}
+
+	var orders []map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&orders); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]TradeHistoryItem{})
+		return
+	}
+
+	// Group orders by pair
+	pairOrders := make(map[string][]map[string]interface{})
+	for _, order := range orders {
+		pair, _ := order["pair"].(string)
+		pairOrders[pair] = append(pairOrders[pair], order)
+	}
+
+	var trades []TradeHistoryItem
+
+	// Match entry and exit orders for each pair
+	for pair, pairOrderList := range pairOrders {
+		// Separate entry and exit orders
+		var entries, exits []map[string]interface{}
+		for _, o := range pairOrderList {
+			stage, _ := o["stage"].(string)
+			category, _ := o["order_category"].(string)
+
+			if stage == "tpsl_exit" || stage == "exit" || category == "complete_tpsl" {
+				exits = append(exits, o)
+			} else if stage == "default" || stage == "" {
+				entries = append(entries, o)
+			}
+		}
+
+		// Match entries with exits (simple matching by quantity)
+		for _, exit := range exits {
+			exitQty := getFloat(exit, "total_quantity")
+			exitPrice := getFloat(exit, "avg_price")
+			exitSide, _ := exit["side"].(string)
+			exitTime := getInt64(exit, "updated_at")
+			exitFee := getFloat(exit, "fee_amount")
+
+			// Find matching entry
+			for i, entry := range entries {
+				entryQty := getFloat(entry, "total_quantity")
+				entrySide, _ := entry["side"].(string)
+
+				// Match by quantity and opposite side
+				if entryQty == exitQty && entrySide != exitSide {
+					entryPrice := getFloat(entry, "avg_price")
+					entryTime := getInt64(entry, "created_at")
+					entryFee := getFloat(entry, "fee_amount")
+
+					// Calculate PnL
+					var pnl float64
+					var side string
+					if entrySide == "buy" {
+						// Long trade: bought then sold
+						side = "LONG"
+						pnl = (exitPrice - entryPrice) * exitQty
+					} else {
+						// Short trade: sold then bought
+						side = "SHORT"
+						pnl = (entryPrice - exitPrice) * exitQty
+					}
+
+					entryValue := entryPrice * entryQty
+					exitValue := exitPrice * exitQty
+					totalFees := entryFee + exitFee
+					netPnL := pnl - totalFees
+					pnlPercent := 0.0
+					if entryValue > 0 {
+						pnlPercent = (pnl / entryValue) * 100
+					}
+
+					result := "WIN"
+					if netPnL < 0 {
+						result = "LOSS"
+					}
+
+					// Determine exit reason
+					exitReason := "Manual"
+					category, _ := exit["order_category"].(string)
+					if category == "complete_tpsl" {
+						stage, _ := exit["stage"].(string)
+						if stage == "tpsl_exit" {
+							// Check if it was TP or SL based on price movement
+							if (side == "LONG" && exitPrice > entryPrice) || (side == "SHORT" && exitPrice < entryPrice) {
+								exitReason = "Take Profit"
+							} else {
+								exitReason = "Stop Loss"
+							}
+						}
+					}
+
+					// Calculate duration
+					durationMs := exitTime - entryTime
+					duration := formatDuration(durationMs)
+
+					// Convert pair to symbol
+					symbol := strings.Replace(strings.Replace(pair, "B-", "", 1), "_", "", 1)
+
+					trade := TradeHistoryItem{
+						Pair:       pair,
+						Symbol:     symbol,
+						Side:       side,
+						EntryPrice: entryPrice,
+						ExitPrice:  exitPrice,
+						Quantity:   exitQty,
+						EntryValue: entryValue,
+						ExitValue:  exitValue,
+						PnL:        pnl,
+						PnLPercent: pnlPercent,
+						Fees:       totalFees,
+						NetPnL:     netPnL,
+						Result:     result,
+						ExitReason: exitReason,
+						EntryTime:  entryTime,
+						ExitTime:   exitTime,
+						Duration:   duration,
+					}
+					trades = append(trades, trade)
+
+					// Remove matched entry
+					entries = append(entries[:i], entries[i+1:]...)
+					break
+				}
+			}
+		}
+	}
+
+	// Sort by exit time (most recent first)
+	for i := 0; i < len(trades)-1; i++ {
+		for j := i + 1; j < len(trades); j++ {
+			if trades[j].ExitTime > trades[i].ExitTime {
+				trades[i], trades[j] = trades[j], trades[i]
+			}
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(trades)
+}
+
+func getFloat(m map[string]interface{}, key string) float64 {
+	if v, ok := m[key].(float64); ok {
+		return v
+	}
+	return 0
+}
+
+func getInt64(m map[string]interface{}, key string) int64 {
+	if v, ok := m[key].(float64); ok {
+		return int64(v)
+	}
+	return 0
+}
+
+func formatDuration(ms int64) string {
+	if ms <= 0 {
+		return "--"
+	}
+	seconds := ms / 1000
+	if seconds < 60 {
+		return fmt.Sprintf("%ds", seconds)
+	}
+	minutes := seconds / 60
+	if minutes < 60 {
+		return fmt.Sprintf("%dm", minutes)
+	}
+	hours := minutes / 60
+	if hours < 24 {
+		return fmt.Sprintf("%dh %dm", hours, minutes%60)
+	}
+	days := hours / 24
+	return fmt.Sprintf("%dd %dh", days, hours%24)
+}
+
 // HandleSymbols returns the list of symbols from config.
 func (s *Server) HandleSymbols(w http.ResponseWriter, r *http.Request) {
 	symbols := loadSymbolsFromConfig()

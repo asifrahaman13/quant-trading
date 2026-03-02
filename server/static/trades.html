@@ -10,8 +10,8 @@
     <link rel="stylesheet" href="/static/style.css">
     <style>
         .trades-page {
-            padding: 2rem;
-            max-width: 1400px;
+            padding: 1.5rem;
+            max-width: 1600px;
             margin: 0 auto;
         }
 
@@ -19,7 +19,7 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 2rem;
+            margin-bottom: 1.5rem;
         }
 
         .page-title {
@@ -33,73 +33,101 @@
             align-items: center;
         }
 
+        .stats-row {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+
+        .stat-pill {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 0.875rem;
+        }
+
+        .stat-pill .count {
+            font-weight: 600;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .stat-pill.wins .count { color: var(--success); }
+        .stat-pill.losses .count { color: var(--error); }
+        .stat-pill.profit .count { color: var(--success); }
+        .stat-pill.loss .count { color: var(--error); }
+
         .trades-table {
             width: 100%;
             border-collapse: collapse;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            overflow: hidden;
         }
 
         .trades-table th,
         .trades-table td {
-            padding: 0.875rem 1rem;
+            padding: 0.75rem 1rem;
             text-align: left;
             border-bottom: 1px solid var(--border-color);
         }
 
         .trades-table th {
-            font-size: 0.75rem;
-            font-weight: 600;
+            font-size: 0.7rem;
+            font-weight: 500;
             color: var(--text-muted);
             text-transform: uppercase;
+            letter-spacing: 0.05em;
             background: var(--bg-secondary);
-            position: sticky;
-            top: var(--header-height);
         }
 
         .trades-table td {
-            font-size: 0.875rem;
+            font-size: 0.8125rem;
+        }
+
+        .trades-table tr:last-child td {
+            border-bottom: none;
         }
 
         .trades-table tbody tr:hover {
             background: var(--bg-tertiary);
         }
 
-        .side-buy {
+        .side-long {
             color: var(--success);
         }
 
-        .side-sell {
+        .side-short {
             color: var(--error);
         }
 
-        .pnl-positive {
-            color: var(--success);
-        }
-
-        .pnl-negative {
-            color: var(--error);
-        }
-
-        .status-badge {
+        .result-badge {
             display: inline-block;
             padding: 0.25rem 0.5rem;
             border-radius: 4px;
-            font-size: 0.75rem;
-            font-weight: 500;
+            font-size: 0.6875rem;
+            font-weight: 600;
+            text-transform: uppercase;
         }
 
-        .status-filled {
+        .result-win {
             background: rgba(34, 197, 94, 0.15);
             color: var(--success);
         }
 
-        .status-cancelled {
+        .result-loss {
             background: rgba(239, 68, 68, 0.15);
             color: var(--error);
         }
 
-        .status-pending {
-            background: rgba(234, 179, 8, 0.15);
-            color: var(--warning);
+        .exit-badge {
+            font-size: 0.6875rem;
+            color: var(--text-muted);
         }
 
         .empty-state {
@@ -111,39 +139,6 @@
         .empty-state-icon {
             font-size: 3rem;
             margin-bottom: 1rem;
-        }
-
-        .pagination {
-            display: flex;
-            justify-content: center;
-            gap: 0.5rem;
-            margin-top: 2rem;
-        }
-
-        .pagination button {
-            padding: 0.5rem 1rem;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-color);
-            border-radius: 6px;
-            color: var(--text-secondary);
-            cursor: pointer;
-            transition: all 0.15s;
-        }
-
-        .pagination button:hover:not(:disabled) {
-            background: var(--bg-card);
-            color: var(--text-primary);
-        }
-
-        .pagination button:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-        }
-
-        .pagination button.active {
-            background: var(--accent);
-            border-color: var(--accent);
-            color: white;
         }
 
         .btn-table {
@@ -162,6 +157,40 @@
             color: var(--text-primary);
             border-color: var(--text-muted);
         }
+
+        .tab-group {
+            display: flex;
+            gap: 0.25rem;
+            background: var(--bg-tertiary);
+            padding: 0.25rem;
+            border-radius: 6px;
+        }
+
+        .tab-btn {
+            padding: 0.375rem 0.75rem;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            background: transparent;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-secondary);
+        }
+
+        .tab-btn.active {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
     </style>
 </head>
 <body>
@@ -176,8 +205,8 @@
         </nav>
         <div class="header-right">
             <div class="header-status">
-                <span class="status-dot"></span>
-                <span>Online</span>
+                <span class="status-dot" id="connection-status"></span>
+                <span id="status-text">Loading...</span>
             </div>
         </div>
     </header>
@@ -188,24 +217,50 @@
                 <div class="page-header">
                     <h1 class="page-title">Trade History</h1>
                     <div class="filter-bar">
-                        <select class="form-control" id="symbol-filter">
-                            <option value="">All Symbols</option>
+                        <div class="tab-group">
+                            <button class="tab-btn active" id="tab-history" onclick="switchTab('history')">Completed</button>
+                            <button class="tab-btn" id="tab-active" onclick="switchTab('active')">Active</button>
+                        </div>
+                        <select class="form-control" id="result-filter" style="width: 100px;">
+                            <option value="">All</option>
+                            <option value="WIN">Wins</option>
+                            <option value="LOSS">Losses</option>
                         </select>
-                        <select class="form-control" id="side-filter">
-                            <option value="">All Sides</option>
-                            <option value="buy">Buy</option>
-                            <option value="sell">Sell</option>
-                        </select>
-                        <button class="btn-table" onclick="loadTrades()">Refresh</button>
+                        <button class="btn-table" onclick="loadData()">Refresh</button>
                     </div>
                 </div>
 
-                <div class="card">
-                    <div id="trades-container">
-                        <div class="empty-state">
-                            <div class="empty-state-icon">📊</div>
-                            <div>Loading trade history...</div>
-                        </div>
+                <div class="stats-row" id="stats-row">
+                    <div class="stat-pill">
+                        <span>Total:</span>
+                        <span class="count" id="total-count">--</span>
+                    </div>
+                    <div class="stat-pill wins">
+                        <span>Wins:</span>
+                        <span class="count" id="wins-count">--</span>
+                    </div>
+                    <div class="stat-pill losses">
+                        <span>Losses:</span>
+                        <span class="count" id="losses-count">--</span>
+                    </div>
+                    <div class="stat-pill">
+                        <span>Win Rate:</span>
+                        <span class="count" id="winrate">--</span>
+                    </div>
+                    <div class="stat-pill profit">
+                        <span>Total PnL:</span>
+                        <span class="count" id="total-pnl">--</span>
+                    </div>
+                    <div class="stat-pill">
+                        <span>Fees:</span>
+                        <span class="count" id="total-fees">--</span>
+                    </div>
+                </div>
+
+                <div id="trades-container">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">⏳</div>
+                        <div>Loading trades...</div>
                     </div>
                 </div>
             </div>
@@ -214,12 +269,20 @@
 
     <script>
         let allTrades = [];
+        let activeTrades = [];
+        let currentTab = 'history';
 
-        async function loadTrades() {
+        function switchTab(tab) {
+            currentTab = tab;
+            document.getElementById('tab-history').classList.toggle('active', tab === 'history');
+            document.getElementById('tab-active').classList.toggle('active', tab === 'active');
+            document.getElementById('result-filter').style.display = tab === 'history' ? 'block' : 'none';
+            document.getElementById('stats-row').style.display = tab === 'history' ? 'flex' : 'none';
+            renderTrades();
+        }
+
+        async function loadData() {
             const container = document.getElementById('trades-container');
-            const symbol = document.getElementById('symbol-filter').value;
-            const side = document.getElementById('side-filter').value;
-
             container.innerHTML = `
                 <div class="empty-state">
                     <div class="empty-state-icon">⏳</div>
@@ -228,51 +291,147 @@
             `;
 
             try {
-                let url = `/api/trades`;
-                const params = [];
-                if (symbol) params.push(`symbol=${symbol}`);
-                if (side) params.push(`side=${side}`);
-                if (params.length > 0) url += '?' + params.join('&');
+                // Load both history and active trades
+                const [historyRes, activeRes] = await Promise.all([
+                    fetch('/api/trades/history'),
+                    fetch('/api/trades')
+                ]);
 
-                const res = await fetch(url);
-                
-                if (!res.ok) {
-                    throw new Error('API not available');
+                if (historyRes.ok) {
+                    allTrades = await historyRes.json() || [];
+                }
+                if (activeRes.ok) {
+                    activeTrades = await activeRes.json() || [];
                 }
 
-                allTrades = await res.json() || [];
-
-                if (!allTrades || allTrades.length === 0) {
-                    container.innerHTML = `
-                        <div class="empty-state">
-                            <div class="empty-state-icon">📭</div>
-                            <div>No active trades found</div>
-                            <p style="margin-top: 0.5rem; font-size: 0.875rem;">
-                                Active trades will appear here once you start trading.
-                            </p>
-                        </div>
-                    `;
-                    return;
-                }
-
+                updateStats();
                 renderTrades();
 
+                document.getElementById('status-text').textContent = 'Connected';
+                document.getElementById('connection-status').classList.remove('offline');
             } catch (err) {
                 console.error('Failed to load trades:', err);
+                document.getElementById('status-text').textContent = 'Offline';
+                document.getElementById('connection-status').classList.add('offline');
                 container.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">⚠️</div>
                         <div>Failed to load trades</div>
-                        <p style="margin-top: 0.5rem; font-size: 0.875rem;">
-                            Make sure Redis is running and the execution service is active.
-                        </p>
                     </div>
                 `;
             }
         }
 
+        function updateStats() {
+            const wins = allTrades.filter(t => t.result === 'WIN').length;
+            const losses = allTrades.filter(t => t.result === 'LOSS').length;
+            const total = allTrades.length;
+            const winRate = total > 0 ? ((wins / total) * 100).toFixed(1) + '%' : '--';
+            
+            let totalPnL = 0;
+            let totalFees = 0;
+            allTrades.forEach(t => {
+                totalPnL += t.net_pnl || 0;
+                totalFees += t.fees || 0;
+            });
+
+            document.getElementById('total-count').textContent = total;
+            document.getElementById('wins-count').textContent = wins;
+            document.getElementById('losses-count').textContent = losses;
+            document.getElementById('winrate').textContent = winRate;
+            
+            const pnlEl = document.getElementById('total-pnl');
+            pnlEl.textContent = (totalPnL >= 0 ? '+' : '') + totalPnL.toFixed(2);
+            pnlEl.parentElement.classList.toggle('profit', totalPnL >= 0);
+            pnlEl.parentElement.classList.toggle('loss', totalPnL < 0);
+            
+            document.getElementById('total-fees').textContent = totalFees.toFixed(2);
+        }
+
         function renderTrades() {
             const container = document.getElementById('trades-container');
+            const filter = document.getElementById('result-filter').value;
+
+            if (currentTab === 'active') {
+                renderActiveTrades(container);
+                return;
+            }
+
+            let filtered = allTrades;
+            if (filter) {
+                filtered = allTrades.filter(t => t.result === filter);
+            }
+
+            if (!filtered || filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📭</div>
+                        <div>No completed trades found</div>
+                    </div>
+                `;
+                return;
+            }
+
+            let html = `
+                <table class="trades-table">
+                    <thead>
+                        <tr>
+                            <th>Exit Time</th>
+                            <th>Symbol</th>
+                            <th>Side</th>
+                            <th>Entry</th>
+                            <th>Exit</th>
+                            <th>Qty</th>
+                            <th>PnL</th>
+                            <th>Net PnL</th>
+                            <th>Fees</th>
+                            <th>Result</th>
+                            <th>Exit Reason</th>
+                            <th>Duration</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            filtered.forEach(trade => {
+                const exitTime = trade.exit_time ? new Date(trade.exit_time).toLocaleString() : '--';
+                const sideClass = trade.side === 'LONG' ? 'side-long' : 'side-short';
+                const pnlClass = trade.pnl >= 0 ? 'side-long' : 'side-short';
+                const netPnlClass = trade.net_pnl >= 0 ? 'side-long' : 'side-short';
+                const resultClass = trade.result === 'WIN' ? 'result-win' : 'result-loss';
+
+                html += `
+                    <tr>
+                        <td class="mono">${exitTime}</td>
+                        <td><strong>${trade.symbol || '--'}</strong></td>
+                        <td class="${sideClass}">${trade.side}</td>
+                        <td class="mono">${formatPrice(trade.entry_price)}</td>
+                        <td class="mono">${formatPrice(trade.exit_price)}</td>
+                        <td class="mono">${formatQty(trade.quantity)}</td>
+                        <td class="mono ${pnlClass}">${trade.pnl >= 0 ? '+' : ''}${trade.pnl.toFixed(2)}</td>
+                        <td class="mono ${netPnlClass}">${trade.net_pnl >= 0 ? '+' : ''}${trade.net_pnl.toFixed(2)}</td>
+                        <td class="mono">${trade.fees.toFixed(3)}</td>
+                        <td><span class="result-badge ${resultClass}">${trade.result}</span></td>
+                        <td class="exit-badge">${trade.exit_reason}</td>
+                        <td class="mono">${trade.duration}</td>
+                    </tr>
+                `;
+            });
+
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+
+        function renderActiveTrades(container) {
+            if (!activeTrades || activeTrades.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📭</div>
+                        <div>No active trades</div>
+                    </div>
+                `;
+                return;
+            }
 
             let html = `
                 <table class="trades-table">
@@ -285,32 +444,28 @@
                             <th>Quantity</th>
                             <th>Stop Loss</th>
                             <th>Take Profit</th>
-                            <th>SL Distance</th>
                             <th>Zone Type</th>
-                            <th>Status</th>
                         </tr>
                     </thead>
                     <tbody>
             `;
 
-            allTrades.forEach(trade => {
+            activeTrades.forEach(trade => {
                 const time = trade.created_at ? new Date(trade.created_at).toLocaleString() : '--';
                 const direction = (trade.direction || trade.side || 'long').toLowerCase();
-                const dirClass = direction === 'long' || direction === 'buy' ? 'side-buy' : 'side-sell';
+                const dirClass = direction === 'long' || direction === 'buy' ? 'side-long' : 'side-short';
                 const dirLabel = direction === 'long' || direction === 'buy' ? 'LONG' : 'SHORT';
 
                 html += `
                     <tr>
-                        <td>${time}</td>
+                        <td class="mono">${time}</td>
                         <td><strong>${trade.symbol || trade.pair || '--'}</strong></td>
                         <td class="${dirClass}">${dirLabel}</td>
-                        <td>${formatPrice(trade.entry)}</td>
-                        <td>${formatQty(trade.quantity)}</td>
-                        <td class="side-sell">${formatPrice(trade.original_sl)}</td>
-                        <td class="side-buy">${formatPrice(trade.original_tp)}</td>
-                        <td>${trade.original_sl_distance_pct ? trade.original_sl_distance_pct.toFixed(2) + '%' : '--'}</td>
+                        <td class="mono">${formatPrice(trade.entry)}</td>
+                        <td class="mono">${formatQty(trade.quantity)}</td>
+                        <td class="mono side-short">${formatPrice(trade.original_sl)}</td>
+                        <td class="mono side-long">${formatPrice(trade.original_tp)}</td>
                         <td>${trade.entry_zone_type || '--'}</td>
-                        <td><span class="status-badge status-filled">${trade.status || 'open'}</span></td>
                     </tr>
                 `;
             });
@@ -321,6 +476,7 @@
 
         function formatPrice(price) {
             if (!price) return '--';
+            if (price < 0.0001) return price.toFixed(8);
             if (price < 0.01) return price.toFixed(6);
             if (price < 1) return price.toFixed(4);
             if (price < 100) return price.toFixed(3);
@@ -331,28 +487,13 @@
             if (!qty) return '--';
             if (qty < 0.001) return qty.toFixed(6);
             if (qty < 1) return qty.toFixed(4);
-            return qty.toFixed(3);
+            if (qty < 100) return qty.toFixed(2);
+            return qty.toFixed(0);
         }
 
-        async function loadSymbols() {
-            try {
-                const res = await fetch('/api/config/symbols');
-                const symbols = await res.json();
-                const select = document.getElementById('symbol-filter');
-                select.innerHTML = '<option value="">All Symbols</option>' + 
-                    symbols.map(s => `<option value="${s}">${s}</option>`).join('');
-            } catch (err) {
-                console.error('Failed to load symbols:', err);
-            }
-        }
+        document.getElementById('result-filter').addEventListener('change', renderTrades);
 
-        document.getElementById('symbol-filter').addEventListener('change', loadTrades);
-        document.getElementById('side-filter').addEventListener('change', loadTrades);
-
-        document.addEventListener('DOMContentLoaded', async () => {
-            await loadSymbols();
-            loadTrades();
-        });
+        document.addEventListener('DOMContentLoaded', loadData);
     </script>
 </body>
 </html>

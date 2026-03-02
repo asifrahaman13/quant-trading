@@ -74,6 +74,7 @@ func main() {
 
 	// Trades API routes
 	http.HandleFunc("/api/trades", HandleTrades)
+	http.HandleFunc("/api/trades/history", HandleTradeHistory)
 
 	addr := fmt.Sprintf(":%d", *port)
 	log.Printf("📚 Documentation server running at http://localhost%s", addr)
