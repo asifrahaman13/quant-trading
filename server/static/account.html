@@ -8,64 +8,86 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         .account-page {
-            padding: 2rem;
-            max-width: 1200px;
+            padding: 1.5rem;
+            max-width: 1400px;
             margin: 0 auto;
         }
 
         .page-title {
             font-size: 1.5rem;
             font-weight: 600;
-            margin-bottom: 2rem;
+            margin-bottom: 1.5rem;
         }
 
         .stats-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 1rem;
-            margin-bottom: 2rem;
+            margin-bottom: 1.5rem;
         }
 
         .stat-card {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
             border-radius: 12px;
-            padding: 1.25rem;
+            padding: 1rem;
         }
 
         .stat-label {
-            font-size: 0.75rem;
+            font-size: 0.7rem;
             color: var(--text-muted);
             text-transform: uppercase;
             letter-spacing: 0.05em;
-            margin-bottom: 0.5rem;
+            margin-bottom: 0.375rem;
         }
 
         .stat-value {
-            font-size: 1.5rem;
+            font-size: 1.25rem;
             font-weight: 600;
         }
 
-        .stat-value.positive {
-            color: var(--success);
-        }
-
-        .stat-value.negative {
-            color: var(--error);
-        }
+        .stat-value.positive { color: var(--success); }
+        .stat-value.negative { color: var(--error); }
 
         .stat-change {
-            font-size: 0.75rem;
+            font-size: 0.6875rem;
             color: var(--text-muted);
-            margin-top: 0.25rem;
+            margin-top: 0.125rem;
         }
 
         .section-title {
             font-size: 1rem;
             font-weight: 600;
             margin-bottom: 1rem;
+        }
+
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .chart-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1rem;
+        }
+
+        .chart-title {
+            font-size: 0.875rem;
+            font-weight: 600;
+            margin-bottom: 0.75rem;
+            color: var(--text-primary);
+        }
+
+        .chart-container {
+            position: relative;
+            height: 250px;
         }
 
         .positions-table {
@@ -75,33 +97,26 @@
 
         .positions-table th,
         .positions-table td {
-            padding: 0.75rem 1rem;
+            padding: 0.625rem 0.75rem;
             text-align: left;
             border-bottom: 1px solid var(--border-color);
+            font-size: 0.8125rem;
         }
 
         .positions-table th {
-            font-size: 0.75rem;
-            font-weight: 600;
+            font-size: 0.7rem;
+            font-weight: 500;
             color: var(--text-muted);
             text-transform: uppercase;
+            letter-spacing: 0.05em;
         }
 
-        .positions-table td {
-            font-size: 0.875rem;
-        }
-
-        .side-long {
-            color: var(--success);
-        }
-
-        .side-short {
-            color: var(--error);
-        }
+        .side-long { color: var(--success); }
+        .side-short { color: var(--error); }
 
         .empty-state {
             text-align: center;
-            padding: 3rem;
+            padding: 2rem;
             color: var(--text-muted);
         }
 
@@ -121,6 +136,46 @@
             color: var(--text-primary);
             border-color: var(--text-muted);
         }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1rem;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+
+        .trade-stats-row {
+            display: flex;
+            gap: 1.5rem;
+            margin-bottom: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .trade-stat {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.8125rem;
+        }
+
+        .trade-stat .label {
+            color: var(--text-muted);
+        }
+
+        .trade-stat .value {
+            font-weight: 600;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .trade-stat .value.win { color: var(--success); }
+        .trade-stat .value.loss { color: var(--error); }
     </style>
 </head>
 <body>
@@ -167,8 +222,41 @@
                         <div class="stat-value" id="margin-used">--</div>
                         <div class="stat-change">USDT</div>
                     </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Win Rate</div>
+                        <div class="stat-value" id="win-rate">--</div>
+                        <div class="stat-change" id="win-loss-count">-- wins / -- losses</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Total Realized PnL</div>
+                        <div class="stat-value" id="realized-pnl">--</div>
+                        <div class="stat-change">USDT (net after fees)</div>
+                    </div>
                 </div>
 
+                <!-- Charts Section -->
+                <div class="charts-grid">
+                    <div class="chart-card">
+                        <div class="chart-title">Trade PnL (Win/Loss per Trade)</div>
+                        <div class="chart-container">
+                            <canvas id="pnlBarChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="chart-card">
+                        <div class="chart-title">Total Wins vs Losses</div>
+                        <div class="chart-container">
+                            <canvas id="winLossChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="chart-card" style="grid-column: span 2;">
+                        <div class="chart-title">Performance by Trading Session</div>
+                        <div class="chart-container">
+                            <canvas id="sessionChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Positions Section -->
                 <div class="card">
                     <div class="card-header">
                         <h2 class="section-title">Open Positions</h2>
@@ -185,6 +273,12 @@
     <script>
         let totalUnrealizedPnL = 0;
         let tickerPrices = {};
+        let tradeHistory = [];
+        let pnlBarChart, winLossChart, sessionChart;
+
+        // Chart.js global config for dark theme
+        Chart.defaults.color = '#9ca3af';
+        Chart.defaults.borderColor = '#374151';
 
         async function loadTicker() {
             try {
@@ -197,10 +291,8 @@
             }
         }
 
-        // Convert pair format B-ACH_USDT to ACHUSDT for ticker lookup
         function pairToSymbol(pair) {
             if (!pair) return '';
-            // B-ACH_USDT -> ACHUSDT
             return pair.replace('B-', '').replace('_', '');
         }
 
@@ -214,7 +306,6 @@
                     formatNumber(data.available_balance_cross || data.available_wallet_balance || 0);
                 document.getElementById('total-equity').textContent = 
                     formatNumber(data.total_account_equity || data.total_wallet_balance || 0);
-
                 document.getElementById('margin-used').textContent = 
                     formatNumber(data.total_initial_margin || 0);
 
@@ -227,21 +318,285 @@
             }
         }
 
+        async function loadTradeHistory() {
+            try {
+                const res = await fetch('/api/trades/history');
+                if (!res.ok) throw new Error('Failed to fetch');
+                tradeHistory = await res.json() || [];
+
+                updateTradeStats();
+                renderCharts();
+            } catch (err) {
+                console.error('Failed to load trade history:', err);
+            }
+        }
+
+        function updateTradeStats() {
+            const wins = tradeHistory.filter(t => t.result === 'WIN');
+            const losses = tradeHistory.filter(t => t.result === 'LOSS');
+            const total = tradeHistory.length;
+            
+            const winRate = total > 0 ? ((wins.length / total) * 100).toFixed(1) + '%' : '--';
+            const totalPnL = tradeHistory.reduce((sum, t) => sum + (t.net_pnl || 0), 0);
+
+            document.getElementById('win-rate').textContent = winRate;
+            document.getElementById('win-loss-count').textContent = `${wins.length} wins / ${losses.length} losses`;
+            
+            const pnlEl = document.getElementById('realized-pnl');
+            pnlEl.textContent = (totalPnL >= 0 ? '+' : '') + totalPnL.toFixed(2);
+            pnlEl.className = 'stat-value ' + (totalPnL >= 0 ? 'positive' : 'negative');
+        }
+
+        function getSession(timestamp) {
+            const date = new Date(timestamp);
+            const utcHour = date.getUTCHours();
+            
+            // Asia: 00:00 - 08:00 UTC (Tokyo/Singapore)
+            if (utcHour >= 0 && utcHour < 8) return 'Asia';
+            // London: 08:00 - 13:00 UTC
+            if (utcHour >= 8 && utcHour < 13) return 'London';
+            // New York: 13:00 - 21:00 UTC
+            if (utcHour >= 13 && utcHour < 21) return 'New York';
+            // Others: 21:00 - 00:00 UTC
+            return 'Others';
+        }
+
+        function renderCharts() {
+            renderPnLBarChart();
+            renderWinLossChart();
+            renderSessionChart();
+        }
+
+        function renderPnLBarChart() {
+            const ctx = document.getElementById('pnlBarChart').getContext('2d');
+            
+            if (pnlBarChart) {
+                pnlBarChart.destroy();
+            }
+
+            // Sort by exit time and take last 50 trades
+            const sortedTrades = [...tradeHistory]
+                .sort((a, b) => a.exit_time - b.exit_time)
+                .slice(-50);
+
+            const labels = sortedTrades.map((t, i) => t.symbol || `#${i + 1}`);
+            const data = sortedTrades.map(t => t.net_pnl || 0);
+            const colors = data.map(v => v >= 0 ? 'rgba(34, 197, 94, 0.8)' : 'rgba(239, 68, 68, 0.8)');
+
+            pnlBarChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'PnL (USDT)',
+                        data: data,
+                        backgroundColor: colors,
+                        borderColor: colors,
+                        borderWidth: 1,
+                        borderRadius: 2,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => `PnL: ${ctx.raw >= 0 ? '+' : ''}${ctx.raw.toFixed(2)} USDT`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            grid: { display: false },
+                            ticks: { 
+                                maxRotation: 45,
+                                font: { size: 9 }
+                            }
+                        },
+                        y: {
+                            display: true,
+                            grid: { color: '#374151' },
+                            ticks: {
+                                callback: (v) => v.toFixed(1)
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderWinLossChart() {
+            const ctx = document.getElementById('winLossChart').getContext('2d');
+            
+            if (winLossChart) {
+                winLossChart.destroy();
+            }
+
+            const wins = tradeHistory.filter(t => t.result === 'WIN');
+            const losses = tradeHistory.filter(t => t.result === 'LOSS');
+            
+            const totalWinPnL = wins.reduce((sum, t) => sum + (t.net_pnl || 0), 0);
+            const totalLossPnL = Math.abs(losses.reduce((sum, t) => sum + (t.net_pnl || 0), 0));
+
+            winLossChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: ['Total Wins', 'Total Losses'],
+                    datasets: [{
+                        label: 'Amount (USDT)',
+                        data: [totalWinPnL, -totalLossPnL],
+                        backgroundColor: [
+                            'rgba(34, 197, 94, 0.8)',
+                            'rgba(239, 68, 68, 0.8)'
+                        ],
+                        borderColor: [
+                            'rgba(34, 197, 94, 1)',
+                            'rgba(239, 68, 68, 1)'
+                        ],
+                        borderWidth: 1,
+                        borderRadius: 4,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    indexAxis: 'y',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => {
+                                    const val = Math.abs(ctx.raw);
+                                    return `${ctx.label}: ${val.toFixed(2)} USDT`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            grid: { color: '#374151' },
+                            ticks: {
+                                callback: (v) => Math.abs(v).toFixed(1)
+                            }
+                        },
+                        y: {
+                            display: true,
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderSessionChart() {
+            const ctx = document.getElementById('sessionChart').getContext('2d');
+            
+            if (sessionChart) {
+                sessionChart.destroy();
+            }
+
+            const sessions = ['Asia', 'London', 'New York', 'Others'];
+            const sessionData = {};
+            
+            sessions.forEach(s => {
+                sessionData[s] = { wins: 0, losses: 0, winPnL: 0, lossPnL: 0 };
+            });
+
+            tradeHistory.forEach(trade => {
+                const session = getSession(trade.exit_time);
+                if (trade.result === 'WIN') {
+                    sessionData[session].wins++;
+                    sessionData[session].winPnL += trade.net_pnl || 0;
+                } else {
+                    sessionData[session].losses++;
+                    sessionData[session].lossPnL += trade.net_pnl || 0;
+                }
+            });
+
+            const winData = sessions.map(s => sessionData[s].winPnL);
+            const lossData = sessions.map(s => sessionData[s].lossPnL);
+
+            sessionChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sessions,
+                    datasets: [
+                        {
+                            label: 'Wins',
+                            data: winData,
+                            backgroundColor: 'rgba(34, 197, 94, 0.8)',
+                            borderColor: 'rgba(34, 197, 94, 1)',
+                            borderWidth: 1,
+                            borderRadius: 4,
+                        },
+                        {
+                            label: 'Losses',
+                            data: lossData,
+                            backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                            borderColor: 'rgba(239, 68, 68, 1)',
+                            borderWidth: 1,
+                            borderRadius: 4,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                boxWidth: 12,
+                                padding: 15
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                afterLabel: (ctx) => {
+                                    const session = sessions[ctx.dataIndex];
+                                    const data = sessionData[session];
+                                    if (ctx.datasetIndex === 0) {
+                                        return `${data.wins} winning trades`;
+                                    } else {
+                                        return `${data.losses} losing trades`;
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            grid: { display: false }
+                        },
+                        y: {
+                            display: true,
+                            grid: { color: '#374151' },
+                            ticks: {
+                                callback: (v) => v.toFixed(1)
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
         async function loadPositions() {
             const container = document.getElementById('positions-container');
             
             try {
-                // Fetch ticker prices first
                 await loadTicker();
 
                 const res = await fetch('/api/chart/positions');
                 if (!res.ok) throw new Error('Failed to fetch');
                 const allPositions = await res.json();
 
-                // Filter to only show positions with active_pos != 0
                 const positions = allPositions.filter(p => p.active_pos && p.active_pos !== 0);
-
-                // Calculate total unrealized PnL from all positions
                 totalUnrealizedPnL = 0;
 
                 if (!positions || positions.length === 0) {
@@ -257,9 +612,9 @@
                                 <th>Symbol</th>
                                 <th>Side</th>
                                 <th>Size</th>
-                                <th>Entry Price</th>
-                                <th>Current Price</th>
-                                <th>Unrealized PnL</th>
+                                <th>Entry</th>
+                                <th>Current</th>
+                                <th>PnL</th>
                                 <th>TP / SL</th>
                                 <th>Margin</th>
                             </tr>
@@ -274,19 +629,14 @@
                     const size = Math.abs(activePos);
                     
                     const entryPrice = pos.avg_price || 0;
-                    
-                    // Get current price from ticker (real-time) instead of mark_price
                     const symbol = pairToSymbol(pos.pair);
                     const currentPrice = tickerPrices[symbol] || pos.mark_price || 0;
                     
-                    // Calculate unrealized PnL
                     let pnl = 0;
                     if (entryPrice > 0 && currentPrice > 0) {
                         if (activePos > 0) {
-                            // Long: profit when current > entry
                             pnl = (currentPrice - entryPrice) * size;
                         } else {
-                            // Short: profit when entry > current
                             pnl = (entryPrice - currentPrice) * size;
                         }
                     }
@@ -315,8 +665,6 @@
 
                 html += '</tbody></table>';
                 container.innerHTML = html;
-
-                // Update the unrealized PnL in the stats
                 updateUnrealizedPnL();
 
             } catch (err) {
@@ -357,8 +705,8 @@
         document.addEventListener('DOMContentLoaded', () => {
             loadAccountData();
             loadPositions();
+            loadTradeHistory();
             
-            // Auto refresh every 30 seconds
             setInterval(() => {
                 loadAccountData();
                 loadPositions();
