@@ -24,6 +24,7 @@ type DocPage struct {
 	Category string
 	Content  template.HTML
 	Path     string
+	Order    int
 }
 
 // NavItem represents a navigation item.
@@ -31,12 +32,14 @@ type NavItem struct {
 	Title string
 	Slug  string
 	Path  string
+	Order int
 }
 
 // NavCategory represents a category of navigation items.
 type NavCategory struct {
 	Name  string
 	Items []NavItem
+	Order int
 }
 
 // PageData is passed to the page template.
@@ -54,6 +57,51 @@ type DocsLoader struct {
 	md         goldmark.Markdown
 	Pages      map[string]*DocPage
 	Navigation []NavCategory
+}
+
+// Category configuration with display names and order
+var categoryConfig = map[string]struct {
+	DisplayName string
+	Order       int
+}{
+	"general":    {"General", 0},
+	"guides":     {"Guides", 1},
+	"services":   {"Services", 2},
+	"algorithms": {"Algorithms", 3},
+	"trading":    {"Trading", 4},
+}
+
+// Document order within categories
+var docOrder = map[string]int{
+	// General
+	"readme":       0,
+	"changelog":    1,
+	"contributing": 2,
+	"security":     3,
+	// Guides
+	"overview":       0,
+	"architecture":   1,
+	"configuration":  2,
+	"multi-exchange": 3,
+	// Services
+	"direction":     0,
+	"liquidation":   1,
+	"watchlist":     2,
+	"execution":     3,
+	"order-manager": 4,
+	// Algorithms
+	"swing-points":         0,
+	"market-structure":     1,
+	"choch":                2,
+	"bos":                  3,
+	"fvg":                  4,
+	"orderblock":           5,
+	"atr":                  6,
+	"candlestick-patterns": 7,
+	"trailing-stop":        8,
+	// Trading
+	"entry-sl-tp":     0,
+	"risk-management": 1,
 }
 
 // NewDocsLoader creates a new documentation loader.
@@ -78,7 +126,7 @@ func (l *DocsLoader) Load() error {
 	for _, f := range rootFiles {
 		path := filepath.Join(l.rootDir, f)
 		if _, err := os.Stat(path); err == nil {
-			if err := l.loadFile(path, "General"); err != nil {
+			if err := l.loadFile(path, "general"); err != nil {
 				log.Printf("Warning: failed to load %s: %v", f, err)
 			}
 		}
@@ -115,12 +163,18 @@ func (l *DocsLoader) loadFile(path, category string) error {
 	title := extractTitle(content)
 	slug := pathToSlug(path)
 
+	order := 99
+	if o, ok := docOrder[slug]; ok {
+		order = o
+	}
+
 	l.Pages[slug] = &DocPage{
 		Title:    title,
 		Slug:     slug,
 		Category: category,
 		Content:  template.HTML(buf.String()),
 		Path:     path,
+		Order:    order,
 	}
 
 	return nil
@@ -145,43 +199,69 @@ func pathToSlug(path string) string {
 }
 
 func (l *DocsLoader) categorize(path string) string {
-	name := filepath.Base(path)
-	switch {
-	case strings.HasPrefix(name, "smc-"):
-		return "SMC Strategy"
-	case strings.HasPrefix(name, "architecture"):
-		return "Architecture"
-	case strings.HasPrefix(name, "multi-"):
-		return "Configuration"
-	default:
-		return "General"
+	rel, err := filepath.Rel(l.docsDir, path)
+	if err != nil {
+		return "general"
 	}
+
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) > 1 {
+		dir := strings.ToLower(parts[0])
+		if _, ok := categoryConfig[dir]; ok {
+			return dir
+		}
+	}
+
+	return "general"
 }
 
 func (l *DocsLoader) buildNavigation() {
 	categoryMap := make(map[string][]NavItem)
-	categoryOrder := []string{"General", "Architecture", "SMC Strategy", "Configuration"}
 
 	for slug, page := range l.Pages {
 		categoryMap[page.Category] = append(categoryMap[page.Category], NavItem{
 			Title: page.Title,
 			Slug:  slug,
 			Path:  page.Path,
+			Order: page.Order,
 		})
 	}
 
 	for cat := range categoryMap {
 		sort.Slice(categoryMap[cat], func(i, j int) bool {
+			if categoryMap[cat][i].Order != categoryMap[cat][j].Order {
+				return categoryMap[cat][i].Order < categoryMap[cat][j].Order
+			}
 			return categoryMap[cat][i].Title < categoryMap[cat][j].Title
 		})
 	}
 
 	l.Navigation = nil
-	for _, cat := range categoryOrder {
-		if items, ok := categoryMap[cat]; ok && len(items) > 0 {
-			l.Navigation = append(l.Navigation, NavCategory{Name: cat, Items: items})
+
+	var categories []NavCategory
+	for catKey, items := range categoryMap {
+		if len(items) == 0 {
+			continue
 		}
+		cfg, ok := categoryConfig[catKey]
+		if !ok {
+			cfg = struct {
+				DisplayName string
+				Order       int
+			}{catKey, 99}
+		}
+		categories = append(categories, NavCategory{
+			Name:  cfg.DisplayName,
+			Items: items,
+			Order: cfg.Order,
+		})
 	}
+
+	sort.Slice(categories, func(i, j int) bool {
+		return categories[i].Order < categories[j].Order
+	})
+
+	l.Navigation = categories
 }
 
 // Search searches documentation for a query string.
@@ -214,11 +294,15 @@ var DocsTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <style>
+        pre code.hljs { display: block; overflow-x: auto; padding: 1em; }
+        code.hljs { padding: 3px 5px; }
+    </style>
 </head>
 <body>
     <header class="header">
         <button class="menu-toggle" onclick="toggleSidebar()">☰</button>
-        <a href="/" class="header-logo">
+        <a href="/doc/readme" class="header-logo">
             <span>⚡</span> Go Scalping
         </a>
         <nav class="header-nav">
@@ -264,7 +348,7 @@ var DocsTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/yaml.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/bash.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/json.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/python.min.js"></script>
+    <script>hljs.highlightAll();</script>
     <script src="/static/app.js"></script>
 </body>
 </html>

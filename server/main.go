@@ -75,6 +75,7 @@ func main() {
 	if err := docsLoader.Load(); err != nil {
 		log.Printf("Warning: failed to load docs: %v", err)
 	}
+	log.Printf("📄 Loaded %d documentation pages", len(docsLoader.Pages))
 
 	srv := &Server{
 		docs:        docsLoader,
@@ -132,14 +133,24 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Try readme first
 	if _, ok := s.docs.Pages["readme"]; ok {
 		http.Redirect(w, r, "/doc/readme", http.StatusFound)
 		return
 	}
+
+	// Try overview
+	if _, ok := s.docs.Pages["overview"]; ok {
+		http.Redirect(w, r, "/doc/overview", http.StatusFound)
+		return
+	}
+
+	// Fall back to first available doc
 	if len(s.docs.Navigation) > 0 && len(s.docs.Navigation[0].Items) > 0 {
 		http.Redirect(w, r, "/doc/"+s.docs.Navigation[0].Items[0].Slug, http.StatusFound)
 		return
 	}
+
 	http.Error(w, "No documentation found", http.StatusNotFound)
 }
 
