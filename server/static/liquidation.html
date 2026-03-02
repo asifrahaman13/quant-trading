@@ -59,44 +59,51 @@
         .stat-pill.bearish .count { color: var(--error); }
         .stat-pill.ranged .count { color: var(--warning); }
 
-        .symbols-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-            gap: 1rem;
-        }
-
-        .symbol-card {
+        .symbols-table {
+            width: 100%;
+            border-collapse: collapse;
             background: var(--bg-card);
             border: 1px solid var(--border-color);
-            border-radius: 12px;
+            border-radius: 8px;
             overflow: hidden;
-            transition: border-color 0.15s;
         }
 
-        .symbol-card:hover {
-            border-color: var(--text-muted);
-        }
-
-        .symbol-card-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 1rem;
+        .symbols-table th,
+        .symbols-table td {
+            padding: 0.75rem 1rem;
+            text-align: left;
             border-bottom: 1px solid var(--border-color);
+        }
+
+        .symbols-table th {
+            background: var(--bg-secondary);
+            font-weight: 500;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+        }
+
+        .symbols-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .symbols-table tr:hover td {
+            background: var(--bg-tertiary);
         }
 
         .symbol-name {
             font-weight: 600;
-            font-size: 1rem;
+            font-size: 0.875rem;
         }
 
         .direction-badge {
             display: inline-flex;
             align-items: center;
-            gap: 0.375rem;
-            padding: 0.25rem 0.625rem;
+            gap: 0.25rem;
+            padding: 0.25rem 0.5rem;
             border-radius: 4px;
-            font-size: 0.75rem;
+            font-size: 0.6875rem;
             font-weight: 500;
             text-transform: uppercase;
         }
@@ -116,46 +123,34 @@
             color: var(--warning);
         }
 
-        .symbol-card-body {
-            padding: 1rem;
-        }
-
-        .info-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 0.5rem 0;
-            border-bottom: 1px solid var(--border-color);
-            font-size: 0.875rem;
-        }
-
-        .info-row:last-child {
-            border-bottom: none;
-        }
-
-        .info-label {
-            color: var(--text-muted);
-        }
-
-        .info-value {
+        .table-value {
             font-family: 'JetBrains Mono', monospace;
-            color: var(--text-primary);
+            font-size: 0.8125rem;
         }
 
-        .info-value.positive { color: var(--success); }
-        .info-value.negative { color: var(--error); }
+        .table-value.positive { color: var(--success); }
+        .table-value.negative { color: var(--error); }
 
-        .symbol-card-actions {
+        .table-actions {
             display: flex;
             gap: 0.5rem;
-            padding: 1rem;
-            border-top: 1px solid var(--border-color);
-            background: var(--bg-secondary);
         }
 
-        .symbol-card-actions .btn {
-            flex: 1;
-            font-size: 0.8125rem;
+        .btn-table {
+            padding: 0.375rem 0.75rem;
+            font-size: 0.75rem;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .btn-table:hover {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            border-color: var(--text-muted);
         }
 
         .zones-list {
@@ -290,7 +285,6 @@
         </a>
         <nav class="header-nav">
             <a href="/account">Account</a>
-            <a href="/chart">Charts</a>
             <a href="/liquidation" class="active">Liquidation</a>
             <a href="/trades">Trades</a>
         </nav>
@@ -314,7 +308,7 @@
                             <option value="bearish">Bearish</option>
                             <option value="ranged">Ranged</option>
                         </select>
-                        <button class="btn btn-secondary" onclick="loadData()">Refresh</button>
+                        <button class="btn-table" onclick="loadData()">Refresh</button>
                     </div>
                 </div>
 
@@ -430,14 +424,27 @@
             }
 
             const html = `
-                <div class="symbols-grid">
-                    ${filtered.map(data => renderCard(data)).join('')}
-                </div>
+                <table class="symbols-table">
+                    <thead>
+                        <tr>
+                            <th>Symbol</th>
+                            <th>Direction</th>
+                            <th>Price</th>
+                            <th>Support</th>
+                            <th>Resistance</th>
+                            <th>Zones</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${filtered.map(data => renderRow(data)).join('')}
+                    </tbody>
+                </table>
             `;
             content.innerHTML = html;
         }
 
-        function renderCard(data) {
+        function renderRow(data) {
             const direction = getDirection(data);
             const zones = data.liquidation_zones || [];
             const price = data.current_price || 0;
@@ -455,41 +462,25 @@
             }
 
             return `
-                <div class="symbol-card">
-                    <div class="symbol-card-header">
-                        <span class="symbol-name">${data.symbol}</span>
+                <tr>
+                    <td><span class="symbol-name">${data.symbol}</span></td>
+                    <td>
                         <span class="direction-badge ${direction}">
                             ${direction === 'bullish' ? '↑' : direction === 'bearish' ? '↓' : '↔'}
                             ${direction}
                         </span>
-                    </div>
-                    <div class="symbol-card-body">
-                        <div class="info-row">
-                            <span class="info-label">Current Price</span>
-                            <span class="info-value">${formatPrice(price)}</span>
+                    </td>
+                    <td><span class="table-value">${formatPrice(price)}</span></td>
+                    <td><span class="table-value positive">${supportDist}</span></td>
+                    <td><span class="table-value negative">${resistanceDist}</span></td>
+                    <td><span class="table-value">${zones.length}</span></td>
+                    <td>
+                        <div class="table-actions">
+                            <button class="btn-table" onclick="openChart('${data.symbol}')">Chart</button>
+                            <button class="btn-table" onclick="showZones('${data.symbol}')">Zones</button>
                         </div>
-                        <div class="info-row">
-                            <span class="info-label">Nearest Support</span>
-                            <span class="info-value positive">${supportDist}</span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">Nearest Resistance</span>
-                            <span class="info-value negative">${resistanceDist}</span>
-                        </div>
-                        <div class="info-row">
-                            <span class="info-label">Zones</span>
-                            <span class="info-value">${zones.length}</span>
-                        </div>
-                    </div>
-                    <div class="symbol-card-actions">
-                        <button class="btn btn-primary" onclick="openChart('${data.symbol}')">
-                            📊 Chart
-                        </button>
-                        <button class="btn btn-secondary" onclick="showZones('${data.symbol}')">
-                            🎯 Zones (${zones.length})
-                        </button>
-                    </div>
-                </div>
+                    </td>
+                </tr>
             `;
         }
 

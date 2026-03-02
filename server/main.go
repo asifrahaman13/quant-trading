@@ -53,6 +53,9 @@ func main() {
 	// Config API routes
 	http.HandleFunc("/api/config/symbols", srv.HandleSymbols)
 
+	// Trades API routes
+	http.HandleFunc("/api/trades", HandleTrades)
+
 	addr := fmt.Sprintf(":%d", *port)
 	log.Printf("📚 Documentation server running at http://localhost%s", addr)
 	log.Fatal(http.ListenAndServe(addr, nil))

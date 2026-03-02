@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -431,15 +432,135 @@ func (s *Server) HandleChartWatchlist(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	if symbol == "" {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{})
+		json.NewEncoder(w).Encode(WatchlistChartData{})
 		return
 	}
 
-	// TODO: Fetch from Redis
-	// Key format: scalping:coindcx:watchlist:{symbol}
+	data := fetchWatchlistDataFromRedis(symbol)
+	if data == nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(WatchlistChartData{})
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{})
+	json.NewEncoder(w).Encode(data)
+}
+
+// WatchlistChartData represents watchlist data for the chart.
+type WatchlistChartData struct {
+	Symbol      string         `json:"symbol"`
+	Direction   string         `json:"direction"`
+	Zone        *WatchlistZone `json:"zone,omitempty"`
+	FVGs        []WatchlistFVG `json:"fvgs"`
+	OrderBlocks []WatchlistOB  `json:"order_blocks"`
+}
+
+// WatchlistZone represents the HTF zone from watchlist.
+type WatchlistZone struct {
+	Low  float64 `json:"low"`
+	High float64 `json:"high"`
+	Type string  `json:"type"`
+}
+
+// WatchlistFVG represents a Fair Value Gap.
+type WatchlistFVG struct {
+	GapTop    float64 `json:"gap_top"`
+	GapBottom float64 `json:"gap_bottom"`
+	FVGType   string  `json:"fvg_type"`
+	Entry     float64 `json:"entry_price"`
+	StopLoss  float64 `json:"stop_loss"`
+}
+
+// WatchlistOB represents an Order Block.
+type WatchlistOB struct {
+	High     float64 `json:"high"`
+	Low      float64 `json:"low"`
+	OBType   string  `json:"ob_type"`
+	Entry    float64 `json:"entry_price"`
+	StopLoss float64 `json:"stop_loss"`
+}
+
+// fetchWatchlistDataFromRedis fetches watchlist data for a symbol.
+func fetchWatchlistDataFromRedis(symbol string) *WatchlistChartData {
+	client := getRedisClient()
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	prefix := getRedisKeyPrefix()
+	key := fmt.Sprintf("%s:coindcx:watchlist:%s", prefix, symbol)
+
+	data, err := client.Get(ctx, key).Result()
+	if err != nil {
+		return nil
+	}
+
+	var raw struct {
+		Symbol    string `json:"symbol"`
+		Direction string `json:"direction"`
+		Zone      *struct {
+			Low  float64 `json:"low"`
+			High float64 `json:"high"`
+			Type string  `json:"type"`
+		} `json:"zone"`
+		FVGs []struct {
+			GapTop    float64 `json:"gap_top"`
+			GapBottom float64 `json:"gap_bottom"`
+			FVGType   string  `json:"fvg_type"`
+			Entry     float64 `json:"entry_price"`
+			StopLoss  float64 `json:"stop_loss"`
+		} `json:"fvgs"`
+		OrderBlocks []struct {
+			High     float64 `json:"high"`
+			Low      float64 `json:"low"`
+			OBType   string  `json:"ob_type"`
+			Entry    float64 `json:"entry_price"`
+			StopLoss float64 `json:"stop_loss"`
+		} `json:"order_blocks"`
+	}
+
+	if err := json.Unmarshal([]byte(data), &raw); err != nil {
+		return nil
+	}
+
+	result := &WatchlistChartData{
+		Symbol:      raw.Symbol,
+		Direction:   raw.Direction,
+		FVGs:        make([]WatchlistFVG, 0),
+		OrderBlocks: make([]WatchlistOB, 0),
+	}
+
+	if raw.Zone != nil {
+		result.Zone = &WatchlistZone{
+			Low:  raw.Zone.Low,
+			High: raw.Zone.High,
+			Type: raw.Zone.Type,
+		}
+	}
+
+	for _, f := range raw.FVGs {
+		result.FVGs = append(result.FVGs, WatchlistFVG{
+			GapTop:    f.GapTop,
+			GapBottom: f.GapBottom,
+			FVGType:   f.FVGType,
+			Entry:     f.Entry,
+			StopLoss:  f.StopLoss,
+		})
+	}
+
+	for _, ob := range raw.OrderBlocks {
+		result.OrderBlocks = append(result.OrderBlocks, WatchlistOB{
+			High:     ob.High,
+			Low:      ob.Low,
+			OBType:   ob.OBType,
+			Entry:    ob.Entry,
+			StopLoss: ob.StopLoss,
+		})
+	}
+
+	return result
 }
 
 // HandleAccountBalance fetches account balance from CoinDCX.
@@ -522,4 +643,80 @@ func loadSymbolsFromConfig() []string {
 	}
 
 	return config.Market.Symbols
+}
+
+// TradeData represents trade data from Redis.
+type TradeData struct {
+	Pair                  string  `json:"pair"`
+	Symbol                string  `json:"symbol"`
+	Exchange              string  `json:"exchange"`
+	OrderID               string  `json:"order_id"`
+	Side                  string  `json:"side"`
+	Direction             string  `json:"direction"`
+	Entry                 float64 `json:"entry"`
+	Quantity              float64 `json:"quantity"`
+	OriginalSL            float64 `json:"original_sl"`
+	OriginalTP            float64 `json:"original_tp"`
+	OriginalSLDistancePct float64 `json:"original_sl_distance_pct"`
+	EntryZoneType         string  `json:"entry_zone_type"`
+	ConfirmationType      string  `json:"confirmation_type"`
+	CreatedAt             string  `json:"created_at"`
+	Status                string  `json:"status"`
+}
+
+// HandleTrades returns all trades from Redis.
+func HandleTrades(w http.ResponseWriter, r *http.Request) {
+	ctx := context.Background()
+	client := getRedisClient()
+	if client == nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]TradeData{})
+		return
+	}
+	defer client.Close()
+
+	prefix := getRedisKeyPrefix()
+	pattern := fmt.Sprintf("%s:coindcx:trade:*", prefix)
+
+	keys, err := client.Keys(ctx, pattern).Result()
+	if err != nil {
+		log.Printf("Failed to get trade keys: %v", err)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]TradeData{})
+		return
+	}
+
+	var trades []TradeData
+	for _, key := range keys {
+		data, err := client.Get(ctx, key).Result()
+		if err != nil {
+			continue
+		}
+
+		var trade TradeData
+		if err := json.Unmarshal([]byte(data), &trade); err != nil {
+			continue
+		}
+
+		trade.Status = "open"
+		trades = append(trades, trade)
+	}
+
+	// Filter by symbol if provided
+	symbolFilter := r.URL.Query().Get("symbol")
+	sideFilter := r.URL.Query().Get("side")
+
+	var filtered []TradeData
+	for _, t := range trades {
+		if symbolFilter != "" && t.Symbol != symbolFilter {
+			continue
+		}
+		if sideFilter != "" && !strings.EqualFold(t.Side, sideFilter) && !strings.EqualFold(t.Direction, sideFilter) {
+			continue
+		}
+		filtered = append(filtered, t)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(filtered)
 }

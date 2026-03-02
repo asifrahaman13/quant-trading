@@ -22,7 +22,6 @@ var PageTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
         </a>
         <nav class="header-nav">
             <a href="/account">Account</a>
-            <a href="/chart">Charts</a>
             <a href="/liquidation">Liquidation</a>
             <a href="/trades">Trades</a>
         </nav>

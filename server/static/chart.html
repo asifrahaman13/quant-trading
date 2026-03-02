@@ -209,8 +209,44 @@
             background: var(--error);
         }
 
+        .toggle-btn .indicator.blue {
+            background: var(--accent);
+        }
+
+        .toggle-btn .indicator.orange {
+            background: #f97316;
+        }
+
         .toggle-btn:not(.active) .indicator {
             opacity: 0.3;
+        }
+
+        .legend-color.fvg {
+            background: rgba(59, 130, 246, 0.6);
+            height: 8px;
+        }
+
+        .legend-color.ob {
+            background: rgba(249, 115, 22, 0.6);
+            height: 8px;
+        }
+
+        .btn-toolbar {
+            padding: 0.375rem 1rem;
+            font-size: 0.8125rem;
+            font-weight: 500;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .btn-toolbar:hover {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border-color: var(--text-muted);
         }
     </style>
 </head>
@@ -221,7 +257,6 @@
         </a>
         <nav class="header-nav">
             <a href="/account">Account</a>
-            <a href="/chart" class="active">Charts</a>
             <a href="/liquidation">Liquidation</a>
             <a href="/trades">Trades</a>
         </nav>
@@ -265,6 +300,10 @@
                                 <span class="indicator red"></span>
                                 Liquidity
                             </button>
+                            <button class="toggle-btn" id="toggle-watchlist" onclick="toggleOverlay('watchlist')">
+                                <span class="indicator blue"></span>
+                                Watchlist
+                            </button>
                         </div>
                     </div>
 
@@ -272,7 +311,7 @@
 
                     <!-- Load Button -->
                     <div class="toolbar-section">
-                        <button class="btn btn-primary" onclick="loadChart()" style="padding: 0.375rem 1rem; font-size: 0.8125rem;">
+                        <button class="btn-toolbar" onclick="loadChart()">
                             Load Chart
                         </button>
                     </div>
@@ -303,6 +342,14 @@
                             <div class="legend-color target-ssl"></div>
                             <span>Sell-side Liquidity</span>
                         </div>
+                        <div class="legend-item" id="legend-fvg" style="display: none;">
+                            <div class="legend-color fvg"></div>
+                            <span>FVG</span>
+                        </div>
+                        <div class="legend-item" id="legend-ob" style="display: none;">
+                            <div class="legend-color ob"></div>
+                            <span>Order Block</span>
+                        </div>
                     </div>
                 </div>
 
@@ -324,6 +371,7 @@
         // Toggle states
         let showZones = true;
         let showTargets = true;
+        let showWatchlist = false;
 
         function toggleOverlay(type) {
             if (type === 'zones') {
@@ -336,6 +384,11 @@
                 document.getElementById('toggle-targets').classList.toggle('active', showTargets);
                 document.getElementById('legend-bsl').style.display = showTargets ? 'flex' : 'none';
                 document.getElementById('legend-ssl').style.display = showTargets ? 'flex' : 'none';
+            } else if (type === 'watchlist') {
+                showWatchlist = !showWatchlist;
+                document.getElementById('toggle-watchlist').classList.toggle('active', showWatchlist);
+                document.getElementById('legend-fvg').style.display = showWatchlist ? 'flex' : 'none';
+                document.getElementById('legend-ob').style.display = showWatchlist ? 'flex' : 'none';
             }
             loadChart();
         }
@@ -523,10 +576,112 @@
                     }
                 });
 
+                // Fetch and draw watchlist data (FVGs, Order Blocks)
+                let fvgCount = 0;
+                let obCount = 0;
+                
+                if (showWatchlist) {
+                    const watchRes = await fetch(`/api/chart/watchlist?symbol=${symbol}`);
+                    const watchData = watchRes.ok ? await watchRes.json() : {};
+                    
+                    // Draw FVGs (Fair Value Gaps) - Blue
+                    if (watchData.fvgs && watchData.fvgs.length > 0) {
+                        watchData.fvgs.forEach(fvg => {
+                            const fvgSeries = chart.addBaselineSeries({
+                                baseValue: { type: 'price', price: fvg.gap_bottom },
+                                topLineColor: 'rgba(59, 130, 246, 0.8)',
+                                topFillColor1: 'rgba(59, 130, 246, 0.2)',
+                                topFillColor2: 'rgba(59, 130, 246, 0.2)',
+                                bottomLineColor: 'rgba(59, 130, 246, 0.8)',
+                                bottomFillColor1: 'rgba(59, 130, 246, 0.2)',
+                                bottomFillColor2: 'rgba(59, 130, 246, 0.2)',
+                                lineWidth: 1,
+                                priceLineVisible: false,
+                                lastValueVisible: false,
+                            });
+                            
+                            const fvgData = [];
+                            const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
+                            for (let t = firstTime; t <= lastTime; t += step) {
+                                fvgData.push({ time: Math.floor(t), value: fvg.gap_top });
+                            }
+                            if (fvgData.length > 0 && fvgData[fvgData.length - 1].time < lastTime) {
+                                fvgData.push({ time: lastTime, value: fvg.gap_top });
+                            }
+                            
+                            if (fvgData.length > 1) {
+                                fvgSeries.setData(fvgData);
+                                zoneSeriesList.push(fvgSeries);
+                            }
+                            
+                            // Add entry price line
+                            if (fvg.entry_price) {
+                                const priceLine = candleSeries.createPriceLine({
+                                    price: fvg.entry_price,
+                                    color: 'rgba(59, 130, 246, 0.9)',
+                                    lineWidth: 1,
+                                    lineStyle: LightweightCharts.LineStyle.Dotted,
+                                    axisLabelVisible: true,
+                                    title: 'FVG',
+                                });
+                                liquidationZones.push({ priceLine });
+                            }
+                            fvgCount++;
+                        });
+                    }
+                    
+                    // Draw Order Blocks - Orange
+                    if (watchData.order_blocks && watchData.order_blocks.length > 0) {
+                        watchData.order_blocks.forEach(ob => {
+                            const obSeries = chart.addBaselineSeries({
+                                baseValue: { type: 'price', price: ob.low },
+                                topLineColor: 'rgba(249, 115, 22, 0.8)',
+                                topFillColor1: 'rgba(249, 115, 22, 0.2)',
+                                topFillColor2: 'rgba(249, 115, 22, 0.2)',
+                                bottomLineColor: 'rgba(249, 115, 22, 0.8)',
+                                bottomFillColor1: 'rgba(249, 115, 22, 0.2)',
+                                bottomFillColor2: 'rgba(249, 115, 22, 0.2)',
+                                lineWidth: 1,
+                                priceLineVisible: false,
+                                lastValueVisible: false,
+                            });
+                            
+                            const obData = [];
+                            const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
+                            for (let t = firstTime; t <= lastTime; t += step) {
+                                obData.push({ time: Math.floor(t), value: ob.high });
+                            }
+                            if (obData.length > 0 && obData[obData.length - 1].time < lastTime) {
+                                obData.push({ time: lastTime, value: ob.high });
+                            }
+                            
+                            if (obData.length > 1) {
+                                obSeries.setData(obData);
+                                zoneSeriesList.push(obSeries);
+                            }
+                            
+                            // Add entry price line
+                            if (ob.entry_price) {
+                                const priceLine = candleSeries.createPriceLine({
+                                    price: ob.entry_price,
+                                    color: 'rgba(249, 115, 22, 0.9)',
+                                    lineWidth: 1,
+                                    lineStyle: LightweightCharts.LineStyle.Dotted,
+                                    axisLabelVisible: true,
+                                    title: 'OB',
+                                });
+                                liquidationZones.push({ priceLine });
+                            }
+                            obCount++;
+                        });
+                    }
+                }
+
                 // Update status
                 let statusParts = [`${symbol}`, `${candles.length} candles`];
                 if (showZones) statusParts.push(`${zoneCount} zones`);
                 if (showTargets) statusParts.push(`${targetCount} targets`);
+                if (showWatchlist) statusParts.push(`${fvgCount} FVGs`, `${obCount} OBs`);
                 statusMsg.textContent = statusParts.join(' · ');
 
                 chart.timeScale().fitContent();
