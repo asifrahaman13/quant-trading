@@ -220,6 +220,64 @@
 
         .trade-stat .value.win { color: var(--success); }
         .trade-stat .value.loss { color: var(--error); }
+
+        /* Loading Spinner */
+        .chart-loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg-card);
+            z-index: 10;
+            gap: 1rem;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            position: relative;
+        }
+
+        .spinner::before,
+        .spinner::after {
+            content: '';
+            position: absolute;
+            border-radius: 50%;
+        }
+
+        .spinner::before {
+            width: 100%;
+            height: 100%;
+            border: 3px solid var(--border-color);
+        }
+
+        .spinner::after {
+            width: 100%;
+            height: 100%;
+            border: 3px solid transparent;
+            border-top-color: var(--text-primary);
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .chart-loading-text {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            letter-spacing: 0.05em;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 250px;
+        }
     </style>
 </head>
 <body>
@@ -303,6 +361,10 @@
                 <div class="chart-card" style="margin-bottom: 1rem;">
                     <div class="chart-title">Trade PnL (Win/Loss per Trade)</div>
                     <div class="chart-container" style="height: 300px;">
+                        <div class="chart-loading" id="pnlBarChart-loading">
+                            <div class="spinner"></div>
+                            <span class="chart-loading-text">Loading trades...</span>
+                        </div>
                         <canvas id="pnlBarChart"></canvas>
                     </div>
                 </div>
@@ -311,12 +373,20 @@
                     <div class="chart-card">
                         <div class="chart-title">Total Wins vs Losses</div>
                         <div class="chart-container">
+                            <div class="chart-loading" id="winLossChart-loading">
+                                <div class="spinner"></div>
+                                <span class="chart-loading-text">Loading data...</span>
+                            </div>
                             <canvas id="winLossChart"></canvas>
                         </div>
                     </div>
                     <div class="chart-card">
                         <div class="chart-title">Performance by Trading Session</div>
                         <div class="chart-container">
+                            <div class="chart-loading" id="sessionChart-loading">
+                                <div class="spinner"></div>
+                                <span class="chart-loading-text">Loading sessions...</span>
+                            </div>
                             <canvas id="sessionChart"></canvas>
                         </div>
                     </div>
@@ -477,12 +547,19 @@
             renderSessionChart();
         }
 
+        function hideLoader(chartId) {
+            const loader = document.getElementById(chartId + '-loading');
+            if (loader) loader.style.display = 'none';
+        }
+
         function renderPnLBarChart() {
             const ctx = document.getElementById('pnlBarChart').getContext('2d');
 
             if (pnlBarChart) {
                 pnlBarChart.destroy();
             }
+
+            hideLoader('pnlBarChart');
 
             // Sort by exit time and use selected count
             const count = Math.min(selectedTradeCount, tradeHistory.length);
@@ -544,6 +621,8 @@
             if (winLossChart) {
                 winLossChart.destroy();
             }
+
+            hideLoader('winLossChart');
 
             // Use selected count
             const count = Math.min(selectedTradeCount, tradeHistory.length);
@@ -607,6 +686,8 @@
             if (sessionChart) {
                 sessionChart.destroy();
             }
+
+            hideLoader('sessionChart');
 
             // Use selected count
             const count = Math.min(selectedTradeCount, tradeHistory.length);

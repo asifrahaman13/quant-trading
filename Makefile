@@ -1,7 +1,7 @@
 # Go Scalping Trading System Makefile
 # Makes development and running services much easier!
 
-.PHONY: help build test clean run-* stop kill logs docs
+.PHONY: help build test clean run-* stop kill logs server
 
 # Default target
 help: ## Show this help message
@@ -46,8 +46,8 @@ build: ## 🔨 Build all services
 	done
 	@echo "✅ All services built successfully!"
 
-docs: ## 📚 Run documentation server (http://localhost:3000)
-	@echo "📚 Starting Documentation Server..."
+server: ## 🌐 Run web server (http://localhost:3000)
+	@echo "🌐 Starting Web Server..."
 	go run ./server -port 3000
 
 test: ## 🧪 Run all tests
@@ -430,6 +430,10 @@ docker-order-manager: ## 🐳 Start only Order Manager (production)
 docker-infra: ## 🐳 Start only infrastructure (Redis)
 	@echo "🐳 Starting infrastructure services..."
 	docker compose up -d redis
+
+docker-server: ## 🐳 Start only Web Server (production)
+	@echo "🐳 Starting Web Server..."
+	docker compose up -d server
 
 # Quick Docker shortcuts
 dc-up: docker-up ## 🔥 Quick shortcut for docker-up

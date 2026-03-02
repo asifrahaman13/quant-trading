@@ -134,14 +134,26 @@ services:
     restart: unless-stopped
 
   # ============================================================================
-  # Documentation Server
+  # Web Server (Dashboard & Documentation)
   # ============================================================================
 
-  docs:
+  server:
     build:
       context: .
       dockerfile: server/Dockerfile
-    container_name: scalping-docs
+    container_name: scalping-server
+    env_file:
+      - .env
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./docs:/app/docs:ro
     ports:
       - "3000:3000"
     restart: unless-stopped
