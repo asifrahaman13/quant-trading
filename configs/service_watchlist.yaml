@@ -25,10 +25,10 @@ strategy:
     
     choch_enabled: true
     choch_timeframe: "1m"           # Use 1-minute candles for faster CHOCH detection
-    choch_candles: 400              # 400 x 1min = ~6.6 hours of data
-    choch_analysis_candles: 390
+    choch_candles: 600              # 600 x 1min = ~10 hours of data
+    choch_analysis_candles: 590
     choch_require_liquidation_zone_touch: true
-    choch_max_age_candles: 200
+    choch_max_age_candles: 500
 
     # --------------------------------------------
     # Algorithm 1: Structure Break

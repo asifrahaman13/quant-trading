@@ -85,11 +85,12 @@ func (h *API) Liquidation(w http.ResponseWriter, r *http.Request) {
 	OK(w, convertToChartZones(data))
 }
 
-// AllLiquidation fetches liquidation data for all symbols.
+// AllLiquidation fetches liquidation data for all symbols with watchlist status.
 func (h *API) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	// Fetch all liquidation data
 	pattern := h.redis.BuildKey("coindcx", "liquidation", "*")
 	keys, err := h.redis.Keys(ctx, pattern)
 	if err != nil {
@@ -98,7 +99,25 @@ func (h *API) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	results := make([]models.LiquidationCacheData, 0, len(keys))
+	// Fetch all watchlist keys to check which symbols have active zones
+	// Watchlist keys are stored with exchange prefix: smc_go:coindcx:watchlist:SYMBOL
+	watchlistPattern := h.redis.BuildKey("coindcx", "watchlist", "*")
+	watchlistKeys, _ := h.redis.Keys(ctx, watchlistPattern)
+	watchlistSymbols := make(map[string]bool)
+	for _, key := range watchlistKeys {
+		// Extract symbol from key (format: prefix:coindcx:watchlist:SYMBOL)
+		parts := strings.Split(key, ":")
+		if len(parts) >= 1 {
+			watchlistSymbols[parts[len(parts)-1]] = true
+		}
+	}
+
+	type LiquidationWithWatchlist struct {
+		models.LiquidationCacheData
+		HasWatchlist bool `json:"has_watchlist"`
+	}
+
+	results := make([]LiquidationWithWatchlist, 0, len(keys))
 	for _, key := range keys {
 		data, err := h.redis.Get(ctx, key)
 		if err != nil || data == "" {
@@ -109,7 +128,11 @@ func (h *API) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal([]byte(data), &item); err != nil {
 			continue
 		}
-		results = append(results, item)
+
+		results = append(results, LiquidationWithWatchlist{
+			LiquidationCacheData: item,
+			HasWatchlist:         watchlistSymbols[item.Symbol],
+		})
 	}
 
 	OK(w, results)

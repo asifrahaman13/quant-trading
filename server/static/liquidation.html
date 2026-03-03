@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Liquidation - Quant Trading</title>
+    <title>Market Structure - Quant Trading</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
@@ -94,7 +94,7 @@
 
         .symbol-name {
             font-weight: 600;
-            font-size: 0.875rem;
+            font-size: 1.3rem;
         }
 
         .direction-badge {
@@ -285,7 +285,7 @@
         </a>
         <nav class="header-nav">
             <a href="/account">Account</a>
-            <a href="/liquidation" class="active">Liquidation</a>
+            <a href="/liquidation" class="active">Market Structure</a>
             <a href="/trades">Trades</a>
         </nav>
         <div class="header-right">
@@ -300,7 +300,7 @@
         <main class="main full-width">
             <div class="liquidation-page">
                 <div class="page-header">
-                    <h1 class="page-title">Liquidation Zones</h1>
+                    <h1 class="page-title">Market Structure</h1>
                     <div class="filter-bar">
                         <input type="text" class="form-control" id="search-input" placeholder="Search symbol..." style="width: 160px;">
                         <select class="form-control" id="direction-filter">
@@ -442,6 +442,7 @@
                             <th>Support</th>
                             <th>Resistance</th>
                             <th>Zones</th>
+                            <th>Watchlist</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -459,6 +460,7 @@
             const price = data.current_price || 0;
             const nearestSupport = data.nearest_support;
             const nearestResistance = data.nearest_resistance;
+            const hasWatchlist = data.has_watchlist || false;
 
             let supportDist = '--';
             let resistanceDist = '--';
@@ -483,6 +485,7 @@
                     <td><span class="table-value positive">${supportDist}</span></td>
                     <td><span class="table-value negative">${resistanceDist}</span></td>
                     <td><span class="table-value">${zones.length}</span></td>
+                    <td><span class="table-value ${hasWatchlist ? 'positive' : ''}">${hasWatchlist ? '✓' : '-'}</span></td>
                     <td>
                         <div class="table-actions">
                             <button class="btn-table" onclick="openChart('${data.symbol}')">Chart</button>

@@ -866,11 +866,15 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 		var slPrice float64
 		buffer := cfg.SLBufferPercent
 
-		// Get the timestamp of the OB start candle to find corresponding swing in slCandles
+		// Determine which candles to use for SL swing detection
+		// Try swing candles first, fall back to OB candles if swing candles don't have enough history
+		slDetectionCandles := slCandles
+		slBeforeIdx := -1
+
+		// Get the timestamp of the OB start candle
 		obStartTime := candles[ob.StartIdx].Timestamp
 
-		// Find the index in slCandles that corresponds to the OB start time
-		slBeforeIdx := -1
+		// Try to find corresponding index in swing candles
 		for i := len(slCandles) - 1; i >= 0; i-- {
 			if slCandles[i].Timestamp.Before(obStartTime) {
 				slBeforeIdx = i
@@ -878,18 +882,22 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 			}
 		}
 
+		// If swing candles don't have enough history, use OB candles instead
 		if slBeforeIdx < cfg.CHOCHSwingLookback {
-			debug(cfg, "Order Block REJECTED: not enough swing candles before OB for swing detection", map[string]any{
-				"direction":     direction,
-				"ob_idx":        ob.StartIdx,
-				"ob_time":       obStartTime,
-				"sl_before_idx": slBeforeIdx,
-			})
-			continue
+			slDetectionCandles = candles
+			slBeforeIdx = ob.StartIdx - 1
+			if slBeforeIdx < cfg.CHOCHSwingLookback {
+				debug(cfg, "Order Block REJECTED: not enough candles before OB for swing detection", map[string]any{
+					"direction": direction,
+					"ob_idx":    ob.StartIdx,
+					"ob_time":   obStartTime,
+				})
+				continue
+			}
 		}
 
 		if internalDirection == models.DirectionBullish {
-			swing, found := FindLatestValidSwingLowForSL(slCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+			swing, found := FindLatestValidSwingLowForSL(slDetectionCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
 			if !found {
 				debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
 					"direction":   direction,
@@ -900,7 +908,7 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 			}
 			slPrice = swing.Price * (1 - buffer)
 		} else {
-			swing, found := FindLatestValidSwingHighForSL(slCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
+			swing, found := FindLatestValidSwingHighForSL(slDetectionCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
 			if !found {
 				debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
 					"direction":   direction,
