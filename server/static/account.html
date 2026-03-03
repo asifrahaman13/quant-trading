@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Account - Go Scalping</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .account-page {
+            padding: 1.5rem;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .page-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin-bottom: 1.5rem;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1rem;
+        }
+
+        .stat-label {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.375rem;
+        }
+
+        .stat-value {
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+
+        .stat-value.positive { color: var(--success); }
+        .stat-value.negative { color: var(--error); }
+
+        .stat-change {
+            font-size: 0.6875rem;
+            color: var(--text-muted);
+            margin-top: 0.125rem;
+        }
+
+        .section-title {
+            font-size: 1rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .chart-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1rem;
+        }
+
+        .chart-title {
+            font-size: 0.875rem;
+            font-weight: 600;
+            margin-bottom: 0.75rem;
+            color: var(--text-primary);
+        }
+
+        .chart-container {
+            position: relative;
+            height: 250px;
+        }
+
+        .positions-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .positions-table th,
+        .positions-table td {
+            padding: 0.625rem 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.8125rem;
+        }
+
+        .positions-table th {
+            font-size: 0.7rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .side-long { color: var(--success); }
+        .side-short { color: var(--error); }
+
+        .empty-state {
+            text-align: center;
+            padding: 2rem;
+            color: var(--text-muted);
+        }
+
+        .btn-table {
+            padding: 0.375rem 0.75rem;
+            font-size: 0.75rem;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .btn-table:hover {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            border-color: var(--text-muted);
+        }
+
+        .trade-count-selector {
+            display: flex;
+            gap: 0.25rem;
+            background: var(--bg-tertiary);
+            padding: 0.25rem;
+            border-radius: 6px;
+        }
+
+        .count-btn {
+            padding: 0.375rem 0.625rem;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            background: transparent;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .count-btn:hover {
+            color: var(--text-secondary);
+        }
+
+        .count-btn.active {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+        }
+
+        .form-control {
+            padding: 0.375rem 0.5rem;
+            font-size: 0.75rem;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            border-radius: 4px;
+        }
+
+        .form-control:focus {
+            outline: none;
+            border-color: var(--text-muted);
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1rem;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+
+        .trade-stats-row {
+            display: flex;
+            gap: 1.5rem;
+            margin-bottom: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .trade-stat {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.8125rem;
+        }
+
+        .trade-stat .label {
+            color: var(--text-muted);
+        }
+
+        .trade-stat .value {
+            font-weight: 600;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .trade-stat .value.win { color: var(--success); }
+        .trade-stat .value.loss { color: var(--error); }
+
+        /* Loading Spinner */
+        .chart-loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg-card);
+            z-index: 10;
+            gap: 1rem;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            position: relative;
+        }
+
+        .spinner::before,
+        .spinner::after {
+            content: '';
+            position: absolute;
+            border-radius: 50%;
+        }
+
+        .spinner::before {
+            width: 100%;
+            height: 100%;
+            border: 3px solid var(--border-color);
+        }
+
+        .spinner::after {
+            width: 100%;
+            height: 100%;
+            border: 3px solid transparent;
+            border-top-color: var(--text-primary);
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .chart-loading-text {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            letter-spacing: 0.05em;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 250px;
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <a href="/" class="header-logo">
+            <span>⚡</span> Go Scalping
+        </a>
+        <nav class="header-nav">
+            <a href="/account" class="active">Account</a>
+            <a href="/liquidation">Liquidation</a>
+            <a href="/trades">Trades</a>
+        </nav>
+        <div class="header-right">
+            <div class="header-status">
+                <span class="status-dot" id="connection-status"></span>
+                <span id="status-text">Loading...</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <main class="main full-width">
+            <div class="account-page">
+                <h1 class="page-title">Account Overview</h1>
+
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label">Available Balance</div>
+                        <div class="stat-value" id="available-balance">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Total Equity</div>
+                        <div class="stat-value" id="total-equity">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Unrealized PnL</div>
+                        <div class="stat-value" id="unrealized-pnl">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Margin Used</div>
+                        <div class="stat-value" id="margin-used">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Win Rate</div>
+                        <div class="stat-value" id="win-rate">--</div>
+                        <div class="stat-change" id="win-loss-count">-- wins / -- losses</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Total Realized PnL</div>
+                        <div class="stat-value" id="realized-pnl">--</div>
+                        <div class="stat-change">USDT (net after fees)</div>
+                    </div>
+                </div>
+
+                <!-- Charts Section -->
+                <!-- Trade Count Selector -->
+                <div class="chart-controls" style="margin-bottom: 1rem; display: flex; align-items: center; gap: 1rem;">
+                    <span style="font-size: 0.875rem; color: var(--text-muted);">Show last:</span>
+                    <div class="trade-count-selector">
+                        <button class="count-btn" onclick="setTradeCount(15)">15</button>
+                        <button class="count-btn" onclick="setTradeCount(25)">25</button>
+                        <button class="count-btn" onclick="setTradeCount(50)">50</button>
+                        <button class="count-btn" onclick="setTradeCount(75)">75</button>
+                        <button class="count-btn active" onclick="setTradeCount(100)">100</button>
+                        <button class="count-btn" onclick="setTradeCount(200)">200</button>
+                        <button class="count-btn" onclick="setTradeCount(500)">500</button>
+                        <button class="count-btn" onclick="setTradeCount('all')">All</button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span style="font-size: 0.875rem; color: var(--text-muted);">Custom:</span>
+                        <input type="number" id="custom-count" class="form-control" style="width: 80px;" placeholder="e.g. 150" min="1" onchange="setCustomCount()">
+                    </div>
+                    <span style="font-size: 0.75rem; color: var(--text-muted);" id="trade-count-info">Showing 100 of -- trades</span>
+                </div>
+
+                <!-- Trade PnL - Full Width -->
+                <div class="chart-card" style="margin-bottom: 1rem;">
+                    <div class="chart-title">Trade PnL (Win/Loss per Trade)</div>
+                    <div class="chart-container" style="height: 300px;">
+                        <div class="chart-loading" id="pnlBarChart-loading">
+                            <div class="spinner"></div>
+                            <span class="chart-loading-text">Loading trades...</span>
+                        </div>
+                        <canvas id="pnlBarChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="charts-grid">
+                    <div class="chart-card">
+                        <div class="chart-title">Total Wins vs Losses</div>
+                        <div class="chart-container">
+                            <div class="chart-loading" id="winLossChart-loading">
+                                <div class="spinner"></div>
+                                <span class="chart-loading-text">Loading data...</span>
+                            </div>
+                            <canvas id="winLossChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="chart-card">
+                        <div class="chart-title">Performance by Trading Session</div>
+                        <div class="chart-container">
+                            <div class="chart-loading" id="sessionChart-loading">
+                                <div class="spinner"></div>
+                                <span class="chart-loading-text">Loading sessions...</span>
+                            </div>
+                            <canvas id="sessionChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Positions Section -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="section-title">Open Positions</h2>
+                        <button class="btn-table" onclick="loadPositions()">Refresh</button>
+                    </div>
+                    <div id="positions-container">
+                        <div class="empty-state">Loading positions...</div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let totalUnrealizedPnL = 0;
+        let tickerPrices = {};
+        let tradeHistory = [];
+        let pnlBarChart, winLossChart, sessionChart;
+        let selectedTradeCount = 100;
+        let baseEquity = 0; // Store base equity from API
+
+        // Chart.js global config for dark theme
+        Chart.defaults.color = '#9ca3af';
+        Chart.defaults.borderColor = '#374151';
+
+        function setTradeCount(count) {
+            // Update active button
+            document.querySelectorAll('.count-btn').forEach(btn => btn.classList.remove('active'));
+            if (count === 'all') {
+                selectedTradeCount = tradeHistory.length;
+                event.target.classList.add('active');
+            } else {
+                selectedTradeCount = count;
+                document.querySelectorAll('.count-btn').forEach(btn => {
+                    if (btn.textContent === String(count)) btn.classList.add('active');
+                });
+            }
+            document.getElementById('custom-count').value = '';
+            updateChartsWithCount();
+        }
+
+        function setCustomCount() {
+            const input = document.getElementById('custom-count');
+            const val = parseInt(input.value);
+            if (val && val > 0) {
+                selectedTradeCount = val;
+                document.querySelectorAll('.count-btn').forEach(btn => btn.classList.remove('active'));
+                updateChartsWithCount();
+            }
+        }
+
+        function updateChartsWithCount() {
+            if (tradeHistory.length === 0) return;
+            const count = Math.min(selectedTradeCount, tradeHistory.length);
+            document.getElementById('trade-count-info').textContent = `Showing ${count} of ${tradeHistory.length} trades`;
+            updateTradeStats(tradeHistory.slice(0, count));
+            renderCharts();
+        }
+
+        async function loadTicker() {
+            try {
+                const res = await fetch('/api/ticker');
+                if (res.ok) {
+                    tickerPrices = await res.json();
+                }
+            } catch (err) {
+                console.error('Failed to load ticker:', err);
+            }
+        }
+
+        function pairToSymbol(pair) {
+            if (!pair) return '';
+            return pair.replace('B-', '').replace('_', '');
+        }
+
+        async function loadAccountData() {
+            try {
+                const res = await fetch('/api/account/balance');
+                if (!res.ok) throw new Error('Failed to fetch');
+                const data = await res.json();
+
+                document.getElementById('available-balance').textContent = 
+                    formatNumber(data.available_balance_cross || data.available_wallet_balance || 0);
+                
+                // Store base equity (wallet balance without unrealized PnL)
+                baseEquity = parseFloat(data.total_account_equity || data.total_wallet_balance || 0);
+                document.getElementById('total-equity').textContent = formatNumber(baseEquity);
+                
+                document.getElementById('margin-used').textContent = 
+                    formatNumber(data.total_initial_margin || 0);
+
+                document.getElementById('status-text').textContent = 'Connected';
+                document.getElementById('connection-status').classList.remove('offline');
+            } catch (err) {
+                console.error('Failed to load account data:', err);
+                document.getElementById('status-text').textContent = 'Offline';
+                document.getElementById('connection-status').classList.add('offline');
+            }
+        }
+
+        async function loadTradeHistory() {
+            try {
+                const res = await fetch('/api/trades/history');
+                if (!res.ok) throw new Error('Failed to fetch');
+                tradeHistory = await res.json() || [];
+
+                // Update info text
+                const count = Math.min(selectedTradeCount, tradeHistory.length);
+                document.getElementById('trade-count-info').textContent = `Showing ${count} of ${tradeHistory.length} trades`;
+
+                updateTradeStats(tradeHistory.slice(0, count));
+                renderCharts();
+            } catch (err) {
+                console.error('Failed to load trade history:', err);
+            }
+        }
+
+        function updateTradeStats(trades) {
+            if (!trades) trades = tradeHistory.slice(0, selectedTradeCount);
+            const wins = trades.filter(t => t.result === 'WIN');
+            const losses = trades.filter(t => t.result === 'LOSS');
+            const total = trades.length;
+
+            const winRate = total > 0 ? ((wins.length / total) * 100).toFixed(1) + '%' : '--';
+            const totalPnL = trades.reduce((sum, t) => sum + (t.net_pnl || 0), 0);
+
+            document.getElementById('win-rate').textContent = winRate;
+            document.getElementById('win-loss-count').textContent = `${wins.length} wins / ${losses.length} losses`;
+
+            const pnlEl = document.getElementById('realized-pnl');
+            pnlEl.textContent = (totalPnL >= 0 ? '+' : '') + totalPnL.toFixed(2);
+            pnlEl.className = 'stat-value ' + (totalPnL >= 0 ? 'positive' : 'negative');
+        }
+
+        function getSession(timestamp) {
+            const date = new Date(timestamp);
+            const utcHour = date.getUTCHours();
+            
+            // Asia: 00:00 - 08:00 UTC (Tokyo/Singapore)
+            if (utcHour >= 0 && utcHour < 8) return 'Asia';
+            // London: 08:00 - 13:00 UTC
+            if (utcHour >= 8 && utcHour < 13) return 'London';
+            // New York: 13:00 - 21:00 UTC
+            if (utcHour >= 13 && utcHour < 21) return 'New York';
+            // Others: 21:00 - 00:00 UTC
+            return 'Others';
+        }
+
+        function renderCharts() {
+            renderPnLBarChart();
+            renderWinLossChart();
+            renderSessionChart();
+        }
+
+        function hideLoader(chartId) {
+            const loader = document.getElementById(chartId + '-loading');
+            if (loader) loader.style.display = 'none';
+        }
+
+        function renderPnLBarChart() {
+            const ctx = document.getElementById('pnlBarChart').getContext('2d');
+
+            if (pnlBarChart) {
+                pnlBarChart.destroy();
+            }
+
+            hideLoader('pnlBarChart');
+
+            // Sort by exit time and use selected count
+            const count = Math.min(selectedTradeCount, tradeHistory.length);
+            const sortedTrades = [...tradeHistory]
+                .sort((a, b) => a.exit_time - b.exit_time)
+                .slice(-count);
+
+            const labels = sortedTrades.map((t, i) => `#${i + 1}`);
+            const data = sortedTrades.map(t => t.net_pnl || 0);
+            const colors = data.map(v => v >= 0 ? 'rgba(34, 197, 94, 0.9)' : 'rgba(239, 68, 68, 0.9)');
+
+            pnlBarChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'PnL (USDT)',
+                        data: data,
+                        backgroundColor: colors,
+                        borderColor: colors,
+                        borderWidth: 0,
+                        borderRadius: 1,
+                        barPercentage: 0.9,
+                        categoryPercentage: 0.95,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                title: (ctx) => sortedTrades[ctx[0].dataIndex]?.symbol || '',
+                                label: (ctx) => `PnL: ${ctx.raw >= 0 ? '+' : ''}${ctx.raw.toFixed(2)} USDT`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            display: false,
+                            grid: { display: false },
+                        },
+                        y: {
+                            display: true,
+                            grid: { color: '#374151' },
+                            ticks: {
+                                callback: (v) => v.toFixed(1)
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderWinLossChart() {
+            const ctx = document.getElementById('winLossChart').getContext('2d');
+
+            if (winLossChart) {
+                winLossChart.destroy();
+            }
+
+            hideLoader('winLossChart');
+
+            // Use selected count
+            const count = Math.min(selectedTradeCount, tradeHistory.length);
+            const trades = tradeHistory.slice(0, count);
+
+            const wins = trades.filter(t => t.result === 'WIN');
+            const losses = trades.filter(t => t.result === 'LOSS');
+
+            const totalWinPnL = wins.reduce((sum, t) => sum + (t.net_pnl || 0), 0);
+            const totalLossPnL = Math.abs(losses.reduce((sum, t) => sum + (t.net_pnl || 0), 0));
+
+            winLossChart = new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: [`Wins (+${totalWinPnL.toFixed(2)})`, `Losses (-${totalLossPnL.toFixed(2)})`],
+                    datasets: [{
+                        data: [totalWinPnL, totalLossPnL],
+                        backgroundColor: [
+                            'rgba(34, 197, 94, 0.8)',
+                            'rgba(239, 68, 68, 0.8)'
+                        ],
+                        borderColor: [
+                            'rgba(34, 197, 94, 1)',
+                            'rgba(239, 68, 68, 1)'
+                        ],
+                        borderWidth: 2,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'bottom',
+                            labels: {
+                                padding: 15,
+                                usePointStyle: true,
+                                pointStyle: 'circle'
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => {
+                                    const label = ctx.label || '';
+                                    const value = ctx.raw.toFixed(2);
+                                    const total = totalWinPnL + totalLossPnL;
+                                    const pct = total > 0 ? ((ctx.raw / total) * 100).toFixed(1) : 0;
+                                    return `${value} USDT (${pct}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderSessionChart() {
+            const ctx = document.getElementById('sessionChart').getContext('2d');
+
+            if (sessionChart) {
+                sessionChart.destroy();
+            }
+
+            hideLoader('sessionChart');
+
+            // Use selected count
+            const count = Math.min(selectedTradeCount, tradeHistory.length);
+            const trades = tradeHistory.slice(0, count);
+
+            const sessions = ['Asia', 'London', 'New York', 'Others'];
+            const sessionData = {};
+
+            sessions.forEach(s => {
+                sessionData[s] = { wins: 0, losses: 0, winPnL: 0, lossPnL: 0 };
+            });
+
+            trades.forEach(trade => {
+                const session = getSession(trade.exit_time);
+                if (trade.result === 'WIN') {
+                    sessionData[session].wins++;
+                    sessionData[session].winPnL += trade.net_pnl || 0;
+                } else {
+                    sessionData[session].losses++;
+                    sessionData[session].lossPnL += Math.abs(trade.net_pnl || 0);
+                }
+            });
+
+            const winData = sessions.map(s => sessionData[s].winPnL);
+            const lossData = sessions.map(s => sessionData[s].lossPnL);
+
+            sessionChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sessions,
+                    datasets: [
+                        {
+                            label: 'Wins (USDT)',
+                            data: winData,
+                            backgroundColor: 'rgba(34, 197, 94, 0.8)',
+                            borderColor: 'rgba(34, 197, 94, 1)',
+                            borderWidth: 1,
+                            borderRadius: 4,
+                        },
+                        {
+                            label: 'Losses (USDT)',
+                            data: lossData,
+                            backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                            borderColor: 'rgba(239, 68, 68, 1)',
+                            borderWidth: 1,
+                            borderRadius: 4,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                boxWidth: 12,
+                                padding: 15
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                afterLabel: (ctx) => {
+                                    const session = sessions[ctx.dataIndex];
+                                    const data = sessionData[session];
+                                    if (ctx.datasetIndex === 0) {
+                                        return `${data.wins} winning trades`;
+                                    } else {
+                                        return `${data.losses} losing trades`;
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            grid: { display: false }
+                        },
+                        y: {
+                            display: true,
+                            grid: { color: '#374151' },
+                            beginAtZero: true,
+                            ticks: {
+                                callback: (v) => v.toFixed(1)
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        async function loadPositions() {
+            const container = document.getElementById('positions-container');
+            
+            try {
+                await loadTicker();
+
+                const res = await fetch('/api/chart/positions');
+                if (!res.ok) throw new Error('Failed to fetch');
+                const allPositions = await res.json();
+
+                const positions = allPositions.filter(p => p.active_pos && p.active_pos !== 0);
+                totalUnrealizedPnL = 0;
+
+                if (!positions || positions.length === 0) {
+                    container.innerHTML = '<div class="empty-state">No open positions</div>';
+                    updateUnrealizedPnL();
+                    return;
+                }
+
+                let html = `
+                    <table class="positions-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Side</th>
+                                <th>Size</th>
+                                <th>Entry</th>
+                                <th>Current</th>
+                                <th>PnL</th>
+                                <th>TP / SL</th>
+                                <th>Margin</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+
+                positions.forEach(pos => {
+                    const activePos = pos.active_pos || 0;
+                    const side = activePos > 0 ? 'LONG' : 'SHORT';
+                    const sideClass = activePos > 0 ? 'side-long' : 'side-short';
+                    const size = Math.abs(activePos);
+                    
+                    const entryPrice = pos.avg_price || 0;
+                    const symbol = pairToSymbol(pos.pair);
+                    const currentPrice = tickerPrices[symbol] || pos.mark_price || 0;
+                    
+                    let pnl = 0;
+                    if (entryPrice > 0 && currentPrice > 0) {
+                        if (activePos > 0) {
+                            pnl = (currentPrice - entryPrice) * size;
+                        } else {
+                            pnl = (entryPrice - currentPrice) * size;
+                        }
+                    }
+                    totalUnrealizedPnL += pnl;
+                    const pnlClass = pnl >= 0 ? 'side-long' : 'side-short';
+
+                    const tp = pos.take_profit_trigger || 0;
+                    const sl = pos.stop_loss_trigger || 0;
+
+                    html += `
+                        <tr>
+                            <td><strong>${pos.pair || '--'}</strong></td>
+                            <td class="${sideClass}">${side}</td>
+                            <td>${formatQty(size)}</td>
+                            <td>${formatPrice(entryPrice)}</td>
+                            <td>${formatPrice(currentPrice)}</td>
+                            <td class="${pnlClass}">${pnl >= 0 ? '+' : ''}${formatNumber(pnl)}</td>
+                            <td>
+                                <span class="side-long">${formatPrice(tp)}</span> / 
+                                <span class="side-short">${formatPrice(sl)}</span>
+                            </td>
+                            <td>${formatNumber(pos.locked_user_margin || pos.locked_margin || 0)}</td>
+                        </tr>
+                    `;
+                });
+
+                html += '</tbody></table>';
+                container.innerHTML = html;
+                updateUnrealizedPnL();
+
+            } catch (err) {
+                console.error('Failed to load positions:', err);
+                container.innerHTML = '<div class="empty-state">Failed to load positions</div>';
+            }
+        }
+
+        function updateUnrealizedPnL() {
+            const pnlEl = document.getElementById('unrealized-pnl');
+            const prefix = totalUnrealizedPnL >= 0 ? '+' : '';
+            pnlEl.textContent = prefix + formatNumber(totalUnrealizedPnL);
+            pnlEl.className = 'stat-value ' + (totalUnrealizedPnL >= 0 ? 'positive' : 'negative');
+            
+            // Update total equity = base equity + unrealized PnL
+            const totalEquity = baseEquity + totalUnrealizedPnL;
+            const equityEl = document.getElementById('total-equity');
+            equityEl.textContent = formatNumber(totalEquity);
+        }
+
+        function formatNumber(num) {
+            if (num === null || num === undefined) return '--';
+            return parseFloat(num).toFixed(2);
+        }
+
+        function formatPrice(price) {
+            if (!price) return '--';
+            if (price < 0.0001) return price.toFixed(8);
+            if (price < 0.01) return price.toFixed(6);
+            if (price < 1) return price.toFixed(4);
+            if (price < 100) return price.toFixed(3);
+            return price.toFixed(2);
+        }
+
+        function formatQty(qty) {
+            if (!qty) return '--';
+            if (qty < 0.001) return qty.toFixed(6);
+            if (qty < 1) return qty.toFixed(4);
+            if (qty < 100) return qty.toFixed(2);
+            return qty.toFixed(0);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadAccountData();
+            loadPositions();
+            loadTradeHistory();
+            
+            setInterval(() => {
+                loadAccountData();
+                loadPositions();
+            }, 30000);
+        });
+    </script>
+</body>
+</html>

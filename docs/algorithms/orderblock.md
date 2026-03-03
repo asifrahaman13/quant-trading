@@ -21,7 +21,7 @@ An Order Block (OB) represents the last opposite-colored candle before a signifi
 
 ### Bearish Order Block (Resistance Zone)
 
-```
+```text
 Pattern: Last BULLISH candle before impulsive BEARISH move
 Requirements:
 - OB candle is bullish (close > open)
@@ -32,7 +32,7 @@ Requirements:
 
 ### Bullish Order Block (Support Zone)
 
-```
+```text
 Pattern: Last BEARISH candle before impulsive BULLISH move
 Requirements:
 - OB candle is bearish (close < open)
@@ -175,7 +175,7 @@ func filterFVGsOutsideOBImpulsiveMoves(fvgPatterns, obPatterns) {
 
 ### Example
 
-```
+```text
 Order Block at index 200:
   - ImpulsiveStartIdx: 200
   - ImpulsiveEndIdx: 210
@@ -244,7 +244,7 @@ type PatternResult struct {
 
 ### File Structure
 
-```
+```text
 internal/
 ├── core/
 │   └── orderblock.go              ← Order Block detection logic
