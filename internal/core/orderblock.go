@@ -75,6 +75,7 @@ func (d *OrderBlockDetector) getImpulsiveColor(direction string) string {
 // 4. Validate with displacement check
 func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor, direction string) []models.OrderBlockResult {
 	var results []models.OrderBlockResult
+	foundOBIndices := make(map[int]bool) // Track which candle indices already have OBs
 
 	lastIdx := len(candles) - 1
 	earliestIdx := d.calculateEarliestIdx(lastIdx)
@@ -102,6 +103,11 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 		// Found an impulsive candle - now track the impulsive move backwards
 		move := d.trackImpulsiveMoveBackwards(candles, i, earliestIdx, impulsiveColor)
 		if move == nil {
+			d.log.Debug().
+				Int("start_idx", i).
+				Float64("candle_high", candles[i].High).
+				Float64("candle_low", candles[i].Low).
+				Msg("⏭️ No valid impulsive move found from this candle - continuing search")
 			i--
 			continue
 		}
@@ -109,7 +115,7 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 		// The OB candle index is stored in the move
 		obCandleIdx := move.OBCandleIdx
 		if obCandleIdx < 0 || obCandleIdx >= len(candles) {
-			i = obCandleIdx - 1
+			i--
 			if i < 0 {
 				break
 			}
@@ -120,7 +126,7 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 
 		obBody := d.calculateBodySize(obCandle)
 		if obBody == 0 {
-			i = obCandleIdx - 1
+			i--
 			continue
 		}
 
@@ -136,9 +142,16 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 				Float64("required", obBody*d.config.DisplacementMult).
 				Float64("ratio", displacement/obBody).
 				Msg("❌ Insufficient displacement - skipping OB candidate")
-			i = obCandleIdx - 1
+			i--
 			continue
 		}
+
+		// Skip if we already found an OB at this candle index (deduplication)
+		if foundOBIndices[obCandleIdx] {
+			i--
+			continue
+		}
+		foundOBIndices[obCandleIdx] = true
 
 		result := d.createOrderBlockResult(candles, obCandle, obCandleIdx, move, direction, displacement, obBody, lastIdx)
 		results = append(results, result)
@@ -153,9 +166,16 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 			Str("direction", direction).
 			Msg("✅ Order Block found")
 
-		// Continue searching from before the OB candle
-		i = obCandleIdx - 1
+		// Continue searching from the next candle
+		i--
 	}
+
+	d.log.Debug().
+		Int("total_obs_found", len(results)).
+		Int("final_idx", i).
+		Int("earliest_idx", earliestIdx).
+		Str("direction", direction).
+		Msg("🔍 OB search completed")
 
 	return results
 }

@@ -5,6 +5,9 @@ redis:
   
   # Timeframe for liquidation zone analysis
   analysis_timeframe: "4h"
+  
+  # Maximum candles to fetch for analysis (must be >= order_block_max_lookback)
+  max_candles: 400
 
   ranged_max_resistance_zones: 1
   ranged_max_support_zones: 1
@@ -42,11 +45,11 @@ strategy:
     # HTF Order Block zones - Last opposing candle before impulse move
     order_block_zones_enabled: true
     order_block_min_candles: 2        # Minimum candles for valid OB
-    order_block_max_age_candles: 50   # Maximum age of OB in candles
+    order_block_max_age_candles: 186   # Maximum age of OB in candles
     order_block_min_strength: 0.3     # Minimum strength score
-    order_block_min_impulsive: 3      # Minimum impulsive candles in the move
-    order_block_max_lookback: 100     # Maximum candles to look back for OB (increased to find original OB)
-    order_block_displacement_mult: 2.0 # Displacement must be >= this * OB body
+    order_block_min_impulsive: 1      # Minimum impulsive candles in the move
+    order_block_max_lookback: 186     # Maximum candles to look back for OB (increased to find original OB)
+    order_block_displacement_mult: 1.5 # Displacement must be >= this * OB body
     order_block_max_opposite_in_move: 2 # Max opposite candles allowed within impulsive move
     # Zone selection: if candle range > ATR * multiplier, use body instead of full range
     order_block_atr_period: 14
@@ -57,10 +60,10 @@ strategy:
     fvg_min_gap_atr_pct: 0.30         # Minimum gap size as % of ATR (30%)
 
     # Swing-based zones for ranged markets
-    swing_zones_enabled: true
+    swing_zones_enabled: false
 
     # Equal Highs/Lows zones - Liquidity pools where stop losses cluster
-    eqhl_zones_enabled: true 
+    eqhl_zones_enabled: false 
     eqhl_min_candles: 3           # Minimum candles with equal highs/lows
     eqhl_tolerance: 0.001         # Price tolerance for "equal" (0.1%)
     eqhl_zone_buffer: 0.02        # Buffer above/below equal level (2%)

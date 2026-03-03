@@ -163,6 +163,11 @@ func NewServiceWithExchange(
 		swingPointLookback = directionCascade[0][1]
 	}
 
+	// Override with liquidation-specific max_candles if set
+	if cfg.Redis.MaxCandles > 0 {
+		maxCandles = cfg.Redis.MaxCandles
+	}
+
 	liqCfg := LiquidationConfig{
 		Timeframe:                 cfg.Redis.AnalysisTimeframe,
 		LiquidationTTL:            cfg.Redis.LiquidationTTL,
@@ -333,6 +338,19 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 	if len(candles) < 5 {
 		log.Warn().Int("candles", len(candles)).Msg("Insufficient candle data")
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
+	}
+
+	// Debug: Log candle count and price range
+	if symbol == "COOKIEUSDT" {
+		log.Debug().
+			Str("symbol", symbol).
+			Int("requested_candles", s.config.MaxCandles).
+			Int("received_candles", len(candles)).
+			Float64("oldest_high", candles[0].High).
+			Float64("oldest_low", candles[0].Low).
+			Float64("newest_high", candles[len(candles)-1].High).
+			Float64("newest_low", candles[len(candles)-1].Low).
+			Msg("📊 Candle data fetched")
 	}
 
 	// Exclude developing candle
@@ -1231,14 +1249,18 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 		// Priority order: Order Block → FVG → Equal Highs/Lows → OTE
 
 		// 1. Order Block zones (highest priority) - only if enabled
+		// Also get OB results for FVG filtering
+		var obResults []models.OrderBlockResult
 		if s.config.OrderBlockZonesEnabled {
-			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
+			orderBlockZones, obs := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
 			rawZones = append(rawZones, orderBlockZones...)
+			obResults = obs
 		}
 
 		// 2. FVG zones - only if enabled
+		// Filter out FVGs that fall within OB impulsive move ranges
 		if s.config.HTFFVGZonesEnabled {
-			fvgZones := s.buildFVGLiquidityZones(candles, direction)
+			fvgZones := s.buildFVGLiquidityZones(candles, direction, obResults)
 			rawZones = append(rawZones, fvgZones...)
 		}
 
@@ -1506,14 +1528,18 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 		// Priority order: Order Block → FVG → Equal Highs/Lows → OTE
 
 		// 1. Order Block zones (highest priority) - only if enabled
+		// Also get OB results for FVG filtering
+		var obResults []models.OrderBlockResult
 		if s.config.OrderBlockZonesEnabled {
-			orderBlockZones := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
+			orderBlockZones, obs := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
 			rawZones = append(rawZones, orderBlockZones...)
+			obResults = obs
 		}
 
 		// 2. FVG zones - only if enabled
+		// Filter out FVGs that fall within OB impulsive move ranges
 		if s.config.HTFFVGZonesEnabled {
-			fvgZones := s.buildFVGLiquidityZones(candles, direction)
+			fvgZones := s.buildFVGLiquidityZones(candles, direction, obResults)
 			rawZones = append(rawZones, fvgZones...)
 		}
 
@@ -1754,7 +1780,8 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []models.SwingPoint, c
 
 // buildOrderBlockLiquidityZones identifies order block zones using the shared OrderBlockDetector.
 // Order Block = the last opposing candle before consecutive impulsive candles
-func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction, symbol string) []RawPOIZone {
+// Returns the zones and the OB results (for FVG filtering).
+func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction, symbol string) ([]RawPOIZone, []models.OrderBlockResult) {
 	s.logger.Debug().
 		Str("direction", direction).
 		Str("symbol", symbol).
@@ -1770,33 +1797,67 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		ATRMultiplier:     s.config.OrderBlockATRMultiplier,
 	}, s.logger.Logger)
 
-	result := detector.DetectMostRecentOrderBlock(candles, direction)
-	if result == nil {
+	// Get ALL order blocks for FVG filtering (even if we only use one for the zone)
+	allOBs := detector.DetectOrderBlocks(candles, direction)
+	if len(allOBs) == 0 {
 		s.logger.Debug().
 			Str("direction", direction).
 			Str("symbol", symbol).
 			Msg("❌ No order block found within lookback range")
-		return nil
+		return nil, nil
 	}
 
-	// Invalidation check using shared function
-	// Start checking from after the impulsive move ends, exclude developing candle
-	invalidationStartIdx := result.ImpulsiveEndIdx + 1
-	if invalidationStartIdx <= result.CandleIdx {
-		invalidationStartIdx = result.CandleIdx + 1
+	// Log all found OBs before invalidation check
+	s.logger.Debug().
+		Str("direction", direction).
+		Str("symbol", symbol).
+		Int("total_obs_found", len(allOBs)).
+		Msg("🔍 Order Blocks found before invalidation check")
+	for idx, ob := range allOBs {
+		s.logger.Debug().
+			Int("ob_num", idx+1).
+			Int("ob_candle_idx", ob.CandleIdx).
+			Float64("ob_high", ob.High).
+			Float64("ob_low", ob.Low).
+			Float64("strength", ob.Strength).
+			Str("symbol", symbol).
+			Msg("   📦 OB candidate")
 	}
+
+	// Find the first valid (non-invalidated) OB for the zone
 	lastClosedIdx := len(candles) - 2
+	var selectedOB *models.OrderBlockResult
 
-	if invalidIdx := core.IsZoneInvalidatedByMidpoint(result.Low, result.High, direction, candles, invalidationStartIdx, lastClosedIdx); invalidIdx >= 0 {
+	for i := range allOBs {
+		ob := &allOBs[i]
+		// Invalidation check using shared function
+		invalidationStartIdx := ob.ImpulsiveEndIdx + 1
+		if invalidationStartIdx <= ob.CandleIdx {
+			invalidationStartIdx = ob.CandleIdx + 1
+		}
+
+		if invalidIdx := core.IsZoneInvalidatedByMidpoint(ob.Low, ob.High, direction, candles, invalidationStartIdx, lastClosedIdx); invalidIdx >= 0 {
+			s.logger.Debug().
+				Str("direction", direction).
+				Str("symbol", symbol).
+				Float64("ob_high", ob.High).
+				Float64("ob_low", ob.Low).
+				Int("invalidate_idx", invalidIdx).
+				Float64("close_price", candles[invalidIdx].Close).
+				Msg("❌ Order Block INVALIDATED: candle closed beyond 50% of OB zone")
+			continue
+		}
+
+		selectedOB = ob
+		break
+	}
+
+	if selectedOB == nil {
 		s.logger.Debug().
 			Str("direction", direction).
 			Str("symbol", symbol).
-			Float64("ob_high", result.High).
-			Float64("ob_low", result.Low).
-			Int("invalidate_idx", invalidIdx).
-			Float64("close_price", candles[invalidIdx].Close).
-			Msg("❌ Order Block INVALIDATED: candle closed beyond 50% of OB zone")
-		return nil
+			Msg("❌ All Order Blocks invalidated")
+		return nil, allOBs // Return all OBs for FVG filtering even if none are valid zones
 	}
 
 	// Determine zone type based on direction
@@ -1806,32 +1867,33 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 	}
 
 	s.logger.Debug().
-		Int("ob_candle_idx", result.CandleIdx).
-		Float64("ob_high", result.High).
-		Float64("ob_low", result.Low).
-		Float64("displacement_ratio", result.Strength).
-		Int("impulsive_count", result.ImpulsiveCount).
-		Int("opposite_in_move", result.OppositeCount).
+		Int("ob_candle_idx", selectedOB.CandleIdx).
+		Float64("ob_high", selectedOB.High).
+		Float64("ob_low", selectedOB.Low).
+		Float64("displacement_ratio", selectedOB.Strength).
+		Int("impulsive_count", selectedOB.ImpulsiveCount).
+		Int("opposite_in_move", selectedOB.OppositeCount).
 		Str("direction", direction).
 		Str("symbol", symbol).
 		Msg("✅ Order Block found with valid DISPLACEMENT")
 
 	zone := RawPOIZone{
-		ZoneLow:   result.Low,
-		ZoneHigh:  result.High,
+		ZoneLow:   selectedOB.Low,
+		ZoneHigh:  selectedOB.High,
 		ZoneType:  zoneType,
-		POICandle: &result.Candle,
+		POICandle: &selectedOB.Candle,
 		Origin:    "OB",
 	}
 
-	return []RawPOIZone{zone}
+	return []RawPOIZone{zone}, allOBs
 }
 
 // buildFVGLiquidityZones identifies Fair Value Gap zones
-// Returns only the MOST RECENT valid FVG zone
-func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction string) []RawPOIZone {
+// Returns only the MOST RECENT valid FVG zone that is NOT within any OB's impulsive move range.
+func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction string, obResults []models.OrderBlockResult) []RawPOIZone {
 	s.logger.Debug().
 		Str("direction", direction).
+		Int("ob_count", len(obResults)).
 		Msg("🎯 Building FVG liquidity zones")
 
 	var zones []RawPOIZone
@@ -1844,6 +1906,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)
 
 	// Find the MOST RECENT valid FVG (highest index) that is NOT invalidated
+	// and NOT within any OB's impulsive move range
 	lastClosedIdx := len(candles) - 2 // Exclude the latest developing candle
 
 	for i := len(fvgZones) - 1; i >= 0; i-- {
@@ -1852,6 +1915,16 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 			continue
 		}
 		if direction == models.DirectionBearish && fvg.FVGType != models.DirectionBearish {
+			continue
+		}
+
+		// Check if FVG is within any OB's impulsive move range - if so, skip it
+		if core.IsFVGWithinOBImpulsiveMove(fvg.FVGCandleIdx, obResults) {
+			s.logger.Debug().
+				Int("fvg_candle_idx", fvg.FVGCandleIdx).
+				Float64("fvg_high", fvg.GapTop).
+				Float64("fvg_low", fvg.GapBottom).
+				Msg("❌ FVG discarded: within OB impulsive move range (OB is superior entry)")
 			continue
 		}
 
@@ -1892,7 +1965,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 		return zones // Return the first valid one (most recent)
 	}
 
-	s.logger.Debug().Msg("❌ No valid FVG found (all invalidated)")
+	s.logger.Debug().Msg("❌ No valid FVG found (all invalidated or within OB impulsive moves)")
 	return zones
 }
 

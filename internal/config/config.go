@@ -43,6 +43,7 @@ type RedisConfig struct {
 	WatcherIntervalSeconds   int     `yaml:"watcher_interval_seconds"` // Watcher service interval
 	WatchlistTTLSeconds      int     `yaml:"watchlist_ttl_seconds"`    // Watchlist entry expiry
 	AnalysisTimeframe        string  `yaml:"analysis_timeframe"`
+	MaxCandles               int     `yaml:"max_candles"` // Max candles to fetch for analysis
 	MaxWorkers               int     `yaml:"max_workers"`
 
 	// Structure change detection configuration

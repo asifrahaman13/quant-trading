@@ -50,6 +50,24 @@ func IsZoneInvalidatedByMidpoint(zoneLow, zoneHigh float64, direction string, ca
 	return -1 // Not invalidated
 }
 
+// IsFVGWithinOBImpulsiveMove checks if an FVG's candle index falls within any Order Block's
+// impulsive move range. If so, the FVG should be discarded because trading from the OB origin
+// is more profitable than trading from an FVG within the move.
+//
+// Parameters:
+// - fvgCandleIdx: the candle index where the FVG was formed
+// - obResults: slice of Order Block results to check against
+//
+// Returns true if the FVG is within any OB's impulsive move range (should be discarded).
+func IsFVGWithinOBImpulsiveMove(fvgCandleIdx int, obResults []models.OrderBlockResult) bool {
+	for _, ob := range obResults {
+		if fvgCandleIdx >= ob.ImpulsiveStartIdx && fvgCandleIdx <= ob.ImpulsiveEndIdx {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckLiquidityZoneInvalidation checks if a liquidity zone should be invalidated
 // based on subsequent price action after the zone was created.
 func CheckLiquidityZoneInvalidation(
