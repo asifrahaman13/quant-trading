@@ -2,8 +2,6 @@
 package core
 
 import (
-	"math"
-
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/rs/zerolog"
@@ -124,36 +122,36 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 
 		obCandle := candles[obCandleIdx]
 
-		obBody := d.calculateBodySize(obCandle)
-		if obBody == 0 {
-			i--
+		obRange := d.calculateCandleRange(obCandle)
+		if obRange == 0 {
+			i = obCandleIdx - 1
 			continue
 		}
 
 		// Calculate displacement from OB candle to the end of the impulsive move
 		displacement := d.calculateDisplacement(obCandle, candles[move.EndIdx], impulsiveColor)
-		if !d.isDisplacementSufficient(displacement, obBody) {
+		if !d.isDisplacementSufficient(displacement, obRange) {
 			d.log.Debug().
 				Int("ob_idx", obCandleIdx).
 				Float64("ob_high", obCandle.High).
 				Float64("ob_low", obCandle.Low).
-				Float64("ob_body", obBody).
+				Float64("ob_range", obRange).
 				Float64("displacement", displacement).
-				Float64("required", obBody*d.config.DisplacementMult).
-				Float64("ratio", displacement/obBody).
+				Float64("required", obRange*d.config.DisplacementMult).
+				Float64("ratio", displacement/obRange).
 				Msg("❌ Insufficient displacement - skipping OB candidate")
-			i--
+			i = obCandleIdx - 1
 			continue
 		}
 
 		// Skip if we already found an OB at this candle index (deduplication)
 		if foundOBIndices[obCandleIdx] {
-			i--
+			i = obCandleIdx - 1
 			continue
 		}
 		foundOBIndices[obCandleIdx] = true
 
-		result := d.createOrderBlockResult(candles, obCandle, obCandleIdx, move, direction, displacement, obBody, lastIdx)
+		result := d.createOrderBlockResult(candles, obCandle, obCandleIdx, move, direction, displacement, obRange, lastIdx)
 		results = append(results, result)
 
 		d.log.Debug().
@@ -331,9 +329,9 @@ func (d *OrderBlockDetector) isImpulsiveCandle(c models.Candle, impulsiveColor s
 	return c.IsBullish()
 }
 
-// calculateBodySize calculates the body size of a candle.
-func (d *OrderBlockDetector) calculateBodySize(c models.Candle) float64 {
-	return math.Abs(c.Close - c.Open)
+// calculateCandleRange calculates the full range of a candle (High - Low).
+func (d *OrderBlockDetector) calculateCandleRange(c models.Candle) float64 {
+	return c.High - c.Low
 }
 
 // calculateDisplacement calculates the displacement from OB candle to the close of the last impulsive candle.
@@ -359,7 +357,7 @@ func (d *OrderBlockDetector) createOrderBlockResult(
 	obCandleIdx int,
 	move *models.ImpulsiveMove,
 	direction string,
-	displacement, obBody float64,
+	displacement, obRange float64,
 	lastIdx int,
 ) models.OrderBlockResult {
 	// Get ATR config with defaults
@@ -415,7 +413,7 @@ func (d *OrderBlockDetector) createOrderBlockResult(
 		High:              zoneHigh,
 		Low:               zoneLow,
 		Direction:         direction,
-		Strength:          displacement / obBody,
+		Strength:          displacement / obRange,
 		ImpulsiveCount:    move.Count,
 		OppositeCount:     move.OppositeCount,
 		Age:               lastIdx - obCandleIdx,

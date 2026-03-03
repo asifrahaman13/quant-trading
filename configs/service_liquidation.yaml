@@ -49,7 +49,7 @@ strategy:
     order_block_min_strength: 0.3     # Minimum strength score
     order_block_min_impulsive: 1      # Minimum impulsive candles in the move
     order_block_max_lookback: 186     # Maximum candles to look back for OB (increased to find original OB)
-    order_block_displacement_mult: 1.5 # Displacement must be >= this * OB body
+    order_block_displacement_mult: 2.0 # Displacement must be >= this * OB candle range (High - Low)
     order_block_max_opposite_in_move: 2 # Max opposite candles allowed within impulsive move
     # Zone selection: if candle range > ATR * multiplier, use body instead of full range
     order_block_atr_period: 14
