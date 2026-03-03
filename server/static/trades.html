@@ -217,6 +217,7 @@
                 <div class="page-header">
                     <h1 class="page-title">Trade History</h1>
                     <div class="filter-bar">
+                        <input type="text" class="form-control" id="search-input" placeholder="Search symbol..." style="width: 160px;">
                         <div class="tab-group">
                             <button class="tab-btn active" id="tab-history" onclick="switchTab('history')">Completed</button>
                             <button class="tab-btn" id="tab-active" onclick="switchTab('active')">Active</button>
@@ -351,15 +352,23 @@
         function renderTrades() {
             const container = document.getElementById('trades-container');
             const filter = document.getElementById('result-filter').value;
+            const search = document.getElementById('search-input').value.toUpperCase().trim();
 
             if (currentTab === 'active') {
-                renderActiveTrades(container);
+                renderActiveTrades(container, search);
                 return;
             }
 
             let filtered = allTrades;
+            
+            // Apply search filter
+            if (search) {
+                filtered = filtered.filter(t => t.symbol && t.symbol.toUpperCase().includes(search));
+            }
+            
+            // Apply result filter
             if (filter) {
-                filtered = allTrades.filter(t => t.result === filter);
+                filtered = filtered.filter(t => t.result === filter);
             }
 
             if (!filtered || filtered.length === 0) {
@@ -422,12 +431,22 @@
             container.innerHTML = html;
         }
 
-        function renderActiveTrades(container) {
-            if (!activeTrades || activeTrades.length === 0) {
+        function renderActiveTrades(container, search) {
+            let filtered = activeTrades;
+            
+            // Apply search filter
+            if (search) {
+                filtered = filtered.filter(t => {
+                    const symbol = t.symbol || t.pair || '';
+                    return symbol.toUpperCase().includes(search);
+                });
+            }
+            
+            if (!filtered || filtered.length === 0) {
                 container.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">📭</div>
-                        <div>No active trades</div>
+                        <div>No active trades${search ? ' matching "' + search + '"' : ''}</div>
                     </div>
                 `;
                 return;
@@ -450,7 +469,7 @@
                     <tbody>
             `;
 
-            activeTrades.forEach(trade => {
+            filtered.forEach(trade => {
                 const time = trade.created_at ? new Date(trade.created_at).toLocaleString() : '--';
                 const direction = (trade.direction || trade.side || 'long').toLowerCase();
                 const dirClass = direction === 'long' || direction === 'buy' ? 'side-long' : 'side-short';
@@ -492,6 +511,7 @@
         }
 
         document.getElementById('result-filter').addEventListener('change', renderTrades);
+        document.getElementById('search-input').addEventListener('input', renderTrades);
 
         document.addEventListener('DOMContentLoaded', loadData);
     </script>

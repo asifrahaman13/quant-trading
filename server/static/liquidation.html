@@ -302,6 +302,7 @@
                 <div class="page-header">
                     <h1 class="page-title">Liquidation Zones</h1>
                     <div class="filter-bar">
+                        <input type="text" class="form-control" id="search-input" placeholder="Search symbol..." style="width: 160px;">
                         <select class="form-control" id="direction-filter">
                             <option value="">All Directions</option>
                             <option value="bullish">Bullish</option>
@@ -406,11 +407,19 @@
 
         function renderCards() {
             const filter = document.getElementById('direction-filter').value;
+            const search = document.getElementById('search-input').value.toUpperCase().trim();
             const content = document.getElementById('content');
 
             let filtered = allData;
+            
+            // Apply search filter
+            if (search) {
+                filtered = filtered.filter(d => d.symbol && d.symbol.toUpperCase().includes(search));
+            }
+            
+            // Apply direction filter
             if (filter) {
-                filtered = allData.filter(d => getDirection(d) === filter);
+                filtered = filtered.filter(d => getDirection(d) === filter);
             }
 
             if (filtered.length === 0) {
@@ -547,6 +556,7 @@
 
         // Filter change
         document.getElementById('direction-filter').addEventListener('change', renderCards);
+        document.getElementById('search-input').addEventListener('input', renderCards);
 
         // Initialize
         document.addEventListener('DOMContentLoaded', loadData);
