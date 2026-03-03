@@ -530,14 +530,16 @@
         function getSession(timestamp) {
             const date = new Date(timestamp);
             const utcHour = date.getUTCHours();
+            const utcMinute = date.getUTCMinutes();
+            const timeInMinutes = utcHour * 60 + utcMinute;
             
-            // Asia: 00:00 - 08:00 UTC (Tokyo/Singapore)
-            if (utcHour >= 0 && utcHour < 8) return 'Asia';
-            // London: 08:00 - 13:00 UTC
-            if (utcHour >= 8 && utcHour < 13) return 'London';
-            // New York: 13:00 - 21:00 UTC
-            if (utcHour >= 13 && utcHour < 21) return 'New York';
-            // Others: 21:00 - 00:00 UTC
+            // Asia: 7:30 AM - 11:30 AM IST = 02:00 - 06:00 UTC
+            if (timeInMinutes >= 120 && timeInMinutes < 360) return 'Asia';
+            // London: 12:30 PM - 3:30 PM IST = 07:00 - 10:00 UTC
+            if (timeInMinutes >= 420 && timeInMinutes < 600) return 'London';
+            // New York: 6:30 PM - 9:30 PM IST = 13:00 - 16:00 UTC
+            if (timeInMinutes >= 780 && timeInMinutes < 960) return 'New York';
+            // Others: Everything else
             return 'Others';
         }
 
