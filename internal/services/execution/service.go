@@ -50,6 +50,10 @@ type ExecutionConfig struct {
 	ThreeConsecutiveMinBody   float64
 	ThreeConsecutiveMaxWick   float64
 
+	// Strong Rejection - Single candle enters zone but closes strongly in favorable direction
+	StrongRejectionEnabled      bool
+	StrongRejectionMinBodyRatio float64
+
 	// Zone touch
 	ZoneTouchBufferPct float64
 	RequireZoneEntry   bool
@@ -145,6 +149,8 @@ func NewServiceForExchange(
 		ThreeBlackCrowsEnabled:      watcher.ThreeBlackCrowsEnabled,
 		ThreeConsecutiveMinBody:     watcher.ThreeConsecutiveMinBody,
 		ThreeConsecutiveMaxWick:     watcher.ThreeConsecutiveMaxWick,
+		StrongRejectionEnabled:      watcher.StrongRejectionEnabled,
+		StrongRejectionMinBodyRatio: watcher.StrongRejectionMinBodyRatio,
 		ZoneTouchBufferPct:          watcher.ZoneTouchBufferPct,
 		RequireZoneEntry:            watcher.RequireZoneEntry,
 		OrderType:                   watcher.OrderType,
@@ -523,6 +529,15 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
+	// 8. Check for Strong Rejection - single candle enters zone but closes strongly in favorable direction
+	if s.config.StrongRejectionEnabled {
+		strongRejectionResult := s.detectStrongRejectionWithZone(closedCandles, direction, zoneLow, zoneHigh, log)
+		if strongRejectionResult != nil {
+			log.Info().Str("symbol", symbol).Str("type", "strong_rejection").Int("candle_idx", strongRejectionResult.CandleIdx).Float64("sl", strongRejectionResult.StopLoss).Msg("🔄 Strong Rejection pattern detected")
+			return strongRejectionResult
+		}
+	}
+
 	return nil
 }
 
@@ -555,7 +570,8 @@ func (s *Service) detectEngulfingWithZone(candles models.CandleSlice, direction 
 
 		result := s.candlestickDetector.CheckEngulfingPair(current, previous, direction, i)
 		if result != nil {
-			result.StopLoss = core.CalculateSLFromCandles(candles, i, direction, 5)
+			// Calculate SL from extreme of all closed candles (not just up to pattern index)
+			result.StopLoss = core.CalculateSLFromCandles(candles, len(candles)-1, direction, 5)
 			log.Debug().
 				Int("candle_idx", i).
 				Float64("current_open", current.Open).
@@ -591,7 +607,7 @@ func (s *Service) detectMorningStarWithZone(candles models.CandleSlice, zoneLow,
 		}
 
 		if s.candlestickDetector.IsMorningStar(first, star, third) {
-			sl := core.CalculateSLFromCandles(candles, i, models.TradeSideLong, 5)
+			sl := core.CalculateSLFromCandles(candles, len(candles)-1, models.TradeSideLong, 5)
 			log.Debug().
 				Int("candle_idx", i).
 				Float64("first_low", first.Low).
@@ -630,7 +646,7 @@ func (s *Service) detectEveningStarWithZone(candles models.CandleSlice, zoneLow,
 		}
 
 		if s.candlestickDetector.IsEveningStar(first, star, third) {
-			sl := core.CalculateSLFromCandles(candles, i, models.TradeSideShort, 5)
+			sl := core.CalculateSLFromCandles(candles, len(candles)-1, models.TradeSideShort, 5)
 			log.Debug().
 				Int("candle_idx", i).
 				Float64("first_high", first.High).
@@ -671,7 +687,7 @@ func (s *Service) detectTweezerBottomWithZone(candles models.CandleSlice, zoneLo
 		}
 
 		if s.candlestickDetector.IsTweezerBottom(first, second) {
-			sl := core.CalculateSLFromCandles(candles, i, models.TradeSideLong, 5)
+			sl := core.CalculateSLFromCandles(candles, len(candles)-1, models.TradeSideLong, 5)
 			log.Debug().
 				Int("candle_idx", i).
 				Float64("first_low", first.Low).
@@ -714,7 +730,7 @@ func (s *Service) detectTweezerTopWithZone(candles models.CandleSlice, zoneLow, 
 		}
 
 		if s.candlestickDetector.IsTweezerTop(first, second) {
-			sl := core.CalculateSLFromCandles(candles, i, models.TradeSideShort, 5)
+			sl := core.CalculateSLFromCandles(candles, len(candles)-1, models.TradeSideShort, 5)
 			log.Debug().
 				Int("candle_idx", i).
 				Float64("first_high", first.High).
@@ -754,7 +770,7 @@ func (s *Service) detectThreeWhiteSoldiersWithZone(candles models.CandleSlice, z
 		}
 
 		if s.candlestickDetector.IsThreeWhiteSoldiers(first, second, third) {
-			sl := core.CalculateSLFromCandles(candles, i, models.TradeSideLong, 5)
+			sl := core.CalculateSLFromCandles(candles, len(candles)-1, models.TradeSideLong, 5)
 			log.Debug().
 				Int("candle_idx", i).
 				Float64("first_low", first.Low).
@@ -792,7 +808,7 @@ func (s *Service) detectThreeBlackCrowsWithZone(candles models.CandleSlice, zone
 		}
 
 		if s.candlestickDetector.IsThreeBlackCrows(first, second, third) {
-			sl := core.CalculateSLFromCandles(candles, i, models.TradeSideShort, 5)
+			sl := core.CalculateSLFromCandles(candles, len(candles)-1, models.TradeSideShort, 5)
 			log.Debug().
 				Int("candle_idx", i).
 				Float64("first_high", first.High).
@@ -809,6 +825,91 @@ func (s *Service) detectThreeBlackCrowsWithZone(candles models.CandleSlice, zone
 	}
 
 	log.Debug().Msg("No Three Black Crows pattern found with zone origin")
+	return nil
+}
+
+// detectStrongRejectionWithZone detects a single candle that enters the zone but closes strongly
+// in the favorable direction. The candle must have a body that is at least X% of the total range.
+// For Long: Candle wick enters zone (low <= zone_high), closes bullish with strong body
+// For Short: Candle wick enters zone (high >= zone_low), closes bearish with strong body
+func (s *Service) detectStrongRejectionWithZone(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 2 {
+		return nil
+	}
+
+	minBodyRatio := s.config.StrongRejectionMinBodyRatio
+	if minBodyRatio <= 0 {
+		minBodyRatio = 0.7 // Default 70%
+	}
+
+	// Check last few closed candles (skip developing candle at len-1)
+	for i := len(candles) - 2; i >= 0 && i >= len(candles)-4; i-- {
+		candle := &candles[i]
+
+		candleRange := candle.High - candle.Low
+		if candleRange <= 0 {
+			continue
+		}
+
+		body := candle.Close - candle.Open
+		if body < 0 {
+			body = -body
+		}
+		bodyRatio := body / candleRange
+
+		isBullish := candle.Close > candle.Open
+		isBearish := candle.Close < candle.Open
+
+		if direction == models.TradeSideLong || direction == models.DirectionBullish {
+			// For long: candle must enter zone from above (low touches/enters zone)
+			// and close bullish with strong body
+			candleEntersZone := candle.Low <= zoneHigh && candle.Low >= zoneLow
+
+			if candleEntersZone && isBullish && bodyRatio >= minBodyRatio {
+				sl := core.CalculateSLFromCandles(candles, len(candles)-1, models.TradeSideLong, 5)
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("candle_low", candle.Low).
+					Float64("candle_close", candle.Close).
+					Float64("zone_low", zoneLow).
+					Float64("zone_high", zoneHigh).
+					Float64("body_ratio", bodyRatio).
+					Float64("stop_loss", sl).
+					Msg("Strong Rejection (bullish) pattern found - candle entered zone and closed strongly up")
+				return &models.ConfirmationResult{
+					Type:      "strong_rejection",
+					CandleIdx: i,
+					Candle:    candle,
+					StopLoss:  sl,
+				}
+			}
+		} else {
+			// For short: candle must enter zone from below (high touches/enters zone)
+			// and close bearish with strong body
+			candleEntersZone := candle.High >= zoneLow && candle.High <= zoneHigh
+
+			if candleEntersZone && isBearish && bodyRatio >= minBodyRatio {
+				sl := core.CalculateSLFromCandles(candles, len(candles)-1, models.TradeSideShort, 5)
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("candle_high", candle.High).
+					Float64("candle_close", candle.Close).
+					Float64("zone_low", zoneLow).
+					Float64("zone_high", zoneHigh).
+					Float64("body_ratio", bodyRatio).
+					Float64("stop_loss", sl).
+					Msg("Strong Rejection (bearish) pattern found - candle entered zone and closed strongly down")
+				return &models.ConfirmationResult{
+					Type:      "strong_rejection",
+					CandleIdx: i,
+					Candle:    candle,
+					StopLoss:  sl,
+				}
+			}
+		}
+	}
+
+	log.Debug().Msg("No Strong Rejection pattern found with zone entry")
 	return nil
 }
 
@@ -919,7 +1020,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 	// TRADE CALCULATION
 	// ========================================
 
-	// SL is calculated from extreme of last 5 candles (set during pattern detection)
+	// SL is calculated from extreme of last 5 LTF candles (set during pattern detection)
 	// For short: highest high among last 5 candles + buffer
 	// For long: lowest low among last 5 candles - buffer
 	if confirmation.StopLoss == 0 {

@@ -352,22 +352,31 @@ func (d *CandlestickDetector) IsThreeBlackCrows(first, second, third *models.Can
 }
 
 // CalculateSLFromCandles calculates stop loss from extreme of last N candles.
-// For short: highest high among last N candles
-// For long: lowest low among last N candles
+// CalculateSLFromCandles finds the extreme price among the candles for stop loss placement.
+// For short: highest high among the candles (SL above entry)
+// For long: lowest low among the candles (SL below entry)
+// lookback specifies how many candles to look back from patternEndIdx
 func CalculateSLFromCandles(candles models.CandleSlice, patternEndIdx int, direction string, lookback int) float64 {
 	if lookback <= 0 {
 		lookback = 5
 	}
 
-	startIdx := patternEndIdx - lookback + 1
+	// Calculate the range of candles to check
+	// We want to look at 'lookback' candles ending at patternEndIdx
+	endIdx := patternEndIdx
+	if endIdx >= len(candles) {
+		endIdx = len(candles) - 1
+	}
+
+	startIdx := endIdx - lookback + 1
 	if startIdx < 0 {
 		startIdx = 0
 	}
 
 	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		// For short: find highest high
+		// For short: find highest high (SL goes above)
 		highestHigh := candles[startIdx].High
-		for i := startIdx + 1; i <= patternEndIdx && i < len(candles); i++ {
+		for i := startIdx + 1; i <= endIdx; i++ {
 			if candles[i].High > highestHigh {
 				highestHigh = candles[i].High
 			}
@@ -375,9 +384,9 @@ func CalculateSLFromCandles(candles models.CandleSlice, patternEndIdx int, direc
 		return highestHigh
 	}
 
-	// For long: find lowest low
+	// For long: find lowest low (SL goes below)
 	lowestLow := candles[startIdx].Low
-	for i := startIdx + 1; i <= patternEndIdx && i < len(candles); i++ {
+	for i := startIdx + 1; i <= endIdx; i++ {
 		if candles[i].Low < lowestLow {
 			lowestLow = candles[i].Low
 		}

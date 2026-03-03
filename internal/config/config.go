@@ -313,6 +313,10 @@ type WatcherConfig struct {
 	ThreeConsecutiveMinBody   float64 `yaml:"three_consecutive_min_body"`
 	ThreeConsecutiveMaxWick   float64 `yaml:"three_consecutive_max_wick"` // Max wick as % of range
 
+	// Strong Rejection - Single candle that enters zone but closes strongly in favorable direction
+	StrongRejectionEnabled      bool    `yaml:"strong_rejection_enabled"`
+	StrongRejectionMinBodyRatio float64 `yaml:"strong_rejection_min_body_ratio"` // Min body as % of total range (0.7 = 70%)
+
 	// Zone Touch Detection
 	ZoneTouchBufferPct float64 `yaml:"zone_touch_buffer_pct"`
 	RequireZoneEntry   bool    `yaml:"require_zone_entry"`
