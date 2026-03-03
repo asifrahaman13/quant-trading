@@ -7,6 +7,7 @@ const (
 	ServiceLiquidation  = "service_liquidation"
 	ServiceWatchlist    = "service_watchlist"
 	ServiceOrderManager = "service_order_manager"
+	ServiceWebServer    = "web_server"
 )
 
 // Log file path constants
@@ -16,6 +17,7 @@ const (
 	LogFileLiquidation  = "logs/service_liquidation.log"
 	LogFileWatchlist    = "logs/service_watchlist.log"
 	LogFileOrderManager = "logs/service_order_manager.log"
+	LogFileWebServer    = "logs/web_server.log"
 )
 
 // Direction constants for market structure

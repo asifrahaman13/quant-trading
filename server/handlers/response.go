@@ -6,6 +6,23 @@ import (
 	"net/http"
 )
 
+// ResponseWriter wraps http.ResponseWriter to capture the status code.
+type ResponseWriter struct {
+	http.ResponseWriter
+	StatusCode int
+}
+
+// NewResponseWriter creates a new ResponseWriter with default status 200.
+func NewResponseWriter(w http.ResponseWriter) *ResponseWriter {
+	return &ResponseWriter{ResponseWriter: w, StatusCode: http.StatusOK}
+}
+
+// WriteHeader captures the status code and calls the underlying WriteHeader.
+func (rw *ResponseWriter) WriteHeader(code int) {
+	rw.StatusCode = code
+	rw.ResponseWriter.WriteHeader(code)
+}
+
 // JSON writes a JSON response with the given status code.
 func JSON(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
