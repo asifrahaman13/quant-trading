@@ -969,6 +969,25 @@ func (api *CoinDCXAPI) getInstrumentDataOnce(ctx context.Context, symbol string)
 	}, nil
 }
 
+// GetPricePrecision returns the price precision (number of decimals) for a symbol.
+func (api *CoinDCXAPI) GetPricePrecision(symbol string) int {
+	if api.marketInfo == nil {
+		return 2 // default
+	}
+
+	md, err := api.marketInfo.get(symbol)
+	if err != nil {
+		return 2 // default
+	}
+
+	pInc := md.Instrument.PriceIncrement
+	if pInc <= 0 {
+		return 2
+	}
+
+	return decimalsFromIncrement(pInc)
+}
+
 // CoinDCXAPIAdapter wraps CoinDCXAPI to implement interfaces.ExchangeAPI.
 // This adapter converts concrete types to interface types for abstraction.
 type CoinDCXAPIAdapter struct {

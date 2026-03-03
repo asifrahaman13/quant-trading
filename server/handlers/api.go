@@ -14,11 +14,6 @@ import (
 	"github.com/asifr/quant-trading/internal/repository"
 )
 
-var timeframeResolution = map[string]string{
-	"1m": "1", "5m": "5", "15m": "15", "30m": "30",
-	"1h": "60", "2h": "120", "4h": "240", "1d": "1D", "1w": "1W",
-}
-
 // API holds dependencies for API handlers.
 type API struct {
 	coindcx *exchange.CoinDCXAPI
@@ -47,20 +42,14 @@ func (h *API) Candles(w http.ResponseWriter, r *http.Request) {
 		timeframe = "15m"
 	}
 
-	pair := h.coindcx.ConvertSymbolToPair(symbol)
-	resolution := timeframeResolution[timeframe]
-	if resolution == "" {
-		resolution = "15"
-	}
-
 	limit := 500
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	candles, err := h.coindcx.GetKlines(ctx, pair, resolution, limit)
+	candles, err := h.coindcx.GetKlines(ctx, symbol, timeframe, limit)
 	if err != nil {
-		log.Printf("Failed to fetch candles: %v", err)
+		log.Printf("Failed to fetch candles for %s %s: %v", symbol, timeframe, err)
 		Empty(w)
 		return
 	}
@@ -541,5 +530,21 @@ func determineExitReason(exit map[string]interface{}, side string, entryPrice, e
 func sortTradesByExitTime(trades []TradeHistory) {
 	sort.Slice(trades, func(i, j int) bool {
 		return trades[i].ExitTime > trades[j].ExitTime
+	})
+}
+
+// MarketPrecision returns the price precision for a symbol.
+func (h *API) MarketPrecision(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	if symbol == "" {
+		Error(w, http.StatusBadRequest, "symbol is required")
+		return
+	}
+
+	precision := h.coindcx.GetPricePrecision(symbol)
+
+	OK(w, map[string]interface{}{
+		"symbol":    symbol,
+		"precision": precision,
 	})
 }

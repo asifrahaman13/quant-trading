@@ -292,15 +292,15 @@
                     <!-- Overlay Toggles -->
                     <div class="toolbar-section">
                         <div class="toggle-group">
-                            <button class="toggle-btn active" id="toggle-zones" onclick="toggleOverlay('zones')">
+                            <button class="toggle-btn" id="toggle-zones" onclick="toggleOverlay('zones')">
                                 <span class="indicator green"></span>
                                 Zones
                             </button>
-                            <button class="toggle-btn active" id="toggle-targets" onclick="toggleOverlay('targets')">
+                            <button class="toggle-btn" id="toggle-targets" onclick="toggleOverlay('targets')">
                                 <span class="indicator red"></span>
                                 Liquidity
                             </button>
-                            <button class="toggle-btn" id="toggle-watchlist" onclick="toggleOverlay('watchlist')">
+                            <button class="toggle-btn active" id="toggle-watchlist" onclick="toggleOverlay('watchlist')">
                                 <span class="indicator blue"></span>
                                 Watchlist
                             </button>
@@ -326,27 +326,27 @@
                     </div>
 
                     <div class="chart-legend" id="chart-legend">
-                        <div class="legend-item" id="legend-support">
+                        <div class="legend-item" id="legend-support" style="display: none;">
                             <div class="legend-color zone-support"></div>
                             <span>Support Zone</span>
                         </div>
-                        <div class="legend-item" id="legend-resistance">
+                        <div class="legend-item" id="legend-resistance" style="display: none;">
                             <div class="legend-color zone-resistance"></div>
                             <span>Resistance Zone</span>
                         </div>
-                        <div class="legend-item" id="legend-bsl">
+                        <div class="legend-item" id="legend-bsl" style="display: none;">
                             <div class="legend-color target-bsl"></div>
                             <span>Buy-side Liquidity</span>
                         </div>
-                        <div class="legend-item" id="legend-ssl">
+                        <div class="legend-item" id="legend-ssl" style="display: none;">
                             <div class="legend-color target-ssl"></div>
                             <span>Sell-side Liquidity</span>
                         </div>
-                        <div class="legend-item" id="legend-fvg" style="display: none;">
+                        <div class="legend-item" id="legend-fvg">
                             <div class="legend-color fvg"></div>
                             <span>FVG</span>
                         </div>
-                        <div class="legend-item" id="legend-ob" style="display: none;">
+                        <div class="legend-item" id="legend-ob">
                             <div class="legend-color ob"></div>
                             <span>Order Block</span>
                         </div>
@@ -369,9 +369,9 @@
         let zoneSeriesList = [];
         
         // Toggle states
-        let showZones = true;
-        let showTargets = true;
-        let showWatchlist = false;
+        let showZones = false;
+        let showTargets = false;
+        let showWatchlist = true;
 
         function toggleOverlay(type) {
             if (type === 'zones') {
@@ -449,7 +449,8 @@
                 if (param.time) {
                     const data = param.seriesData.get(candleSeries);
                     if (data) {
-                        const formatPrice = (p) => p.toFixed(p < 1 ? 6 : 2);
+                        const prec = window.currentPrecision || 2;
+                        const formatPrice = (p) => p.toFixed(prec);
                         priceInfo.innerHTML = `
                             <span><span class="label">O</span> ${formatPrice(data.open)}</span>
                             <span><span class="label">H</span> ${formatPrice(data.high)}</span>
@@ -484,9 +485,33 @@
             statusMsg.textContent = `Loading ${symbol} ${timeframe}...`;
 
             try {
-                const candleRes = await fetch(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}`);
+                // Fetch candles and precision in parallel
+                const [candleRes, precisionRes] = await Promise.all([
+                    fetch(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}`),
+                    fetch(`/api/market/precision?symbol=${symbol}`)
+                ]);
+                
                 if (!candleRes.ok) throw new Error('Failed to fetch candles');
                 const candles = await candleRes.json();
+
+                // Get precision from market details
+                let precision = 2;
+                if (precisionRes.ok) {
+                    const precisionData = await precisionRes.json();
+                    precision = precisionData.precision || 2;
+                }
+
+                // Update series precision
+                candleSeries.applyOptions({
+                    priceFormat: {
+                        type: 'price',
+                        precision: precision,
+                        minMove: Math.pow(10, -precision),
+                    },
+                });
+
+                // Store precision for crosshair formatting
+                window.currentPrecision = precision;
 
                 // Clear existing overlays
                 liquidationZones.forEach(zone => {
