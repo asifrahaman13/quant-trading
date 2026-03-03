@@ -727,8 +727,8 @@ func detectBullishExhaustion(candles CandleSlice, startIdx, swingLookback, minSw
 // DetectAllOrderBlockPatterns detects ALL valid Order Block patterns in the zone.
 // candles: timeframe candles for OB detection (e.g., 15m)
 // swingCandles: timeframe candles for SL swing detection (e.g., 5m), if nil uses candles
-// Order Blocks are detected from the extreme swing point (from CHOCH) to the latest candle.
-func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult, swingCandles CandleSlice) []*models.PatternResult {
+// Order Blocks are detected within the max lookback range. Invalidation logic filters stale OBs.
+func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, swingCandles CandleSlice) []*models.PatternResult {
 	debug(cfg, "Order Block pattern detection started", map[string]any{
 		"direction":     direction,
 		"candles":       len(candles),
@@ -759,28 +759,11 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 		internalDirection = models.DirectionBearish
 	}
 
-	// Determine the starting index for Order Block detection
-	// If we have a CHOCH result with an extreme swing, start from there
-	// Otherwise, use the max lookback from the end
+	// Use the max lookback from the end for Order Block detection
+	// Invalidation logic will filter out stale OBs
 	startIdx := len(candles) - cfg.OrderBlockMaxLookback
 	if startIdx < 0 {
 		startIdx = 0
-	}
-
-	// If CHOCH result has an extreme swing index, use that as the starting point
-	// Start 5 candles before the swing to include potential OB candles
-	// (OB candle is typically just before the swing high/low)
-	if chochResult != nil && chochResult.SwingIndex >= 0 {
-		startIdx = chochResult.SwingIndex - 5
-		if startIdx < 0 {
-			startIdx = 0
-		}
-		debug(cfg, "Order Block detection starting from extreme swing", map[string]any{
-			"direction":         direction,
-			"extreme_swing_idx": chochResult.SwingIndex,
-			"start_idx":         startIdx,
-			"candles_to_scan":   len(candles) - startIdx,
-		})
 	}
 
 	// Slice candles from the starting point to detect Order Blocks
@@ -908,51 +891,25 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 		if internalDirection == models.DirectionBullish {
 			swing, found := FindLatestValidSwingLowForSL(slCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
 			if !found {
-				// Fallback: use CHOCH extreme swing if available and valid
-				if chochResult != nil && chochResult.ProtectedSwing > 0 && chochResult.ProtectedSwing < entryPrice {
-					slPrice = chochResult.ProtectedSwing * (1 - buffer)
-					debug(cfg, "Order Block using CHOCH swing for SL (fallback)", map[string]any{
-						"direction":   direction,
-						"ob_idx":      ob.StartIdx,
-						"entry_price": entryPrice,
-						"sl_price":    slPrice,
-						"swing_price": chochResult.ProtectedSwing,
-					})
-				} else {
-					debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
-						"direction":   direction,
-						"ob_idx":      ob.StartIdx,
-						"entry_price": entryPrice,
-					})
-					continue
-				}
-			} else {
-				slPrice = swing.Price * (1 - buffer)
+				debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
+					"direction":   direction,
+					"ob_idx":      ob.StartIdx,
+					"entry_price": entryPrice,
+				})
+				continue
 			}
+			slPrice = swing.Price * (1 - buffer)
 		} else {
 			swing, found := FindLatestValidSwingHighForSL(slCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
 			if !found {
-				// Fallback: use CHOCH extreme swing if available and valid
-				if chochResult != nil && chochResult.ProtectedSwing > 0 && chochResult.ProtectedSwing > entryPrice {
-					slPrice = chochResult.ProtectedSwing * (1 + buffer)
-					debug(cfg, "Order Block using CHOCH swing for SL (fallback)", map[string]any{
-						"direction":   direction,
-						"ob_idx":      ob.StartIdx,
-						"entry_price": entryPrice,
-						"sl_price":    slPrice,
-						"swing_price": chochResult.ProtectedSwing,
-					})
-				} else {
-					debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
-						"direction":   direction,
-						"ob_idx":      ob.StartIdx,
-						"entry_price": entryPrice,
-					})
-					continue
-				}
-			} else {
-				slPrice = swing.Price * (1 + buffer)
+				debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
+					"direction":   direction,
+					"ob_idx":      ob.StartIdx,
+					"entry_price": entryPrice,
+				})
+				continue
 			}
+			slPrice = swing.Price * (1 + buffer)
 		}
 
 		debug(cfg, "Order Block pattern detected", map[string]any{
@@ -992,8 +949,8 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 // DetectAllFVGPatterns detects ALL valid FVG patterns in the zone.
 // DetectAllFVGPatterns detects ALL valid FVG patterns in the zone.
 // candles: timeframe candles for FVG detection (e.g., 15m)
-// swingCandles: timeframe candles for SL swing detection (e.g., 5m), if nil uses candles
-func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult, symbol string, swingCandles CandleSlice) []*models.PatternResult {
+// swingCandles: timeframe candles for SL swing detection (e.g., 1m), if nil uses candles
+func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, symbol string, swingCandles CandleSlice) []*models.PatternResult {
 	if !cfg.FVGEnabled || len(candles) < 10 {
 		return nil
 	}
@@ -1018,8 +975,8 @@ func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh
 	}
 
 	// Create and run the detection pipeline to get ALL valid FVGs
-	pipeline := NewFVGDetectionPipeline(cfg, chochResult, candles, slCandles, direction, poiLow, poiHigh)
-	results := pipeline.RunAll(fvgZones, direction, poiLow, poiHigh, cfg, chochResult)
+	pipeline := NewFVGDetectionPipeline(cfg, candles, slCandles, direction, poiLow, poiHigh)
+	results := pipeline.RunAll(fvgZones, direction, poiLow, poiHigh, cfg)
 
 	if len(results) == 0 {
 		return nil

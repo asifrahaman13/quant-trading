@@ -24,9 +24,9 @@ strategy:
     # we proceed with FVG/Order Block detection and publish zones.
     
     choch_enabled: true
-    choch_timeframe: "15m"
-    choch_candles: 300
-    choch_analysis_candles: 290
+    choch_timeframe: "1m"           # Use 1-minute candles for faster CHOCH detection
+    choch_candles: 400              # 400 x 1min = ~6.6 hours of data
+    choch_analysis_candles: 390
     choch_require_liquidation_zone_touch: true
     choch_max_age_candles: 200
 
@@ -37,7 +37,7 @@ strategy:
     # after taking out the extreme swing (liquidity grab).
     # - Bearish HTF: Lowest low taken → break above prior swing high → Bullish CHOCH
     # - Bullish HTF: Highest high taken → break below prior swing low → Bearish CHOCH
-    choch_swing_lookback: 10
+    choch_swing_lookback: 15         # Lookback for 1-min swing detection
 
     # --------------------------------------------
     # Algorithm 2: Trend Exhaustion
@@ -68,7 +68,7 @@ strategy:
     fvg_enabled: true
     fvg_require_liquidation_zone_touch: false
     fvg_entry_level_pct: 0.60
-    fvg_min_gap_atr_pct: 0.50
+    fvg_min_gap_atr_pct: 0.30
     fvg_mitigation_pct: 0.618  # Required retracement into FVG (0.618 = 61.8% - golden ratio)
 
     # ============================================

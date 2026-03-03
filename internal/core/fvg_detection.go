@@ -8,7 +8,6 @@ import (
 
 // Compile-time interface verification
 var (
-	_ interfaces.FVGFilter             = (*TimingFilter)(nil)
 	_ interfaces.FVGFilter             = (*DirectionFilter)(nil)
 	_ interfaces.FVGFilter             = (*ZoneOverlapFilter)(nil)
 	_ interfaces.FVGEntryCalculator    = (*DefaultEntryCalculator)(nil)
@@ -17,22 +16,6 @@ var (
 )
 
 // --- Filter Implementations ---
-
-// TimingFilter filters FVGs based on timing window (after extreme swing).
-type TimingFilter struct {
-	ExtremeSwingIdx     int
-	LastClosedCandleIdx int
-}
-
-func (f *TimingFilter) Filter(zones []models.FVGZone) []models.FVGZone {
-	var valid []models.FVGZone
-	for _, fvg := range zones {
-		if fvg.FVGCandleIdx >= f.ExtremeSwingIdx && fvg.FVGCandleIdx <= f.LastClosedCandleIdx {
-			valid = append(valid, fvg)
-		}
-	}
-	return valid
-}
 
 // DirectionFilter filters FVGs that match the trade direction.
 type DirectionFilter struct {
@@ -154,8 +137,8 @@ type FVGDetectionPipeline struct {
 
 // NewFVGDetectionPipeline creates a pipeline with default implementations.
 // candles: timeframe candles for FVG detection (e.g., 15m)
-// swingCandles: timeframe candles for SL swing detection (e.g., 5m)
-func NewFVGDetectionPipeline(cfg models.PatternConfig, chochResult *models.CHOCHResult, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64) *FVGDetectionPipeline {
+// swingCandles: timeframe candles for SL swing detection (e.g., 1m)
+func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64) *FVGDetectionPipeline {
 	pipeline := &FVGDetectionPipeline{
 		EntryCalculator: &DefaultEntryCalculator{},
 		EntryValidator:  &OptimalZoneEntryValidator{},
@@ -164,18 +147,6 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, chochResult *models.CHOCH
 			SwingCandles: swingCandles,
 			Lookback:     cfg.CHOCHSwingLookback,
 		},
-	}
-
-	// Add timing filter if CHOCH exists
-	if chochResult != nil && chochResult.HasCHOCH {
-		lastClosedIdx := len(candles) - 2
-		if lastClosedIdx < 0 {
-			lastClosedIdx = 0
-		}
-		pipeline.Filters = append(pipeline.Filters, &TimingFilter{
-			ExtremeSwingIdx:     chochResult.SwingIndex,
-			LastClosedCandleIdx: lastClosedIdx,
-		})
 	}
 
 	// Add direction filter
@@ -201,7 +172,7 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, chochResult *models.CHOCH
 }
 
 // RunAll executes the pipeline and returns ALL valid FVGs with entry details.
-func (p *FVGDetectionPipeline) RunAll(zones []models.FVGZone, direction string, zoneLow, zoneHigh float64, cfg models.PatternConfig, chochResult *models.CHOCHResult) []*models.FVGEntryResult {
+func (p *FVGDetectionPipeline) RunAll(zones []models.FVGZone, direction string, zoneLow, zoneHigh float64, cfg models.PatternConfig) []*models.FVGEntryResult {
 	// Apply all filters
 	filtered := zones
 	for _, filter := range p.Filters {

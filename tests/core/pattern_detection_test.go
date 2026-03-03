@@ -84,7 +84,7 @@ func TestDetectOrderBlockPattern_Disabled(t *testing.T) {
 
 	candles := createTestCandles(50)
 
-	results := core.DetectAllOrderBlockPatterns(candles, models.DirectionBullish, 100, 110, cfg, nil, nil)
+	results := core.DetectAllOrderBlockPatterns(candles, models.DirectionBullish, 100, 110, cfg, nil)
 
 	if len(results) != 0 {
 		t.Error("DetectAllOrderBlockPatterns with disabled config should return empty")
@@ -96,7 +96,7 @@ func TestDetectOrderBlockPattern_InsufficientCandles(t *testing.T) {
 
 	candles := createTestCandles(5)
 
-	results := core.DetectAllOrderBlockPatterns(candles, models.DirectionBullish, 100, 110, cfg, nil, nil)
+	results := core.DetectAllOrderBlockPatterns(candles, models.DirectionBullish, 100, 110, cfg, nil)
 
 	if len(results) != 0 {
 		t.Error("DetectAllOrderBlockPatterns with insufficient candles should return empty")
@@ -109,7 +109,7 @@ func TestDetectFVGPattern_Disabled(t *testing.T) {
 
 	candles := createTestCandles(50)
 
-	results := core.DetectAllFVGPatterns(candles, models.DirectionBullish, 100, 110, cfg, nil, "TEST", nil)
+	results := core.DetectAllFVGPatterns(candles, models.DirectionBullish, 100, 110, cfg, "TEST", nil)
 
 	if len(results) != 0 {
 		t.Error("DetectAllFVGPatterns with disabled config should return empty")
@@ -122,7 +122,7 @@ func TestDetectFVGPattern_InsufficientCandles(t *testing.T) {
 
 	candles := createTestCandles(5)
 
-	results := core.DetectAllFVGPatterns(candles, models.DirectionBullish, 100, 110, cfg, nil, "TEST", nil)
+	results := core.DetectAllFVGPatterns(candles, models.DirectionBullish, 100, 110, cfg, "TEST", nil)
 
 	if len(results) != 0 {
 		t.Error("DetectAllFVGPatterns with insufficient candles should return empty")
@@ -146,6 +146,6 @@ func BenchmarkDetectOrderBlockPattern(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		core.DetectAllOrderBlockPatterns(candles, models.DirectionBullish, 100, 110, cfg, nil, nil)
+		core.DetectAllOrderBlockPatterns(candles, models.DirectionBullish, 100, 110, cfg, nil)
 	}
 }
