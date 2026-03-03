@@ -140,7 +140,7 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 			continue
 		}
 
-		result := d.createOrderBlockResult(obCandle, obCandleIdx, move, direction, displacement, obBody, lastIdx)
+		result := d.createOrderBlockResult(candles, obCandle, obCandleIdx, move, direction, displacement, obBody, lastIdx)
 		results = append(results, result)
 
 		d.log.Debug().
@@ -330,7 +330,11 @@ func (d *OrderBlockDetector) isDisplacementSufficient(displacement, obBody float
 }
 
 // createOrderBlockResult creates an OrderBlockResult from the detected components.
+// Zone selection logic:
+// - If candle range > ATRMultiplier * ATR(ATRPeriod), use body (Open/Close) to avoid large wicks
+// - Otherwise, use full range (High/Low)
 func (d *OrderBlockDetector) createOrderBlockResult(
+	candles CandleSlice,
 	obCandle models.Candle,
 	obCandleIdx int,
 	move *models.ImpulsiveMove,
@@ -338,8 +342,52 @@ func (d *OrderBlockDetector) createOrderBlockResult(
 	displacement, obBody float64,
 	lastIdx int,
 ) models.OrderBlockResult {
-	zoneLow := obCandle.Low
-	zoneHigh := obCandle.High
+	// Get ATR config with defaults
+	atrPeriod := d.config.ATRPeriod
+	if atrPeriod <= 0 {
+		atrPeriod = 14
+	}
+	atrMultiplier := d.config.ATRMultiplier
+	if atrMultiplier <= 0 {
+		atrMultiplier = 0.5
+	}
+
+	// Calculate ATR using the existing CalculateATR function
+	atrValues := CalculateATR(candles, atrPeriod)
+	atr := 0.0
+	if obCandleIdx < len(atrValues) {
+		atr = atrValues[obCandleIdx]
+	}
+
+	// Calculate candle range
+	candleRange := obCandle.High - obCandle.Low
+
+	// Determine zone boundaries based on candle range vs ATR
+	var zoneLow, zoneHigh float64
+	useBody := false
+
+	if atr > 0 && candleRange > atr*atrMultiplier {
+		// Large wick candle - use body instead of full range
+		useBody = true
+		zoneLow = obCandle.BodyLow()
+		zoneHigh = obCandle.BodyHigh()
+	} else {
+		// Normal candle - use full range
+		zoneLow = obCandle.Low
+		zoneHigh = obCandle.High
+	}
+
+	d.log.Debug().
+		Int("ob_idx", obCandleIdx).
+		Float64("candle_range", candleRange).
+		Int("atr_period", atrPeriod).
+		Float64("atr", atr).
+		Float64("atr_multiplier", atrMultiplier).
+		Float64("threshold", atr*atrMultiplier).
+		Bool("use_body", useBody).
+		Float64("zone_low", zoneLow).
+		Float64("zone_high", zoneHigh).
+		Msg("OB zone selection")
 
 	return models.OrderBlockResult{
 		CandleIdx:         obCandleIdx,

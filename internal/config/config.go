@@ -194,6 +194,8 @@ type SmartMoneyLiquidationConfig struct {
 	OrderBlockMaxLookback       int     `yaml:"order_block_max_lookback"`         // Maximum candles to look back for OB
 	OrderBlockDisplacementMult  float64 `yaml:"order_block_displacement_mult"`    // Displacement multiplier
 	OrderBlockMaxOppositeInMove int     `yaml:"order_block_max_opposite_in_move"` // Max opposite candles allowed within impulsive move
+	OrderBlockATRPeriod         int     `yaml:"order_block_atr_period"`           // ATR period for zone selection (default: 14)
+	OrderBlockATRMultiplier     float64 `yaml:"order_block_atr_multiplier"`       // If candle range > ATR * this, use body (default: 0.5)
 
 	// FVG settings for HTF zone detection
 	FVGMinGapATRPct float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR
@@ -246,6 +248,8 @@ type SmartMoneyExecutionConfig struct {
 	OrderBlockMaxLookback                 int     `yaml:"order_block_max_lookback"`         // Maximum candles to look back for OB
 	OrderBlockDisplacementMult            float64 `yaml:"order_block_displacement_mult"`    // Displacement must be >= this * OB body
 	OrderBlockMaxOppositeInMove           int     `yaml:"order_block_max_opposite_in_move"` // Max opposite candles allowed within impulsive move
+	OrderBlockATRPeriod                   int     `yaml:"order_block_atr_period"`           // ATR period for zone selection (default: 14)
+	OrderBlockATRMultiplier               float64 `yaml:"order_block_atr_multiplier"`       // If candle range > ATR * this, use body (default: 0.5)
 
 	// SMC Fair Value Gap Entry Configuration
 	FVGEnabled                     bool    `yaml:"fvg_enabled"`

@@ -184,16 +184,20 @@ type OrderBlockZoneGeneratorImpl struct {
 	maxLookback       int
 	displacementMult  float64
 	maxOppositeInMove int
+	atrPeriod         int
+	atrMultiplier     float64
 	logger            *logger.Logger
 }
 
 // NewOrderBlockZoneGenerator creates a new Order Block zone generator.
-func NewOrderBlockZoneGenerator(minImpulsive, maxLookback int, displacementMult float64, maxOppositeInMove int, log *logger.Logger) *OrderBlockZoneGeneratorImpl {
+func NewOrderBlockZoneGenerator(minImpulsive, maxLookback int, displacementMult float64, maxOppositeInMove, atrPeriod int, atrMultiplier float64, log *logger.Logger) *OrderBlockZoneGeneratorImpl {
 	return &OrderBlockZoneGeneratorImpl{
 		minImpulsive:      minImpulsive,
 		maxLookback:       maxLookback,
 		displacementMult:  displacementMult,
 		maxOppositeInMove: maxOppositeInMove,
+		atrPeriod:         atrPeriod,
+		atrMultiplier:     atrMultiplier,
 		logger:            log,
 	}
 }
@@ -206,6 +210,8 @@ func (g *OrderBlockZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, 
 		OrderBlockMaxLookback:       g.maxLookback,
 		OrderBlockDisplacementMult:  g.displacementMult,
 		OrderBlockMaxOppositeInMove: g.maxOppositeInMove,
+		OrderBlockATRPeriod:         g.atrPeriod,
+		OrderBlockATRMultiplier:     g.atrMultiplier,
 	}
 
 	orderBlocks := core.DetectOrderBlocks(candles, direction, patternCfg)

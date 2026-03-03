@@ -58,6 +58,9 @@ strategy:
     order_block_max_lookback: 300
     order_block_displacement_mult: 2.5 
     order_block_max_opposite_in_move: 2
+    # Zone selection: if candle range > ATR * multiplier, use body instead of full range
+    order_block_atr_period: 14
+    order_block_atr_multiplier: 0.786
 
     # ============================================
     # Fair Value Gap Configuration

@@ -58,6 +58,8 @@ type LiquidationConfig struct {
 	OrderBlockMaxLookback       int     // Maximum candles to look back for OB
 	OrderBlockDisplacementMult  float64 // Displacement multiplier (impulsive move must be >= this * OB body)
 	OrderBlockMaxOppositeInMove int     // Max opposite candles allowed within impulsive move
+	OrderBlockATRPeriod         int     // ATR period for zone selection (default: 14)
+	OrderBlockATRMultiplier     float64 // If candle range > ATR * this, use body (default: 0.5)
 
 	// HTF FVG settings
 	HTFFVGMinGapATRPct float64
@@ -195,6 +197,8 @@ func NewServiceWithExchange(
 		OrderBlockMaxLookback:       cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxLookback,
 		OrderBlockDisplacementMult:  cfg.Strategy.SmartMoneyLiquidation.OrderBlockDisplacementMult,
 		OrderBlockMaxOppositeInMove: cfg.Strategy.SmartMoneyLiquidation.OrderBlockMaxOppositeInMove,
+		OrderBlockATRPeriod:         cfg.Strategy.SmartMoneyLiquidation.OrderBlockATRPeriod,
+		OrderBlockATRMultiplier:     cfg.Strategy.SmartMoneyLiquidation.OrderBlockATRMultiplier,
 
 		// HTF FVG settings
 		HTFFVGMinGapATRPct: cfg.Strategy.SmartMoneyLiquidation.FVGMinGapATRPct,
@@ -253,6 +257,8 @@ func NewServiceWithExchange(
 			liqCfg.OrderBlockMaxLookback,
 			liqCfg.OrderBlockDisplacementMult,
 			liqCfg.OrderBlockMaxOppositeInMove,
+			liqCfg.OrderBlockATRPeriod,
+			liqCfg.OrderBlockATRMultiplier,
 			log,
 		)
 		zoneGen.AddGenerator("order_block", obGen)
@@ -1760,6 +1766,8 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		MaxLookback:       s.config.OrderBlockMaxLookback,
 		DisplacementMult:  s.config.OrderBlockDisplacementMult,
 		MaxOppositeInMove: s.config.OrderBlockMaxOppositeInMove,
+		ATRPeriod:         s.config.OrderBlockATRPeriod,
+		ATRMultiplier:     s.config.OrderBlockATRMultiplier,
 	}, s.logger.Logger)
 
 	result := detector.DetectMostRecentOrderBlock(candles, direction)
