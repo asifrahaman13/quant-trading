@@ -1779,6 +1779,26 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		return nil
 	}
 
+	// Invalidation check using shared function
+	// Start checking from after the impulsive move ends, exclude developing candle
+	invalidationStartIdx := result.ImpulsiveEndIdx + 1
+	if invalidationStartIdx <= result.CandleIdx {
+		invalidationStartIdx = result.CandleIdx + 1
+	}
+	lastClosedIdx := len(candles) - 2
+
+	if invalidIdx := core.IsZoneInvalidatedByMidpoint(result.Low, result.High, direction, candles, invalidationStartIdx, lastClosedIdx); invalidIdx >= 0 {
+		s.logger.Debug().
+			Str("direction", direction).
+			Str("symbol", symbol).
+			Float64("ob_high", result.High).
+			Float64("ob_low", result.Low).
+			Int("invalidate_idx", invalidIdx).
+			Float64("close_price", candles[invalidIdx].Close).
+			Msg("❌ Order Block INVALIDATED: candle closed beyond 50% of OB zone")
+		return nil
+	}
+
 	// Determine zone type based on direction
 	zoneType := models.ZoneTypeSupport
 	if direction == models.DirectionBearish {
@@ -1823,8 +1843,9 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 
 	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)
 
-	// Find the MOST RECENT valid FVG (highest index)
-	var mostRecentFVG *models.FVGZone
+	// Find the MOST RECENT valid FVG (highest index) that is NOT invalidated
+	lastClosedIdx := len(candles) - 2 // Exclude the latest developing candle
+
 	for i := len(fvgZones) - 1; i >= 0; i-- {
 		fvg := &fvgZones[i]
 		if direction == models.DirectionBullish && fvg.FVGType != models.DirectionBullish {
@@ -1833,36 +1854,45 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 		if direction == models.DirectionBearish && fvg.FVGType != models.DirectionBearish {
 			continue
 		}
-		mostRecentFVG = fvg
-		break
+
+		// Invalidation check using shared function
+		invalidationStartIdx := fvg.FVGCandleIdx + 1
+		if invalidIdx := core.IsZoneInvalidatedByMidpoint(fvg.GapBottom, fvg.GapTop, direction, candles, invalidationStartIdx, lastClosedIdx); invalidIdx >= 0 {
+			s.logger.Debug().
+				Float64("fvg_high", fvg.GapTop).
+				Float64("fvg_low", fvg.GapBottom).
+				Int("invalidate_idx", invalidIdx).
+				Float64("close_price", candles[invalidIdx].Close).
+				Msg("❌ FVG INVALIDATED: candle closed beyond 50% of FVG zone")
+			continue // Try the next FVG
+		}
+
+		// Found a valid, non-invalidated FVG
+		zoneType := models.ZoneTypeSupport
+		if direction == models.DirectionBearish {
+			zoneType = models.ZoneTypeResistance
+		}
+
+		zone := RawPOIZone{
+			ZoneLow:  fvg.GapBottom,
+			ZoneHigh: fvg.GapTop,
+			ZoneType: zoneType,
+			Origin:   "FVG",
+		}
+		zones = append(zones, zone)
+
+		s.logger.Debug().
+			Float64("fvg_low", fvg.GapBottom).
+			Float64("fvg_high", fvg.GapTop).
+			Float64("gap_size", fvg.GapSize).
+			Str("fvg_type", fvg.FVGType).
+			Int("fvg_candle_idx", fvg.FVGCandleIdx).
+			Msg("✅ MOST RECENT valid FVG zone found")
+
+		return zones // Return the first valid one (most recent)
 	}
 
-	if mostRecentFVG == nil {
-		s.logger.Debug().Msg("❌ No valid FVG found")
-		return zones
-	}
-
-	zoneType := models.ZoneTypeSupport
-	if direction == models.DirectionBearish {
-		zoneType = models.ZoneTypeResistance
-	}
-
-	zone := RawPOIZone{
-		ZoneLow:  mostRecentFVG.GapBottom,
-		ZoneHigh: mostRecentFVG.GapTop,
-		ZoneType: zoneType,
-		Origin:   "FVG",
-	}
-	zones = append(zones, zone)
-
-	s.logger.Debug().
-		Float64("fvg_low", mostRecentFVG.GapBottom).
-		Float64("fvg_high", mostRecentFVG.GapTop).
-		Float64("gap_size", mostRecentFVG.GapSize).
-		Str("fvg_type", mostRecentFVG.FVGType).
-		Int("fvg_candle_idx", mostRecentFVG.FVGCandleIdx).
-		Msg("✅ MOST RECENT FVG zone found")
-
+	s.logger.Debug().Msg("❌ No valid FVG found (all invalidated)")
 	return zones
 }
 

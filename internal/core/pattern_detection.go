@@ -793,57 +793,24 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 			continue
 		}
 
-		// Invalidation check: if any candle AFTER the impulsive move closes 50% into the opposite side, OB is invalid
-		// Only check candles after ImpulsiveEndIdx (not within the impulsive move)
-		// Skip the latest candle (index len-1) as it's still developing
-		obMidPoint := ob.Low + (ob.High-ob.Low)*0.5
-		isInvalidated := false
-		lastClosedIdx := len(candles) - 2 // Exclude the latest developing candle
-
-		// Start checking from after the impulsive move ends
+		// Invalidation check using shared function
+		// Start checking from after the impulsive move ends, exclude developing candle
 		invalidationStartIdx := ob.ImpulsiveEndIdx + 1
 		if invalidationStartIdx <= ob.EndIdx {
-			// Fallback: if ImpulsiveEndIdx is not set properly, use EndIdx + 1
 			invalidationStartIdx = ob.EndIdx + 1
 		}
+		lastClosedIdx := len(candles) - 2
 
-		for i := invalidationStartIdx; i <= lastClosedIdx; i++ {
-			closePrice := candles[i].Close
-			if internalDirection == models.DirectionBearish {
-				// For bearish OB (short): invalidated if candle closes above 50% of OB
-				if closePrice > obMidPoint {
-					debug(cfg, "Order Block INVALIDATED: candle closed above 50% of OB zone", map[string]any{
-						"direction":          direction,
-						"ob_high":            ob.High,
-						"ob_low":             ob.Low,
-						"ob_mid":             obMidPoint,
-						"invalidate_idx":     i,
-						"close_price":        closePrice,
-						"impulsive_end_idx":  ob.ImpulsiveEndIdx,
-						"invalidation_start": invalidationStartIdx,
-					})
-					isInvalidated = true
-					break
-				}
-			} else {
-				// For bullish OB (long): invalidated if candle closes below 50% of OB
-				if closePrice < obMidPoint {
-					debug(cfg, "Order Block INVALIDATED: candle closed below 50% of OB zone", map[string]any{
-						"direction":          direction,
-						"ob_high":            ob.High,
-						"ob_low":             ob.Low,
-						"ob_mid":             obMidPoint,
-						"invalidate_idx":     i,
-						"close_price":        closePrice,
-						"impulsive_end_idx":  ob.ImpulsiveEndIdx,
-						"invalidation_start": invalidationStartIdx,
-					})
-					isInvalidated = true
-					break
-				}
-			}
-		}
-		if isInvalidated {
+		if invalidIdx := IsZoneInvalidatedByMidpoint(ob.Low, ob.High, internalDirection, candles, invalidationStartIdx, lastClosedIdx); invalidIdx >= 0 {
+			debug(cfg, "Order Block INVALIDATED: candle closed beyond 50% of OB zone", map[string]any{
+				"direction":          direction,
+				"ob_high":            ob.High,
+				"ob_low":             ob.Low,
+				"invalidate_idx":     invalidIdx,
+				"close_price":        candles[invalidIdx].Close,
+				"impulsive_end_idx":  ob.ImpulsiveEndIdx,
+				"invalidation_start": invalidationStartIdx,
+			})
 			continue
 		}
 

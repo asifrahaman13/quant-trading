@@ -6,6 +6,50 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
+// IsZoneInvalidatedByMidpoint checks if a zone (OB/FVG) has been invalidated by price closing
+// beyond 50% of the zone in the opposite direction.
+// - For bearish zones (resistance/short): invalidated if candle closes ABOVE midpoint
+// - For bullish zones (support/long): invalidated if candle closes BELOW midpoint
+//
+// Parameters:
+// - zoneLow, zoneHigh: the zone boundaries
+// - direction: models.DirectionBullish or models.DirectionBearish
+// - candles: the candle slice to check
+// - startIdx: index to start checking from (typically after the zone was formed)
+// - endIdx: index to stop checking at (typically len(candles)-2 to exclude developing candle)
+//
+// Returns the index of the invalidating candle, or -1 if not invalidated.
+func IsZoneInvalidatedByMidpoint(zoneLow, zoneHigh float64, direction string, candles CandleSlice, startIdx, endIdx int) int {
+	if startIdx < 0 {
+		startIdx = 0
+	}
+	if endIdx >= len(candles) {
+		endIdx = len(candles) - 1
+	}
+	if startIdx > endIdx {
+		return -1
+	}
+
+	midPoint := zoneLow + (zoneHigh-zoneLow)*0.5
+
+	for i := startIdx; i <= endIdx; i++ {
+		closePrice := candles[i].Close
+		if direction == models.DirectionBearish {
+			// For bearish zone (short): invalidated if candle closes above 50% of zone
+			if closePrice > midPoint {
+				return i
+			}
+		} else {
+			// For bullish zone (long): invalidated if candle closes below 50% of zone
+			if closePrice < midPoint {
+				return i
+			}
+		}
+	}
+
+	return -1 // Not invalidated
+}
+
 // CheckLiquidityZoneInvalidation checks if a liquidity zone should be invalidated
 // based on subsequent price action after the zone was created.
 func CheckLiquidityZoneInvalidation(
