@@ -37,29 +37,30 @@ order_manager:
     # Dynamic trailing SL tiers based on SL distance percentage
     # Tiers are evaluated in order - first matching tier is used
     # Example: If SL distance is 0.4%, the first tier (max_sl_distance_pct: 0.5) applies
+    # 
+    # breakeven_sl_multiple: 0 = disabled (no breakeven move)
+    # activation_sl_multiple: when price moves this many times SL distance, start trailing
     sl_tiers:
       # Tier 1: Very tight SL (< 0.5%)
-      # Aggressive trailing since SL is small
       - max_sl_distance_pct: 0.5
-        breakeven_sl_multiple: 1.5   # Break-even at 1.5x SL distance
-        activation_sl_multiple: 1.7  # Trail at 1.7x SL distance
-        max_tp_payout: 0             # 0 = use existing TP (no early close)
+        breakeven_sl_multiple: 0       # Disabled - no breakeven
+        activation_sl_multiple: 1.0    # Start trailing immediately at 1x SL distance
+        max_tp_payout: 0               # 0 = use existing TP (no early close)
       
       # Tier 2: Tight SL (0.5% - 1.0%)
       - max_sl_distance_pct: 1.0
-        breakeven_sl_multiple: 1.0   # Break-even at 1x SL distance
-        activation_sl_multiple: 1.3  # Trail at 1.3x SL distance
-        max_tp_payout: 0             # 0 = use existing TP (no early close)
+        breakeven_sl_multiple: 0       # Disabled - no breakeven
+        activation_sl_multiple: 0.8    # Start trailing at 0.8x SL distance
+        max_tp_payout: 0               # 0 = use existing TP (no early close)
       
       # Tier 3: Normal SL (1.0% - 1.5%)
       - max_sl_distance_pct: 1.5
-        breakeven_sl_multiple: 1.0   # Break-even at 1x SL distance
-        activation_sl_multiple: 1.1  # Trail at 1.1x SL distance
-        max_tp_payout: 3.5           # Close position at 3x SL distance to book profit
+        breakeven_sl_multiple: 0       # Disabled - no breakeven
+        activation_sl_multiple: 0.7    # Start trailing at 0.7x SL distance
+        max_tp_payout: 3.5             # Close position at 3.5x SL distance to book profit
       
       # Tier 4: Wide SL (> 1.5%) - catch-all
-      # More conservative since SL is already wide
       - max_sl_distance_pct: 100.0
-        breakeven_sl_multiple: 1.0   # Break-even at 1x SL distance
-        activation_sl_multiple: 1.0  # Trail at 1x SL distance
-        max_tp_payout: 3.0           # Close position at 2.5x SL distance to book profit
+        breakeven_sl_multiple: 0       # Disabled - no breakeven
+        activation_sl_multiple: 0.5    # Start trailing at 0.5x SL distance
+        max_tp_payout: 3.0             # Close position at 3x SL distance to book profit
