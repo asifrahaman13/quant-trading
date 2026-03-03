@@ -98,7 +98,7 @@ type PatternConfig struct {
 	// SMC Fair Value Gap Entry - ALTERNATIVE
 	FVGEnabled                     bool    // Enable FVG pattern detection
 	FVGRequireLiquidationZoneTouch bool    // FVG MUST be within liquidation zone - non negotiable
-	FVGEntryLevelPct               float64 // Entry level within FVG (0.1 = 10% from gap bottom for higher fill rate)
+	FVGEntryLevelPct               float64 // Entry level within FVG (0.5 = 50% from gap edge)
 	FVGMinGapATRPct                float64 // Minimum gap size as % of ATR (0.30 = 30%)
 	FVGMitigationPct               float64 // Required retracement into FVG (0.618 = 61.8%)
 

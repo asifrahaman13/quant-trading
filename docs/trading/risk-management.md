@@ -126,22 +126,6 @@ func (s *Service) calculateSLTP(
 
 ---
 
-## Trade Prioritization
-
-When multiple valid trades are available, the system prioritizes by:
-
-```yaml
-# configs/service_execution.yaml
-priority_type: "fill_rate"  # Options: "expectancy" or "fill_rate"
-```
-
-| Priority Type | Description |
-|---------------|-------------|
-| `fill_rate` | Entry price closest to current price (higher fill probability) |
-| `expectancy` | Highest TP distance % (higher potential profit) |
-
----
-
 ## Algorithm Validation
 
 ### Real Trading Examples

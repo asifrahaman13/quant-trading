@@ -21,7 +21,7 @@ The Fair Value Gap (FVG) algorithm identifies imbalances in price action that re
 The algorithm publishes ALL valid entry zones (FVGs and Order Blocks) to Redis. The execution service monitors all zones simultaneously and enters when price reacts to any of them.
 
 **Benefits**:
-- **Higher Fill Rate**: More entry opportunities across multiple zones
+- **Multiple Entry Opportunities**: More entry opportunities across multiple zones
 - **Better Risk Distribution**: Not dependent on a single zone
 - **Institutional Alignment**: Captures reactions at any valid imbalance
 
@@ -132,7 +132,7 @@ The algorithm publishes ALL valid FVGs within the timing window. The execution s
 
 ### Why Multi-Zone
 
-1. **Higher Fill Rate**: Multiple entry opportunities
+1. **Multiple Entry Opportunities**: More chances to enter trades
 2. **Better Coverage**: Captures reactions at any valid imbalance
 3. **Institutional Alignment**: Smart money creates multiple imbalances
 4. **Risk Distribution**: Not dependent on a single zone

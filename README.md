@@ -271,7 +271,6 @@ strategy:
     # Execution
     execution_timeframe: "5m"              # SMC pattern timeframe
     order_type: "limit"                    # "limit" (precise) or "market" (fast)
-    priority_type: "fill_rate"             # "fill_rate" or "expectancy"
   
     # Risk Management  
     sl_type: "behind_candle"               # "behind_candle" or "liquidity_zone"

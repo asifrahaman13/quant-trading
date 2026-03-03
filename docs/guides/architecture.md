@@ -418,17 +418,6 @@ risk_management:
 - `sl_exceeds_cap`: SL distance > max_sl_distance_pct
 - `sl_too_tight`: SL distance < min_sl_distance_pct
 
-### Trade Prioritization
-
-```yaml
-priority_type: "fill_rate"  # Options: "expectancy" or "fill_rate"
-```
-
-| Priority Type | Description |
-|---------------|-------------|
-| `fill_rate` | Entry price closest to current price (higher fill probability) |
-| `expectancy` | Highest TP distance % (higher potential profit) |
-
 ### Configuration (`configs/service_execution.yaml`)
 ```yaml
 strategy:
@@ -446,7 +435,6 @@ strategy:
     # Execution Settings
     execution_timeframe: "5m"
     order_type: "limit"
-    priority_type: "fill_rate"
     
     # Risk Management
     sl_type: "behind_candle"        # SL behind protected swing
@@ -671,7 +659,6 @@ This Pure SMC v3.4 architecture implements institutional-grade Smart Money Conce
 - **CHOCH Confirmation**: Added Lower High/Higher Low validation after break
 - **FVG Zone Overlap**: Made optional via `fvg_require_liquidation_zone_touch: false`
 - **Order Block**: Disabled by default (`order_block_enabled: false`)
-- **Trade Prioritization**: Added `priority_type` setting ("fill_rate" or "expectancy")
 
 ### Previous Updates (v3.3)
 - **FVG as Primary Entry**: FVG and Order Block are the primary entry methods

@@ -52,14 +52,13 @@ type PotentialTrade struct {
 	OrderType        OrderType // Limit or Market
 
 	// Pre-calculated trade parameters for prioritization
-	EntryPrice       float64
-	SLPrice          float64
-	TPPrice          float64
-	SLDistancePct    float64
-	TPDistancePct    float64 // Used for expectancy prioritization (higher = better potential)
-	EntryDistancePct float64 // Distance from current price to entry (for fill rate prioritization)
-	RiskReward       float64
-	TPSource         string
+	EntryPrice    float64
+	SLPrice       float64
+	TPPrice       float64
+	SLDistancePct float64
+	TPDistancePct float64
+	RiskReward    float64
+	TPSource      string
 }
 
 // ExecutionConfig holds configuration for execution service.
@@ -550,19 +549,13 @@ func (s *Service) validateAndCalculateTrade(
 		tpDistancePct = ((entryPrice - tpPrice) / entryPrice) * 100
 	}
 
-	// Calculate entry distance from current price (for fill rate prioritization)
-	currentPrice := marketPrice.GetLastPrice()
-	entryDistancePct := math.Abs((entryPrice-currentPrice)/currentPrice) * 100
-
 	log.Debug().
 		Str("pattern", string(pattern.PatternType)).
 		Float64("entry", entryPrice).
-		Float64("current_price", currentPrice).
 		Float64("sl", slPrice).
 		Float64("tp", tpPrice).
 		Float64("sl_dist_pct", slDistancePct).
 		Float64("tp_dist_pct", tpDistancePct).
-		Float64("entry_dist_pct", entryDistancePct).
 		Float64("rr", riskReward).
 		Msg("Trade candidate validated")
 
@@ -580,7 +573,6 @@ func (s *Service) validateAndCalculateTrade(
 		TPPrice:          tpPrice,
 		SLDistancePct:    slDistancePct,
 		TPDistancePct:    tpDistancePct,
-		EntryDistancePct: entryDistancePct,
 		RiskReward:       riskReward,
 		TPSource:         tpSource,
 	}, ""
