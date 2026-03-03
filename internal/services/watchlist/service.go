@@ -499,19 +499,6 @@ func (s *Service) determineEntryPrice(symbol string, pattern *models.PatternResu
 	return marketPrice, OrderTypeMarket
 }
 
-func validateEntryVsZone(direction string, entryPrice float64, zoneLow float64, zoneHigh float64) bool {
-	// Validate entry is within the premium zone (discount for longs, premium for shorts)
-	// Long (Bullish): Entry must be <= zoneHigh (within or penetrated into zone - buying at discount)
-	// Short (Bearish): Entry must be >= zoneLow (within or penetrated into zone - selling at premium)
-	if direction == models.TradeSideLong && entryPrice > zoneHigh {
-		return false // Entry is above zone - not in discount area
-	}
-	if direction == models.TradeSideShort && entryPrice < zoneLow {
-		return false // Entry is below zone - not in premium area
-	}
-	return true
-}
-
 // convertPatternBiasToTradeDirection converts pattern bias to trade direction
 func convertPatternBiasToTradeDirection(patternBias string) string {
 	switch patternBias {
@@ -539,10 +526,6 @@ func (s *Service) validateAndCalculateTrade(
 	direction := string(pattern.Direction)
 
 	entryPrice, orderType := s.determineEntryPrice(symbol, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
-
-	if !validateEntryVsZone(direction, entryPrice, zone.Low, zone.High) {
-		return nil, fmt.Sprintf("entry price %.8g invalid vs zone [%.8g-%.8g]", entryPrice, zone.Low, zone.High)
-	}
 
 	// Calculate SL/TP
 	slPrice, tpPrice, slDistance, riskReward, tpSource, skip := s.calculateSLTP(
