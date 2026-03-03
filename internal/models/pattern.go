@@ -64,8 +64,7 @@ type CHOCHSwingPointInfo struct {
 
 // PatternConfig holds configuration for pattern detection.
 type PatternConfig struct {
-	// CHOCH (Change of Character) Entry - ENABLED
-	CHOCHEnabled         bool
+	// CHOCH (Change of Character) - MANDATORY
 	CHOCHTimeframe       string
 	CHOCHCandles         int
 	CHOCHAnalysisCandles int

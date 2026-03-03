@@ -20,10 +20,9 @@ strategy:
     # ============================================
     # CHOCH (Change of Character) Detection
     # ============================================
-    # CHOCH is detected using TWO algorithms. If EITHER detects CHOCH, 
+    # CHOCH is MANDATORY - detected using TWO algorithms. If EITHER detects CHOCH, 
     # we proceed with FVG/Order Block detection and publish zones.
     
-    choch_enabled: true
     choch_timeframe: "1m"           # Use 1-minute candles for faster CHOCH detection
     choch_candles: 1000              # 600 x 1min = ~10 hours of data
     choch_analysis_candles: 990
@@ -75,13 +74,7 @@ strategy:
     # Entry Zone Settings
     # ============================================
     execution_timeframe: "15m"
-    order_type: "limit"
-    sl_type: "behind_candle"
-    sl_buffer_percent: 0.001
-
-    # Cooldown to prevent re-publishing same symbol
-    trade_cooldown_enabled: true
-    trade_cooldown_minutes: 1
+    sl_buffer_percent: 0.001  # 0.1% buffer for SL calculation
 
     # Liquidity zone invalidation
     liquidity_invalidation_enabled: false
@@ -94,12 +87,3 @@ api_rate_limiting:
   enabled: false
   requests_per_second: 400
   burst_capacity: 400
-
-risk_management:
-  # Risk filters for publishing (not execution)
-  min_risk_reward_ratio: 3.0
-  max_sl_distance_pct: 7.0
-  min_sl_distance_pct: 0.2
-  max_tp_distance_pct: 20.0
-  allow_no_liquidity_target: true
-  default_tp_risk_reward_multiple: 3.0

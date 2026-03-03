@@ -29,10 +29,6 @@ func DetectCHOCHPattern(
 	chochCandles CandleSlice,
 	cfg models.PatternConfig,
 ) *models.PatternResult {
-	if !cfg.CHOCHEnabled {
-		return nil
-	}
-
 	// Use provided CHOCH candles for structure analysis
 	if len(chochCandles) < cfg.CHOCHAnalysisCandles {
 		debug(cfg, "CHOCH rejected: insufficient candles", map[string]any{

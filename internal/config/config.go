@@ -226,7 +226,6 @@ type SmartMoneyExecutionConfig struct {
 	FVGZonesEnabled                  bool    `yaml:"fvg_zones_enabled"`  // Used by liquidation service
 	FVGATRMultiplier                 float64 `yaml:"fvg_atr_multiplier"` // Used by liquidation service
 	FVGATRPeriod                     int     `yaml:"fvg_atr_period"`     // Used by liquidation service
-	CHOCHEnabled                     bool    `yaml:"choch_enabled"`
 	CHOCHTimeframe                   string  `yaml:"choch_timeframe"`
 	CHOCHCandles                     int     `yaml:"choch_candles"`
 	CHOCHAnalysisCandles             int     `yaml:"choch_analysis_candles"`
@@ -268,14 +267,9 @@ type SmartMoneyExecutionConfig struct {
 	LiquiditySwingRetracementEnabled bool    `yaml:"liquidity_swing_retracement_enabled"`
 	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
 
-	ExecutionTimeframe   string                `yaml:"execution_timeframe"`
-	TradeCooldownEnabled bool                  `yaml:"trade_cooldown_enabled"`
-	TradeCooldownMinutes int                   `yaml:"trade_cooldown_minutes"`
-	TradeAmountPercent   float64               `yaml:"trade_amount_percent"`
-	SLType               string                `yaml:"sl_type"`
-	SLBufferPercent      float64               `yaml:"sl_buffer_percent"`
-	OrderType            string                `yaml:"order_type"`
-	APIRateLimiting      APIRateLimitingConfig `yaml:"api_rate_limiting"`
+	ExecutionTimeframe string                `yaml:"execution_timeframe"`
+	SLBufferPercent    float64               `yaml:"sl_buffer_percent"` // Buffer for SL calculation in pattern detection
+	APIRateLimiting    APIRateLimitingConfig `yaml:"api_rate_limiting"`
 }
 
 // APIRateLimitingConfig holds API request throttling settings.

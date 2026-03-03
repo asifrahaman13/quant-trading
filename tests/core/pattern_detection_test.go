@@ -10,7 +10,6 @@ import (
 // testPatternConfig returns a pattern config with all required values set for testing
 func testPatternConfig() models.PatternConfig {
 	return models.PatternConfig{
-		CHOCHEnabled:                          true,
 		CHOCHTimeframe:                        "5m",
 		CHOCHCandles:                          50,
 		CHOCHAnalysisCandles:                  25,
@@ -38,25 +37,10 @@ func testPatternConfig() models.PatternConfig {
 	}
 }
 
-func TestDetectCHOCHPattern_Disabled(t *testing.T) {
-	cfg := testPatternConfig()
-	cfg.CHOCHEnabled = false
-
-	candles := createTestCandles(50)
-	chochCandles := createTestCandles(50)
-
-	result := core.DetectCHOCHPattern(candles, models.DirectionBullish, 100, 110, models.DirectionBullish, chochCandles, cfg)
-
-	if result != nil {
-		t.Error("DetectCHOCHPattern with disabled config should return nil")
-	}
-}
-
 func TestDetectCHOCHPattern_InsufficientCandles(t *testing.T) {
 	cfg := testPatternConfig()
-	cfg.CHOCHAnalysisCandles = 25
 
-	candles := createTestCandles(10)
+	candles := createTestCandles(10) // Less than CHOCHAnalysisCandles
 	chochCandles := createTestCandles(10)
 
 	result := core.DetectCHOCHPattern(candles, models.DirectionBullish, 100, 110, models.DirectionBullish, chochCandles, cfg)

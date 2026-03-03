@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"strings"
 	"sync"
 	"time"
@@ -24,44 +23,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Type aliases for backward compatibility - data structs are now in models package
-type SLType = models.SLType
-type OrderType = models.OrderType
-type TPBracket = models.TPBracket
-type PatternTPConfig = models.PatternTPConfig
-type TradeResult = models.TradeResult
-
-// Re-export constants for backward compatibility
-const (
-	SLTypeBehindCandle  = models.SLTypeBehindCandle
-	SLTypeLiquidityZone = models.SLTypeLiquidityZone
-	OrderTypeMarket     = models.OrderTypeMarket
-	OrderTypeLimit      = models.OrderTypeLimit
-)
-
-// PotentialTrade represents a trade candidate found during analysis.
-// Used to collect and prioritize trades before execution.
-type PotentialTrade struct {
-	Symbol           string
-	Pattern          *models.PatternResult
-	Zone             models.LiquidationZoneCacheData
-	ZoneIdx          int
-	MarketStructure  string
-	MarketPrice      interfaces.TickerResult
-	LiquidityTargets *models.LiquidityTargetsCacheData
-	OrderType        OrderType // Limit or Market
-
-	// Pre-calculated trade parameters for prioritization
-	EntryPrice    float64
-	SLPrice       float64
-	TPPrice       float64
-	SLDistancePct float64
-	TPDistancePct float64
-	RiskReward    float64
-	TPSource      string
-}
-
-// ExecutionConfig holds configuration for execution service.
+// ExecutionConfig holds configuration for watchlist service.
 type ExecutionConfig struct {
 	Timeframe               string
 	AnalysisIntervalSeconds int
@@ -69,30 +31,11 @@ type ExecutionConfig struct {
 	// Pattern detection
 	PatternConfig models.PatternConfig
 
-	// SL/TP settings
-	SLType          models.SLType
-	SLBufferPercent float64
-
-	// SMC-based Risk Management (TP from liquidity targets)
-	MinRiskRewardRatio          float64 // Minimum R:R to take trade
-	MaxSLDistancePct            float64 // Max SL distance (skip if exceeded)
-	MinSLDistancePct            float64 // Min SL distance (skip if too tight)
-	MaxTPDistancePct            float64 // Max TP distance (0 = no limit)
-	AllowNoLiquidityTarget      bool    // Allow trades when no liquidity target found
-	DefaultTPRiskRewardMultiple float64 // Default R:R multiplier when no liquidity target
-
 	// Market direction filters
 	TradeBullishMarkets  bool
 	TradeBearishMarkets  bool
 	TradeRangedMarkets   bool
 	RequireVerifiedZones bool
-
-	// Order type
-	OrderType models.OrderType
-
-	// Per-symbol cooldown after publishing
-	TradeCooldownEnabled bool
-	TradeCooldownMinutes int
 
 	// API Rate Limiting
 	APIRateLimiting config.APIRateLimitingConfig
@@ -110,15 +53,6 @@ type Service struct {
 	api          interfaces.ExchangeAPI // Use centralized interface
 	logger       *logger.Logger
 	rateLimiter  *rate.Limiter // API rate limiter shared across all goroutines
-}
-
-// simpleTickerResult wraps a price value to implement interfaces.TickerResult.
-type simpleTickerResult struct {
-	price float64
-}
-
-func (s *simpleTickerResult) GetLastPrice() float64 {
-	return s.price
 }
 
 // Compile-time interface verification
@@ -159,7 +93,6 @@ func NewServiceForExchange(
 	}
 
 	smc := cfg.Strategy.SmartMoneyExecution
-	risk := cfg.RiskManagement
 
 	// Debug log function for pattern detection
 	debugLogFunc := func(msg string, fields map[string]any) {
@@ -172,7 +105,6 @@ func NewServiceForExchange(
 
 	// Build pattern config directly from config values - NO defaults
 	patternCfg := models.PatternConfig{
-		CHOCHEnabled:                          smc.CHOCHEnabled,
 		CHOCHTimeframe:                        smc.CHOCHTimeframe,
 		CHOCHCandles:                          smc.CHOCHCandles,
 		CHOCHAnalysisCandles:                  smc.CHOCHAnalysisCandles,
@@ -204,39 +136,16 @@ func NewServiceForExchange(
 		DebugLog: debugLogFunc,
 	}
 
-	// Parse SL type
-	slType := SLTypeBehindCandle
-	if smc.SLType == "liquidity_zone" {
-		slType = SLTypeLiquidityZone
-	}
-
-	// Parse order type
-	orderType := OrderTypeMarket
-	if smc.OrderType == "limit" {
-		orderType = OrderTypeLimit
-	}
-
 	execCfg := ExecutionConfig{
-		Timeframe:                   smc.ExecutionTimeframe,
-		AnalysisIntervalSeconds:     cfg.Redis.ExecutionIntervalSeconds,
-		PatternConfig:               patternCfg,
-		SLType:                      slType,
-		SLBufferPercent:             smc.SLBufferPercent,
-		MinRiskRewardRatio:          risk.MinRiskRewardRatio,
-		MaxSLDistancePct:            risk.MaxSLDistancePct,
-		MinSLDistancePct:            risk.MinSLDistancePct,
-		MaxTPDistancePct:            risk.MaxTPDistancePct,
-		AllowNoLiquidityTarget:      risk.AllowNoLiquidityTarget,
-		DefaultTPRiskRewardMultiple: risk.DefaultTPRiskRewardMultiple,
-		TradeBullishMarkets:         smc.TradeBullishMarkets,
-		TradeBearishMarkets:         smc.TradeBearishMarkets,
-		TradeRangedMarkets:          smc.TradeRangedMarkets,
-		RequireVerifiedZones:        smc.RequireVerifiedZones,
-		OrderType:                   orderType,
-		TradeCooldownEnabled:        smc.TradeCooldownEnabled,
-		TradeCooldownMinutes:        smc.TradeCooldownMinutes,
-		APIRateLimiting:             smc.APIRateLimiting,
-		MaxWorkers:                  smc.MaxWorkers,
+		Timeframe:               smc.ExecutionTimeframe,
+		AnalysisIntervalSeconds: cfg.Redis.ExecutionIntervalSeconds,
+		PatternConfig:           patternCfg,
+		TradeBullishMarkets:     smc.TradeBullishMarkets,
+		TradeBearishMarkets:     smc.TradeBearishMarkets,
+		TradeRangedMarkets:      smc.TradeRangedMarkets,
+		RequireVerifiedZones:    smc.RequireVerifiedZones,
+		APIRateLimiting:         smc.APIRateLimiting,
+		MaxWorkers:              smc.MaxWorkers,
 	}
 
 	bullish := "✅"
@@ -252,10 +161,6 @@ func NewServiceForExchange(
 		ranged = "❌"
 	}
 
-	chochStatus := "disabled"
-	if patternCfg.CHOCHEnabled {
-		chochStatus = "enabled"
-	}
 	orderBlockStatus := "disabled"
 	if patternCfg.OrderBlockEnabled {
 		orderBlockStatus = "enabled"
@@ -275,13 +180,11 @@ func NewServiceForExchange(
 		Str("timeframe", execCfg.Timeframe).
 		Int("symbols", len(cfg.Market.Symbols)).
 		Int("interval", execCfg.AnalysisIntervalSeconds).
-		Str("choch", chochStatus).
 		Str("order_block", orderBlockStatus).
 		Str("fvg", fvgStatus).
-		Str("order_type", string(execCfg.OrderType)).
 		Str("verification", verificationStatus).
 		Str("markets", fmt.Sprintf("Bullish=%s Bearish=%s Ranged=%s", bullish, bearish, ranged)).
-		Msg("🚀 Execution Service (Service C) initialized - Pure SMC")
+		Msg("🚀 Watchlist Service initialized - Pure SMC")
 
 	// Initialize API rate limiter if enabled
 	var rateLimiter *rate.Limiter
@@ -312,192 +215,6 @@ func (s *Service) Close() error {
 	return s.redis.Close()
 }
 
-// calculateSLTP calculates SL and TP prices using SMC liquidity targets.
-// TP is set to the nearest HTF swing point (liquidity target) that meets minimum R:R.
-func (s *Service) calculateSLTP(
-	direction string,
-	entryPrice float64,
-	zoneLow, zoneHigh float64,
-	patternSLPrice float64,
-	liquidityTargets *models.LiquidityTargetsCacheData,
-) (slPrice, tpPrice, slDistance, riskReward float64, tpSource string, skip bool) {
-	buffer := s.config.SLBufferPercent
-
-	// Calculate SL
-	if s.config.SLType == SLTypeBehindCandle && patternSLPrice > 0 {
-		// Pattern SL already has buffer applied in pattern detection
-		// Use it directly without applying buffer again
-		slPrice = patternSLPrice
-		slDistance = math.Abs(entryPrice - slPrice)
-	} else {
-		// Zone-based SL - apply buffer here
-		if direction == models.TradeSideLong {
-			slPrice = zoneLow * (1 - buffer)
-		} else {
-			slPrice = zoneHigh * (1 + buffer)
-		}
-		slDistance = math.Abs(entryPrice - slPrice)
-	}
-
-	// Validate SL distance
-	slDistancePct := (slDistance / entryPrice) * 100
-
-	// Check minimum SL distance
-	if s.config.MinSLDistancePct > 0 && slDistancePct < s.config.MinSLDistancePct {
-		return 0, 0, 0, 0, fmt.Sprintf("sl_too_tight:%.2f%%<%.2f%%", slDistancePct, s.config.MinSLDistancePct), true
-	}
-
-	// Check maximum SL distance
-	if s.config.MaxSLDistancePct > 0 && slDistancePct > s.config.MaxSLDistancePct {
-		return 0, 0, 0, 0, fmt.Sprintf("sl_too_wide:%.2f%%>%.2f%%", slDistancePct, s.config.MaxSLDistancePct), true
-	}
-
-	// Find TP from liquidity targets - NO defaults, must be set in config
-	var tpTarget *models.LiquidityTargetData
-	minRR := s.config.MinRiskRewardRatio
-
-	if liquidityTargets != nil {
-		if direction == models.TradeSideLong {
-			// For long: target sell-side liquidity (swing highs above entry)
-			for i := range liquidityTargets.SellSideLiquidity {
-				target := &liquidityTargets.SellSideLiquidity[i]
-				if target.Price <= entryPrice {
-					continue // Must be above entry for long TP
-				}
-				tpDistance := target.Price - entryPrice
-				rr := tpDistance / slDistance
-				if rr >= minRR {
-					// Check max TP distance
-					tpDistPct := (tpDistance / entryPrice) * 100
-					if s.config.MaxTPDistancePct > 0 && tpDistPct > s.config.MaxTPDistancePct {
-						continue // Too far
-					}
-					tpTarget = target
-					break // Take nearest valid target
-				}
-			}
-		} else {
-			// For short: target buy-side liquidity (swing lows below entry)
-			for i := range liquidityTargets.BuySideLiquidity {
-				target := &liquidityTargets.BuySideLiquidity[i]
-				if target.Price >= entryPrice {
-					continue // Must be below entry for short TP
-				}
-				tpDistance := entryPrice - target.Price
-				rr := tpDistance / slDistance
-				if rr >= minRR {
-					// Check max TP distance
-					tpDistPct := (tpDistance / entryPrice) * 100
-					if s.config.MaxTPDistancePct > 0 && tpDistPct > s.config.MaxTPDistancePct {
-						continue // Too far
-					}
-					tpTarget = target
-					break // Take nearest valid target
-				}
-			}
-		}
-	}
-
-	// If no valid liquidity target found, check if we allow default R:R based TP
-	if tpTarget == nil {
-		// Log why no target was found for debugging
-		var sellCount, buyCount int
-		var nearestSellDist, nearestBuyDist float64 = -1, -1
-		if liquidityTargets != nil {
-			sellCount = len(liquidityTargets.SellSideLiquidity)
-			buyCount = len(liquidityTargets.BuySideLiquidity)
-			if sellCount > 0 {
-				nearestSellDist = liquidityTargets.SellSideLiquidity[0].DistancePct
-			}
-			if buyCount > 0 {
-				nearestBuyDist = liquidityTargets.BuySideLiquidity[0].DistancePct
-			}
-		}
-
-		// Check if we allow trades without liquidity targets
-		if !s.config.AllowNoLiquidityTarget {
-			return 0, 0, 0, 0, fmt.Sprintf("no_liquidity_target:min_rr=%.1f:sl_dist=%.2f%%:sell_targets=%d:buy_targets=%d:nearest_sell=%.2f%%:nearest_buy=%.2f%%",
-				minRR, (slDistance/entryPrice)*100, sellCount, buyCount, nearestSellDist, nearestBuyDist), true
-		}
-
-		// Use default R:R multiplier to calculate TP - NO defaults, must be set in config
-		defaultRR := s.config.DefaultTPRiskRewardMultiple
-
-		tpDistance := slDistance * defaultRR
-		if direction == models.TradeSideLong {
-			tpPrice = entryPrice + tpDistance
-		} else {
-			tpPrice = entryPrice - tpDistance
-		}
-
-		// Check max TP distance
-		tpDistPct := (tpDistance / entryPrice) * 100
-		if s.config.MaxTPDistancePct > 0 && tpDistPct > s.config.MaxTPDistancePct {
-			return 0, 0, 0, 0, fmt.Sprintf("default_tp_too_far:%.2f%%>%.2f%%", tpDistPct, s.config.MaxTPDistancePct), true
-		}
-
-		riskReward = defaultRR
-		tpSource = fmt.Sprintf("default_rr:%.1f:tp=%.4f", defaultRR, tpPrice)
-
-		return slPrice, tpPrice, slDistance, riskReward, tpSource, false
-	}
-
-	// Set TP to liquidity target
-	tpPrice = tpTarget.Price
-	tpDistance := math.Abs(tpPrice - entryPrice)
-	riskReward = tpDistance / slDistance
-	tpSource = fmt.Sprintf("liquidity_%s:%.4f:rr=%.1f", tpTarget.Type, tpTarget.Price, riskReward)
-
-	return slPrice, tpPrice, slDistance, riskReward, tpSource, false
-}
-
-func (s *Service) calculateLimitEntryPrice(pattern *models.PatternResult, zoneLow, zoneHigh float64) (float64, bool) {
-	// Pure SMC: Use the entry price calculated by pattern detection
-	// This ensures we use the actual structure range (Order Block or FVG) not the entire zone
-	if pattern.EntryPrice > 0 {
-		return pattern.EntryPrice, true
-	}
-
-	// Fallback for legacy patterns (should not be used in pure SMC)
-	switch pattern.PatternType {
-	case models.PatternOrderBlock:
-		// Legacy fallback: Entry at configured mitigation level (should not reach here)
-		if zoneLow >= zoneHigh {
-			return 0, false
-		}
-		zoneRange := zoneHigh - zoneLow
-		entryPct := 0.5 // 50% mitigation level (SMC standard)
-		return zoneLow + (zoneRange * entryPct), true
-	case models.PatternFVG:
-		// FVG: Use 50% of FVG range (should use pattern.EntryPrice instead)
-		if pattern.StructureLow >= pattern.StructureHigh {
-			return 0, false
-		}
-		fvgRange := pattern.StructureHigh - pattern.StructureLow
-		return pattern.StructureLow + (fvgRange * 0.5), true
-	default:
-		return 0, false
-	}
-}
-
-func (s *Service) determineEntryPrice(symbol string, pattern *models.PatternResult, marketPrice float64, zoneLow, zoneHigh float64) (float64, OrderType) {
-	if s.config.OrderType != OrderTypeLimit {
-		return marketPrice, OrderTypeMarket
-	}
-
-	limitPrice, ok := s.calculateLimitEntryPrice(pattern, zoneLow, zoneHigh)
-	if ok && limitPrice > 0 {
-		s.logger.WithSymbol(symbol).Info().
-			Float64("limit", limitPrice).
-			Float64("market", marketPrice).
-			Msg("Using LIMIT order entry")
-		return limitPrice, OrderTypeLimit
-	}
-
-	s.logger.WithSymbol(symbol).Warn().Msg("Limit price calc failed; falling back to MARKET")
-	return marketPrice, OrderTypeMarket
-}
-
 // convertPatternBiasToTradeDirection converts pattern bias to trade direction
 func convertPatternBiasToTradeDirection(patternBias string) string {
 	switch patternBias {
@@ -510,56 +227,24 @@ func convertPatternBiasToTradeDirection(patternBias string) string {
 	}
 }
 
-// validateAndCalculateTrade validates a potential trade and calculates SL/TP parameters.
-// Returns a fully populated PotentialTrade if valid, or nil with a skip reason if invalid.
-func (s *Service) validateAndCalculateTrade(
+// createPotentialTrade creates a potential trade from a detected pattern.
+// No SL/TP calculation - execution service handles risk management.
+func (s *Service) createPotentialTrade(
 	symbol string,
 	pattern *models.PatternResult,
 	zone models.LiquidationZoneCacheData,
 	zoneIdx int,
 	marketStructure string,
-	marketPrice interfaces.TickerResult,
+	marketPrice float64,
 	liquidityTargets *models.LiquidityTargetsCacheData,
-) (*PotentialTrade, string) {
-	log := s.logger.WithSymbol(symbol)
-	direction := string(pattern.Direction)
-
-	entryPrice, orderType := s.determineEntryPrice(symbol, pattern, marketPrice.GetLastPrice(), zone.Low, zone.High)
-
-	// Calculate SL/TP
-	slPrice, tpPrice, slDistance, riskReward, tpSource, skip := s.calculateSLTP(
-		direction,
-		entryPrice,
-		zone.Low,
-		zone.High,
-		pattern.PatternSLPrice,
-		liquidityTargets,
-	)
-
-	if skip {
-		return nil, tpSource // tpSource contains the skip reason
-	}
-
-	// Calculate distance percentages
-	slDistancePct := (slDistance / entryPrice) * 100
-	var tpDistancePct float64
-	if direction == models.TradeSideLong {
-		tpDistancePct = ((tpPrice - entryPrice) / entryPrice) * 100
-	} else {
-		tpDistancePct = ((entryPrice - tpPrice) / entryPrice) * 100
-	}
-
-	log.Debug().
+) *models.WatchlistPotentialTrade {
+	s.logger.WithSymbol(symbol).Debug().
 		Str("pattern", string(pattern.PatternType)).
-		Float64("entry", entryPrice).
-		Float64("sl", slPrice).
-		Float64("tp", tpPrice).
-		Float64("sl_dist_pct", slDistancePct).
-		Float64("tp_dist_pct", tpDistancePct).
-		Float64("rr", riskReward).
-		Msg("Trade candidate validated")
+		Str("direction", string(pattern.Direction)).
+		Float64("entry", pattern.EntryPrice).
+		Msg("Trade candidate created")
 
-	return &PotentialTrade{
+	return &models.WatchlistPotentialTrade{
 		Symbol:           symbol,
 		Pattern:          pattern,
 		Zone:             zone,
@@ -567,20 +252,12 @@ func (s *Service) validateAndCalculateTrade(
 		MarketStructure:  marketStructure,
 		MarketPrice:      marketPrice,
 		LiquidityTargets: liquidityTargets,
-		OrderType:        orderType,
-		EntryPrice:       entryPrice,
-		SLPrice:          slPrice,
-		TPPrice:          tpPrice,
-		SLDistancePct:    slDistancePct,
-		TPDistancePct:    tpDistancePct,
-		RiskReward:       riskReward,
-		TPSource:         tpSource,
-	}, ""
+	}
 }
 
 // AnalyzeSymbol analyzes a symbol and returns potential trades.
 // Does NOT execute trades - just collects valid candidates for prioritization.
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*PotentialTrade {
+func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.WatchlistPotentialTrade {
 	// Fetch zone data from Redis
 	zoneData, err := s.getLiquidationFull(ctx, symbol)
 	if err != nil || zoneData == nil {
@@ -598,11 +275,11 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*Potential
 
 // AnalyzeSymbolWithData analyzes a symbol with pre-fetched zone data and market price.
 // This is the optimized version that avoids redundant Redis reads and API calls.
-func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) []*PotentialTrade {
+func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) []*models.WatchlistPotentialTrade {
 	log := s.logger.WithSymbol(symbol)
 
 	// Collect limit order trade candidates (FVG/OB)
-	var limitOrderTrades []*PotentialTrade
+	var limitOrderTrades []*models.WatchlistPotentialTrade
 
 	if zoneData == nil {
 		log.Debug().Msg("No liquidation data (skipping)")
@@ -613,9 +290,6 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		log.Debug().Msg("Invalid market price (skipping)")
 		return nil
 	}
-
-	// Wrap the price in a simple struct that implements TickerResult
-	marketPrice := &simpleTickerResult{price: marketPriceValue}
 
 	// Extract direction
 	marketStructure := zoneData.GetDirection()
@@ -646,76 +320,46 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		return nil
 	}
 
-	// Per-symbol cooldown: if we recently placed an order for this symbol, skip it.
-	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
-		active, err := s.isTradeCooldownActive(ctx, symbol)
-		if err != nil {
-			log.Warn().Err(err).Msg("Failed to check trade cooldown (continuing)")
-		} else if active {
-			log.Info().
-				Int("cooldown_minutes", s.config.TradeCooldownMinutes).
-				Msg("⏭️ Skipping symbol: trade cooldown active")
-			return nil
-		}
-	}
-
 	log.Info().Str("direction", marketStructure).Int("zones", len(zones)).Msg("Analyzing")
 
-	// Pre-fetch CHOCH candles once per symbol (if CHOCH is enabled)
+	// Pre-fetch CHOCH candles once per symbol
 	// This prevents duplicate API calls for each zone of the same symbol
 	var chochCandles models.CandleSlice
 	var candles models.CandleSlice
 	pcfg := s.config.PatternConfig
-	if pcfg.CHOCHEnabled {
-		// Apply rate limiting before API call
-		if s.rateLimiter != nil {
-			if err := s.rateLimiter.Wait(ctx); err != nil {
-				log.Debug().Err(err).Msg("Rate limiter wait failed")
-			}
-		}
 
-		var err error
-		chochCandles, err = s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, pcfg.CHOCHCandles)
-		if err != nil {
-			log.Debug().
-				Err(err).
-				Str("choch_timeframe", pcfg.CHOCHTimeframe).
-				Int("choch_candles", pcfg.CHOCHCandles).
-				Msg("CHOCH API call failed for symbol (CHOCH disabled for this symbol)")
-			// Set chochCandles to nil to disable CHOCH for this symbol
-			chochCandles = nil
+	// Apply rate limiting before API call
+	if s.rateLimiter != nil {
+		if err := s.rateLimiter.Wait(ctx); err != nil {
+			log.Debug().Err(err).Msg("Rate limiter wait failed")
 		}
+	}
 
-		// Fetch separate candles for FVG/OB detection (different timeframe)
-		// Apply rate limiting before API call
-		if s.rateLimiter != nil {
-			if err := s.rateLimiter.Wait(ctx); err != nil {
-				log.Debug().Err(err).Msg("Rate limiter wait failed")
-			}
-		}
-		candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
-		if err != nil {
-			log.Debug().
-				Err(err).
-				Str("timeframe", s.config.Timeframe).
-				Msg("Failed to fetch candles for FVG/OB detection")
-			return nil
-		}
-	} else {
-		// If CHOCH is disabled, fetch minimal candles for other patterns
-		// Apply rate limiting before API call
-		if s.rateLimiter != nil {
-			if err := s.rateLimiter.Wait(ctx); err != nil {
-				log.Debug().Err(err).Msg("Rate limiter wait failed")
-			}
-		}
+	var err error
+	chochCandles, err = s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, pcfg.CHOCHCandles)
+	if err != nil {
+		log.Debug().
+			Err(err).
+			Str("choch_timeframe", pcfg.CHOCHTimeframe).
+			Int("choch_candles", pcfg.CHOCHCandles).
+			Msg("CHOCH API call failed for symbol")
+		return nil
+	}
 
-		var err error
-		candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
-		if err != nil {
-			log.Debug().Err(err).Msg("Failed to fetch candles")
-			return nil
+	// Fetch separate candles for FVG/OB detection (different timeframe)
+	// Apply rate limiting before API call
+	if s.rateLimiter != nil {
+		if err := s.rateLimiter.Wait(ctx); err != nil {
+			log.Debug().Err(err).Msg("Rate limiter wait failed")
 		}
+	}
+	candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
+	if err != nil {
+		log.Debug().
+			Err(err).
+			Str("timeframe", s.config.Timeframe).
+			Msg("Failed to fetch candles for FVG/OB detection")
+		return nil
 	}
 
 	// Ensure we have sufficient candles
@@ -813,61 +457,53 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			ev.Msg(msg)
 		}
 
-		// Pure SMC Pattern Detection: Only CHOCH (mandatory) and Order Block (entry tool)
+		// Pure SMC Pattern Detection: CHOCH (mandatory) and Order Block/FVG (entry tools)
 
-		// CHOCH (Change of Character) - CONFIRMATION CHECK ONLY
+		// CHOCH (Change of Character) - MANDATORY CONFIRMATION CHECK
 		var chochConfirmed bool
 		var chochPattern *models.PatternResult
-		var chochResult *models.CHOCHResult // Store raw CHOCH result for timing validation
-		if pcfg.CHOCHEnabled && chochCandles != nil {
-			// First, get the raw CHOCH result to find the extreme swing point for FVG/OB timing
-			closedCandles := chochCandles[:len(chochCandles)-1]
-			rawChochResult := core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg, symbol)
 
-			if rawChochResult.HasCHOCH {
-				// We have a valid CHOCH structure (extreme swing + break)
-				// This gives us the timing window for FVG/OB detection
-				chochResult = &rawChochResult
+		// First, get the raw CHOCH result to find the extreme swing point for FVG/OB timing
+		closedCandles := chochCandles[:len(chochCandles)-1]
+		rawChochResult := core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg, symbol)
 
-				// Now check if we also have full CHOCH confirmation (LH/HL pattern)
-				chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
-				if chochPattern != nil {
-					chochConfirmed = true
-					log.Info().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Float64("zone_low", poiLow).
-						Float64("zone_high", poiHigh).
-						Str("direction", string(chochPattern.Direction)).
-						Str("pattern", string(chochPattern.PatternType)).
-						Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-						Msg("🚀 CHOCH CONFIRMATION detected")
-				} else {
-					log.Debug().
-						Int("zone", zoneIdx+1).
-						Str("zone_type", zoneType).
-						Int("extreme_swing_idx", rawChochResult.SwingIndex).
-						Msg("CHOCH structure found (no LH/HL confirmation yet) - FVG/OB detection enabled from extreme swing")
-				}
+		if rawChochResult.HasCHOCH {
+			// We have a valid CHOCH structure (extreme swing + break)
+			// This gives us the timing window for FVG/OB detection
+			// Now check if we also have full CHOCH confirmation (LH/HL pattern)
+			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
+			if chochPattern != nil {
+				chochConfirmed = true
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", string(chochPattern.Direction)).
+					Str("pattern", string(chochPattern.PatternType)).
+					Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+					Msg("🚀 CHOCH CONFIRMATION detected")
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
-					Msg("No CHOCH structure found")
+					Int("extreme_swing_idx", rawChochResult.SwingIndex).
+					Msg("CHOCH structure found (no LH/HL confirmation yet) - FVG/OB detection enabled from extreme swing")
 			}
-		} else if !pcfg.CHOCHEnabled {
-			// If CHOCH disabled, FVG/OB detection proceeds without timing constraint
-			chochResult = nil
+		} else {
+			log.Debug().
+				Int("zone", zoneIdx+1).
+				Str("zone_type", zoneType).
+				Msg("No CHOCH structure found - skipping zone")
+			continue
 		}
 
 		// Collect ALL patterns (FVGs and Order Blocks) for this zone
 		var fvgPatterns []*models.PatternResult
 		var obPatterns []*models.PatternResult
 
-		// Detect ALL FVGs
-		// If CHOCH is enabled, we need a valid CHOCH structure for the zone
-		// If CHOCH is disabled, FVG detection proceeds without CHOCH constraint
-		if pcfg.FVGEnabled && (!pcfg.CHOCHEnabled || chochResult != nil) {
+		// Detect ALL FVGs (CHOCH structure already validated above)
+		if pcfg.FVGEnabled {
 			// Use chochCandles (1m) for swing/SL detection, candles (15m) for FVG detection
 			fvgPatterns = core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol, chochCandles)
 			if len(fvgPatterns) > 0 {
@@ -885,10 +521,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			}
 		}
 
-		// Detect ALL Order Blocks
-		// If CHOCH is enabled, we need a valid CHOCH structure (extreme swing) for timing window
-		// If CHOCH is disabled, OB detection proceeds without timing constraint
-		if pcfg.OrderBlockEnabled && (!pcfg.CHOCHEnabled || chochResult != nil) {
+		// Detect ALL Order Blocks (CHOCH structure already validated above)
+		if pcfg.OrderBlockEnabled {
 			// Use chochCandles (1m) for swing/SL detection, candles (15m) for OB detection
 			obPatterns = core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochCandles)
 			if len(obPatterns) > 0 {
@@ -923,32 +557,23 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		allPatterns = append(allPatterns, filteredFVGs...)
 		allPatterns = append(allPatterns, obPatterns...)
 
-		// Validate and collect ALL patterns (FVGs and Order Blocks)
+		// Collect ALL patterns (FVGs and Order Blocks) - no filtering, execution handles risk management
 		for _, p := range allPatterns {
-			potentialTrade, skipReason := s.validateAndCalculateTrade(
+			potentialTrade := s.createPotentialTrade(
 				symbol,
 				p,
 				zone,
 				zoneIdx+1,
 				marketStructure,
-				marketPrice,
+				marketPriceValue,
 				zoneData.LiquidityTargets,
 			)
 
-			if potentialTrade != nil {
-				log.Info().
-					Str("pattern", string(p.PatternType)).
-					Float64("entry", potentialTrade.EntryPrice).
-					Float64("tp_dist_pct", potentialTrade.TPDistancePct).
-					Float64("rr", potentialTrade.RiskReward).
-					Msg("📋 Entry zone collected")
-				limitOrderTrades = append(limitOrderTrades, potentialTrade)
-			} else {
-				log.Debug().
-					Str("pattern", string(p.PatternType)).
-					Str("skip_reason", skipReason).
-					Msg("Entry zone skipped")
-			}
+			log.Info().
+				Str("pattern", string(p.PatternType)).
+				Float64("entry", p.EntryPrice).
+				Msg("📋 Entry zone collected")
+			limitOrderTrades = append(limitOrderTrades, potentialTrade)
 		}
 	}
 
@@ -1081,7 +706,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		Msg("📋 Trade candidates collected")
 
 	// Group trades by symbol for publishing to Redis
-	symbolTrades := make(map[string][]*PotentialTrade)
+	symbolTrades := make(map[string][]*models.WatchlistPotentialTrade)
 	for _, trade := range limitOrders {
 		symbolTrades[trade.Symbol] = append(symbolTrades[trade.Symbol], trade)
 	}
@@ -1092,11 +717,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		OrderType     string // long or short
 		ZoneLow       float64
 		ZoneHigh      float64
-		ZoneType      string // FVG, OB, or CHOCH
-		SLPrice       float64
-		TPPrice       float64
-		SLDistPct     float64
-		TPDistPct     float64
+		ZoneType      string  // FVG, OB, or CHOCH
 		RefinedLow    float64 // Refined zone low (for FVG)
 		RefinedHigh   float64 // Refined zone high (for FVG)
 		HasRefinement bool    // Whether this zone has refinement
@@ -1161,8 +782,8 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					GapBottom:     pattern.StructureLow,
 					FVGCandleIdx:  0, // Not tracked in PatternResult
 					FVGType:       string(pattern.Direction),
-					EntryPrice:    trade.EntryPrice,
-					StopLoss:      trade.SLPrice,
+					EntryPrice:    pattern.EntryPrice,
+					StopLoss:      pattern.PatternSLPrice,
 					GapSize:       pattern.StructureHigh - pattern.StructureLow,
 					RefinedTop:    refinedTop,
 					RefinedBottom: refinedBottom,
@@ -1175,8 +796,8 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					Low:        pattern.StructureLow,
 					CandleIdx:  0, // Not tracked in PatternResult
 					OBType:     string(pattern.Direction),
-					EntryPrice: trade.EntryPrice,
-					StopLoss:   trade.SLPrice,
+					EntryPrice: pattern.EntryPrice,
+					StopLoss:   pattern.PatternSLPrice,
 				}
 				if pattern.PatternCandle != nil {
 					obData.Open = pattern.PatternCandle.Open
@@ -1215,32 +836,13 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		publishedCount++
 
 		// Add ALL FVGs to the summary (one row per FVG)
-		// Find matching trade for SL/TP info
 		for _, fvg := range watchlistData.FVGs {
-			// Find the trade that matches this FVG
-			var slPrice, tpPrice, slDistPct, tpDistPct float64
-			for _, trade := range trades {
-				if trade.Pattern != nil &&
-					trade.Pattern.PatternType == models.PatternFVG &&
-					trade.Pattern.StructureHigh == fvg.GapTop &&
-					trade.Pattern.StructureLow == fvg.GapBottom {
-					slPrice = trade.SLPrice
-					tpPrice = trade.TPPrice
-					slDistPct = trade.SLDistancePct
-					tpDistPct = trade.TPDistancePct
-					break
-				}
-			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
 				Symbol:        symbol,
 				OrderType:     watchlistData.Direction,
 				ZoneLow:       fvg.GapBottom,
 				ZoneHigh:      fvg.GapTop,
 				ZoneType:      "FVG",
-				SLPrice:       slPrice,
-				TPPrice:       tpPrice,
-				SLDistPct:     slDistPct,
-				TPDistPct:     tpDistPct,
 				RefinedLow:    fvg.RefinedBottom,
 				RefinedHigh:   fvg.RefinedTop,
 				HasRefinement: true,
@@ -1249,56 +851,23 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 		// Add ALL Order Blocks to the summary (one row per OB)
 		for _, ob := range watchlistData.OrderBlocks {
-			// Find the trade that matches this OB
-			var slPrice, tpPrice, slDistPct, tpDistPct float64
-			for _, trade := range trades {
-				if trade.Pattern != nil &&
-					trade.Pattern.PatternType == models.PatternOrderBlock &&
-					trade.Pattern.StructureHigh == ob.High &&
-					trade.Pattern.StructureLow == ob.Low {
-					slPrice = trade.SLPrice
-					tpPrice = trade.TPPrice
-					slDistPct = trade.SLDistancePct
-					tpDistPct = trade.TPDistancePct
-					break
-				}
-			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
 				Symbol:    symbol,
 				OrderType: watchlistData.Direction,
 				ZoneLow:   ob.Low,
 				ZoneHigh:  ob.High,
 				ZoneType:  "OB",
-				SLPrice:   slPrice,
-				TPPrice:   tpPrice,
-				SLDistPct: slDistPct,
-				TPDistPct: tpDistPct,
 			})
 		}
 
 		// Add CHOCH if present and no FVG/OB
 		if len(watchlistData.FVGs) == 0 && len(watchlistData.OrderBlocks) == 0 && watchlistData.CHOCH != nil {
-			// Find the CHOCH trade for SL/TP info
-			var slPrice, tpPrice, slDistPct, tpDistPct float64
-			for _, trade := range trades {
-				if trade.Pattern != nil && trade.Pattern.PatternType == models.PatternCHOCH {
-					slPrice = trade.SLPrice
-					tpPrice = trade.TPPrice
-					slDistPct = trade.SLDistancePct
-					tpDistPct = trade.TPDistancePct
-					break
-				}
-			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
 				Symbol:    symbol,
 				OrderType: watchlistData.Direction,
 				ZoneLow:   watchlistData.Zone.Low,
 				ZoneHigh:  watchlistData.Zone.High,
 				ZoneType:  "CHOCH",
-				SLPrice:   slPrice,
-				TPPrice:   tpPrice,
-				SLDistPct: slDistPct,
-				TPDistPct: tpDistPct,
 			})
 		}
 	}
@@ -1316,20 +885,20 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	// Print tabular summary
 	if len(publishedSymbols) > 0 {
 		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
-		s.logger.Info().Msg("│                                           📋 WATCHLIST PUBLISHED TO REDIS                                                                        │")
-		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬──────────────────────────┬───────────┬────────────┬────────────┬─────────┬─────────────┤")
-		s.logger.Info().Msg("│ Symbol       │ Order Type │ Original Zone            │ Refined Zone             │ Zone Type │ SL Price   │ TP Price   │ SL %    │ TP %        │")
-		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼──────────────────────────┼───────────┼────────────┼────────────┼─────────┼─────────────┤")
+		s.logger.Info().Msg("┌─────────────────────────────────────────────────────────────────────────────────────────────────┐")
+		s.logger.Info().Msg("│                              📋 WATCHLIST PUBLISHED TO REDIS                                   │")
+		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬──────────────────────────┬───────────────┤")
+		s.logger.Info().Msg("│ Symbol       │ Direction  │ Original Zone            │ Refined Zone             │ Zone Type     │")
+		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼──────────────────────────┼───────────────┤")
 		for _, info := range publishedSymbols {
 			refinedZone := "        -             "
 			if info.HasRefinement {
 				refinedZone = fmt.Sprintf("%10.6f - %-10.6f", info.RefinedLow, info.RefinedHigh)
 			}
-			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %s │ %-9s │ %10.6f │ %10.6f │ %6.2f%% │ %10.2f%% │",
-				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, refinedZone, info.ZoneType, info.SLPrice, info.TPPrice, info.SLDistPct, info.TPDistPct)
+			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %s │ %-13s │",
+				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, refinedZone, info.ZoneType)
 		}
-		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴──────────────────────────┴───────────┴────────────┴────────────┴─────────┴─────────────┘")
+		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴──────────────────────────┴───────────────┘")
 		s.logger.Info().Msg("")
 	}
 
@@ -1370,24 +939,12 @@ func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbo
 	s.logger.Info().Msg("")
 }
 
-// AnalysisResult holds results from analyzing a single symbol
-type AnalysisResult struct {
-	LimitOrders []*PotentialTrade
-}
-
-// AnalysisJob represents a job for the worker pool with pre-fetched data.
-type AnalysisJob struct {
-	Symbol      string
-	ZoneData    *models.LiquidationCacheDataFull
-	MarketPrice float64
-}
-
 // analyzeAllSymbolsWithData analyzes all symbols concurrently with pre-fetched zone data and prices.
 // This avoids double Redis reads and per-symbol ticker API calls.
-func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) []*PotentialTrade {
+func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) []*models.WatchlistPotentialTrade {
 	maxWorkers := s.config.MaxWorkers
-	jobs := make(chan AnalysisJob, len(symbolsData))
-	resultsChan := make(chan AnalysisResult, len(symbolsData))
+	jobs := make(chan models.WatchlistAnalysisJob, len(symbolsData))
+	resultsChan := make(chan models.WatchlistAnalysisResult, len(symbolsData))
 
 	var wg sync.WaitGroup
 	for w := 0; w < maxWorkers; w++ {
@@ -1396,7 +953,7 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 			defer wg.Done()
 			for job := range jobs {
 				limitOrders := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
-				resultsChan <- AnalysisResult{
+				resultsChan <- models.WatchlistAnalysisResult{
 					LimitOrders: limitOrders,
 				}
 			}
@@ -1409,7 +966,7 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 			s.logger.Debug().Str("symbol", symbol).Msg("No price in batch ticker, skipping")
 			continue
 		}
-		jobs <- AnalysisJob{Symbol: symbol, ZoneData: zoneData, MarketPrice: price}
+		jobs <- models.WatchlistAnalysisJob{Symbol: symbol, ZoneData: zoneData, MarketPrice: price}
 	}
 	close(jobs)
 
@@ -1418,7 +975,7 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 		close(resultsChan)
 	}()
 
-	var allLimitOrders []*PotentialTrade
+	var allLimitOrders []*models.WatchlistPotentialTrade
 	for ar := range resultsChan {
 		allLimitOrders = append(allLimitOrders, ar.LimitOrders...)
 	}
@@ -1473,12 +1030,6 @@ func (s *Service) getLiquidationFull(ctx context.Context, symbol string) (*model
 		return nil, err
 	}
 	return &result, nil
-}
-
-// isTradeCooldownActive checks if a trade cooldown is active for a symbol.
-func (s *Service) isTradeCooldownActive(ctx context.Context, symbol string) (bool, error) {
-	key := s.redis.BuildKey("trade_cooldown", symbol)
-	return s.redis.Exists(ctx, key)
 }
 
 // getActiveLiquidationSymbols returns all symbols with active liquidation zones.

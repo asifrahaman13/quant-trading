@@ -96,7 +96,7 @@ strategy:
 risk_management:
   leverage: 1
   min_risk_reward_ratio: 2.0  # Lower threshold for confirmed entries
-  max_sl_distance_pct:  1.3 # There should be cap on the sl distance to avoid big losses. This is the max sl distance as a percentage of the entry price. And one of the most important parameters to avoid big losses.
+  max_sl_distance_pct:  2.0 # There should be cap on the sl distance to avoid big losses. This is the max sl distance as a percentage of the entry price. And one of the most important parameters to avoid big losses.
   min_sl_distance_pct: 0.1
   max_tp_distance_pct: 15.0
   trading_fee_percent: 0.12
