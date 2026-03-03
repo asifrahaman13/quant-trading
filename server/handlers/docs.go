@@ -68,7 +68,7 @@ var categoryConfig = map[string]struct {
 	"guides":     {"Guides", 1},
 	"services":   {"Services", 2},
 	"algorithms": {"Algorithms", 3},
-	"trading":    {"Trading", 4},
+	"trading":    {"Risk Management", 4},
 }
 
 // Document order within categories
@@ -98,10 +98,10 @@ var docOrder = map[string]int{
 	"orderblock":           5,
 	"atr":                  6,
 	"candlestick-patterns": 7,
-	"trailing-stop":        8,
-	// Trading
+	// Risk Management (trading folder)
 	"entry-sl-tp":     0,
-	"risk-management": 1,
+	"trailing-stop":   1,
+	"risk-management": 2,
 }
 
 // NewDocsLoader creates a new documentation loader.

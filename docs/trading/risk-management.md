@@ -1,4 +1,4 @@
-# Risk Management
+# Position Sizing & Risk Parameters
 
 ## HTF Liquidity-Based TP Calculation
 
