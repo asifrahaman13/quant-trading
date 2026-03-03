@@ -610,10 +610,15 @@
                     const watchData = watchRes.ok ? await watchRes.json() : {};
                     
                     // Draw FVGs (Fair Value Gaps) - Blue
+                    // Use refined zone if available, otherwise fall back to original zone
                     if (watchData.fvgs && watchData.fvgs.length > 0) {
                         watchData.fvgs.forEach(fvg => {
+                            // Use refined zone if available (non-zero), otherwise use original
+                            const zoneTop = (fvg.refined_top && fvg.refined_top > 0) ? fvg.refined_top : fvg.gap_top;
+                            const zoneBottom = (fvg.refined_bottom && fvg.refined_bottom > 0) ? fvg.refined_bottom : fvg.gap_bottom;
+                            
                             const fvgSeries = chart.addBaselineSeries({
-                                baseValue: { type: 'price', price: fvg.gap_bottom },
+                                baseValue: { type: 'price', price: zoneBottom },
                                 topLineColor: 'rgba(59, 130, 246, 0.8)',
                                 topFillColor1: 'rgba(59, 130, 246, 0.2)',
                                 topFillColor2: 'rgba(59, 130, 246, 0.2)',
@@ -628,10 +633,10 @@
                             const fvgData = [];
                             const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
                             for (let t = firstTime; t <= lastTime; t += step) {
-                                fvgData.push({ time: Math.floor(t), value: fvg.gap_top });
+                                fvgData.push({ time: Math.floor(t), value: zoneTop });
                             }
                             if (fvgData.length > 0 && fvgData[fvgData.length - 1].time < lastTime) {
-                                fvgData.push({ time: lastTime, value: fvg.gap_top });
+                                fvgData.push({ time: lastTime, value: zoneTop });
                             }
                             
                             if (fvgData.length > 1) {
