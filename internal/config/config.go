@@ -230,6 +230,13 @@ type SmartMoneyExecutionConfig struct {
 	// **CHOCH Validation - Age Limit**
 	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"`
 
+	// **CHOCH Algorithm 2: Trend Exhaustion**
+	// Detects failed swing attempts indicating trend exhaustion
+	// For bearish: swing high fails to take out previous swing high
+	// For bullish: swing low fails to take out previous swing low
+	// Uses the same CHOCHSwingLookback setting as Algorithm 1
+	CHOCHExhaustionEnabled bool `yaml:"choch_exhaustion_enabled"`
+
 	// SMC Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled                     bool    `yaml:"order_block_enabled"`

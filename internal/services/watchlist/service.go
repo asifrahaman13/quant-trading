@@ -180,6 +180,7 @@ func NewServiceForExchange(
 		CHOCHSwingLookback:                    smc.CHOCHSwingLookback,
 		CHOCHRequireLiquidationZoneTouch:      smc.CHOCHRequireLiquidationZoneTouch,
 		CHOCHMaxAgeCandles:                    smc.CHOCHMaxAgeCandles,
+		CHOCHExhaustionEnabled:                smc.CHOCHExhaustionEnabled,
 		OrderBlockEnabled:                     smc.OrderBlockEnabled,
 		OrderBlockRequireLiquidationZoneTouch: smc.OrderBlockRequireLiquidationZoneTouch,
 		OrderBlockEntryLevelPct:               smc.OrderBlockEntryLevelPct,

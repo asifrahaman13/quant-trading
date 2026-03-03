@@ -18,15 +18,35 @@ strategy:
     trade_ranged_markets: false 
 
     # ============================================
-    # CHOCH (Change of Character) Configuration
+    # CHOCH (Change of Character) Detection
     # ============================================
+    # CHOCH is detected using TWO algorithms. If EITHER detects CHOCH, 
+    # we proceed with FVG/Order Block detection and publish zones.
+    
     choch_enabled: true
     choch_timeframe: "15m"
     choch_candles: 300
     choch_analysis_candles: 290
-    choch_swing_lookback: 10
     choch_require_liquidation_zone_touch: true
-    choch_max_age_candles: 400
+    choch_max_age_candles: 200
+
+    # --------------------------------------------
+    # Algorithm 1: Structure Break
+    # --------------------------------------------
+    # Detects CHOCH when price breaks the prior opposite swing point
+    # after taking out the extreme swing (liquidity grab).
+    # - Bearish HTF: Lowest low taken → break above prior swing high → Bullish CHOCH
+    # - Bullish HTF: Highest high taken → break below prior swing low → Bearish CHOCH
+    choch_swing_lookback: 10
+
+    # --------------------------------------------
+    # Algorithm 2: Trend Exhaustion
+    # --------------------------------------------
+    # Detects CHOCH when swing points fail to continue the trend.
+    # - Bearish HTF: Swing high fails to take out previous swing high → Bullish CHOCH
+    # - Bullish HTF: Swing low fails to take out previous swing low → Bearish CHOCH
+    # Uses the same choch_swing_lookback setting as Algorithm 1.
+    choch_exhaustion_enabled: true
 
     # ============================================
     # Order Block Configuration

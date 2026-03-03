@@ -16,10 +16,10 @@ func debug(cfg models.PatternConfig, msg string, fields map[string]any) {
 }
 
 // DetectCHOCHPattern detects Change of Character (CHOCH) pattern.
-// This pattern identifies trend reversals in market structure:
-// - Bullish → Bearish: When price closes below the last protected low (before highest high)
-// - Bearish → Bullish: When price closes above the last protected high (before lowest low)
-// This indicates a shift in market sentiment and potential trend reversal.
+// This pattern identifies trend reversals in market structure using TWO algorithms:
+// 1. Original CHOCH: Extreme swing taken out → break of prior opposite swing
+// 2. Exhaustion CHOCH: Failed swing attempts (swing fails to take out previous swing of same type)
+// If EITHER algorithm detects CHOCH, we proceed with entry detection.
 func DetectCHOCHPattern(
 	candles CandleSlice,
 	direction string,
@@ -47,79 +47,93 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
-	// Proceed with CHOCH (structure change) detection - no shortcuts
-	chochResult := detectCHOCH(closedCandles, htfDirection, cfg, "") // Remove symbol param from debug
+	// Helper function to validate zone touch for a CHOCH result
+	validateZoneTouch := func(result models.CHOCHResult, algorithmName string) bool {
+		if !cfg.CHOCHRequireLiquidationZoneTouch || poiHigh <= poiLow {
+			return true // Zone validation disabled or no valid zone
+		}
+
+		extremeSwingCandle := &closedCandles[result.SwingIndex]
+		extremeSwingOverlaps := extremeSwingCandle.Low <= poiHigh && extremeSwingCandle.High >= poiLow
+		isAlreadyAligned := result.HasCHOCH && result.PrevStructure == htfDirection
+
+		if !extremeSwingOverlaps && !isAlreadyAligned {
+			debug(cfg, fmt.Sprintf("CHOCH %s: extreme swing doesn't touch zone", algorithmName), map[string]any{
+				"swing_index":    result.SwingIndex,
+				"swing_price":    result.ProtectedSwing,
+				"swing_low":      extremeSwingCandle.Low,
+				"swing_high":     extremeSwingCandle.High,
+				"zone_low":       poiLow,
+				"zone_high":      poiHigh,
+				"prev_structure": result.PrevStructure,
+			})
+			return false
+		}
+		return true
+	}
+
+	var chochResult models.CHOCHResult
+	var usedAlgorithm string
+
+	// Try Algorithm 1: Original CHOCH (extreme swing break)
+	algo1Result := detectCHOCH(closedCandles, htfDirection, cfg, "")
+	if algo1Result.HasCHOCH && validateZoneTouch(algo1Result, "Algorithm 1") {
+		chochResult = algo1Result
+		usedAlgorithm = "structure_break"
+		debug(cfg, "CHOCH detected via Algorithm 1 (Structure Break)", map[string]any{
+			"new_structure":   chochResult.NewStructure,
+			"protected_swing": chochResult.ProtectedSwing,
+			"break_price":     chochResult.BreakPrice,
+		})
+	}
+
+	// Try Algorithm 2: Exhaustion CHOCH if Algorithm 1 didn't produce valid result
+	if chochResult.HasCHOCH == false && cfg.CHOCHExhaustionEnabled {
+		exhaustionResult := DetectCHOCHExhaustion(closedCandles, htfDirection, poiLow, poiHigh, cfg)
+
+		if exhaustionResult.HasConfirmation {
+			// Convert exhaustion result to CHOCH result format
+			chochResult.HasCHOCH = true
+			chochResult.NewStructure = exhaustionResult.Direction
+			chochResult.PrevStructure = htfDirection
+			chochResult.SwingIndex = exhaustionResult.ExtremeSwingIdx
+			chochResult.ProtectedSwing = exhaustionResult.ExtremeSwingPrice
+			chochResult.LatestSwingPrice = exhaustionResult.SLPrice
+			chochResult.LatestSwingIndex = exhaustionResult.ExtremeSwingIdx
+
+			if exhaustionResult.Direction == models.DirectionBullish {
+				chochResult.SwingType = "lower_high"
+			} else {
+				chochResult.SwingType = "higher_low"
+			}
+
+			chochResult.BreakCandleIdx = exhaustionResult.ExhaustedSwing2Idx
+			if chochResult.BreakCandleIdx >= 0 && chochResult.BreakCandleIdx < len(closedCandles) {
+				chochResult.BreakPrice = closedCandles[chochResult.BreakCandleIdx].Close
+			}
+
+			usedAlgorithm = "trend_exhaustion"
+			debug(cfg, "CHOCH detected via Algorithm 2 (Trend Exhaustion)", map[string]any{
+				"htf_direction":       htfDirection,
+				"exhausted_swing1":    exhaustionResult.ExhaustedSwing1,
+				"exhausted_swing2":    exhaustionResult.ExhaustedSwing2,
+				"extreme_swing_price": exhaustionResult.ExtremeSwingPrice,
+				"new_direction":       exhaustionResult.Direction,
+			})
+		}
+	}
 
 	if !chochResult.HasCHOCH {
-		debug(cfg, "CHOCH rejected: no valid structure change", map[string]any{
-			"prev_structure":  chochResult.PrevStructure,
-			"curr_structure":  chochResult.NewStructure,
-			"htf_direction":   htfDirection,
-			"protected_swing": chochResult.ProtectedSwing,
+		debug(cfg, "CHOCH rejected: no valid structure change from either algorithm", map[string]any{
+			"htf_direction":      htfDirection,
+			"algo1_found":        algo1Result.HasCHOCH,
+			"exhaustion_enabled": cfg.CHOCHExhaustionEnabled,
 		})
 		return nil
 	}
 
-	// ENABLED: Extreme swing zone validation - require extreme swing to at least touch the zone
-	// Validate that the extreme swing point (highest/lowest) touches or penetrates the liquidation zone (if enabled)
-	var patternCandle *models.Candle
-	if cfg.CHOCHRequireLiquidationZoneTouch && poiHigh > poiLow {
-		// Get the extreme swing candle (highest/lowest swing point)
-		extremeSwingCandle := &closedCandles[chochResult.SwingIndex]
-
-		// Check if extreme swing candle overlaps with the liquidation zone
-		// For resistance: swing high must at least touch the zone (high >= zoneLow)
-		// For support: swing low must at least touch the zone (low <= zoneHigh)
-		extremeSwingOverlaps := extremeSwingCandle.Low <= poiHigh && extremeSwingCandle.High >= poiLow
-
-		// For already aligned structures, allow continuation trades even without zone overlap
-		// This is identified by checking if the previous structure was already aligned with HTF
-		isAlreadyAligned := chochResult.HasCHOCH && chochResult.PrevStructure == htfDirection
-
-		if !extremeSwingOverlaps && !isAlreadyAligned {
-			debug(cfg, "CHOCH rejected: extreme swing point does not touch liquidation zone", map[string]any{
-				"swing_type":      chochResult.SwingType,
-				"swing_index":     chochResult.SwingIndex,
-				"swing_price":     chochResult.ProtectedSwing,
-				"swing_low":       extremeSwingCandle.Low,
-				"swing_high":      extremeSwingCandle.High,
-				"zone_low":        poiLow,
-				"zone_high":       poiHigh,
-				"swing_overlaps":  extremeSwingOverlaps,
-				"is_continuation": isAlreadyAligned,
-				"prev_structure":  chochResult.PrevStructure,
-				"htf_direction":   htfDirection,
-			})
-			return nil
-		}
-
-		if extremeSwingOverlaps {
-			debug(cfg, "CHOCH validated: extreme swing point touches liquidation zone", map[string]any{
-				"swing_type":  chochResult.SwingType,
-				"swing_index": chochResult.SwingIndex,
-				"swing_price": chochResult.ProtectedSwing,
-				"swing_low":   extremeSwingCandle.Low,
-				"swing_high":  extremeSwingCandle.High,
-				"zone_low":    poiLow,
-				"zone_high":   poiHigh,
-			})
-		} else if isAlreadyAligned {
-			debug(cfg, "CHOCH validated: continuation trade allowed without swing zone touch", map[string]any{
-				"continuation_trade": true,
-				"swing_index":        chochResult.SwingIndex,
-				"prev_structure":     chochResult.PrevStructure,
-				"htf_direction":      htfDirection,
-				"zone_low":           poiLow,
-				"zone_high":          poiHigh,
-			})
-		}
-
-		// Use the original break candle as pattern candle (for entry timing)
-		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
-	} else {
-		// Use the original break candle as pattern candle
-		patternCandle = &closedCandles[chochResult.BreakCandleIdx]
-	}
+	// Get pattern candle
+	patternCandle := &closedCandles[chochResult.BreakCandleIdx]
 
 	// Convert string direction to models.TradeDirection
 	var tradeDir models.TradeDirection
@@ -130,6 +144,7 @@ func DetectCHOCHPattern(
 	}
 
 	debug(cfg, "CHOCH accepted", map[string]any{
+		"algorithm":        usedAlgorithm,
 		"prev_structure":   chochResult.PrevStructure,
 		"new_structure":    chochResult.NewStructure,
 		"protected_swing":  chochResult.ProtectedSwing,
@@ -470,6 +485,240 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 			"checked_range": fmt.Sprintf("candles %d to %d", extremeSwingPoint.Index+1, len(candles)-1),
 		})
 	}
+
+	return result
+}
+
+// DetectCHOCHExhaustion detects trend exhaustion pattern (CHOCH Algorithm 2)
+// For bearish HTF: Detects when a swing high fails to take out the previous swing high
+// For bullish HTF: Detects when a swing low fails to take out the previous swing low
+// This indicates trend exhaustion and potential reversal
+func DetectCHOCHExhaustion(candles CandleSlice, htfDirection string, poiLow, poiHigh float64, cfg models.PatternConfig) models.CHOCHConfirmationResult {
+	result := models.CHOCHConfirmationResult{
+		HasConfirmation:    false,
+		Direction:          "",
+		ExhaustedSwing1Idx: -1,
+		ExhaustedSwing2Idx: -1,
+		ExtremeSwingIdx:    -1,
+	}
+
+	if !cfg.CHOCHExhaustionEnabled {
+		return result
+	}
+
+	// Use the same swing lookback as Algorithm 1
+	swingLookback := cfg.CHOCHSwingLookback
+	if swingLookback <= 0 {
+		swingLookback = 10
+	}
+	// Always need at least 2 swings to detect exhaustion (swing1 and swing2 to compare)
+	const minSwings = 2
+
+	analysisCandles := cfg.CHOCHAnalysisCandles
+	if analysisCandles <= 0 {
+		analysisCandles = 100
+	}
+
+	if len(candles) < analysisCandles {
+		debug(cfg, "CHOCH Confirmation: insufficient candles", map[string]any{
+			"available": len(candles),
+			"required":  analysisCandles,
+		})
+		return result
+	}
+
+	startIdx := len(candles) - analysisCandles
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	debug(cfg, "🔍 CHOCH Confirmation Algorithm Started", map[string]any{
+		"htf_direction":  htfDirection,
+		"swing_lookback": swingLookback,
+		"min_swings":     minSwings,
+		"analysis_range": fmt.Sprintf("candles %d to %d", startIdx, len(candles)-1),
+		"poi_low":        poiLow,
+		"poi_high":       poiHigh,
+	})
+
+	switch htfDirection {
+	case models.DirectionBearish:
+		// For BEARISH HTF: Look for swing highs failing to make higher highs
+		// This indicates bullish exhaustion -> potential bullish reversal
+		result = detectBearishExhaustion(candles, startIdx, swingLookback, minSwings, poiLow, poiHigh, cfg)
+
+	case models.DirectionBullish:
+		// For BULLISH HTF: Look for swing lows failing to make lower lows
+		// This indicates bearish exhaustion -> potential bearish reversal
+		result = detectBullishExhaustion(candles, startIdx, swingLookback, minSwings, poiLow, poiHigh, cfg)
+
+	default:
+		debug(cfg, "CHOCH Confirmation: invalid HTF direction", map[string]any{
+			"htf_direction": htfDirection,
+		})
+	}
+
+	return result
+}
+
+// detectBearishExhaustion detects when swing highs fail to make higher highs
+// This indicates the bearish trend is exhausting -> potential bullish reversal
+func detectBearishExhaustion(candles CandleSlice, startIdx, swingLookback, minSwings int, poiLow, poiHigh float64, cfg models.PatternConfig) models.CHOCHConfirmationResult {
+	result := models.CHOCHConfirmationResult{
+		HasConfirmation:    false,
+		Direction:          models.DirectionBullish, // Exhaustion leads to bullish
+		ExhaustedSwing1Idx: -1,
+		ExhaustedSwing2Idx: -1,
+		ExtremeSwingIdx:    -1,
+	}
+
+	// Find all swing highs in the analysis window
+	swingHighs, _ := FindSwingPointsInRange(candles, startIdx, len(candles), swingLookback)
+
+	if len(swingHighs) < minSwings {
+		debug(cfg, "CHOCH Confirmation (Bearish): not enough swing highs", map[string]any{
+			"found":    len(swingHighs),
+			"required": minSwings,
+		})
+		return result
+	}
+
+	// Find the highest swing high (extreme swing that should penetrate zone)
+	var highestSwing SwingPoint
+	highestSwingIdx := -1
+	for i, sh := range swingHighs {
+		if highestSwingIdx == -1 || sh.Price > highestSwing.Price {
+			highestSwing = sh
+			highestSwingIdx = i
+		}
+	}
+
+	// Check if highest swing penetrates the resistance zone
+	if poiHigh > poiLow {
+		if highestSwing.Price < poiLow {
+			debug(cfg, "CHOCH Confirmation (Bearish): highest swing doesn't reach zone", map[string]any{
+				"highest_swing": highestSwing.Price,
+				"zone_low":      poiLow,
+				"zone_high":     poiHigh,
+			})
+			return result
+		}
+	}
+
+	// Look for a subsequent swing high that FAILS to take out the highest swing
+	// This swing high must come AFTER the highest swing
+	for i := highestSwingIdx + 1; i < len(swingHighs); i++ {
+		subsequentSwing := swingHighs[i]
+
+		// Check if this swing high failed to take out the highest swing
+		if subsequentSwing.Price < highestSwing.Price {
+			// Found exhaustion pattern!
+			debug(cfg, "✅ CHOCH Confirmation (Bearish): Trend exhaustion detected!", map[string]any{
+				"highest_swing_price": highestSwing.Price,
+				"highest_swing_idx":   highestSwing.Index,
+				"failed_swing_price":  subsequentSwing.Price,
+				"failed_swing_idx":    subsequentSwing.Index,
+				"price_diff":          highestSwing.Price - subsequentSwing.Price,
+			})
+
+			result.HasConfirmation = true
+			result.ExhaustedSwing1 = highestSwing.Price
+			result.ExhaustedSwing1Idx = highestSwing.Index
+			result.ExhaustedSwing2 = subsequentSwing.Price
+			result.ExhaustedSwing2Idx = subsequentSwing.Index
+			result.ExtremeSwingPrice = highestSwing.Price
+			result.ExtremeSwingIdx = highestSwing.Index
+			result.SLPrice = highestSwing.Price // SL above the highest swing
+
+			return result
+		}
+	}
+
+	debug(cfg, "CHOCH Confirmation (Bearish): no failed swing high found", map[string]any{
+		"highest_swing":     highestSwing.Price,
+		"swings_after_high": len(swingHighs) - highestSwingIdx - 1,
+	})
+
+	return result
+}
+
+// detectBullishExhaustion detects when swing lows fail to make lower lows
+// This indicates the bullish trend is exhausting -> potential bearish reversal
+func detectBullishExhaustion(candles CandleSlice, startIdx, swingLookback, minSwings int, poiLow, poiHigh float64, cfg models.PatternConfig) models.CHOCHConfirmationResult {
+	result := models.CHOCHConfirmationResult{
+		HasConfirmation:    false,
+		Direction:          models.DirectionBearish, // Exhaustion leads to bearish
+		ExhaustedSwing1Idx: -1,
+		ExhaustedSwing2Idx: -1,
+		ExtremeSwingIdx:    -1,
+	}
+
+	// Find all swing lows in the analysis window
+	_, swingLows := FindSwingPointsInRange(candles, startIdx, len(candles), swingLookback)
+
+	if len(swingLows) < minSwings {
+		debug(cfg, "CHOCH Confirmation (Bullish): not enough swing lows", map[string]any{
+			"found":    len(swingLows),
+			"required": minSwings,
+		})
+		return result
+	}
+
+	// Find the lowest swing low (extreme swing that should penetrate zone)
+	var lowestSwing SwingPoint
+	lowestSwingIdx := -1
+	for i, sl := range swingLows {
+		if lowestSwingIdx == -1 || sl.Price < lowestSwing.Price {
+			lowestSwing = sl
+			lowestSwingIdx = i
+		}
+	}
+
+	// Check if lowest swing penetrates the support zone
+	if poiHigh > poiLow {
+		if lowestSwing.Price > poiHigh {
+			debug(cfg, "CHOCH Confirmation (Bullish): lowest swing doesn't reach zone", map[string]any{
+				"lowest_swing": lowestSwing.Price,
+				"zone_low":     poiLow,
+				"zone_high":    poiHigh,
+			})
+			return result
+		}
+	}
+
+	// Look for a subsequent swing low that FAILS to take out the lowest swing
+	// This swing low must come AFTER the lowest swing
+	for i := lowestSwingIdx + 1; i < len(swingLows); i++ {
+		subsequentSwing := swingLows[i]
+
+		// Check if this swing low failed to take out the lowest swing
+		if subsequentSwing.Price > lowestSwing.Price {
+			// Found exhaustion pattern!
+			debug(cfg, "✅ CHOCH Confirmation (Bullish): Trend exhaustion detected!", map[string]any{
+				"lowest_swing_price": lowestSwing.Price,
+				"lowest_swing_idx":   lowestSwing.Index,
+				"failed_swing_price": subsequentSwing.Price,
+				"failed_swing_idx":   subsequentSwing.Index,
+				"price_diff":         subsequentSwing.Price - lowestSwing.Price,
+			})
+
+			result.HasConfirmation = true
+			result.ExhaustedSwing1 = lowestSwing.Price
+			result.ExhaustedSwing1Idx = lowestSwing.Index
+			result.ExhaustedSwing2 = subsequentSwing.Price
+			result.ExhaustedSwing2Idx = subsequentSwing.Index
+			result.ExtremeSwingPrice = lowestSwing.Price
+			result.ExtremeSwingIdx = lowestSwing.Index
+			result.SLPrice = lowestSwing.Price // SL below the lowest swing
+
+			return result
+		}
+	}
+
+	debug(cfg, "CHOCH Confirmation (Bullish): no failed swing low found", map[string]any{
+		"lowest_swing":     lowestSwing.Price,
+		"swings_after_low": len(swingLows) - lowestSwingIdx - 1,
+	})
 
 	return result
 }

@@ -76,6 +76,13 @@ type PatternConfig struct {
 	// **CHOCH Validation - Age Limit**
 	CHOCHMaxAgeCandles int // Maximum age of CHOCH break in candles (default: 5)
 
+	// **CHOCH Algorithm 2: Trend Exhaustion**
+	// Detects failed swing attempts indicating trend exhaustion
+	// For bearish: swing high fails to take out previous swing high
+	// For bullish: swing low fails to take out previous swing low
+	// Uses the same CHOCHSwingLookback setting as Algorithm 1
+	CHOCHExhaustionEnabled bool // Enable CHOCH detection via trend exhaustion
+
 	// SMC Order Block Entry - ENABLED
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled                     bool
@@ -135,6 +142,19 @@ type CHOCHResult struct {
 	// Latest swing point for entry calculation (tighter SL)
 	LatestSwingPrice float64 // Price of the latest swing point (for entry/SL)
 	LatestSwingIndex int     // Index of the latest swing point
+}
+
+// CHOCHConfirmationResult represents the result of CHOCH Confirmation (trend exhaustion) detection
+type CHOCHConfirmationResult struct {
+	HasConfirmation    bool    // Whether trend exhaustion was detected
+	Direction          string  // "bullish" or "bearish" - the NEW direction after exhaustion
+	ExhaustedSwing1    float64 // First swing point (the one that was NOT taken out)
+	ExhaustedSwing2    float64 // Second swing point (failed to take out the first)
+	ExhaustedSwing1Idx int     // Index of first swing
+	ExhaustedSwing2Idx int     // Index of second swing (failed attempt)
+	ExtremeSwingPrice  float64 // The extreme swing that penetrated the zone
+	ExtremeSwingIdx    int     // Index of the extreme swing
+	SLPrice            float64 // Stop loss price (at the extreme swing)
 }
 
 // OrderBlock represents an Order Block structure for SMC
