@@ -31,12 +31,44 @@
             display: flex;
             gap: 0.75rem;
             align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .tab-group {
+            display: flex;
+            gap: 0.25rem;
+            background: var(--bg-tertiary);
+            padding: 0.25rem;
+            border-radius: 6px;
+        }
+
+        .tab-btn {
+            padding: 0.375rem 0.75rem;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            background: transparent;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-secondary);
+        }
+
+        .tab-btn.active {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
         }
 
         .stats-row {
             display: flex;
             gap: 1rem;
             margin-bottom: 1.5rem;
+            flex-wrap: wrap;
         }
 
         .stat-pill {
@@ -58,14 +90,18 @@
         .stat-pill.bullish .count { color: var(--success); }
         .stat-pill.bearish .count { color: var(--error); }
         .stat-pill.ranged .count { color: var(--warning); }
+        .stat-pill.watchlist .count { color: var(--accent); }
+
+        .table-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            overflow: hidden;
+        }
 
         .symbols-table {
             width: 100%;
             border-collapse: collapse;
-            background: var(--bg-card);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            overflow: hidden;
         }
 
         .symbols-table th,
@@ -78,10 +114,14 @@
         .symbols-table th {
             background: var(--bg-secondary);
             font-weight: 500;
-            font-size: 0.75rem;
+            font-size: 0.7rem;
             text-transform: uppercase;
             letter-spacing: 0.05em;
             color: var(--text-muted);
+        }
+
+        .symbols-table td {
+            font-size: 0.8125rem;
         }
 
         .symbols-table tr:last-child td {
@@ -130,6 +170,7 @@
 
         .table-value.positive { color: var(--success); }
         .table-value.negative { color: var(--error); }
+        .table-value.symbol { font-size: 2.25rem; }
 
         .table-actions {
             display: flex;
@@ -142,7 +183,7 @@
             background: var(--bg-tertiary);
             border: 1px solid var(--border-color);
             color: var(--text-secondary);
-            border-radius: 4px;
+            border-radius: 6px;
             cursor: pointer;
             transition: all 0.15s;
         }
@@ -151,6 +192,22 @@
             background: var(--bg-secondary);
             color: var(--text-primary);
             border-color: var(--text-muted);
+        }
+
+        .btn-refresh {
+            padding: 0.5rem 1rem;
+            font-size: 0.875rem;
+            background: var(--accent);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.15s;
+        }
+
+        .btn-refresh:hover {
+            background: var(--accent-hover);
         }
 
         .zones-list {
@@ -276,6 +333,20 @@
             overflow-y: auto;
             max-height: calc(80vh - 60px);
         }
+
+        @media (max-width: 768px) {
+            .page-header {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 1rem;
+            }
+            .filter-bar {
+                justify-content: flex-start;
+            }
+            .symbol-name {
+                font-size: 1.1rem;
+            }
+        }
     </style>
 </head>
 <body>
@@ -302,6 +373,10 @@
                 <div class="page-header">
                     <h1 class="page-title">Market Structure</h1>
                     <div class="filter-bar">
+                        <div class="tab-group">
+                            <button class="tab-btn active" id="tab-all" onclick="switchWatchlistTab('all')">All</button>
+                            <button class="tab-btn" id="tab-watchlist" onclick="switchWatchlistTab('watchlist')">Watchlist</button>
+                        </div>
                         <input type="text" class="form-control" id="search-input" placeholder="Search symbol..." style="width: 160px;">
                         <select class="form-control" id="direction-filter">
                             <option value="">All Directions</option>
@@ -309,7 +384,7 @@
                             <option value="bearish">Bearish</option>
                             <option value="ranged">Ranged</option>
                         </select>
-                        <button class="btn-table" onclick="loadData()">Refresh</button>
+                        <button class="btn-refresh" onclick="loadData()">Refresh</button>
                     </div>
                 </div>
 
@@ -317,6 +392,10 @@
                     <div class="stat-pill">
                         <span>Total:</span>
                         <span class="count" id="total-count">--</span>
+                    </div>
+                    <div class="stat-pill watchlist">
+                        <span>Watchlist:</span>
+                        <span class="count" id="watchlist-count">--</span>
                     </div>
                     <div class="stat-pill bullish">
                         <span>Bullish:</span>
@@ -389,11 +468,19 @@
             const bullish = allData.filter(d => getDirection(d) === 'bullish').length;
             const bearish = allData.filter(d => getDirection(d) === 'bearish').length;
             const ranged = allData.filter(d => getDirection(d) === 'ranged').length;
+            const watchlist = allData.filter(d => d.has_watchlist).length;
 
             document.getElementById('total-count').textContent = allData.length;
+            document.getElementById('watchlist-count').textContent = watchlist;
             document.getElementById('bullish-count').textContent = bullish;
             document.getElementById('bearish-count').textContent = bearish;
             document.getElementById('ranged-count').textContent = ranged;
+        }
+
+        function switchWatchlistTab(tab) {
+            document.getElementById('tab-all').classList.toggle('active', tab === 'all');
+            document.getElementById('tab-watchlist').classList.toggle('active', tab === 'watchlist');
+            renderCards();
         }
 
         function getDirection(data) {
@@ -408,9 +495,15 @@
         function renderCards() {
             const filter = document.getElementById('direction-filter').value;
             const search = document.getElementById('search-input').value.toUpperCase().trim();
+            const watchlistOnly = document.getElementById('tab-watchlist').classList.contains('active');
             const content = document.getElementById('content');
 
             let filtered = allData;
+            
+            // Apply watchlist filter
+            if (watchlistOnly) {
+                filtered = filtered.filter(d => d.has_watchlist);
+            }
             
             // Apply search filter
             if (search) {
@@ -433,6 +526,7 @@
             }
 
             const html = `
+                <div class="table-card">
                 <table class="symbols-table">
                     <thead>
                         <tr>
@@ -450,6 +544,7 @@
                         ${filtered.map(data => renderRow(data)).join('')}
                     </tbody>
                 </table>
+                </div>
             `;
             content.innerHTML = html;
         }
@@ -485,7 +580,7 @@
                     <td><span class="table-value positive">${supportDist}</span></td>
                     <td><span class="table-value negative">${resistanceDist}</span></td>
                     <td><span class="table-value">${zones.length}</span></td>
-                    <td><span class="table-value ${hasWatchlist ? 'positive' : ''}">${hasWatchlist ? '✓' : '-'}</span></td>
+                    <td><span class="table-value ${hasWatchlist ? 'positive symbol' : ''}">${hasWatchlist ? '✓' : '-'}</span></td>
                     <td>
                         <div class="table-actions">
                             <button class="btn-table" onclick="openChart('${data.symbol}')">Chart</button>
