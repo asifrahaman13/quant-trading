@@ -86,7 +86,7 @@ func New(cfg Config) *Logger {
 			FlushPeriod: cfg.LokiFlushPeriod,
 		}
 		labels := map[string]string{
-			"app": "go-scalping",
+			"app": "quant-trading",
 		}
 		var err error
 		otelWriter, err = NewOTelWriter(otelCfg, labels)

@@ -23,6 +23,7 @@ func DefaultSwingConfig() models.SwingConfig {
 // FindSwingPoints detects swing highs and swing lows in the candle data.
 // A swing high is a candle whose high is greater than all candles within lookback on both sides.
 // A swing low is a candle whose low is less than all candles within lookback on both sides.
+// Optional ATR validation: requires price movement of ATRSwingMultiplier * ATR from swing candle.
 func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, swingLows []SwingPoint) {
 	n := len(candles)
 
@@ -32,10 +33,14 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 		return nil, nil
 	}
 
-	// Calculate ATR for manipulation detection
+	// Calculate ATR for manipulation detection and/or swing validation
 	var atr []float64
-	if cfg.FilterManipulation {
-		atr = CalculateATR(candles, 14)
+	if cfg.FilterManipulation || cfg.ATRSwingValidation {
+		atrPeriod := cfg.ATRSwingPeriod
+		if atrPeriod <= 0 {
+			atrPeriod = 14 // Default ATR period for manipulation detection
+		}
+		atr = CalculateATR(candles, atrPeriod)
 	}
 
 	// Pre-compute effective highs and lows for all candles
@@ -57,10 +62,17 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 		}
 	}
 
+	// ATR swing multiplier from config (no default - must be configured)
+	atrSwingMult := cfg.ATRSwingMultiplier
+
 	// Find swing points
 	for i := cfg.Lookback; i < n-cfg.Lookback; i++ {
 		currentHigh := effectiveHighs[i]
 		currentLow := effectiveLows[i]
+		currentATR := 0.0
+		if atr != nil && i < len(atr) && !math.IsNaN(atr[i]) {
+			currentATR = atr[i]
+		}
 
 		// Check for swing high
 		// A swing high is the highest point in the lookback window
@@ -76,6 +88,36 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 				}
 			}
 		}
+
+		// ATR validation for swing high: check price movement on both sides
+		if isSwingHigh && cfg.ATRSwingValidation && currentATR > 0 {
+			requiredMove := currentATR * atrSwingMult
+			swingCandleLow := candles[i].Low
+
+			// Check left side: find lowest low in lookback range to the left
+			leftLowest := swingCandleLow
+			for j := i - cfg.Lookback; j < i; j++ {
+				if candles[j].Low < leftLowest {
+					leftLowest = candles[j].Low
+				}
+			}
+			leftMove := currentHigh - leftLowest
+
+			// Check right side: find lowest low in lookback range to the right
+			rightLowest := swingCandleLow
+			for j := i + 1; j <= i+cfg.Lookback; j++ {
+				if candles[j].Low < rightLowest {
+					rightLowest = candles[j].Low
+				}
+			}
+			rightMove := currentHigh - rightLowest
+
+			// Both sides must have at least requiredMove
+			if leftMove < requiredMove || rightMove < requiredMove {
+				isSwingHigh = false
+			}
+		}
+
 		if isSwingHigh {
 			swingHighs = append(swingHighs, SwingPoint{Index: i, Price: currentHigh})
 		}
@@ -94,6 +136,36 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 				}
 			}
 		}
+
+		// ATR validation for swing low: check price movement on both sides
+		if isSwingLow && cfg.ATRSwingValidation && currentATR > 0 {
+			requiredMove := currentATR * atrSwingMult
+			swingCandleHigh := candles[i].High
+
+			// Check left side: find highest high in lookback range to the left
+			leftHighest := swingCandleHigh
+			for j := i - cfg.Lookback; j < i; j++ {
+				if candles[j].High > leftHighest {
+					leftHighest = candles[j].High
+				}
+			}
+			leftMove := leftHighest - currentLow
+
+			// Check right side: find highest high in lookback range to the right
+			rightHighest := swingCandleHigh
+			for j := i + 1; j <= i+cfg.Lookback; j++ {
+				if candles[j].High > rightHighest {
+					rightHighest = candles[j].High
+				}
+			}
+			rightMove := rightHighest - currentLow
+
+			// Both sides must have at least requiredMove
+			if leftMove < requiredMove || rightMove < requiredMove {
+				isSwingLow = false
+			}
+		}
+
 		if isSwingLow {
 			swingLows = append(swingLows, SwingPoint{Index: i, Price: currentLow})
 		}

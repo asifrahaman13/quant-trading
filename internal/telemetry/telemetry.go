@@ -56,7 +56,7 @@ func Init(cfg Config) (*Provider, error) {
 	res, err := resource.New(ctx,
 		resource.WithAttributes(
 			semconv.ServiceName(cfg.ServiceName),
-			attribute.String("app", "go-scalping"),
+			attribute.String("app", "quant-trading"),
 		),
 	)
 	if err != nil {

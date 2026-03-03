@@ -53,6 +53,30 @@ If wick_ratio > manipulation_wick_threshold AND wick_size > ATR × manipulation_
 - `manipulation_wick_threshold`: Wick ratio threshold (default: 0.65 = 65%)
 - `manipulation_atr_multiplier`: ATR multiplier for wick size (default: 3.0)
 
+### ATR-Based Swing Validation (Optional)
+
+When enabled, swing points must have significant price movement on both sides to be considered valid. This filters out "fake" swing points that don't represent meaningful market structure.
+
+**Algorithm:**
+```
+For a Swing High to be valid:
+    1. Calculate ATR at the swing candle
+    2. Find the lowest low on the left side (within lookback)
+    3. Find the lowest low on the right side (within lookback)
+    4. Both movements (swing high - lowest low) must be ≥ ATR × atr_swing_multiplier
+
+For a Swing Low to be valid:
+    1. Calculate ATR at the swing candle
+    2. Find the highest high on the left side (within lookback)
+    3. Find the highest high on the right side (within lookback)
+    4. Both movements (highest high - swing low) must be ≥ ATR × atr_swing_multiplier
+```
+
+**Configuration:**
+- `atr_swing_validation`: Enable/disable ATR validation (default: true)
+- `atr_swing_multiplier`: Required movement as multiple of ATR (default: 1.5)
+- `atr_swing_period`: ATR calculation period (default: 14)
+
 ### Visual Example
 
 ```
@@ -237,10 +261,10 @@ The system starts with longer timeframes for stronger confirmation, falling back
 
 ```
 1. Find the LOWEST swing low in the data (extreme point of bearish move)
-2. Find swing highs that formed BEFORE this lowest low (structure highs)
-3. Select the most recent swing high before the extreme (closest to the low)
-4. Check if current candle CLOSED ABOVE this swing high
-5. If yes → CHOCH detected, direction changes to BULLISH
+2. Find TWO swing highs that formed BEFORE this lowest low (structure highs)
+3. Identify the HIGHER of these two swing highs (the level that must be broken)
+4. Check if ANY candle AFTER the extreme low CLOSED ABOVE this higher swing high
+5. If yes → CHOCH detected (both swing highs broken), direction changes to BULLISH
 6. Liquidation zone origin = Lowest swing low price
 ```
 
@@ -249,35 +273,43 @@ The system starts with longer timeframes for stronger confirmation, falling back
                                            ●
         [Break Point]                     /|
               ↑                          / |
-        SH (structure)                  /  |
+        SH2 (higher)                    /  |
              ●                         /   |
             /|\                       /    |
-           / | \                     /     |
-          /  |  \                   /      |
-         /   |   \                 /       |
-        ●    |    ●               ●        |
-       SL1   |   SL2             SL3       |
-             |                    ↑        |
-             |              [Extreme]      |
-             |             Lowest Low      |
-             |                             |
-             └─────────────────────────────┘
-                  Bearish Move      CHOCH! → Bullish
-                  
+        SH1 |  \                     /     |
+         ●  |   \                   /      |
+        /|\ |    \                 /       |
+       / | \|     ●               ●        |
+      ●  |  ●    SL2             SL3       |
+     SL1 |                        ↑        |
+         |                  [Extreme]      |
+         |                 Lowest Low      |
+         |                                 |
+         └─────────────────────────────────┘
+              Bearish Move      CHOCH! → Bullish
+              
 Liquidation Origin = SL3 (Lowest swing low)
-Broken Level = SH (swing high BEFORE the extreme)
+Broken Level = SH2 (higher of the two swing highs BEFORE the extreme)
+Note: Price must break ABOVE SH2 (the higher one), meaning BOTH SH1 and SH2 are broken
 ```
 
 #### Bullish → Bearish CHOCH
 
 ```
 1. Find the HIGHEST swing high in the data (extreme point of bullish move)
-2. Find swing lows that formed BEFORE this highest high (structure lows)
-3. Select the most recent swing low before the extreme (closest to the high)
-4. Check if current candle CLOSED BELOW this swing low
-5. If yes → CHOCH detected, direction changes to BEARISH
+2. Find TWO swing lows that formed BEFORE this highest high (structure lows)
+3. Identify the LOWER of these two swing lows (the level that must be broken)
+4. Check if ANY candle AFTER the extreme high CLOSED BELOW this lower swing low
+5. If yes → CHOCH detected (both swing lows broken), direction changes to BEARISH
 6. Liquidation zone origin = Highest swing high price
 ```
+
+**Why Two Swing Points?**
+
+Requiring two swing points to be broken (instead of just one) provides more reliable CHOCH detection:
+- Reduces false signals from minor retracements
+- Confirms stronger structural change in the market
+- Aligns with institutional trading concepts where significant structure breaks involve multiple levels
 
 ### CHOCH Configuration
 
@@ -307,47 +339,63 @@ When CHOCH is detected, the following data is published:
 
 ## 5. Configuration Reference
 
-### Complete Configuration (shared.yaml)
+### Complete Configuration (service_direction.yaml)
 
 ```yaml
 redis:
   # Cascade detection configuration
   direction_detection_cascade:
     - [186, 5]   # Level 1: 186 candles, lookback 5
-    - [120, 5]   # Level 2: 120 candles, lookback 5
-    - [70, 5]    # Level 3: 70 candles, lookback 5
 
   # Swing point requirements
-  min_swings_required: 3              # Minimum swings for analysis
+  min_swings_required: 2              # Minimum swings for analysis
   subsequence_threshold_pct: 50.0     # % of swings needed for LIS/LDS
-  tiebreaker_delta_threshold_pct: 3.0 # Delta threshold for tiebreaker
+  tiebreaker_delta_threshold_pct: 1.5 # Delta threshold for tiebreaker
 
   # Manipulation filtering
   manipulation_filter_enabled: true
   manipulation_wick_threshold: 0.65   # 65% wick ratio
   manipulation_atr_multiplier: 3.0    # 3x ATR for wick size
 
+  # ATR-based swing point validation
+  atr_swing_validation: true          # Enable ATR validation
+  atr_swing_multiplier: 1.5           # Require 1.5x ATR movement on each side
+  atr_swing_period: 14                # ATR period for swing validation
+
   # Structure change detection
   structure_change_detection:
     enabled: true
+    significant_swing_lookback: 50    # Monitor swings from last 50 candles
+    break_significance_pct: 0.3       # Must break by >0.3% to be significant
+    confirmation_candles: 3           # Wait 3 candles for confirmation
+    
     htf_choch_enabled: true
-    htf_choch_swing_lookback: 5       # Lookback for CHOCH swing detection
+    htf_choch_swing_lookback: 10      # Lookback for CHOCH swing detection
     htf_choch_min_swings: 3           # Minimum swings for CHOCH
+    
+    transition_mode:
+      enabled: true
+      max_transition_candles: 10      # Maximum candles to stay in transition
+      confidence_reduction: 0.4       # Reduce confidence by 40% during transition
+      require_double_confirmation: true
 ```
 
 ### Parameter Descriptions
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `direction_detection_cascade` | `[[186,5], [120,5], [70,5]]` | Cascade levels [candles, lookback] |
-| `min_swings_required` | `3` | Minimum swing points needed |
+| `direction_detection_cascade` | `[[186,5]]` | Cascade levels [candles, lookback] |
+| `min_swings_required` | `2` | Minimum swing points needed |
 | `subsequence_threshold_pct` | `50.0` | % of swings for LIS/LDS threshold |
-| `tiebreaker_delta_threshold_pct` | `3.0` | Delta % for tiebreaker |
+| `tiebreaker_delta_threshold_pct` | `1.5` | Delta % for tiebreaker |
 | `manipulation_filter_enabled` | `true` | Enable manipulation wick filtering |
 | `manipulation_wick_threshold` | `0.65` | Wick ratio threshold (65%) |
 | `manipulation_atr_multiplier` | `3.0` | ATR multiplier for wick size |
+| `atr_swing_validation` | `true` | Enable ATR-based swing validation |
+| `atr_swing_multiplier` | `1.5` | Required movement as ATR multiple |
+| `atr_swing_period` | `14` | ATR calculation period |
 | `htf_choch_enabled` | `true` | Enable HTF CHOCH detection |
-| `htf_choch_swing_lookback` | `5` | Lookback for CHOCH swing points |
+| `htf_choch_swing_lookback` | `10` | Lookback for CHOCH swing points |
 | `htf_choch_min_swings` | `3` | Minimum swings for CHOCH |
 
 ---

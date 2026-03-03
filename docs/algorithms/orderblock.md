@@ -186,6 +186,61 @@ FVG at index 215: KEPT (outside impulsive range)
 
 ---
 
+## Order Block Zone Selection
+
+Order Block zones can be defined using either the full candle range (High/Low) or the candle body (Open/Close), depending on the candle's volatility relative to ATR.
+
+### ATR-Based Dynamic Zone Selection
+
+When a candle has an unusually large range (indicating potential manipulation or high volatility), using the full range may result in a zone that's too wide. The algorithm dynamically selects the zone boundaries:
+
+```text
+If candle_range > ATR × order_block_atr_multiplier:
+    Zone = Candle Body (Open/Close)
+    Rationale: Large wick likely manipulation, body is more reliable
+Else:
+    Zone = Full Range (High/Low)
+    Rationale: Normal candle, full range represents valid structure
+```
+
+### Configuration
+
+```yaml
+strategy:
+  smart_money_execution:
+    order_block_atr_period: 14           # ATR calculation period
+    order_block_atr_multiplier: 1.5      # Threshold for body vs range selection
+```
+
+### Visual Example
+
+```text
+Large Range Candle (Range > 1.5 × ATR):
+    ┌─────┐ High
+    │     │
+    │     │ ← Wick (ignored)
+    │     │
+    ├─────┤ Body High (Zone High)
+    │█████│
+    │█████│ ← Body (Zone)
+    │█████│
+    ├─────┤ Body Low (Zone Low)
+    │     │
+    │     │ ← Wick (ignored)
+    └─────┘ Low
+
+Normal Candle (Range ≤ 1.5 × ATR):
+    ┌─────┐ High (Zone High)
+    │     │
+    │█████│
+    │█████│ ← Full Range (Zone)
+    │█████│
+    │     │
+    └─────┘ Low (Zone Low)
+```
+
+---
+
 ## Configuration Parameters
 
 ### Order Block Settings in service_watchlist.yaml
@@ -201,6 +256,10 @@ strategy:
     order_block_displacement_mult: 1.5          # Displacement multiplier
     order_block_max_opposite_in_move: 1         # Allowed opposite candles in sequence
     order_block_require_liquidation_zone_touch: false  # OB must touch liquidation zone
+    
+    # ATR-based zone selection
+    order_block_atr_period: 14                  # ATR period for zone selection
+    order_block_atr_multiplier: 1.5             # Use body if range > ATR × multiplier
 ```
 
 ---

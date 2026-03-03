@@ -35,6 +35,9 @@ type DirectionConfig struct {
 	ManipulationFilterEnabled   bool
 	ManipulationWickThreshold   float64
 	ManipulationATRMultiplier   float64
+	ATRSwingValidation          bool
+	ATRSwingMultiplier          float64
+	ATRSwingPeriod              int
 	MaxWorkers                  int
 	StructureChangeDetection    config.StructureChangeConfig
 }
@@ -125,6 +128,9 @@ func NewServiceWithDepsAndSymbols(
 		ManipulationFilterEnabled:   cfg.Redis.ManipulationFilterEnabled,
 		ManipulationWickThreshold:   cfg.Redis.ManipulationWickThreshold,
 		ManipulationATRMultiplier:   cfg.Redis.ManipulationATRMultiplier,
+		ATRSwingValidation:          cfg.Redis.ATRSwingValidation,
+		ATRSwingMultiplier:          cfg.Redis.ATRSwingMultiplier,
+		ATRSwingPeriod:              cfg.Redis.ATRSwingPeriod,
 		MaxWorkers:                  cfg.Redis.MaxWorkers,
 		StructureChangeDetection:    cfg.Redis.StructureChangeDetection,
 	}
@@ -307,6 +313,9 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 			FilterManipulation:        s.config.ManipulationFilterEnabled,
 			ManipulationWickThreshold: s.config.ManipulationWickThreshold,
 			ManipulationATRMultiplier: s.config.ManipulationATRMultiplier,
+			ATRSwingValidation:        s.config.ATRSwingValidation,
+			ATRSwingMultiplier:        s.config.ATRSwingMultiplier,
+			ATRSwingPeriod:            s.config.ATRSwingPeriod,
 		}
 		swingHighs, swingLows := core.FindSwingPoints(cascadeCandles, swingCfg)
 
@@ -820,10 +829,13 @@ func (s *Service) detectStructureBreakRealTime(candles models.CandleSlice, symbo
 
 	// Find significant swing points in historical data
 	swingCfg := models.SwingConfig{
-		Lookback:                  5,
+		Lookback:                  s.config.StructureChangeDetection.HTFCHOCHSwingLookback,
 		FilterManipulation:        s.config.ManipulationFilterEnabled,
 		ManipulationWickThreshold: s.config.ManipulationWickThreshold,
 		ManipulationATRMultiplier: s.config.ManipulationATRMultiplier,
+		ATRSwingValidation:        s.config.ATRSwingValidation,
+		ATRSwingMultiplier:        s.config.ATRSwingMultiplier,
+		ATRSwingPeriod:            s.config.ATRSwingPeriod,
 	}
 
 	swingHighs, swingLows := core.FindSwingPoints(analysisCandles, swingCfg)

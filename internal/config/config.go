@@ -55,6 +55,9 @@ type RedisConfig struct {
 	ManipulationFilterEnabled   bool                  `yaml:"manipulation_filter_enabled"`
 	ManipulationWickThreshold   float64               `yaml:"manipulation_wick_threshold"`
 	ManipulationATRMultiplier   float64               `yaml:"manipulation_atr_multiplier"`
+	ATRSwingValidation          bool                  `yaml:"atr_swing_validation"`
+	ATRSwingMultiplier          float64               `yaml:"atr_swing_multiplier"`
+	ATRSwingPeriod              int                   `yaml:"atr_swing_period"`
 	LiquidityMode               string                `yaml:"liquidity_mode"`
 	RangedMaxResistanceZones    int                   `yaml:"ranged_max_resistance_zones"`
 	RangedMaxSupportZones       int                   `yaml:"ranged_max_support_zones"`

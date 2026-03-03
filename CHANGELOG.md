@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **ATR-based swing point validation**: New filter for swing points requiring significant price movement (configurable via `atr_swing_validation`, `atr_swing_multiplier`, `atr_swing_period`)
+- **Two-swing-point CHOCH requirement**: Direction Service CHOCH detection now requires TWO swing points to be broken (not just one) for more reliable trend reversal signals
+- **ATR-based Order Block zone selection**: Order Block zones dynamically use body (Open/Close) or full range (High/Low) based on candle volatility relative to ATR
+- **CHOCH Exhaustion Algorithm**: Alternative CHOCH detection method based on trend exhaustion patterns (Algorithm 2)
 - Comprehensive test suite in `tests/` directory
 - Docker development environment with hot-reload (Air)
 - IST timezone support for development containers
@@ -17,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Impulsive move tracking for Order Blocks**: `ImpulsiveStartIdx` and `ImpulsiveEndIdx` fields added to track the full impulsive move range
 
 ### Changed
+- **Project renamed**: `go-scalping` → `quant-trading` (module name, app labels, documentation)
+- **Direction Service CHOCH algorithm**: Now requires breaking TWO swing points before the extreme for a valid CHOCH, reducing false signals
+- **Swing point validation**: Added ATR-based validation requiring price movement of `atr_swing_multiplier × ATR` on both sides of a swing point
+- **Order Block zone boundaries**: Zones now use candle body when range exceeds `order_block_atr_multiplier × ATR`, otherwise full range
 - **Stop Loss placement algorithm (BREAKING)**: SL is now placed at the latest **valid** swing point before the entry pattern, not the extreme swing point
   - For Long trades: SL at latest swing LOW that is BELOW entry price
   - For Short trades: SL at latest swing HIGH that is ABOVE entry price
@@ -42,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - VCS build errors in containerized development
 - Go 1.24 compatibility for Air tool
 - **Order Block index adjustment**: `ImpulsiveStartIdx` and `ImpulsiveEndIdx` are now properly adjusted when converting from sliced candle array indices back to original array indices
+- **ATR period dependency**: Fixed issue where `FindSwingPoints` would return nil when `FilterManipulation` was enabled but `ATRSwingPeriod` was not set (now defaults to 14)
 
 ### Code Organization
 - Moved `ConfirmationResult` and `EntryZone` structs to `internal/models/pattern.go`
@@ -52,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `CHOCHDetector`, `OrderBlockDetector`, `FVGDetector`
 
 ### Documentation
+- Updated Direction Service documentation with ATR swing validation and two-swing CHOCH requirement
+- Updated Swing Points documentation with ATR-based validation algorithm
+- Updated Order Block documentation with ATR-based zone selection
+- Updated Watchlist Service documentation with CHOCH algorithms
 - Added comprehensive "Stop Loss and Take Profit Placement" section to `docs/algorithm.md`
 - Updated Table of Contents with new SL/TP section
 

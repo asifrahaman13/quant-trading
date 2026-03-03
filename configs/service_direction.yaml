@@ -17,6 +17,12 @@ redis:
   manipulation_wick_threshold: 0.65
   manipulation_atr_multiplier: 3.0
 
+  # ATR-based swing point validation
+  # Requires price movement of atr_swing_multiplier * ATR from swing candle to both sides
+  atr_swing_validation: true
+  atr_swing_multiplier: 1.0    # Require 1.5x ATR movement on each side of swing
+  atr_swing_period: 14         # ATR period for swing validation
+
   # Structure change detection (real-time break monitoring)
   structure_change_detection:
     enabled: true
@@ -28,7 +34,7 @@ redis:
     # HTF CHOCH (Change of Character) detection for 4H timeframe
     # When CHOCH occurs, liquidation zones are marked from the extreme swing point
     htf_choch_enabled: true
-    htf_choch_swing_lookback: 5         # Lookback for swing point detection
+    htf_choch_swing_lookback: 10        # Lookback for swing point detection
     htf_choch_min_swings: 3             # Minimum swings required for CHOCH detection
     
     # Transition mode settings
