@@ -9,6 +9,9 @@ redis:
   # Maximum candles to fetch for analysis (must be >= order_block_max_lookback)
   max_candles: 400
 
+  # Swing point detection for liquidation zones
+  swing_point_lookback: 5
+
   ranged_max_resistance_zones: 1
   ranged_max_support_zones: 1
   

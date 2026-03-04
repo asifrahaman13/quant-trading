@@ -36,6 +36,7 @@ redis:
     htf_choch_enabled: true
     htf_choch_swing_lookback: 5        # Lookback for swing point detection
     htf_choch_min_swings: 2             # Minimum swings required for CHOCH detection
+    htf_choch_max_age_candles: 20       # Max candles since CHOCH break (0 = no limit)
     
     # Transition mode settings
     transition_mode:

@@ -153,17 +153,16 @@ func NewServiceWithExchange(
 	exchangeName string,
 	symbols []string,
 ) (*Service, error) {
-	// Get cascade config for lookback and max candles
-	directionCascade := cfg.Redis.DirectionDetectionCascade
-	if len(directionCascade) == 0 || len(directionCascade[0]) < 2 {
-		return nil, fmt.Errorf("direction_detection_cascade must have at least one entry with [candles, lookback]")
+	// Get swing point lookback from config
+	swingPointLookback := cfg.Redis.SwingPointLookback
+	if swingPointLookback <= 0 {
+		return nil, fmt.Errorf("swing_point_lookback must be set in config")
 	}
-	maxCandles := directionCascade[0][0]
-	swingPointLookback := directionCascade[0][1]
 
-	// Override with liquidation-specific max_candles if set
-	if cfg.Redis.MaxCandles > 0 {
-		maxCandles = cfg.Redis.MaxCandles
+	// Get max candles from config
+	maxCandles := cfg.Redis.MaxCandles
+	if maxCandles <= 0 {
+		return nil, fmt.Errorf("max_candles must be set in config")
 	}
 
 	liqCfg := LiquidationConfig{

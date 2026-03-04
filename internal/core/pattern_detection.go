@@ -1042,17 +1042,28 @@ func DetectHTFCHOCH(candles CandleSlice, currentDirection string, cfg models.HTF
 		return nil
 	}
 
+	var result *models.HTFCHOCHResult
+
 	switch currentDirection {
 	case models.DirectionBearish:
 		// In bearish market, look for bullish CHOCH (break above swing high)
-		return detectBearishToBullishCHOCH(candles, swingHighs, swingLows)
+		result = detectBearishToBullishCHOCH(candles, swingHighs, swingLows)
 
 	case models.DirectionBullish:
 		// In bullish market, look for bearish CHOCH (break below swing low)
-		return detectBullishToBearishCHOCH(candles, swingHighs, swingLows)
+		result = detectBullishToBearishCHOCH(candles, swingHighs, swingLows)
 	}
 
-	return nil
+	// Apply max age filter if configured
+	if result != nil && cfg.MaxAgeCandles > 0 {
+		candlesAgo := len(candles) - 1 - result.BreakCandleIdx
+		if candlesAgo > cfg.MaxAgeCandles {
+			// CHOCH is too old - invalidated
+			return nil
+		}
+	}
+
+	return result
 }
 
 // detectBearishToBullishCHOCH detects CHOCH from bearish to bullish

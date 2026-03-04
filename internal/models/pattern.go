@@ -127,6 +127,7 @@ type MarketStructure struct {
 type HTFCHOCHConfig struct {
 	SwingLookback int // Lookback for swing point detection (default: 5 for 4H)
 	MinSwings     int // Minimum swings required (default: 3)
+	MaxAgeCandles int // Max candles since CHOCH break (0 = no limit)
 }
 
 // CHOCHResult represents the result of CHOCH detection

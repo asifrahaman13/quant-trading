@@ -383,6 +383,7 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 				htfCHOCHCfg := models.HTFCHOCHConfig{
 					SwingLookback: s.config.StructureChangeDetection.HTFCHOCHSwingLookback,
 					MinSwings:     s.config.StructureChangeDetection.HTFCHOCHMinSwings,
+					MaxAgeCandles: s.config.StructureChangeDetection.HTFCHOCHMaxAgeCandles,
 				}
 
 				htfCHOCH := core.DetectHTFCHOCH(cascadeCandles, result.Direction, htfCHOCHCfg)

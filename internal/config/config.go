@@ -43,7 +43,8 @@ type RedisConfig struct {
 	WatcherIntervalSeconds   int     `yaml:"watcher_interval_seconds"` // Watcher service interval
 	WatchlistTTLSeconds      int     `yaml:"watchlist_ttl_seconds"`    // Watchlist entry expiry
 	AnalysisTimeframe        string  `yaml:"analysis_timeframe"`
-	MaxCandles               int     `yaml:"max_candles"` // Max candles to fetch for analysis
+	MaxCandles               int     `yaml:"max_candles"`          // Max candles to fetch for analysis
+	SwingPointLookback       int     `yaml:"swing_point_lookback"` // Swing point lookback for liquidation zones
 	MaxWorkers               int     `yaml:"max_workers"`
 
 	// Structure change detection configuration
@@ -76,6 +77,7 @@ type StructureChangeConfig struct {
 	HTFCHOCHEnabled       bool `yaml:"htf_choch_enabled"`
 	HTFCHOCHSwingLookback int  `yaml:"htf_choch_swing_lookback"`
 	HTFCHOCHMinSwings     int  `yaml:"htf_choch_min_swings"`
+	HTFCHOCHMaxAgeCandles int  `yaml:"htf_choch_max_age_candles"` // Max candles since CHOCH break (0 = no limit)
 }
 
 // TransitionModeConfig holds transition mode settings
