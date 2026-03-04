@@ -412,10 +412,15 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		for _, ob := range watchlistData.OrderBlocks {
 			zoneRanges = append(zoneRanges, fmt.Sprintf("OB:%.4f-%.4f", ob.Low, ob.High))
 		}
+		if watchlistData.CHOCH != nil && watchlistData.CHOCH.POIZone != nil {
+			poi := watchlistData.CHOCH.POIZone
+			zoneRanges = append(zoneRanges, fmt.Sprintf("POI:%.4f-%.4f(%s)", poi.Low, poi.High, poi.Algorithm))
+		}
 		log.Debug().
 			Float64("price", currentPrice).
 			Int("fvg_count", len(watchlistData.FVGs)).
 			Int("ob_count", len(watchlistData.OrderBlocks)).
+			Bool("has_poi", watchlistData.CHOCH != nil && watchlistData.CHOCH.POIZone != nil).
 			Strs("zones", zoneRanges).
 			Msg("No candle touched any entry zone")
 		return
@@ -964,6 +969,32 @@ func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData,
 					Low:            fvg.RefinedBottom,
 					EntryPrice:     fvg.EntryPrice,
 					StopLoss:       fvg.StopLoss,
+					TouchCandleIdx: i,
+				}
+			}
+		}
+	}
+
+	// Check CHOCH POI Zone (lowest priority - use when no OB/FVG available)
+	if watchlist.CHOCH != nil && watchlist.CHOCH.POIZone != nil {
+		poi := watchlist.CHOCH.POIZone
+		for i, candle := range candles {
+			if s.didCandleTouchZone(&candle, poi.Low, poi.High, direction) {
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("candle_high", candle.High).
+					Float64("candle_low", candle.Low).
+					Float64("zone_low", poi.Low).
+					Float64("zone_high", poi.High).
+					Str("algorithm", poi.Algorithm).
+					Str("zone_type", "choch_poi").
+					Msg("Candle touched CHOCH POI zone")
+				return &models.EntryZone{
+					Type:           "choch_poi",
+					High:           poi.High,
+					Low:            poi.Low,
+					EntryPrice:     (poi.High + poi.Low) / 2,   // Mid-point entry
+					StopLoss:       watchlist.CHOCH.SwingPrice, // Use CHOCH swing as SL
 					TouchCandleIdx: i,
 				}
 			}
