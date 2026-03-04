@@ -1821,7 +1821,9 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 	}
 
 	// Find the first valid (non-invalidated) OB for the zone
+	// Also check price context: for bearish, OB must be above current price; for bullish, below
 	lastClosedIdx := len(candles) - 2
+	currentPrice := candles[len(candles)-1].Close
 	var selectedOB *models.OrderBlockResult
 
 	for i := range allOBs {
@@ -1841,6 +1843,28 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 				Int("invalidate_idx", invalidIdx).
 				Float64("close_price", candles[invalidIdx].Close).
 				Msg("❌ Order Block INVALIDATED: candle closed beyond entire OB zone")
+			continue
+		}
+
+		// Price context check: OB must be in the right position relative to current price
+		if direction == models.DirectionBearish && ob.High < currentPrice {
+			s.logger.Debug().
+				Str("direction", direction).
+				Str("symbol", symbol).
+				Float64("ob_high", ob.High).
+				Float64("ob_low", ob.Low).
+				Float64("current_price", currentPrice).
+				Msg("⏭️ Order Block skipped: below current price (bearish needs resistance above)")
+			continue
+		}
+		if direction == models.DirectionBullish && ob.Low > currentPrice {
+			s.logger.Debug().
+				Str("direction", direction).
+				Str("symbol", symbol).
+				Float64("ob_high", ob.High).
+				Float64("ob_low", ob.Low).
+				Float64("current_price", currentPrice).
+				Msg("⏭️ Order Block skipped: above current price (bullish needs support below)")
 			continue
 		}
 
