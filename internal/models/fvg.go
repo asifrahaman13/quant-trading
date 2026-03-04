@@ -18,8 +18,9 @@ type FVGZone struct {
 
 // FVGConfig holds configuration for FVG detection.
 type FVGConfig struct {
-	MinGapATRPct float64 // Minimum gap size as % of ATR (0.30 = 30%)
-	ATRPeriod    int     // ATR period (default: 20)
+	MinGapATRPct  float64 // Minimum gap size as % of ATR (0.30 = 30%)
+	ATRPeriod     int     // ATR period (default: 20)
+	SwingLookback int     // Lookback candles for swing point detection (default: 10)
 }
 
 // FVGEntryResult holds the result of FVG detection pipeline.

@@ -45,8 +45,9 @@ func TestFindFairValueGaps_BullishFVG(t *testing.T) {
 	}
 
 	cfg := models.FVGConfig{
-		MinGapATRPct: 0.01,
-		ATRPeriod:    5,
+		MinGapATRPct:  0.01,
+		ATRPeriod:     5,
+		SwingLookback: 10,
 	}
 
 	result := core.FindFairValueGaps(candles, models.DirectionBullish, cfg)

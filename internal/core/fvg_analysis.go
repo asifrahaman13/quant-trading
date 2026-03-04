@@ -1,16 +1,15 @@
 package core
 
 import (
-	"fmt"
-
 	"github.com/asifr/quant-trading/internal/models"
 )
 
 // DefaultFVGConfig returns the default FVG configuration.
 func DefaultFVGConfig() models.FVGConfig {
 	return models.FVGConfig{
-		MinGapATRPct: 0.30, // 30% of ATR - stricter FVG detection
-		ATRPeriod:    20,
+		MinGapATRPct:  0.30, // 30% of ATR - stricter FVG detection
+		ATRPeriod:     20,
+		SwingLookback: 10,
 	}
 }
 
@@ -44,15 +43,6 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg models.FVGConf
 		c2 := &candles[i-1] // Impulse candle
 		c3 := &candles[i]   // Confirmation candle
 
-		// DETAILED DEBUG: Check specific indices we're looking for
-		if i == 479 || i == 481 {
-			fmt.Printf("🔍 FVG DEBUG: Checking candle %d (direction=%s)\n", i, direction)
-			fmt.Printf("  C1[%d]: O=%.6f H=%.6f L=%.6f C=%.6f\n", i-2, c1.Open, c1.High, c1.Low, c1.Close)
-			fmt.Printf("  C2[%d]: O=%.6f H=%.6f L=%.6f C=%.6f (bullish=%t, bearish=%t)\n", i-1, c2.Open, c2.High, c2.Low, c2.Close, c2.Close > c2.Open, c2.Close < c2.Open)
-			fmt.Printf("  C3[%d]: O=%.6f H=%.6f L=%.6f C=%.6f\n", i, c3.Open, c3.High, c3.Low, c3.Close)
-			fmt.Printf("  ATR=%.6f, minGapThreshold=%.6f (%.2f%%)\n", atr, minGapThreshold, cfg.MinGapATRPct*100)
-		}
-
 		// BULLISH FVG CHECK (Upward gap - creates SUPPORT)
 		// Gap exists BELOW C3: C3.low > C1.high
 		if findBullish {
@@ -63,30 +53,17 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg models.FVGConf
 				gapTop := c3.Low     // Upper boundary
 				gapSize := gapTop - gapBottom
 
-				// DEBUG: Log bullish FVG analysis for target indices
-				if i == 479 || i == 481 {
-					fmt.Printf("  🟢 BULLISH FVG: C3.low(%.6f) > C1.high(%.6f)? %t\n", c3.Low, c1.High, c3.Low > c1.High)
-					fmt.Printf("     Gap: [%.6f - %.6f] = %.6f (vs threshold %.6f) - %s\n",
-						gapBottom, gapTop, gapSize, minGapThreshold,
-						map[bool]string{true: "PASS", false: "FAIL"}[gapSize >= minGapThreshold])
-				}
-
 				if gapSize >= minGapThreshold {
 					// Check if gap has been tested
 					isTested := isGapTestedBullish(candles, i, gapBottom)
 
-					// DEBUG: Log gap testing for target indices
-					if i == 479 || i == 481 {
-						fmt.Printf("     Gap tested? %t\n", isTested)
-					}
-
 					if !isTested {
 						// Find the swing low that initiated this bullish move
-						swingLow := findSwingLowForBullishFVG(candles, i-2, i) // Look from C1 backwards
-
-						if i == 479 || i == 481 {
-							fmt.Printf("     ✅ BULLISH FVG ADDED at index %d\n", i)
+						lookbackStart := i - 2 - cfg.SwingLookback
+						if lookbackStart < 0 {
+							lookbackStart = 0
 						}
+						swingLow := FindSwingLowInRange(candles, lookbackStart, i-1)
 
 						fvgZones = append(fvgZones, models.FVGZone{
 							FVGType:      models.DirectionBullish,
@@ -116,30 +93,17 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg models.FVGConf
 				gapTop := c1.Low     // Upper boundary
 				gapSize := gapTop - gapBottom
 
-				// DEBUG: Log bearish FVG analysis for target indices
-				if i == 479 || i == 481 {
-					fmt.Printf("  🔴 BEARISH FVG: C1.low(%.6f) > C3.high(%.6f)? %t\n", c1.Low, c3.High, c1.Low > c3.High)
-					fmt.Printf("     Gap: [%.6f - %.6f] = %.6f (vs threshold %.6f) - %s\n",
-						gapBottom, gapTop, gapSize, minGapThreshold,
-						map[bool]string{true: "PASS", false: "FAIL"}[gapSize >= minGapThreshold])
-				}
-
 				if gapSize >= minGapThreshold {
 					// Check if gap has been tested
 					isTested := isGapTestedBearish(candles, i, gapTop)
 
-					// DEBUG: Log gap testing for target indices
-					if i == 479 || i == 481 {
-						fmt.Printf("     Gap tested? %t\n", isTested)
-					}
-
 					if !isTested {
 						// Find the swing high that initiated this bearish move
-						swingHigh := findSwingHighForBearishFVG(candles, i-2, i) // Look from C1 backwards
-
-						if i == 479 || i == 481 {
-							fmt.Printf("     ✅ BEARISH FVG ADDED at index %d\n", i)
+						lookbackStart := i - 2 - cfg.SwingLookback
+						if lookbackStart < 0 {
+							lookbackStart = 0
 						}
+						swingHigh := FindSwingHighInRange(candles, lookbackStart, i-1)
 
 						fvgZones = append(fvgZones, models.FVGZone{
 							FVGType:      models.DirectionBearish,
@@ -156,13 +120,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg models.FVGConf
 						})
 					}
 				}
-			} else if i == 479 || i == 481 {
-				fmt.Printf("  🔴 BEARISH FVG: C2 not bearish (close=%.6f, open=%.6f)\n", c2.Close, c2.Open)
 			}
-		}
-
-		if i == 479 || i == 481 {
-			fmt.Printf("  End index %d analysis\n\n", i)
 		}
 	}
 
@@ -215,36 +173,4 @@ func FilterFVGByDirection(fvgZones []models.FVGZone, direction string) []models.
 		}
 	}
 	return relevant
-}
-
-// findSwingLowForBullishFVG finds the swing low that initiated the bullish move leading to FVG.
-// This is deprecated - use FindSwingLowInRange instead.
-func findSwingLowForBullishFVG(candles CandleSlice, startIdx, endIdx int) float64 {
-	if startIdx < 5 || endIdx >= len(candles) {
-		return 0
-	}
-
-	lookback := 10
-	searchStart := startIdx - lookback
-	if searchStart < 0 {
-		searchStart = 0
-	}
-
-	return FindSwingLowInRange(candles, searchStart, startIdx+1)
-}
-
-// findSwingHighForBearishFVG finds the swing high that initiated the bearish move leading to FVG.
-// This is deprecated - use FindSwingHighInRange instead.
-func findSwingHighForBearishFVG(candles CandleSlice, startIdx, endIdx int) float64 {
-	if startIdx < 5 || endIdx >= len(candles) {
-		return 0
-	}
-
-	lookback := 10
-	searchStart := startIdx - lookback
-	if searchStart < 0 {
-		searchStart = 0
-	}
-
-	return FindSwingHighInRange(candles, searchStart, startIdx+1)
 }

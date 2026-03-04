@@ -271,8 +271,9 @@ func NewFVGZoneGenerator(minGapATRPct float64, log *logger.Logger) *FVGZoneGener
 // Returns only the MOST RECENT valid FVG zone.
 func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
 	fvgConfig := models.FVGConfig{
-		MinGapATRPct: g.minGapATRPct,
-		ATRPeriod:    20,
+		MinGapATRPct:  g.minGapATRPct,
+		ATRPeriod:     20,
+		SwingLookback: 10,
 	}
 
 	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)

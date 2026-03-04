@@ -124,6 +124,7 @@ func NewServiceForExchange(
 		FVGEntryLevelPct:                 smc.FVGEntryLevelPct,
 		FVGMinGapATRPct:                  smc.FVGMinGapATRPct,
 		FVGMitigationPct:                 smc.FVGMitigationPct,
+		FVGSwingLookback:                 smc.FVGSwingLookback,
 		SLBufferPercent:                  smc.SLBufferPercent,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
 			Enabled:                 smc.LiquidityInvalidationEnabled,
@@ -559,7 +560,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		allPatterns = append(allPatterns, obPatterns...)
 
 		// ALWAYS add the CHOCH pattern itself (with POI zone) - independent of FVG/OB
-		if chochConfirmed && chochPattern != nil {
+		if chochConfirmed {
 			potentialTrade := s.createPotentialTrade(
 				symbol,
 				chochPattern,

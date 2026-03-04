@@ -1919,8 +1919,9 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 	var zones []RawPOIZone
 
 	fvgConfig := models.FVGConfig{
-		MinGapATRPct: s.config.HTFFVGMinGapATRPct,
-		ATRPeriod:    20,
+		MinGapATRPct:  s.config.HTFFVGMinGapATRPct,
+		ATRPeriod:     20,
+		SwingLookback: 10,
 	}
 
 	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)

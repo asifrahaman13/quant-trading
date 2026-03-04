@@ -1128,9 +1128,14 @@ func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh
 	internalDirection := normalizeDirection(direction)
 
 	// Build FVG config from pattern config - NO defaults, must be set in config
+	swingLookback := cfg.FVGSwingLookback
+	if swingLookback == 0 {
+		swingLookback = 10
+	}
 	fvgConfig := models.FVGConfig{
-		MinGapATRPct: cfg.FVGMinGapATRPct,
-		ATRPeriod:    20,
+		MinGapATRPct:  cfg.FVGMinGapATRPct,
+		ATRPeriod:     20,
+		SwingLookback: swingLookback,
 	}
 	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
 	if len(fvgZones) == 0 {
