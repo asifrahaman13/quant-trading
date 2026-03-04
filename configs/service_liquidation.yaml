@@ -66,15 +66,9 @@ strategy:
     swing_zones_enabled: false
 
     # Equal Highs/Lows zones - Liquidity pools where stop losses cluster
-    eqhl_zones_enabled: false 
+    eqhl_zones_enabled: true 
     eqhl_min_candles: 3           # Minimum candles with equal highs/lows
     eqhl_tolerance: 0.001         # Price tolerance for "equal" (0.1%)
     eqhl_zone_buffer: 0.02        # Buffer above/below equal level (2%)
     eqhl_lookback_window: 3       # How many candles to look back for matching highs/lows
-
-  # Service B: 4H Liquidity Zones (Higher Timeframe Context)
-  smart_money_execution:
-    # Service B generates 4H liquidity zones
-    # Service C uses 5m CHOCH + Order Block within these zones
-    liquidity_zones_enabled: true
 

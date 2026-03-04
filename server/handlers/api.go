@@ -46,7 +46,7 @@ func (h *API) Candles(w http.ResponseWriter, r *http.Request) {
 
 	limit := 300
 	if limitStr != "" {
-		if parsed, err := strconv.Atoi(limitStr); err == nil && parsed > 0 && parsed <= 2000 {
+		if parsed, err := strconv.Atoi(limitStr); err == nil && parsed > 0 && parsed <= 3000 {
 			limit = parsed
 		}
 	}
