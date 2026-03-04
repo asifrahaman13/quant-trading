@@ -44,7 +44,6 @@ type LiquidationConfig struct {
 	ManipulationWickThreshold float64
 	ManipulationATRMultiplier float64
 	MaxWorkers                int
-	ZoneManagement            config.ZoneManagementConfig
 
 	// Zone Type Toggles
 	OTEZonesEnabled        bool // Fib retracement zones (0.618-0.786)
@@ -156,12 +155,11 @@ func NewServiceWithExchange(
 ) (*Service, error) {
 	// Get cascade config for lookback and max candles
 	directionCascade := cfg.Redis.DirectionDetectionCascade
-	swingPointLookback := 5
-	maxCandles := 120
-	if len(directionCascade) > 0 && len(directionCascade[0]) > 1 {
-		maxCandles = directionCascade[0][0]
-		swingPointLookback = directionCascade[0][1]
+	if len(directionCascade) == 0 || len(directionCascade[0]) < 2 {
+		return nil, fmt.Errorf("direction_detection_cascade must have at least one entry with [candles, lookback]")
 	}
+	maxCandles := directionCascade[0][0]
+	swingPointLookback := directionCascade[0][1]
 
 	// Override with liquidation-specific max_candles if set
 	if cfg.Redis.MaxCandles > 0 {
@@ -188,7 +186,6 @@ func NewServiceWithExchange(
 		ManipulationWickThreshold: cfg.Redis.ManipulationWickThreshold,
 		ManipulationATRMultiplier: cfg.Redis.ManipulationATRMultiplier,
 		MaxWorkers:                cfg.Strategy.SmartMoneyLiquidation.MaxWorkers,
-		ZoneManagement:            cfg.Redis.ZoneManagement,
 
 		// Zone Type Toggles
 		OTEZonesEnabled:        cfg.Strategy.SmartMoneyLiquidation.OTEZonesEnabled,

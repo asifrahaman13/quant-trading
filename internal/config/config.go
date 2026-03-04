@@ -48,7 +48,6 @@ type RedisConfig struct {
 
 	// Structure change detection configuration
 	StructureChangeDetection    StructureChangeConfig `yaml:"structure_change_detection"`
-	ZoneManagement              ZoneManagementConfig  `yaml:"zone_management"`
 	DirectionDetectionCascade   [][]int               `yaml:"direction_detection_cascade"`
 	MinSwingsRequired           int                   `yaml:"min_swings_required"`
 	SubsequenceThresholdPct     float64               `yaml:"subsequence_threshold_pct"`
@@ -73,7 +72,6 @@ type StructureChangeConfig struct {
 	BreakSignificancePct     float64              `yaml:"break_significance_pct"`
 	ConfirmationCandles      int                  `yaml:"confirmation_candles"`
 	TransitionMode           TransitionModeConfig `yaml:"transition_mode"`
-	StructureMemoryCandles   int                  `yaml:"structure_memory_candles"`
 	// HTF CHOCH detection settings
 	HTFCHOCHEnabled       bool `yaml:"htf_choch_enabled"`
 	HTFCHOCHSwingLookback int  `yaml:"htf_choch_swing_lookback"`
@@ -82,24 +80,8 @@ type StructureChangeConfig struct {
 
 // TransitionModeConfig holds transition mode settings
 type TransitionModeConfig struct {
-	Enabled                   bool    `yaml:"enabled"`
-	MaxTransitionCandles      int     `yaml:"max_transition_candles"`
-	ConfidenceReduction       float64 `yaml:"confidence_reduction"`
-	RequireDoubleConfirmation bool    `yaml:"require_double_confirmation"`
-}
-
-// ZoneManagementConfig holds zone invalidation and regeneration settings
-type ZoneManagementConfig struct {
-	StructureChangeHandling StructureChangeHandlingConfig `yaml:"structure_change_handling"`
-}
-
-// StructureChangeHandlingConfig holds zone handling during structure changes
-type StructureChangeHandlingConfig struct {
-	Enabled                 bool    `yaml:"enabled"`
-	InvalidatePreviousZones bool    `yaml:"invalidate_previous_zones"`
-	PostChangeLookback      int     `yaml:"post_change_lookback"`
-	IncludeBreakoutZone     bool    `yaml:"include_breakout_zone"`
-	BreakoutZoneConfidence  float64 `yaml:"breakout_zone_confidence"`
+	Enabled                   bool `yaml:"enabled"`
+	RequireDoubleConfirmation bool `yaml:"require_double_confirmation"`
 }
 
 // RiskManagementConfig holds risk management parameters.
