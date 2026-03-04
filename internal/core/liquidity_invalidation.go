@@ -6,10 +6,10 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// IsZoneInvalidatedByMidpoint checks if a zone (OB/FVG) has been invalidated by price closing
-// beyond 50% of the zone in the opposite direction.
-// - For bearish zones (resistance/short): invalidated if candle closes ABOVE midpoint
-// - For bullish zones (support/long): invalidated if candle closes BELOW midpoint
+// IsZoneInvalidatedByFullMitigation checks if a zone (OB/FVG) has been invalidated by price
+// closing beyond the ENTIRE zone (full mitigation).
+// - For bearish zones (resistance/short): invalidated if candle closes ABOVE zone high
+// - For bullish zones (support/long): invalidated if candle closes BELOW zone low
 //
 // Parameters:
 // - zoneLow, zoneHigh: the zone boundaries
@@ -30,18 +30,16 @@ func IsZoneInvalidatedByMidpoint(zoneLow, zoneHigh float64, direction string, ca
 		return -1
 	}
 
-	midPoint := zoneLow + (zoneHigh-zoneLow)*0.5
-
 	for i := startIdx; i <= endIdx; i++ {
 		closePrice := candles[i].Close
 		if direction == models.DirectionBearish {
-			// For bearish zone (short): invalidated if candle closes above 50% of zone
-			if closePrice > midPoint {
+			// For bearish zone (resistance/short): invalidated if candle closes above entire zone
+			if closePrice > zoneHigh {
 				return i
 			}
 		} else {
-			// For bullish zone (long): invalidated if candle closes below 50% of zone
-			if closePrice < midPoint {
+			// For bullish zone (support/long): invalidated if candle closes below entire zone
+			if closePrice < zoneLow {
 				return i
 			}
 		}

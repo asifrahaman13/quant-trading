@@ -1840,7 +1840,7 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 				Float64("ob_low", ob.Low).
 				Int("invalidate_idx", invalidIdx).
 				Float64("close_price", candles[invalidIdx].Close).
-				Msg("❌ Order Block INVALIDATED: candle closed beyond 50% of OB zone")
+				Msg("❌ Order Block INVALIDATED: candle closed beyond entire OB zone")
 			continue
 		}
 
@@ -1932,7 +1932,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 				Float64("fvg_low", fvg.GapBottom).
 				Int("invalidate_idx", invalidIdx).
 				Float64("close_price", candles[invalidIdx].Close).
-				Msg("❌ FVG INVALIDATED: candle closed beyond 50% of FVG zone")
+				Msg("❌ FVG INVALIDATED: candle closed beyond entire FVG zone")
 			continue // Try the next FVG
 		}
 

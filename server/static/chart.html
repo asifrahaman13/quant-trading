@@ -45,6 +45,10 @@
             width: 72px;
         }
 
+        .candles-select {
+            width: 80px;
+        }
+
         .chart-wrapper {
             flex: 1;
             position: relative;
@@ -285,6 +289,13 @@
                             <option value="4h">4H</option>
                             <option value="1d">1D</option>
                         </select>
+                        <select id="candles" class="form-control candles-select">
+                            <option value="100">100</option>
+                            <option value="200">200</option>
+                            <option value="300" selected>300</option>
+                            <option value="500">500</option>
+                            <option value="1000">1000</option>
+                        </select>
                     </div>
 
                     <div class="toolbar-divider"></div>
@@ -478,6 +489,7 @@
         async function loadChart() {
             const symbol = document.getElementById('symbol').value.toUpperCase();
             const timeframe = document.getElementById('timeframe').value;
+            const candleCount = document.getElementById('candles').value;
             const loading = document.getElementById('loading');
             const statusMsg = document.getElementById('status-message');
 
@@ -487,7 +499,7 @@
             try {
                 // Fetch candles and precision in parallel
                 const [candleRes, precisionRes] = await Promise.all([
-                    fetch(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}`),
+                    fetch(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}&limit=${candleCount}`),
                     fetch(`/api/market/precision?symbol=${symbol}`)
                 ]);
                 
@@ -727,6 +739,7 @@
         // Event listeners
         document.getElementById('symbol').addEventListener('change', loadChart);
         document.getElementById('timeframe').addEventListener('change', loadChart);
+        document.getElementById('candles').addEventListener('change', loadChart);
 
         // Get symbol from URL
         function getUrlSymbol() {

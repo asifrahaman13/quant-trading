@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ func NewAPI(coindcx *exchange.CoinDCXAPI, redis *repository.RedisRepository, sym
 func (h *API) Candles(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	timeframe := r.URL.Query().Get("timeframe")
+	limitStr := r.URL.Query().Get("limit")
 
 	if symbol == "" {
 		symbol = "BTCUSDT"
@@ -42,7 +44,12 @@ func (h *API) Candles(w http.ResponseWriter, r *http.Request) {
 		timeframe = "15m"
 	}
 
-	limit := 500
+	limit := 300
+	if limitStr != "" {
+		if parsed, err := strconv.Atoi(limitStr); err == nil && parsed > 0 && parsed <= 2000 {
+			limit = parsed
+		}
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()

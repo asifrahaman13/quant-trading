@@ -482,11 +482,14 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 					Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
 					Msg("🚀 CHOCH CONFIRMATION detected")
 			} else {
+				// CHOCH structure exists but full confirmation failed (zone touch, LH/HL pattern, etc.)
+				// Skip this zone - no FVG/OB detection without proper CHOCH confirmation
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Int("extreme_swing_idx", rawChochResult.SwingIndex).
-					Msg("CHOCH structure found (no LH/HL confirmation yet) - FVG/OB detection enabled from extreme swing")
+					Msg("CHOCH structure found but confirmation failed - skipping zone")
+				continue
 			}
 		} else {
 			log.Debug().
