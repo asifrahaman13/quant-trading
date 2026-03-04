@@ -810,20 +810,7 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 			continue
 		}
 
-		orderBlockOverlaps := isOrderBlockInZone(ob, poiLow, poiHigh)
-
-		if cfg.OrderBlockRequireLiquidationZoneTouch && !orderBlockOverlaps {
-			debug(cfg, "Order Block REJECTED: does not touch liquidation zone", map[string]any{
-				"direction": direction,
-				"ob_high":   ob.High,
-				"ob_low":    ob.Low,
-				"poi_low":   poiLow,
-				"poi_high":  poiHigh,
-			})
-			continue
-		}
-
-		// Accept order block (either overlaps or overlap not required)
+		// Accept order block
 		entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
 
 		var slPrice float64
@@ -1014,10 +1001,6 @@ func DetectOrderBlocks(candles CandleSlice, direction string, cfg models.Pattern
 	}
 
 	return orderBlocks
-}
-
-func isOrderBlockInZone(ob models.OrderBlock, poiLow, poiHigh float64) bool {
-	return ob.Low <= poiHigh && ob.High >= poiLow
 }
 
 // DetectHTFCHOCH detects Change of Character on Higher Timeframe (4H) candles.

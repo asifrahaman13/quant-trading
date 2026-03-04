@@ -84,22 +84,20 @@ type PatternConfig struct {
 
 	// SMC Order Block Entry - ENABLED
 	// Order Block = Last opposite candle before violent move (displacement)
-	OrderBlockEnabled                     bool
-	OrderBlockRequireLiquidationZoneTouch bool    // Order Block MUST be within liquidation zone
-	OrderBlockEntryLevelPct               float64 // Entry level within order block (0.5 = 50% mitigation)
-	OrderBlockMinImpulsive                int     // Minimum impulsive candles in the move
-	OrderBlockMaxLookback                 int     // Maximum candles to look back for OB
-	OrderBlockDisplacementMult            float64 // Displacement must be >= this * OB body
-	OrderBlockMaxOppositeInMove           int     // Max opposite candles allowed within impulsive move
-	OrderBlockATRPeriod                   int     // ATR period for zone selection (default: 14)
-	OrderBlockATRMultiplier               float64 // If candle range > ATR * this, use body (default: 0.5)
+	OrderBlockEnabled           bool
+	OrderBlockEntryLevelPct     float64 // Entry level within order block (0.5 = 50% mitigation)
+	OrderBlockMinImpulsive      int     // Minimum impulsive candles in the move
+	OrderBlockMaxLookback       int     // Maximum candles to look back for OB
+	OrderBlockDisplacementMult  float64 // Displacement must be >= this * OB body
+	OrderBlockMaxOppositeInMove int     // Max opposite candles allowed within impulsive move
+	OrderBlockATRPeriod         int     // ATR period for zone selection (default: 14)
+	OrderBlockATRMultiplier     float64 // If candle range > ATR * this, use body (default: 0.5)
 
 	// SMC Fair Value Gap Entry - ALTERNATIVE
-	FVGEnabled                     bool    // Enable FVG pattern detection
-	FVGRequireLiquidationZoneTouch bool    // FVG MUST be within liquidation zone - non negotiable
-	FVGEntryLevelPct               float64 // Entry level within FVG (0.5 = 50% from gap edge)
-	FVGMinGapATRPct                float64 // Minimum gap size as % of ATR (0.30 = 30%)
-	FVGMitigationPct               float64 // Required retracement into FVG (0.618 = 61.8%)
+	FVGEnabled       bool    // Enable FVG pattern detection
+	FVGEntryLevelPct float64 // Entry level within FVG (0.5 = 50% from gap edge)
+	FVGMinGapATRPct  float64 // Minimum gap size as % of ATR (0.30 = 30%)
+	FVGMitigationPct float64 // Required retracement into FVG (0.618 = 61.8%)
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig

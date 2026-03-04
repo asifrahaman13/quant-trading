@@ -9,7 +9,6 @@ import (
 // Compile-time interface verification
 var (
 	_ interfaces.FVGFilter             = (*DirectionFilter)(nil)
-	_ interfaces.FVGFilter             = (*ZoneOverlapFilter)(nil)
 	_ interfaces.FVGEntryCalculator    = (*DefaultEntryCalculator)(nil)
 	_ interfaces.FVGEntryValidator     = (*OptimalZoneEntryValidator)(nil)
 	_ interfaces.FVGStopLossCalculator = (*SwingBasedStopLossCalculator)(nil)
@@ -27,26 +26,6 @@ func (f *DirectionFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	for _, fvg := range zones {
 		if (f.Direction == models.DirectionBullish && fvg.FVGType == models.DirectionBullish) ||
 			(f.Direction == models.DirectionBearish && fvg.FVGType == models.DirectionBearish) {
-			valid = append(valid, fvg)
-		}
-	}
-	return valid
-}
-
-// ZoneOverlapFilter filters FVGs that overlap with the liquidation zone.
-type ZoneOverlapFilter struct {
-	ZoneLow  float64
-	ZoneHigh float64
-	Required bool
-}
-
-func (f *ZoneOverlapFilter) Filter(zones []models.FVGZone) []models.FVGZone {
-	if !f.Required {
-		return zones
-	}
-	var valid []models.FVGZone
-	for _, fvg := range zones {
-		if fvg.GapBottom <= f.ZoneHigh && fvg.GapTop >= f.ZoneLow {
 			valid = append(valid, fvg)
 		}
 	}
@@ -160,13 +139,6 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swin
 		internalDir = direction
 	}
 	pipeline.Filters = append(pipeline.Filters, &DirectionFilter{Direction: internalDir})
-
-	// Add zone overlap filter
-	pipeline.Filters = append(pipeline.Filters, &ZoneOverlapFilter{
-		ZoneLow:  zoneLow,
-		ZoneHigh: zoneHigh,
-		Required: cfg.FVGRequireLiquidationZoneTouch,
-	})
 
 	return pipeline
 }

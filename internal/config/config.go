@@ -228,22 +228,20 @@ type SmartMoneyExecutionConfig struct {
 
 	// SMC Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)
-	OrderBlockEnabled                     bool    `yaml:"order_block_enabled"`
-	OrderBlockRequireLiquidationZoneTouch bool    `yaml:"order_block_require_liquidation_zone_touch"`
-	OrderBlockEntryLevelPct               float64 `yaml:"order_block_entry_level_pct"`      // Entry level within OB (0.5 = 50% mitigation)
-	OrderBlockMinImpulsive                int     `yaml:"order_block_min_impulsive"`        // Minimum impulsive candles in the move
-	OrderBlockMaxLookback                 int     `yaml:"order_block_max_lookback"`         // Maximum candles to look back for OB
-	OrderBlockDisplacementMult            float64 `yaml:"order_block_displacement_mult"`    // Displacement must be >= this * OB body
-	OrderBlockMaxOppositeInMove           int     `yaml:"order_block_max_opposite_in_move"` // Max opposite candles allowed within impulsive move
-	OrderBlockATRPeriod                   int     `yaml:"order_block_atr_period"`           // ATR period for zone selection (default: 14)
-	OrderBlockATRMultiplier               float64 `yaml:"order_block_atr_multiplier"`       // If candle range > ATR * this, use body (default: 0.5)
+	OrderBlockEnabled           bool    `yaml:"order_block_enabled"`
+	OrderBlockEntryLevelPct     float64 `yaml:"order_block_entry_level_pct"`      // Entry level within OB (0.5 = 50% mitigation)
+	OrderBlockMinImpulsive      int     `yaml:"order_block_min_impulsive"`        // Minimum impulsive candles in the move
+	OrderBlockMaxLookback       int     `yaml:"order_block_max_lookback"`         // Maximum candles to look back for OB
+	OrderBlockDisplacementMult  float64 `yaml:"order_block_displacement_mult"`    // Displacement must be >= this * OB body
+	OrderBlockMaxOppositeInMove int     `yaml:"order_block_max_opposite_in_move"` // Max opposite candles allowed within impulsive move
+	OrderBlockATRPeriod         int     `yaml:"order_block_atr_period"`           // ATR period for zone selection (default: 14)
+	OrderBlockATRMultiplier     float64 `yaml:"order_block_atr_multiplier"`       // If candle range > ATR * this, use body (default: 0.5)
 
 	// SMC Fair Value Gap Entry Configuration
-	FVGEnabled                     bool    `yaml:"fvg_enabled"`
-	FVGRequireLiquidationZoneTouch bool    `yaml:"fvg_require_liquidation_zone_touch"`
-	FVGEntryLevelPct               float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
-	FVGMinGapATRPct                float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR (0.30 = 30%)
-	FVGMitigationPct               float64 `yaml:"fvg_mitigation_pct"`  // Required retracement into FVG (0.618 = 61.8%)
+	FVGEnabled       bool    `yaml:"fvg_enabled"`
+	FVGEntryLevelPct float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
+	FVGMinGapATRPct  float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR (0.30 = 30%)
+	FVGMitigationPct float64 `yaml:"fvg_mitigation_pct"`  // Required retracement into FVG (0.618 = 61.8%)
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidationEnabled     bool    `yaml:"liquidity_invalidation_enabled"`

@@ -51,7 +51,6 @@ strategy:
     # Order Block Configuration
     # ============================================
     order_block_enabled: true 
-    order_block_require_liquidation_zone_touch: false
     order_block_entry_level_pct: 0.50
     order_block_min_impulsive: 2
     order_block_max_lookback: 300
@@ -65,7 +64,6 @@ strategy:
     # Fair Value Gap Configuration
     # ============================================
     fvg_enabled: true
-    fvg_require_liquidation_zone_touch: false
     fvg_entry_level_pct: 0.60
     fvg_min_gap_atr_pct: 0.30
     fvg_mitigation_pct: 0.618  # Required retracement into FVG (0.618 = 61.8% - golden ratio)
