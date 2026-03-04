@@ -211,6 +211,19 @@ type WatchlistCHOCHData struct {
 	SwingIndex     int     `json:"swing_index"`
 	BreakCandleIdx int     `json:"break_candle_idx"`
 	Timeframe      string  `json:"timeframe"`
+	// POI Zone: Area from extreme swing to CHOCH break candle
+	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
+}
+
+// WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.
+type WatchlistPOIZoneData struct {
+	High           float64 `json:"high"`
+	Low            float64 `json:"low"`
+	StartIdx       int     `json:"start_idx"`
+	EndIdx         int     `json:"end_idx"`
+	StartTimestamp string  `json:"start_timestamp"`
+	EndTimestamp   string  `json:"end_timestamp"`
+	Algorithm      string  `json:"algorithm"` // "structure_break" or "trend_exhaustion"
 }
 
 // WatchlistFVGData represents a Fair Value Gap entry zone.

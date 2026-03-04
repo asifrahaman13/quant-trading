@@ -49,6 +49,20 @@ type PatternResult struct {
 
 	// CHOCH Swing Point Information (for database analytics)
 	CHOCHSwingPoint *CHOCHSwingPointInfo
+
+	// CHOCH POI Zone: Area from extreme swing to CHOCH break candle
+	CHOCHPOIZone *CHOCHPOIZoneInfo
+}
+
+// CHOCHPOIZoneInfo contains the Point of Interest zone from CHOCH detection
+type CHOCHPOIZoneInfo struct {
+	High           float64 `json:"high"`            // High of the POI zone
+	Low            float64 `json:"low"`             // Low of the POI zone
+	StartIdx       int     `json:"start_idx"`       // Start index (extreme swing candle)
+	EndIdx         int     `json:"end_idx"`         // End index (CHOCH break candle)
+	StartTimestamp string  `json:"start_timestamp"` // Timestamp of start candle
+	EndTimestamp   string  `json:"end_timestamp"`   // Timestamp of end candle
+	Algorithm      string  `json:"algorithm"`       // "structure_break" or "trend_exhaustion"
 }
 
 // CHOCHSwingPointInfo contains information about the swing point that caused CHOCH
@@ -142,6 +156,11 @@ type CHOCHResult struct {
 	// Latest swing point for entry calculation (tighter SL)
 	LatestSwingPrice float64 // Price of the latest swing point (for entry/SL)
 	LatestSwingIndex int     // Index of the latest swing point
+	// POI Zone: From extreme swing to CHOCH break candle
+	POIZoneHigh     float64 // High of the POI zone
+	POIZoneLow      float64 // Low of the POI zone
+	POIZoneStartIdx int     // Start index (extreme swing candle)
+	POIZoneEndIdx   int     // End index (CHOCH break candle)
 }
 
 // CHOCHConfirmationResult represents the result of CHOCH Confirmation (trend exhaustion) detection
@@ -155,6 +174,15 @@ type CHOCHConfirmationResult struct {
 	ExtremeSwingPrice  float64 // The extreme swing that penetrated the zone
 	ExtremeSwingIdx    int     // Index of the extreme swing
 	SLPrice            float64 // Stop loss price (at the extreme swing)
+	// Intermediate swing validation (price must take out swing between extreme and failed)
+	IntermediateSwingPrice float64 // Price of the intermediate swing that was taken out
+	IntermediateSwingIdx   int     // Index of the intermediate swing
+	IntermediateSwingTaken bool    // Whether the intermediate swing was taken out
+	// POI Zone: From extreme swing to CHOCH candle (failed swing)
+	POIZoneHigh     float64 // High of the POI zone
+	POIZoneLow      float64 // Low of the POI zone
+	POIZoneStartIdx int     // Start index (extreme swing candle)
+	POIZoneEndIdx   int     // End index (failed swing candle)
 }
 
 // OrderBlock represents an Order Block structure for SMC

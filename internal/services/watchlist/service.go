@@ -558,6 +558,23 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		allPatterns = append(allPatterns, filteredFVGs...)
 		allPatterns = append(allPatterns, obPatterns...)
 
+		// ALWAYS add the CHOCH pattern itself (with POI zone) - independent of FVG/OB
+		if chochConfirmed && chochPattern != nil {
+			potentialTrade := s.createPotentialTrade(
+				symbol,
+				chochPattern,
+				zone,
+				zoneIdx+1,
+				marketStructure,
+				marketPriceValue,
+				zoneData.LiquidityTargets,
+			)
+			log.Info().
+				Str("pattern", string(chochPattern.PatternType)).
+				Msg("📋 CHOCH POI zone collected")
+			limitOrderTrades = append(limitOrderTrades, potentialTrade)
+		}
+
 		// Collect ALL patterns (FVGs and Order Blocks) - no filtering, execution handles risk management
 		for _, p := range allPatterns {
 			potentialTrade := s.createPotentialTrade(
@@ -817,6 +834,18 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 						BreakCandleIdx: pattern.CHOCHSwingPoint.BreakIndex,
 						Timeframe:      s.config.PatternConfig.CHOCHTimeframe,
 					}
+					// Add POI zone if available
+					if pattern.CHOCHPOIZone != nil {
+						watchlistData.CHOCH.POIZone = &models.WatchlistPOIZoneData{
+							High:           pattern.CHOCHPOIZone.High,
+							Low:            pattern.CHOCHPOIZone.Low,
+							StartIdx:       pattern.CHOCHPOIZone.StartIdx,
+							EndIdx:         pattern.CHOCHPOIZone.EndIdx,
+							StartTimestamp: pattern.CHOCHPOIZone.StartTimestamp,
+							EndTimestamp:   pattern.CHOCHPOIZone.EndTimestamp,
+							Algorithm:      pattern.CHOCHPOIZone.Algorithm,
+						}
+					}
 				}
 			}
 		}
@@ -863,11 +892,18 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 		// Add CHOCH if present and no FVG/OB
 		if len(watchlistData.FVGs) == 0 && len(watchlistData.OrderBlocks) == 0 && watchlistData.CHOCH != nil {
+			// Use POI zone if available, otherwise fall back to HTF zone
+			zoneLow := watchlistData.Zone.Low
+			zoneHigh := watchlistData.Zone.High
+			if watchlistData.CHOCH.POIZone != nil {
+				zoneLow = watchlistData.CHOCH.POIZone.Low
+				zoneHigh = watchlistData.CHOCH.POIZone.High
+			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
 				Symbol:    symbol,
 				OrderType: watchlistData.Direction,
-				ZoneLow:   watchlistData.Zone.Low,
-				ZoneHigh:  watchlistData.Zone.High,
+				ZoneLow:   zoneLow,
+				ZoneHigh:  zoneHigh,
 				ZoneType:  "CHOCH",
 			})
 		}

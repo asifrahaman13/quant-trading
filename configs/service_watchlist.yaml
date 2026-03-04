@@ -24,10 +24,10 @@ strategy:
     # we proceed with FVG/Order Block detection and publish zones.
     
     choch_timeframe: "1m"           # Use 1-minute candles for faster CHOCH detection
-    choch_candles: 1500              # 600 x 1min = ~10 hours of data
-    choch_analysis_candles: 1490
+    choch_candles: 240              # 600 x 1min = ~10 hours of data
+    choch_analysis_candles: 230
     choch_require_liquidation_zone_touch: true
-    choch_max_age_candles: 1350
+    choch_max_age_candles: 220
 
     # --------------------------------------------
     # Algorithm 1: Structure Break

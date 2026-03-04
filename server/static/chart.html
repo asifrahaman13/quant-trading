@@ -619,6 +619,7 @@
                 // Fetch and draw watchlist data (FVGs, Order Blocks)
                 let fvgCount = 0;
                 let obCount = 0;
+                let poiZoneCount = 0;
                 
                 if (showWatchlist) {
                     const watchRes = await fetch(`/api/chart/watchlist?symbol=${symbol}`);
@@ -720,13 +721,71 @@
                             obCount++;
                         });
                     }
+                    
+                    // Draw CHOCH POI Zone - Purple/Violet
+                    if (watchData.choch && watchData.choch.poi_zone) {
+                        const poi = watchData.choch.poi_zone;
+                        
+                        const poiSeries = chart.addBaselineSeries({
+                            baseValue: { type: 'price', price: poi.low },
+                            topLineColor: 'rgba(147, 51, 234, 0.8)',
+                            topFillColor1: 'rgba(147, 51, 234, 0.15)',
+                            topFillColor2: 'rgba(147, 51, 234, 0.15)',
+                            bottomLineColor: 'rgba(147, 51, 234, 0.8)',
+                            bottomFillColor1: 'rgba(147, 51, 234, 0.15)',
+                            bottomFillColor2: 'rgba(147, 51, 234, 0.15)',
+                            lineWidth: 2,
+                            priceLineVisible: false,
+                            lastValueVisible: false,
+                        });
+                        
+                        const poiData = [];
+                        const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
+                        for (let t = firstTime; t <= lastTime; t += step) {
+                            poiData.push({ time: Math.floor(t), value: poi.high });
+                        }
+                        if (poiData.length > 0 && poiData[poiData.length - 1].time < lastTime) {
+                            poiData.push({ time: lastTime, value: poi.high });
+                        }
+                        
+                        if (poiData.length > 1) {
+                            poiSeries.setData(poiData);
+                            zoneSeriesList.push(poiSeries);
+                        }
+                        
+                        // Add POI zone high and low price lines
+                        const poiHighLine = candleSeries.createPriceLine({
+                            price: poi.high,
+                            color: 'rgba(147, 51, 234, 0.9)',
+                            lineWidth: 1,
+                            lineStyle: LightweightCharts.LineStyle.Dashed,
+                            axisLabelVisible: true,
+                            title: `POI-${poi.algorithm === 'structure_break' ? 'SB' : 'EX'}`,
+                        });
+                        liquidationZones.push({ priceLine: poiHighLine });
+                        
+                        const poiLowLine = candleSeries.createPriceLine({
+                            price: poi.low,
+                            color: 'rgba(147, 51, 234, 0.9)',
+                            lineWidth: 1,
+                            lineStyle: LightweightCharts.LineStyle.Dashed,
+                            axisLabelVisible: false,
+                            title: '',
+                        });
+                        liquidationZones.push({ priceLine: poiLowLine });
+                        
+                        poiZoneCount = 1;
+                    }
                 }
 
                 // Update status
                 let statusParts = [`${symbol}`, `${candles.length} candles`];
                 if (showZones) statusParts.push(`${zoneCount} zones`);
                 if (showTargets) statusParts.push(`${targetCount} targets`);
-                if (showWatchlist) statusParts.push(`${fvgCount} FVGs`, `${obCount} OBs`);
+                if (showWatchlist) {
+                    statusParts.push(`${fvgCount} FVGs`, `${obCount} OBs`);
+                    if (poiZoneCount > 0) statusParts.push(`${poiZoneCount} POI`);
+                }
                 statusMsg.textContent = statusParts.join(' · ');
 
                 chart.timeScale().fitContent();
