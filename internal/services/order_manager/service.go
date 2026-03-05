@@ -480,6 +480,14 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 	// Log position status
 	s.logPositionStatus(symbol, job, currentPrice, cfg)
 
+	// Check for partial profit first (if enabled)
+	if cfg.PartialProfit.Enabled {
+		partialResult := s.checkPartialProfit(ctx, job, symbol, currentPrice)
+		if partialResult != nil {
+			return partialResult
+		}
+	}
+
 	// Calculate trailing SL
 	calculator := NewTrailingSLCalculator(cfg, s.api, s.redis, s.log)
 	newSL, profitMultiple, shouldUpdate, updateType, err := calculator.CalculateTrailingSL(
@@ -506,6 +514,53 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 
 	// Update SL
 	return s.updatePositionSL(ctx, symbol, job, newSL, profitMultiple, updateType, currentPrice)
+}
+
+// checkPartialProfit checks and executes partial profit taking if conditions are met.
+func (s *Service) checkPartialProfit(ctx context.Context, job models.PositionJob, symbol string, currentPrice float64) *models.PositionResult {
+	// Create partial profit calculator
+	calculator := NewPartialProfitCalculator(s.cfg.TrailingSL.PartialProfit, s.api, s.redis, s.log)
+
+	// Check and execute partial profit
+	executed, tierIdx, quantityClosed, err := calculator.CheckAndExecutePartialProfit(
+		ctx, job, symbol, currentPrice,
+	)
+	if err != nil {
+		s.log.Warn().Err(err).Str("symbol", symbol).Msg("Partial profit check failed")
+		return nil
+	}
+
+	if !executed {
+		return nil
+	}
+
+	// Calculate profit multiple for logging
+	var profitMultiple float64
+	if job.Side == models.TradeSideLong {
+		if job.CurrentSL > 0 && job.CurrentSL < job.AvgPrice {
+			slDistance := job.AvgPrice - job.CurrentSL
+			profitMultiple = (currentPrice - job.AvgPrice) / slDistance
+		}
+	} else {
+		if job.CurrentSL > 0 && job.CurrentSL > job.AvgPrice {
+			slDistance := job.CurrentSL - job.AvgPrice
+			profitMultiple = (job.AvgPrice - currentPrice) / slDistance
+		}
+	}
+
+	return &models.PositionResult{
+		Update: &models.TrailingSLUpdate{
+			Symbol:         symbol,
+			Side:           job.Side,
+			AvgPrice:       job.AvgPrice,
+			CurrentPrice:   currentPrice,
+			ProfitMultiple: profitMultiple,
+			OldSL:          job.CurrentSL,
+			NewSL:          job.CurrentSL, // SL unchanged for partial profit
+			UpdateType:     fmt.Sprintf("%s_tier%d_%.2f", models.TSLUpdateTypePartialProfit, tierIdx+1, quantityClosed),
+		},
+		Success: true,
+	}
 }
 
 // logPositionStatus logs the current status of a position.

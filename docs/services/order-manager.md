@@ -1,92 +1,119 @@
 # Order Manager Service
 
-The Order Manager Service handles position management, including trailing stop-loss updates, take-profit adjustments, and position monitoring.
+The Order Manager Service handles position management, including trailing stop-loss updates, stale order cancellation, and partial profit taking.
 
 ## Overview
 
 The Order Manager runs independently to manage open positions:
 
-1. **Monitors** open positions from the exchange
-2. **Updates** trailing stop-loss based on price movement
-3. **Manages** partial take-profits at predefined levels
-4. **Tracks** position performance and risk metrics
+1. **Cancels** stale open orders that haven't filled
+2. **Updates** trailing stop-loss based on swing points
+3. **Executes** partial profit taking at predefined R:R levels
+4. **Closes** positions when max TP payout is reached
 
 ## Configuration
 
-```yaml
-service:
-  name: order_manager
-  log_level: info
+Located at `configs/service_order_manager.yaml`:
 
+```yaml
 order_manager:
-  poll_interval: 5s
-  
-  trailing_stop:
-    enabled: true
-    activation_percent: 0.5    # Activate after 0.5% profit
-    trail_percent: 0.3         # Trail by 0.3%
-    
-  partial_tp:
-    enabled: true
-    levels:
-      - percent: 50            # Close 50% at first target
-        target_rr: 1.0         # At 1:1 risk-reward
-      - percent: 30            # Close 30% at second target
-        target_rr: 2.0         # At 2:1 risk-reward
+  enabled: true
+  interval_minutes: 5        # Check every 5 minutes
+  cancel_after_minutes: 360  # Cancel orders older than 6 hours
+  max_workers: 400           # Parallel processing workers
 ```
 
 ## Trailing Stop-Loss
 
-The trailing stop mechanism:
+The trailing SL uses **swing point detection** to dynamically adjust stop-loss levels.
 
-1. **Activation**: TSL activates when position reaches `activation_percent` profit
-2. **Trailing**: Stop-loss trails price by `trail_percent`
-3. **Lock-in**: Never moves stop-loss backwards (only in profit direction)
+### How It Works
+
+1. **Original SL from Redis**: Uses the original SL distance stored when trade was placed (not current SL which may have moved)
+2. **Tier Selection**: Selects appropriate tier based on original SL distance percentage
+3. **Activation**: Starts trailing when profit reaches `activation_sl_multiple` × SL distance
+4. **Swing-Based**: Trails to recent swing highs (short) or swing lows (long)
+
+### SL Tiers
+
+Different behavior based on how tight the original SL was:
+
+| Tier | SL Distance | Activation | Max TP Payout |
+|------|-------------|------------|---------------|
+| 1    | < 0.5%      | 1.0x       | None          |
+| 2    | 0.5% - 1.0% | 0.8x       | None          |
+| 3    | 1.0% - 1.5% | 0.7x       | 3.5x          |
+| 4    | > 1.5%      | 0.5x       | 3.0x          |
+
+### Configuration
+
+```yaml
+trailing_sl:
+  enabled: true
+  timeframe: "5m"
+  candle_lookback: 250
+  swing_lookback: 10
+  sl_buffer_pct: 0.001    # 0.1% buffer beyond swing point
+  only_improve: true      # Only move SL in favorable direction
+```
+
+## Partial Profit Taking
+
+Automatically closes portions of profitable positions at different levels.
+
+### How It Works
+
+1. **Conditions**: Each tier requires BOTH min R:R AND min profit % to be met
+2. **One-Time**: Each tier can only trigger ONCE per position (tracked in Redis)
+3. **Sequential**: Tiers are evaluated in order - lower tiers trigger first
+4. **Remaining Position**: Percentage is applied to remaining quantity
+
+### Configuration
+
+```yaml
+partial_profit:
+  enabled: true
+  tiers:
+    # Tier 1: Close 40% at 1.5R AND 2% profit
+    - min_rr_multiple: 1.5
+      min_profit_pct: 2.0
+      close_percent: 0.4
+    
+    # Tier 2: Close 50% of remaining at 2.5R AND 2.5% profit
+    - min_rr_multiple: 2.5
+      min_profit_pct: 2.5
+      close_percent: 0.5
+```
 
 ### Example
 
-For a LONG position:
-- Entry: $100
-- Initial SL: $98
-- Activation at 0.5%: $100.50
-- When price hits $101, TSL moves to $100.70 (trailing by 0.3%)
+Position: 100 units, Entry: $100, Original SL: $99 (1% risk)
 
-## Partial Take-Profits
+| Event | Price | Profit % | R:R | Action | Closed | Remaining |
+|-------|-------|----------|-----|--------|--------|-----------|
+| Entry | $100  | 0%       | 0   | -      | 0      | 100       |
+| Tier 1| $102  | 2%       | 2.0 | Close 40% | 40  | 60        |
+| Tier 2| $102.50| 2.5%    | 2.5 | Close 50% of 60 | 30 | 30   |
+| Final | -     | -        | -   | Rides to TP/SL | - | 30     |
 
-Scales out of positions at predefined levels:
+**Result**: 70 units closed via partial profit, 30 units ride with trailing SL.
+
+### R:R Calculation
 
 ```
-Position: 1.0 BTC LONG @ $100
-Initial SL: $98 (2% risk = $2)
-
-Level 1 (1:1 RR at $102):
-  - Close 50% (0.5 BTC)
-  - Lock profit: $1
-
-Level 2 (2:1 RR at $104):
-  - Close 30% (0.3 BTC)
-  - Lock profit: $1.20
-
-Remaining 20% runs with trailing stop
+R:R = profit_pct / original_sl_distance_pct
 ```
 
-## Redis Integration
+**Important**: Uses ORIGINAL SL distance from Redis, not current SL (which may have trailed).
 
-Stores active trade data:
+## Redis Keys
 
-```json
-{
-  "position_id": "abc123",
-  "symbol": "BTCUSDT",
-  "side": "long",
-  "entry_price": 65000,
-  "current_sl": 64500,
-  "tsl_active": true,
-  "partial_closes": [
-    {"level": 1, "price": 65650, "qty": 0.5}
-  ]
-}
-```
+The service uses these Redis keys:
+
+| Key Pattern | Purpose |
+|-------------|---------|
+| `{prefix}:trade:{pair}` | Original trade data (entry, SL, TP) |
+| `{prefix}:partial_profit:{position_id}` | Partial profit state (tiers executed) |
 
 ## Running the Service
 
@@ -99,15 +126,20 @@ go run ./cmd/service_order_manager --config ./configs/service_order_manager.yaml
 ## Position Lifecycle
 
 ```
-Entry → Monitor → TSL Activation → Partial TP → Trail → Exit
-  │                    │               │          │       │
-  └─ Initial SL        └─ Move SL      └─ Scale   └─ Lock └─ Final
-                          to BE           out        profit   close
+Entry → Monitor → Partial TP → Trail SL → Max TP Payout → Exit
+  │        │          │           │            │            │
+  └─ Store └─ Check   └─ Close    └─ Move SL   └─ Close     └─ Final
+     in      profit     portion     to swing     full         close
+     Redis   levels                 point        position
 ```
 
-## Safety Features
+## Logs
 
-- **Max Slippage**: Rejects orders with excessive slippage
-- **Position Limits**: Enforces maximum position size per symbol
-- **Rate Limiting**: Prevents excessive API calls to exchange
-- **Error Recovery**: Automatic retry with exponential backoff
+Key log messages to watch:
+
+```
+💰 Executing partial profit - Tier triggered
+✅ Partial profit executed successfully - Closed portion
+🔒 Moving SL to break-even - Breakeven activated
+💰 Max TP payout reached - Closing full position
+```

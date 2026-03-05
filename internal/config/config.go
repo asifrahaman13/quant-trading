@@ -144,6 +144,25 @@ type TrailingStopLossConfig struct {
 	// Dynamic SL tiers based on SL distance percentage
 	// Each tier defines breakeven and activation multiples for a given SL range
 	SLTiers []models.TrailingSLTier `yaml:"sl_tiers"`
+
+	// Partial profit taking configuration
+	PartialProfit PartialProfitConfig `yaml:"partial_profit"`
+}
+
+// PartialProfitConfig holds configuration for partial profit taking.
+type PartialProfitConfig struct {
+	Enabled bool                `yaml:"enabled"` // Enable/disable partial profit taking
+	Tiers   []PartialProfitTier `yaml:"tiers"`   // Partial profit tiers
+}
+
+// PartialProfitTier defines a single partial profit taking level.
+type PartialProfitTier struct {
+	// Minimum R:R multiple to trigger this tier (e.g., 2.0 = 2R)
+	MinRRMultiple float64 `yaml:"min_rr_multiple"`
+	// Minimum profit percentage (price move) to trigger (e.g., 2.0 = 2%)
+	MinProfitPct float64 `yaml:"min_profit_pct"`
+	// Percentage of position to close (e.g., 0.4 = 40%)
+	ClosePercent float64 `yaml:"close_percent"`
 }
 
 // GetTierForSLDistance returns the appropriate trailing SL tier based on the SL distance percentage.

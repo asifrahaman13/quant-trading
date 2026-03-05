@@ -475,6 +475,35 @@ func (api *CoinDCXAPI) ExitPosition(ctx context.Context, positionID string) erro
 	return err
 }
 
+// PartialClosePosition closes a portion of an open position by placing an opposite market order.
+// For long positions: place a sell market order
+// For short positions: place a buy market order
+func (api *CoinDCXAPI) PartialClosePosition(ctx context.Context, positionID, symbol, side string, quantity float64) error {
+	// Determine opposite side for closing
+	closeSide := "sell"
+	if strings.ToLower(side) == "short" {
+		closeSide = "buy"
+	}
+
+	// Place a market order to reduce position
+	// Note: CoinDCX doesn't have explicit reduce_only, but placing opposite side reduces position
+	result, err := api.PlaceOrder(ctx, symbol, 0, closeSide, "market", quantity, 0, 0, 1)
+	if err != nil {
+		return fmt.Errorf("partial close failed: %w", err)
+	}
+
+	api.logger.Info().
+		Str("position_id", positionID).
+		Str("symbol", symbol).
+		Str("side", side).
+		Str("close_side", closeSide).
+		Float64("quantity", quantity).
+		Str("order_id", result.OrderID).
+		Msg("Partial position close executed")
+
+	return nil
+}
+
 // exitPositionOnce performs a single attempt to exit/close a position.
 func (api *CoinDCXAPI) exitPositionOnce(ctx context.Context, positionID string) error {
 	body := map[string]interface{}{
@@ -1042,4 +1071,14 @@ func (a *CoinDCXAPIAdapter) GetFuturesOrders(ctx context.Context, status, side s
 // CreatePositionTPSL implements interfaces.TradingOperations.
 func (a *CoinDCXAPIAdapter) CreatePositionTPSL(ctx context.Context, positionID string, pair string, takeProfit, stopLoss float64) (*interfaces.TPSLResult, error) {
 	return a.CoinDCXAPI.CreatePositionTPSL(ctx, positionID, pair, takeProfit, stopLoss)
+}
+
+// ExitPosition implements interfaces.TradingOperations.
+func (a *CoinDCXAPIAdapter) ExitPosition(ctx context.Context, positionID string) error {
+	return a.CoinDCXAPI.ExitPosition(ctx, positionID)
+}
+
+// PartialClosePosition implements interfaces.TradingOperations.
+func (a *CoinDCXAPIAdapter) PartialClosePosition(ctx context.Context, positionID, symbol, side string, quantity float64) error {
+	return a.CoinDCXAPI.PartialClosePosition(ctx, positionID, symbol, side, quantity)
 }

@@ -7,6 +7,7 @@ const (
 	TSLUpdateTypeBreakeven     = "breakeven"
 	TSLUpdateTypeTrailing      = "trailing"
 	TSLUpdateTypeClosePosition = "close_position"
+	TSLUpdateTypePartialProfit = "partial_profit"
 )
 
 // TrailingSLUpdate represents a trailing stop loss update result.
@@ -63,4 +64,14 @@ type TrailingSLTier struct {
 	// Max TP payout: close position to book profit when profit reaches this multiple of SL distance
 	// Set to 0 to disable (use existing TP from order)
 	MaxTPPayout float64 `yaml:"max_tp_payout"`
+}
+
+// PartialProfitState tracks which partial profit tiers have been executed for a position.
+type PartialProfitState struct {
+	PositionID     string    `json:"position_id"`
+	Symbol         string    `json:"symbol"`
+	TiersExecuted  []int     `json:"tiers_executed"` // Indices of executed tiers
+	TotalClosed    float64   `json:"total_closed"`   // Total quantity closed via partial profits
+	OriginalQty    float64   `json:"original_qty"`   // Original position quantity
+	LastUpdateTime time.Time `json:"last_update_time"`
 }

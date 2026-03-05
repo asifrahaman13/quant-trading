@@ -17,13 +17,13 @@ order_manager:
     enabled: true
     
     # Timeframe for candle analysis (same as execution service)
-    timeframe: "1m"
+    timeframe: "5m"
     
     # Number of candles to fetch for swing analysis
     candle_lookback: 250
     
     # Swing point detection lookback (number of candles on each side)
-    swing_lookback: 15
+    swing_lookback: 10
     
     # Buffer percentage beyond swing point for SL placement
     # 0.001 = 0.1% buffer beyond the swing point
@@ -64,3 +64,36 @@ order_manager:
         breakeven_sl_multiple: 0       # Disabled - no breakeven
         activation_sl_multiple: 0.5    # Start trailing at 0.5x SL distance
         max_tp_payout: 3.0             # Close position at 3x SL distance to book profit
+
+    # ============================================
+    # Partial Profit Taking Configuration
+    # ============================================
+    # Automatically close portions of profitable positions at different levels.
+    # 
+    # How it works:
+    # - Each tier defines conditions (min R:R AND min profit %) that must BOTH be met
+    # - When conditions are met, the specified percentage of remaining position is closed
+    # - Each tier can only trigger ONCE per position (tracked in Redis)
+    # - Tiers are evaluated in order - lower tiers trigger first
+    #
+    # Example with 100 units position:
+    #   Tier 1 (1.5R, 2%): Closes 40% → 40 units closed, 60 remaining
+    #   Tier 2 (2.5R, 2.5%): Closes 50% of remaining → 30 units closed, 30 remaining
+    #   Final: 70 units closed via partial profit, 30 units ride to TP/SL
+    #
+    # R:R Calculation:
+    #   Uses ORIGINAL SL distance from Redis (not current SL which may have trailed)
+    #   R:R = profit_pct / original_sl_distance_pct
+    #
+    partial_profit:
+      enabled: true
+      tiers:
+        # Tier 1: First partial at 1.5R AND 2% profit
+        - min_rr_multiple: 1.5           # Minimum 1.5x risk-reward
+          min_profit_pct: 2.0            # Minimum 2% price move from entry
+          close_percent: 0.4             # Close 40% of position
+        
+        # Tier 2: Second partial at 2.5R AND 2.5% profit  
+        - min_rr_multiple: 2.5           # Minimum 2.5x risk-reward
+          min_profit_pct: 2.5            # Minimum 2.5% price move from entry
+          close_percent: 0.5             # Close 50% of remaining position

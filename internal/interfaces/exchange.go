@@ -83,6 +83,14 @@ type TradingOperations interface {
 	// ExitPosition closes an open position by position ID.
 	// This is cleaner than placing an opposite order.
 	ExitPosition(ctx context.Context, positionID string) error
+
+	// PartialClosePosition closes a portion of an open position.
+	// positionID: The position ID to partially close
+	// symbol: Trading symbol (e.g., "BTCUSDT")
+	// side: Position side ("long" or "short")
+	// quantity: Amount to close
+	// Returns error if partial close fails.
+	PartialClosePosition(ctx context.Context, positionID, symbol, side string, quantity float64) error
 }
 
 // AccountOperations defines methods for account management.
