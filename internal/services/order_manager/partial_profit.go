@@ -108,6 +108,8 @@ func (c *PartialProfitCalculator) CheckAndExecutePartialProfit(
 		Float64("profit_pct", profitPct).
 		Float64("sl_distance_pct", slDistancePct).
 		Float64("rr_multiple", rrMultiple).
+		Float64("quantity", job.Quantity).
+		Float64("total_closed", state.TotalClosed).
 		Ints("tiers_executed", state.TiersExecuted).
 		Msg("Checking partial profit conditions")
 

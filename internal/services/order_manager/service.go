@@ -395,11 +395,20 @@ func (s *Service) extractValidPositions(positions []map[string]interface{}) []mo
 		currentTP, _ := pos["take_profit_trigger"].(float64)
 		currentSL, _ := pos["stop_loss_trigger"].(float64)
 
+		// Use activePos as quantity if quantity is 0 (activePos is the actual position size)
+		positionQty := quantity
+		if positionQty == 0 {
+			positionQty = activePos
+			if positionQty < 0 {
+				positionQty = -positionQty // Make positive for short positions
+			}
+		}
+
 		validPositions = append(validPositions, models.PositionJob{
 			PositionID: positionID,
 			Pair:       pair,
 			Side:       side,
-			Quantity:   quantity,
+			Quantity:   positionQty,
 			AvgPrice:   avgPrice,
 			CurrentTP:  currentTP,
 			CurrentSL:  currentSL,
