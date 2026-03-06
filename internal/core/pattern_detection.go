@@ -479,31 +479,53 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 				}
 			}
 
-			// Calculate POI Zone: From extreme swing to break candle
-			// This zone represents the area of interest for potential entries
+			// Calculate POI Zone: 0.618-1 Fibonacci retracement of the move from extreme swing to break candle
+			// For bearish CHOCH (bullish reversal): extreme is high, break is low
+			// For bullish CHOCH (bearish reversal): extreme is low, break is high
 			result.POIZoneStartIdx = extremeSwingPoint.Index
 			result.POIZoneEndIdx = firstBreakIdx
 
-			// Calculate high and low of the POI zone by scanning candles in the range
-			poiHigh := candles[extremeSwingPoint.Index].High
-			poiLow := candles[extremeSwingPoint.Index].Low
+			// First find the full range high and low
+			fullRangeHigh := candles[extremeSwingPoint.Index].High
+			fullRangeLow := candles[extremeSwingPoint.Index].Low
 			for i := extremeSwingPoint.Index; i <= firstBreakIdx && i < len(candles); i++ {
-				if candles[i].High > poiHigh {
-					poiHigh = candles[i].High
+				if candles[i].High > fullRangeHigh {
+					fullRangeHigh = candles[i].High
 				}
-				if candles[i].Low < poiLow {
-					poiLow = candles[i].Low
+				if candles[i].Low < fullRangeLow {
+					fullRangeLow = candles[i].Low
 				}
 			}
+
+			// Calculate 0.618-1 Fibonacci retracement zone
+			// For bullish reversal (bearish CHOCH): retracement from low back up toward high
+			// For bearish reversal (bullish CHOCH): retracement from high back down toward low
+			fullRange := fullRangeHigh - fullRangeLow
+			var poiHigh, poiLow float64
+
+			if htfDirection == models.DirectionBearish {
+				// Bullish reversal: price moved down, retracement is upward
+				// 0.618 level = low + 0.618 * range, 1.0 level = high
+				poiLow = fullRangeLow + 0.618*fullRange
+				poiHigh = fullRangeHigh
+			} else {
+				// Bearish reversal: price moved up, retracement is downward
+				// 0.618 level = high - 0.618 * range, 1.0 level = low
+				poiHigh = fullRangeHigh - 0.618*fullRange
+				poiLow = fullRangeLow
+			}
+
 			result.POIZoneHigh = poiHigh
 			result.POIZoneLow = poiLow
 
-			debug(cfg, "📍 POI Zone calculated (Algorithm 1)", map[string]any{
-				"symbol":        symbol,
-				"poi_zone_high": poiHigh,
-				"poi_zone_low":  poiLow,
-				"start_idx":     extremeSwingPoint.Index,
-				"end_idx":       firstBreakIdx,
+			debug(cfg, "📍 POI Zone calculated (Algorithm 1 - 0.618-1 Fib)", map[string]any{
+				"symbol":          symbol,
+				"full_range_high": fullRangeHigh,
+				"full_range_low":  fullRangeLow,
+				"poi_zone_high":   poiHigh,
+				"poi_zone_low":    poiLow,
+				"start_idx":       extremeSwingPoint.Index,
+				"end_idx":         firstBreakIdx,
 			})
 
 			debug(cfg, "🔥 CHOCH CONFIRMED", map[string]any{
@@ -689,9 +711,11 @@ func detectBearishExhaustion(candles CandleSlice, startIdx, swingLookback, minSw
 
 			// Check if price took out (broke below) the intermediate swing low AFTER the failed swing
 			intermediateTaken := false
+			breakCandleIdx := -1
 			for j := subsequentSwing.Index + 1; j < len(candles); j++ {
 				if candles[j].Close < intermediateSwingLow.Price {
 					intermediateTaken = true
+					breakCandleIdx = j
 					debug(cfg, "✅ Intermediate swing LOW taken out", map[string]any{
 						"intermediate_swing_price": intermediateSwingLow.Price,
 						"intermediate_swing_idx":   intermediateSwingLow.Index,
@@ -733,29 +757,39 @@ func detectBearishExhaustion(candles CandleSlice, startIdx, swingLookback, minSw
 			result.IntermediateSwingIdx = intermediateSwingLow.Index
 			result.IntermediateSwingTaken = true
 
-			// Calculate POI Zone: From extreme swing (highest high) to failed swing
-			result.POIZoneStartIdx = highestSwing.Index
-			result.POIZoneEndIdx = subsequentSwing.Index
+			// Calculate POI Zone: From failed swing to break candle, then 0.618-1 Fib retracement
+			// For bearish exhaustion (bullish reversal): zone is the retracement area
+			result.POIZoneStartIdx = subsequentSwing.Index
+			result.POIZoneEndIdx = breakCandleIdx
 
-			// Calculate high and low of the POI zone by scanning candles in the range
-			zoneHigh := candles[highestSwing.Index].High
-			zoneLow := candles[highestSwing.Index].Low
-			for k := highestSwing.Index; k <= subsequentSwing.Index && k < len(candles); k++ {
-				if candles[k].High > zoneHigh {
-					zoneHigh = candles[k].High
+			// Find the full range from failed swing to break candle
+			fullRangeHigh := candles[subsequentSwing.Index].High
+			fullRangeLow := candles[subsequentSwing.Index].Low
+			for k := subsequentSwing.Index; k <= breakCandleIdx && k < len(candles); k++ {
+				if candles[k].High > fullRangeHigh {
+					fullRangeHigh = candles[k].High
 				}
-				if candles[k].Low < zoneLow {
-					zoneLow = candles[k].Low
+				if candles[k].Low < fullRangeLow {
+					fullRangeLow = candles[k].Low
 				}
 			}
-			result.POIZoneHigh = zoneHigh
-			result.POIZoneLow = zoneLow
 
-			debug(cfg, "📍 POI Zone calculated (Algorithm 2 - Bearish Exhaustion)", map[string]any{
-				"poi_zone_high": zoneHigh,
-				"poi_zone_low":  zoneLow,
-				"start_idx":     highestSwing.Index,
-				"end_idx":       subsequentSwing.Index,
+			// Calculate 0.618-1 Fibonacci retracement zone
+			// For bullish reversal: price moved down from failed swing, retracement is upward
+			fullRange := fullRangeHigh - fullRangeLow
+			poiLow := fullRangeLow + 0.618*fullRange
+			poiHigh := fullRangeHigh
+
+			result.POIZoneHigh = poiHigh
+			result.POIZoneLow = poiLow
+
+			debug(cfg, "📍 POI Zone calculated (Algorithm 2 - Bearish Exhaustion - 0.618-1 Fib)", map[string]any{
+				"full_range_high": fullRangeHigh,
+				"full_range_low":  fullRangeLow,
+				"poi_zone_high":   poiHigh,
+				"poi_zone_low":    poiLow,
+				"start_idx":       subsequentSwing.Index,
+				"end_idx":         breakCandleIdx,
 			})
 
 			return result
@@ -844,9 +878,11 @@ func detectBullishExhaustion(candles CandleSlice, startIdx, swingLookback, minSw
 
 			// Check if price took out (broke above) the intermediate swing high AFTER the failed swing
 			intermediateTaken := false
+			breakCandleIdx := -1
 			for j := subsequentSwing.Index + 1; j < len(candles); j++ {
 				if candles[j].Close > intermediateSwingHigh.Price {
 					intermediateTaken = true
+					breakCandleIdx = j
 					debug(cfg, "✅ Intermediate swing HIGH taken out", map[string]any{
 						"intermediate_swing_price": intermediateSwingHigh.Price,
 						"intermediate_swing_idx":   intermediateSwingHigh.Index,
@@ -888,29 +924,39 @@ func detectBullishExhaustion(candles CandleSlice, startIdx, swingLookback, minSw
 			result.IntermediateSwingIdx = intermediateSwingHigh.Index
 			result.IntermediateSwingTaken = true
 
-			// Calculate POI Zone: From extreme swing (lowest low) to failed swing
-			result.POIZoneStartIdx = lowestSwing.Index
-			result.POIZoneEndIdx = subsequentSwing.Index
+			// Calculate POI Zone: From failed swing to break candle, then 0.618-1 Fib retracement
+			// For bullish exhaustion (bearish reversal): zone is the retracement area
+			result.POIZoneStartIdx = subsequentSwing.Index
+			result.POIZoneEndIdx = breakCandleIdx
 
-			// Calculate high and low of the POI zone by scanning candles in the range
-			zoneHigh := candles[lowestSwing.Index].High
-			zoneLow := candles[lowestSwing.Index].Low
-			for k := lowestSwing.Index; k <= subsequentSwing.Index && k < len(candles); k++ {
-				if candles[k].High > zoneHigh {
-					zoneHigh = candles[k].High
+			// Find the full range from failed swing to break candle
+			fullRangeHigh := candles[subsequentSwing.Index].High
+			fullRangeLow := candles[subsequentSwing.Index].Low
+			for k := subsequentSwing.Index; k <= breakCandleIdx && k < len(candles); k++ {
+				if candles[k].High > fullRangeHigh {
+					fullRangeHigh = candles[k].High
 				}
-				if candles[k].Low < zoneLow {
-					zoneLow = candles[k].Low
+				if candles[k].Low < fullRangeLow {
+					fullRangeLow = candles[k].Low
 				}
 			}
-			result.POIZoneHigh = zoneHigh
-			result.POIZoneLow = zoneLow
 
-			debug(cfg, "📍 POI Zone calculated (Algorithm 2 - Bullish Exhaustion)", map[string]any{
-				"poi_zone_high": zoneHigh,
-				"poi_zone_low":  zoneLow,
-				"start_idx":     lowestSwing.Index,
-				"end_idx":       subsequentSwing.Index,
+			// Calculate 0.618-1 Fibonacci retracement zone
+			// For bearish reversal: price moved up from failed swing, retracement is downward
+			fullRange := fullRangeHigh - fullRangeLow
+			poiHigh := fullRangeHigh
+			poiLow := fullRangeHigh - 0.618*fullRange
+
+			result.POIZoneHigh = poiHigh
+			result.POIZoneLow = poiLow
+
+			debug(cfg, "📍 POI Zone calculated (Algorithm 2 - Bullish Exhaustion - 0.618-1 Fib)", map[string]any{
+				"full_range_high": fullRangeHigh,
+				"full_range_low":  fullRangeLow,
+				"poi_zone_high":   poiHigh,
+				"poi_zone_low":    poiLow,
+				"start_idx":       subsequentSwing.Index,
+				"end_idx":         breakCandleIdx,
 			})
 
 			return result
