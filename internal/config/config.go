@@ -320,6 +320,7 @@ type WatcherConfig struct {
 
 	// Order Execution
 	OrderType            string  `yaml:"order_type"`
+	TradeAmountUSDT      float64 `yaml:"trade_amount_usdt"`    // Fixed USDT amount (0 = use percentage)
 	TradeAmountPercent   float64 `yaml:"trade_amount_percent"` // Percentage of available balance (0-100)
 	TradeCooldownEnabled bool    `yaml:"trade_cooldown_enabled"`
 	TradeCooldownMinutes int     `yaml:"trade_cooldown_minutes"`

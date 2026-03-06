@@ -60,6 +60,7 @@ type ExecutionConfig struct {
 
 	// Order execution
 	OrderType            string
+	TradeAmountUSDT      float64
 	TradeAmountPercent   float64
 	TradeCooldownEnabled bool
 	TradeCooldownMinutes int
@@ -154,6 +155,7 @@ func NewServiceForExchange(
 		ZoneTouchBufferPct:          watcher.ZoneTouchBufferPct,
 		RequireZoneEntry:            watcher.RequireZoneEntry,
 		OrderType:                   watcher.OrderType,
+		TradeAmountUSDT:             watcher.TradeAmountUSDT,
 		TradeAmountPercent:          watcher.TradeAmountPercent,
 		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
@@ -331,10 +333,20 @@ func (s *Service) Close() error {
 	return s.redis.Close()
 }
 
-// calculateTradeAmount determines the USDT amount to trade based on available balance percentage.
+// calculateTradeAmount determines the USDT amount to trade.
+// If trade_amount_usdt > 0, uses fixed amount. Otherwise uses percentage of available balance.
 func (s *Service) calculateTradeAmount(ctx context.Context, log *logger.Logger) (float64, error) {
+	// If fixed USDT amount is set, use it directly
+	if s.config.TradeAmountUSDT > 0 {
+		log.Info().
+			Float64("trade_amount_usdt", s.config.TradeAmountUSDT).
+			Msg("💰 Using fixed trade amount")
+		return s.config.TradeAmountUSDT, nil
+	}
+
+	// Otherwise use percentage of available balance
 	if s.config.TradeAmountPercent <= 0 {
-		return 0, fmt.Errorf("trade_amount_percent must be > 0")
+		return 0, fmt.Errorf("trade_amount_percent must be > 0 when trade_amount_usdt is not set")
 	}
 
 	availableBalance, err := s.api.GetAvailableBalance(ctx)
