@@ -87,11 +87,12 @@ Executes trades based on SMC patterns within HTF context.
 
 ```
 1. Market Analysis (Service A) → Direction: Bearish/Bullish
-2. Liquidation Zone Detection (Service B) → Zones: Support/Resistance  
+2. Liquidation Zone Detection (Service B) → Zones: Support/Resistance
 3. CHOCH Detection (Service C):
-   ├─ Find Extreme Swing Point (highest/lowest)
-   ├─ Find Target Swing Point (prior opposite swing)
-   ├─ Detect First Break (structure reversal)
+   ├─ Find Extreme Swing Point (highest SH / lowest SL)
+   ├─ Find Previous Same-Type Swing (SH before SH / SL before SL)
+   ├─ Find External Level (lowest between SHs / highest between SLs)
+   ├─ Detect First Break (candle CLOSE beyond external level)
    └─ Validate Timing (max age check)
 4. FVG Analysis (if CHOCH confirmed):
    ├─ Find all FVGs in candle history

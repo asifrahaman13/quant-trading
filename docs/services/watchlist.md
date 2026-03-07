@@ -50,27 +50,50 @@ strategy:
 
 ## CHOCH Detection
 
-The service supports two CHOCH detection algorithms that work as alternatives:
+The service uses the correct SMC (Smart Money Concepts) CHOCH detection algorithm based on **external levels**.
 
-### Algorithm 1: Structure Break (Default)
+### Algorithm: SMC External Level Detection
 
-Detects CHOCH when price breaks a swing point that formed before the extreme:
+The key insight is that we need to find the **external level** - the real swing point between two same-type swings:
 
 ```text
-Bearish CHOCH:
-1. Find highest swing high (extreme)
-2. Find swing low before the extreme
-3. If price closes below that swing low → CHOCH detected
+Bearish CHOCH (in bearish HTF):
+1. Find highest swing HIGH (extreme)
+2. Find PREVIOUS swing HIGH (same type) before the extreme
+3. Find EXTERNAL LOW - lowest point BETWEEN the two swing highs
+4. If candle CLOSES below external low → CHOCH confirmed
 
-Bullish CHOCH:
-1. Find lowest swing low (extreme)
-2. Find swing high before the extreme
-3. If price closes above that swing high → CHOCH detected
+Bullish CHOCH (in bullish HTF):
+1. Find lowest swing LOW (extreme)
+2. Find PREVIOUS swing LOW (same type) before the extreme
+3. Find EXTERNAL HIGH - highest point BETWEEN the two swing lows
+4. If candle CLOSES above external high → CHOCH confirmed
 ```
+
+### Why External Levels?
+
+The external level is the swing point that actually caused the move to the extreme - it's the level institutions are protecting. Internal swing points are just noise.
+
+```text
+Example (Bearish CHOCH):
+
+    Prev SH              Extreme SH
+      /\                    /\
+     /  \                  /  \
+    /    \    ____________/    \
+   /      \__/                  \_____ Break CLOSE below
+              ↑
+        EXTERNAL LOW
+        (lowest between the two SHs)
+```
+
+### Break Confirmation
+
+**Important**: Break must be with candle CLOSE, not just wick. A wick touching the level is not a valid break.
 
 ### Algorithm 2: Trend Exhaustion (Alternative)
 
-Detects CHOCH based on trend exhaustion patterns using LIS/LDS analysis:
+An alternative CHOCH detection based on trend exhaustion patterns:
 
 ```text
 1. Analyze recent swing points for trend patterns
