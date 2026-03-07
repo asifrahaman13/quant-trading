@@ -23,7 +23,7 @@ strategy:
     # CHOCH is MANDATORY - detected using TWO algorithms. If EITHER detects CHOCH, 
     # we proceed with FVG/Order Block detection and publish zones.
     
-    choch_timeframe: "1m"           # Use 1-minute candles for faster CHOCH detection
+    choch_timeframe: "5m"           # Use 1-minute candles for faster CHOCH detection
     choch_candles: 240              # 600 x 1min = ~10 hours of data
     choch_analysis_candles: 230
     choch_require_liquidation_zone_touch: true

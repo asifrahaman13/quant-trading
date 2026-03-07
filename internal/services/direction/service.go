@@ -286,6 +286,8 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 		Candles: candles,
 	}
 
+	const minCandlesRequired = 70 // Minimum candles needed for analysis
+
 	for idx, cascadeConfig := range s.config.DirectionCascade {
 		if len(cascadeConfig) < 2 {
 			continue
@@ -294,18 +296,30 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 		candlesRequired := cascadeConfig[0]
 		lookback := cascadeConfig[1]
 
-		// Check data availability
+		// Check data availability - use available candles if less than required but >= minimum
+		actualCandles := candlesRequired
 		if len(candles) < candlesRequired {
-			log.Warn().
-				Int("cascade", idx+1).
-				Int("have", len(candles)).
-				Int("need", candlesRequired).
-				Msg("Insufficient data for cascade")
-			continue
+			if len(candles) >= minCandlesRequired {
+				// Use available candles instead of skipping
+				actualCandles = len(candles)
+				log.Info().
+					Int("cascade", idx+1).
+					Int("have", len(candles)).
+					Int("requested", candlesRequired).
+					Int("using", actualCandles).
+					Msg("Using available candles (less than requested)")
+			} else {
+				log.Warn().
+					Int("cascade", idx+1).
+					Int("have", len(candles)).
+					Int("min_required", minCandlesRequired).
+					Msg("Insufficient data for cascade (below minimum)")
+				continue
+			}
 		}
 
 		// Get subset of data for this cascade level
-		cascadeCandles := candles.Tail(candlesRequired)
+		cascadeCandles := candles.Tail(actualCandles)
 
 		// Check swing point availability
 		swingCfg := models.SwingConfig{
@@ -343,14 +357,14 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 		// Log cascade result
 		log.Info().
 			Int("cascade", idx+1).
-			Int("candles", candlesRequired).
+			Int("candles", actualCandles).
 			Int("lookback", lookback).
 			Str("direction", result.Direction).
 			Msg("Cascade result")
 		log.Info().Msgf("[%s] CASCADE #%d [%d, %d]: %s",
 			symbol,
 			idx+1,
-			candlesRequired,
+			actualCandles,
 			lookback,
 			strings.ToUpper(result.Direction),
 		)

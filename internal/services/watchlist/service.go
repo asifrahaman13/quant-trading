@@ -740,6 +740,8 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		RefinedLow    float64 // Refined zone low (for FVG)
 		RefinedHigh   float64 // Refined zone high (for FVG)
 		HasRefinement bool    // Whether this zone has refinement
+		Algorithm     string  // CHOCH algorithm: structure_break or trend_exhaustion
+		BrokenLevel   float64 // The swing level that was broken for CHOCH
 	}
 	var publishedSymbols []publishedSymbolInfo
 
@@ -896,16 +898,20 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			// Use POI zone if available, otherwise fall back to HTF zone
 			zoneLow := watchlistData.Zone.Low
 			zoneHigh := watchlistData.Zone.High
+			algorithm := ""
 			if watchlistData.CHOCH.POIZone != nil {
 				zoneLow = watchlistData.CHOCH.POIZone.Low
 				zoneHigh = watchlistData.CHOCH.POIZone.High
+				algorithm = watchlistData.CHOCH.POIZone.Algorithm
 			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
-				Symbol:    symbol,
-				OrderType: watchlistData.Direction,
-				ZoneLow:   zoneLow,
-				ZoneHigh:  zoneHigh,
-				ZoneType:  "CHOCH",
+				Symbol:      symbol,
+				OrderType:   watchlistData.Direction,
+				ZoneLow:     zoneLow,
+				ZoneHigh:    zoneHigh,
+				ZoneType:    "CHOCH",
+				Algorithm:   algorithm,
+				BrokenLevel: watchlistData.CHOCH.SwingPrice,
 			})
 		}
 	}
@@ -923,20 +929,24 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	// Print tabular summary
 	if len(publishedSymbols) > 0 {
 		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌─────────────────────────────────────────────────────────────────────────────────────────────────┐")
-		s.logger.Info().Msg("│                              📋 WATCHLIST PUBLISHED TO REDIS                                   │")
-		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬──────────────────────────┬───────────────┤")
-		s.logger.Info().Msg("│ Symbol       │ Direction  │ Original Zone            │ Refined Zone             │ Zone Type     │")
-		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼──────────────────────────┼───────────────┤")
+		s.logger.Info().Msg("┌───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
+		s.logger.Info().Msg("│                                        📋 WATCHLIST PUBLISHED TO REDIS                                                       │")
+		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬───────────────┬──────────────────┬─────────────┤")
+		s.logger.Info().Msg("│ Symbol       │ Direction  │ POI Zone                 │ Zone Type     │ Algorithm        │ Broken Lvl  │")
+		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼───────────────┼──────────────────┼─────────────┤")
 		for _, info := range publishedSymbols {
-			refinedZone := "        -             "
-			if info.HasRefinement {
-				refinedZone = fmt.Sprintf("%10.6f - %-10.6f", info.RefinedLow, info.RefinedHigh)
+			algorithm := info.Algorithm
+			if algorithm == "" {
+				algorithm = "-"
 			}
-			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %s │ %-13s │",
-				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, refinedZone, info.ZoneType)
+			brokenLvl := "-"
+			if info.BrokenLevel > 0 {
+				brokenLvl = fmt.Sprintf("%.6f", info.BrokenLevel)
+			}
+			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %-13s │ %-16s │ %-11s │",
+				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, info.ZoneType, algorithm, brokenLvl)
 		}
-		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴──────────────────────────┴───────────────┘")
+		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴───────────────┴──────────────────┴─────────────┘")
 		s.logger.Info().Msg("")
 	}
 
