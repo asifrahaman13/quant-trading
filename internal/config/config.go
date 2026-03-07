@@ -314,6 +314,10 @@ type WatcherConfig struct {
 	StrongRejectionEnabled      bool    `yaml:"strong_rejection_enabled"`
 	StrongRejectionMinBodyRatio float64 `yaml:"strong_rejection_min_body_ratio"` // Min body as % of total range (0.7 = 70%)
 
+	// OTE Wick Rejection - Candle wick touches zone but closes outside it (reversal entry)
+	OTEWickRejectionEnabled      bool    `yaml:"ote_wick_rejection_enabled"`
+	OTEWickRejectionMinBodyRatio float64 `yaml:"ote_wick_rejection_min_body_ratio"` // Min body as % of total range (0.5 = 50%)
+
 	// Zone Touch Detection
 	ZoneTouchBufferPct float64 `yaml:"zone_touch_buffer_pct"`
 	RequireZoneEntry   bool    `yaml:"require_zone_entry"`

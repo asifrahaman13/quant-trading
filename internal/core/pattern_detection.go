@@ -135,6 +135,24 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
+	// CRITICAL: Only trade WITH the HTF bias, never against it
+	// If HTF is bullish, only accept bullish CHOCH (long trades)
+	// If HTF is bearish, only accept bearish CHOCH (short trades)
+	if htfDirection == models.DirectionBullish && chochResult.NewStructure != models.DirectionBullish {
+		debug(cfg, "CHOCH REJECTED: bearish CHOCH in bullish HTF - only trade with HTF bias", map[string]any{
+			"htf_direction":   htfDirection,
+			"choch_direction": chochResult.NewStructure,
+		})
+		return nil
+	}
+	if htfDirection == models.DirectionBearish && chochResult.NewStructure != models.DirectionBearish {
+		debug(cfg, "CHOCH REJECTED: bullish CHOCH in bearish HTF - only trade with HTF bias", map[string]any{
+			"htf_direction":   htfDirection,
+			"choch_direction": chochResult.NewStructure,
+		})
+		return nil
+	}
+
 	// Get pattern candle
 	patternCandle := &closedCandles[chochResult.BreakCandleIdx]
 

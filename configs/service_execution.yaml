@@ -58,6 +58,14 @@ strategy:
     strong_rejection_enabled: true
     strong_rejection_min_body_ratio: 0.7  # Min body as % of total candle range (70%)
     
+    # OTE Wick Rejection - Candle wick touches OTE zone but closes OUTSIDE it
+    # This is a reversal entry where price rejects from the zone
+    # For Long: Wick (low) touches zone, close is ABOVE zone (bullish rejection)
+    # For Short: Wick (high) touches zone, close is BELOW zone (bearish rejection)
+    # Stop loss is placed at the rejection candle's extreme (low for long, high for short)
+    ote_wick_rejection_enabled: true
+    ote_wick_rejection_min_body_ratio: 0.4  # Min body as % of total candle range (50%)
+    
     # ============================================
     # Zone Touch Detection
     # ============================================

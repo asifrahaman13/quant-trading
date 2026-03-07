@@ -54,6 +54,10 @@ type ExecutionConfig struct {
 	StrongRejectionEnabled      bool
 	StrongRejectionMinBodyRatio float64
 
+	// OTE Wick Rejection - Candle wick touches OTE zone but closes outside it
+	OTEWickRejectionEnabled      bool
+	OTEWickRejectionMinBodyRatio float64
+
 	// Zone touch
 	ZoneTouchBufferPct float64
 	RequireZoneEntry   bool
@@ -133,44 +137,46 @@ func NewServiceForExchange(
 	// Build execution config from strategy.watcher (using same config section)
 	watcher := cfg.Strategy.Watcher
 	execCfg := ExecutionConfig{
-		Enabled:                     watcher.Enabled,
-		ExecutionEnabled:            watcher.ExecutionEnabled,
-		LTFTimeframe:                watcher.LTFTimeframe,
-		LTFCandles:                  watcher.LTFCandles,
-		EngulfingEnabled:            watcher.EngulfingEnabled,
-		EngulfingMinBodyRatio:       watcher.EngulfingMinBodyRatio,
-		EngulfingMaxWickRatio:       watcher.EngulfingMaxWickRatio,
-		MorningStarEnabled:          watcher.MorningStarEnabled,
-		EveningStarEnabled:          watcher.EveningStarEnabled,
-		StarBodyRatio:               watcher.StarBodyRatio,
-		TweezerTopEnabled:           watcher.TweezerTopEnabled,
-		TweezerBottomEnabled:        watcher.TweezerBottomEnabled,
-		TweezerTolerancePct:         watcher.TweezerTolerancePct,
-		ThreeWhiteSoldiersEnabled:   watcher.ThreeWhiteSoldiersEnabled,
-		ThreeBlackCrowsEnabled:      watcher.ThreeBlackCrowsEnabled,
-		ThreeConsecutiveMinBody:     watcher.ThreeConsecutiveMinBody,
-		ThreeConsecutiveMaxWick:     watcher.ThreeConsecutiveMaxWick,
-		StrongRejectionEnabled:      watcher.StrongRejectionEnabled,
-		StrongRejectionMinBodyRatio: watcher.StrongRejectionMinBodyRatio,
-		ZoneTouchBufferPct:          watcher.ZoneTouchBufferPct,
-		RequireZoneEntry:            watcher.RequireZoneEntry,
-		OrderType:                   watcher.OrderType,
-		TradeAmountUSDT:             watcher.TradeAmountUSDT,
-		TradeAmountPercent:          watcher.TradeAmountPercent,
-		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
-		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
-		SLType:                      watcher.SLType,
-		SLBufferPercent:             watcher.SLBufferPercent,
-		UseWatchlistTP:              watcher.UseWatchlistTP,
-		DefaultTPRiskRewardMultiple: watcher.DefaultTPRiskRewardMultiple,
-		Leverage:                    cfg.RiskManagement.Leverage,
-		MinRiskRewardRatio:          cfg.RiskManagement.MinRiskRewardRatio,
-		MaxSLDistancePct:            cfg.RiskManagement.MaxSLDistancePct,
-		MinSLDistancePct:            cfg.RiskManagement.MinSLDistancePct,
-		MaxTPDistancePct:            cfg.RiskManagement.MaxTPDistancePct,
-		TradingFeePercent:           cfg.RiskManagement.TradingFeePercent,
-		WatchlistTTLSeconds:         cfg.Redis.WatchlistTTLSeconds,
-		MaxWorkers:                  watcher.MaxWorkers,
+		Enabled:                      watcher.Enabled,
+		ExecutionEnabled:             watcher.ExecutionEnabled,
+		LTFTimeframe:                 watcher.LTFTimeframe,
+		LTFCandles:                   watcher.LTFCandles,
+		EngulfingEnabled:             watcher.EngulfingEnabled,
+		EngulfingMinBodyRatio:        watcher.EngulfingMinBodyRatio,
+		EngulfingMaxWickRatio:        watcher.EngulfingMaxWickRatio,
+		MorningStarEnabled:           watcher.MorningStarEnabled,
+		EveningStarEnabled:           watcher.EveningStarEnabled,
+		StarBodyRatio:                watcher.StarBodyRatio,
+		TweezerTopEnabled:            watcher.TweezerTopEnabled,
+		TweezerBottomEnabled:         watcher.TweezerBottomEnabled,
+		TweezerTolerancePct:          watcher.TweezerTolerancePct,
+		ThreeWhiteSoldiersEnabled:    watcher.ThreeWhiteSoldiersEnabled,
+		ThreeBlackCrowsEnabled:       watcher.ThreeBlackCrowsEnabled,
+		ThreeConsecutiveMinBody:      watcher.ThreeConsecutiveMinBody,
+		ThreeConsecutiveMaxWick:      watcher.ThreeConsecutiveMaxWick,
+		StrongRejectionEnabled:       watcher.StrongRejectionEnabled,
+		StrongRejectionMinBodyRatio:  watcher.StrongRejectionMinBodyRatio,
+		OTEWickRejectionEnabled:      watcher.OTEWickRejectionEnabled,
+		OTEWickRejectionMinBodyRatio: watcher.OTEWickRejectionMinBodyRatio,
+		ZoneTouchBufferPct:           watcher.ZoneTouchBufferPct,
+		RequireZoneEntry:             watcher.RequireZoneEntry,
+		OrderType:                    watcher.OrderType,
+		TradeAmountUSDT:              watcher.TradeAmountUSDT,
+		TradeAmountPercent:           watcher.TradeAmountPercent,
+		TradeCooldownEnabled:         watcher.TradeCooldownEnabled,
+		TradeCooldownMinutes:         watcher.TradeCooldownMinutes,
+		SLType:                       watcher.SLType,
+		SLBufferPercent:              watcher.SLBufferPercent,
+		UseWatchlistTP:               watcher.UseWatchlistTP,
+		DefaultTPRiskRewardMultiple:  watcher.DefaultTPRiskRewardMultiple,
+		Leverage:                     cfg.RiskManagement.Leverage,
+		MinRiskRewardRatio:           cfg.RiskManagement.MinRiskRewardRatio,
+		MaxSLDistancePct:             cfg.RiskManagement.MaxSLDistancePct,
+		MinSLDistancePct:             cfg.RiskManagement.MinSLDistancePct,
+		MaxTPDistancePct:             cfg.RiskManagement.MaxTPDistancePct,
+		TradingFeePercent:            cfg.RiskManagement.TradingFeePercent,
+		WatchlistTTLSeconds:          cfg.Redis.WatchlistTTLSeconds,
+		MaxWorkers:                   watcher.MaxWorkers,
 	}
 
 	// Set defaults
@@ -555,6 +561,15 @@ func (s *Service) checkConfirmation(candles models.CandleSlice, direction string
 		}
 	}
 
+	// 9. Check for OTE Wick Rejection - candle wick touches zone but closes outside it
+	if s.config.OTEWickRejectionEnabled {
+		oteWickResult := s.detectOTEWickRejection(closedCandles, direction, zoneLow, zoneHigh, log)
+		if oteWickResult != nil {
+			log.Info().Str("symbol", symbol).Str("type", "ote_wick_rejection").Int("candle_idx", oteWickResult.CandleIdx).Float64("sl", oteWickResult.StopLoss).Msg("🔄 OTE Wick Rejection pattern detected")
+			return oteWickResult
+		}
+	}
+
 	return nil
 }
 
@@ -927,6 +942,94 @@ func (s *Service) detectStrongRejectionWithZone(candles models.CandleSlice, dire
 	}
 
 	log.Debug().Msg("No Strong Rejection pattern found with zone entry")
+	return nil
+}
+
+// detectOTEWickRejection detects a candle where the wick touches the OTE zone but closes outside it.
+// This is a reversal entry pattern where:
+// For Long: Candle wick (low) touches/penetrates zone, but close is ABOVE the zone
+// For Short: Candle wick (high) touches/penetrates zone, but close is BELOW the zone
+// Stop loss is placed beyond the rejection candle's extreme (high for short, low for long)
+func (s *Service) detectOTEWickRejection(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64, log *logger.Logger) *models.ConfirmationResult {
+	if len(candles) < 2 {
+		return nil
+	}
+
+	minBodyRatio := s.config.OTEWickRejectionMinBodyRatio
+	if minBodyRatio <= 0 {
+		minBodyRatio = 0.5 // Default 50% body ratio
+	}
+
+	// Check last few closed candles (skip developing candle at len-1)
+	for i := len(candles) - 2; i >= 0 && i >= len(candles)-4; i-- {
+		candle := &candles[i]
+
+		candleRange := candle.High - candle.Low
+		if candleRange <= 0 {
+			continue
+		}
+
+		body := candle.Close - candle.Open
+		if body < 0 {
+			body = -body
+		}
+		bodyRatio := body / candleRange
+
+		isBullish := candle.Close > candle.Open
+		isBearish := candle.Close < candle.Open
+
+		if direction == models.TradeSideLong || direction == models.DirectionBullish {
+			// For long: wick (low) must touch/penetrate zone, close must be ABOVE zone
+			wickTouchesZone := candle.Low <= zoneHigh
+			closeOutsideZone := candle.Close > zoneHigh
+
+			if wickTouchesZone && closeOutsideZone && isBullish && bodyRatio >= minBodyRatio {
+				// Stop loss below the rejection candle's low
+				sl := candle.Low
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("candle_low", candle.Low).
+					Float64("candle_close", candle.Close).
+					Float64("zone_low", zoneLow).
+					Float64("zone_high", zoneHigh).
+					Float64("body_ratio", bodyRatio).
+					Float64("stop_loss", sl).
+					Msg("OTE Wick Rejection (bullish) - wick touched zone, closed above")
+				return &models.ConfirmationResult{
+					Type:      "ote_wick_rejection",
+					CandleIdx: i,
+					Candle:    candle,
+					StopLoss:  sl,
+				}
+			}
+		} else {
+			// For short: wick (high) must touch/penetrate zone, close must be BELOW zone
+			wickTouchesZone := candle.High >= zoneLow
+			closeOutsideZone := candle.Close < zoneLow
+
+			if wickTouchesZone && closeOutsideZone && isBearish && bodyRatio >= minBodyRatio {
+				// Stop loss above the rejection candle's high
+				sl := candle.High
+				log.Debug().
+					Int("candle_idx", i).
+					Float64("candle_high", candle.High).
+					Float64("candle_close", candle.Close).
+					Float64("zone_low", zoneLow).
+					Float64("zone_high", zoneHigh).
+					Float64("body_ratio", bodyRatio).
+					Float64("stop_loss", sl).
+					Msg("OTE Wick Rejection (bearish) - wick touched zone, closed below")
+				return &models.ConfirmationResult{
+					Type:      "ote_wick_rejection",
+					CandleIdx: i,
+					Candle:    candle,
+					StopLoss:  sl,
+				}
+			}
+		}
+	}
+
+	log.Debug().Msg("No OTE Wick Rejection pattern found")
 	return nil
 }
 
