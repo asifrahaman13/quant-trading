@@ -387,10 +387,15 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 
 		// Check if we found a clear direction
 		if result.Direction == models.DirectionBullish || result.Direction == models.DirectionBearish {
+			// Apply direction-based filtering to get external highs/lows
+			filteredHighs, filteredLows := core.FilterSwingsByDirection(cascadeCandles, rawHighs, rawLows, result.Direction)
+
 			cascadeResult := CascadeResult{
 				Direction:     result.Direction,
-				FilteredHighs: rawHighs, // Now contains raw (unfiltered) swing points
-				FilteredLows:  rawLows,  // Now contains raw (unfiltered) swing points
+				RawHighs:      rawHighs,      // Store raw swing points
+				RawLows:       rawLows,       // Store raw swing points
+				FilteredHighs: filteredHighs, // Direction-filtered swing points (external highs/lows)
+				FilteredLows:  filteredLows,  // Direction-filtered swing points (external highs/lows)
 				CascadeLevel:  idx + 1,
 				ConfigUsed:    cascadeConfig,
 				Candles:       cascadeCandles,
@@ -414,21 +419,25 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 					// The extreme point marks where the new trend started, so only swings
 					// after that point are relevant for the current market structure
 					extremeIdx := htfCHOCH.ExtremeSwingPoint.Index
-					var filteredHighsAfterExtreme []models.SwingPoint
-					var filteredLowsAfterExtreme []models.SwingPoint
+					var rawHighsAfterExtreme []models.SwingPoint
+					var rawLowsAfterExtreme []models.SwingPoint
 
 					for _, high := range rawHighs {
 						if high.Index >= extremeIdx {
-							filteredHighsAfterExtreme = append(filteredHighsAfterExtreme, high)
+							rawHighsAfterExtreme = append(rawHighsAfterExtreme, high)
 						}
 					}
 					for _, low := range rawLows {
 						if low.Index >= extremeIdx {
-							filteredLowsAfterExtreme = append(filteredLowsAfterExtreme, low)
+							rawLowsAfterExtreme = append(rawLowsAfterExtreme, low)
 						}
 					}
 
-					// Update cascade result with filtered swings
+					// Apply direction-based filtering with the NEW direction
+					filteredHighsAfterExtreme, filteredLowsAfterExtreme := core.FilterSwingsByDirection(
+						cascadeCandles, rawHighsAfterExtreme, rawLowsAfterExtreme, htfCHOCH.NewDirection)
+
+					// Update cascade result with filtered swings (raw stays the same)
 					cascadeResult.FilteredHighs = filteredHighsAfterExtreme
 					cascadeResult.FilteredLows = filteredLowsAfterExtreme
 
@@ -454,6 +463,8 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 		if idx == len(s.config.DirectionCascade)-1 {
 			finalResult = CascadeResult{
 				Direction:     models.DirectionRanged,
+				RawHighs:      rawHighs,
+				RawLows:       rawLows,
 				FilteredHighs: rawHighs,
 				FilteredLows:  rawLows,
 				CascadeLevel:  idx + 1,
@@ -470,8 +481,25 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *models.DirectionCacheData {
 	candleCount := len(result.Candles)
 
-	// Convert swing points to cache format
+	// Convert raw swing points to cache format
 	// Index is relative from latest candle (0 = most recent, higher = older)
+	rawHighs := make([]models.SwingPointData, len(result.RawHighs))
+	for i, sp := range result.RawHighs {
+		rawHighs[i] = models.SwingPointData{
+			Index: candleCount - 1 - sp.Index,
+			Price: sp.Price,
+		}
+	}
+
+	rawLows := make([]models.SwingPointData, len(result.RawLows))
+	for i, sp := range result.RawLows {
+		rawLows[i] = models.SwingPointData{
+			Index: candleCount - 1 - sp.Index,
+			Price: sp.Price,
+		}
+	}
+
+	// Convert filtered swing points to cache format
 	filteredHighs := make([]models.SwingPointData, len(result.FilteredHighs))
 	for i, sp := range result.FilteredHighs {
 		filteredHighs[i] = models.SwingPointData{
@@ -524,6 +552,8 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 		Timestamp:       time.Now().Format(time.RFC3339),
 		Timeframe:       s.config.Timeframe,
 		CandlesAnalyzed: candleCount,
+		RawHighs:        rawHighs,
+		RawLows:         rawLows,
 		FilteredHighs:   filteredHighs,
 		FilteredLows:    filteredLows,
 		ExternalHighs:   externalHighs,

@@ -9,8 +9,10 @@ type DirectionCacheData struct {
 	Timestamp       string             `json:"timestamp"`
 	Timeframe       string             `json:"timeframe"`
 	CandlesAnalyzed int                `json:"candles_analyzed"`
-	FilteredHighs   []SwingPointData   `json:"filtered_highs"`
-	FilteredLows    []SwingPointData   `json:"filtered_lows"`
+	RawHighs        []SwingPointData   `json:"raw_highs,omitempty"`      // All detected swing highs (unfiltered)
+	RawLows         []SwingPointData   `json:"raw_lows,omitempty"`       // All detected swing lows (unfiltered)
+	FilteredHighs   []SwingPointData   `json:"filtered_highs"`           // Direction-filtered swing highs (external)
+	FilteredLows    []SwingPointData   `json:"filtered_lows"`            // Direction-filtered swing lows (external)
 	ExternalHighs   []SwingPointData   `json:"external_highs,omitempty"` // Highest highs between consecutive swing lows
 	ExternalLows    []SwingPointData   `json:"external_lows,omitempty"`  // Lowest lows between consecutive swing highs
 	LastCandle      *CandleCacheData   `json:"last_candle,omitempty"`

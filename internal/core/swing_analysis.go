@@ -518,28 +518,37 @@ func FindSwingHighInRange(candles CandleSlice, startIdx, endIdx int) float64 {
 }
 
 // ApplyBullishCriteria filters swings for bullish market structure.
-// Bullish highs: each high must be higher than ALL previous swing highs.
-// Bullish lows: must not be broken by any subsequent candle.
+// Bullish highs: Higher Highs - start from lowest high, each subsequent must be higher.
+// Bullish lows: must not be broken (closed below) by any subsequent candle.
 func ApplyBullishCriteria(candles CandleSlice, swingHighs, swingLows []SwingPoint) (bullishHighs, bullishLows []SwingPoint) {
-	// Filter swing highs: each must be higher than ALL previous swing highs
-	for i, sh := range swingHighs {
-		isValid := true
-		for j := 0; j < i; j++ {
-			if swingHighs[j].Price > sh.Price {
-				isValid = false
-				break
+	// Filter swing highs: Higher Highs starting from the lowest high
+	if len(swingHighs) > 0 {
+		// Find the lowest high as starting point
+		lowestIdx := 0
+		for i := 1; i < len(swingHighs); i++ {
+			if swingHighs[i].Price < swingHighs[lowestIdx].Price {
+				lowestIdx = i
 			}
 		}
-		if isValid {
-			bullishHighs = append(bullishHighs, sh)
+
+		// Start from lowest high and build HH sequence
+		bullishHighs = append(bullishHighs, swingHighs[lowestIdx])
+		lastPrice := swingHighs[lowestIdx].Price
+
+		for i := lowestIdx + 1; i < len(swingHighs); i++ {
+			if swingHighs[i].Price > lastPrice {
+				bullishHighs = append(bullishHighs, swingHighs[i])
+				lastPrice = swingHighs[i].Price
+			}
 		}
 	}
 
-	// Filter swing lows: must not be broken by subsequent candles
+	// Filter swing lows: must not be broken (closed below) by subsequent candles
 	for _, sl := range swingLows {
 		unbroken := true
 		for checkIdx := sl.Index + 1; checkIdx < len(candles); checkIdx++ {
-			if candles[checkIdx].Low < sl.Price {
+			// Use Close instead of Low - a break requires closing below the level
+			if candles[checkIdx].Close < sl.Price {
 				unbroken = false
 				break
 			}
@@ -553,14 +562,15 @@ func ApplyBullishCriteria(candles CandleSlice, swingHighs, swingLows []SwingPoin
 }
 
 // ApplyBearishCriteria filters swings for bearish market structure.
-// Bearish highs: must not be broken by any subsequent candle.
-// Bearish lows: each low must be lower than ALL previous swing lows.
+// Bearish highs: must not be broken (closed above) by any subsequent candle.
+// Bearish lows: Lower Lows - start from highest low, each subsequent must be lower.
 func ApplyBearishCriteria(candles CandleSlice, swingHighs, swingLows []SwingPoint) (bearishHighs, bearishLows []SwingPoint) {
-	// Filter swing highs: must not be broken by subsequent candles
+	// Filter swing highs: must not be broken (closed above) by subsequent candles
 	for _, sh := range swingHighs {
 		unbroken := true
 		for checkIdx := sh.Index + 1; checkIdx < len(candles); checkIdx++ {
-			if candles[checkIdx].High > sh.Price {
+			// Use Close instead of High - a break requires closing above the level
+			if candles[checkIdx].Close > sh.Price {
 				unbroken = false
 				break
 			}
@@ -570,17 +580,25 @@ func ApplyBearishCriteria(candles CandleSlice, swingHighs, swingLows []SwingPoin
 		}
 	}
 
-	// Filter swing lows: each must be lower than ALL previous swing lows
-	for i, sl := range swingLows {
-		isValid := true
-		for j := 0; j < i; j++ {
-			if swingLows[j].Price < sl.Price {
-				isValid = false
-				break
+	// Filter swing lows: Lower Lows starting from the highest low
+	if len(swingLows) > 0 {
+		// Find the highest low as starting point
+		highestIdx := 0
+		for i := 1; i < len(swingLows); i++ {
+			if swingLows[i].Price > swingLows[highestIdx].Price {
+				highestIdx = i
 			}
 		}
-		if isValid {
-			bearishLows = append(bearishLows, sl)
+
+		// Start from highest low and build LL sequence
+		bearishLows = append(bearishLows, swingLows[highestIdx])
+		lastPrice := swingLows[highestIdx].Price
+
+		for i := highestIdx + 1; i < len(swingLows); i++ {
+			if swingLows[i].Price < lastPrice {
+				bearishLows = append(bearishLows, swingLows[i])
+				lastPrice = swingLows[i].Price
+			}
 		}
 	}
 

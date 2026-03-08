@@ -322,6 +322,10 @@
                                 <span class="indicator" style="background: #f59e0b;"></span>
                                 Swing Points
                             </button>
+                            <button class="toggle-btn" id="toggle-rawswings" onclick="toggleOverlay('rawswings')">
+                                <span class="indicator" style="background: #a855f7;"></span>
+                                Raw Swings
+                            </button>
                         </div>
                     </div>
 
@@ -376,6 +380,14 @@
                             <div class="legend-color" style="background: #06b6d4; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid #06b6d4;"></div>
                             <span>Swing Low (SL)</span>
                         </div>
+                        <div class="legend-item" id="legend-rawswings-high" style="display: none;">
+                            <div class="legend-color" style="background: #a855f7; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 10px solid #a855f7;"></div>
+                            <span>Raw High</span>
+                        </div>
+                        <div class="legend-item" id="legend-rawswings-low" style="display: none;">
+                            <div class="legend-color" style="background: #ec4899; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid #ec4899;"></div>
+                            <span>Raw Low</span>
+                        </div>
                         <div class="legend-item" id="legend-swingpoints-break" style="display: none;">
                             <div class="legend-color" style="background: #ef4444; height: 4px; border-style: dashed;"></div>
                             <span>CHOCH Break</span>
@@ -403,6 +415,7 @@
         let showTargets = false;
         let showWatchlist = true;
         let showSwingPoints = false;
+        let showRawSwings = false;
 
         function toggleOverlay(type) {
             if (type === 'zones') {
@@ -426,6 +439,11 @@
                 document.getElementById('legend-swingpoints-high').style.display = showSwingPoints ? 'flex' : 'none';
                 document.getElementById('legend-swingpoints-low').style.display = showSwingPoints ? 'flex' : 'none';
                 document.getElementById('legend-swingpoints-break').style.display = showSwingPoints ? 'flex' : 'none';
+            } else if (type === 'rawswings') {
+                showRawSwings = !showRawSwings;
+                document.getElementById('toggle-rawswings').classList.toggle('active', showRawSwings);
+                document.getElementById('legend-rawswings-high').style.display = showRawSwings ? 'flex' : 'none';
+                document.getElementById('legend-rawswings-low').style.display = showRawSwings ? 'flex' : 'none';
             }
             loadChart();
         }
@@ -825,8 +843,8 @@
                             
                             console.log(`Swing points: chart=${chartCandleCount} candles, direction timeframe=${dirTimeframe}`);
                             
-                            // Mark swing highs (above candle)
-                            if (dirData.filtered_highs && dirData.filtered_highs.length > 0) {
+                            // Mark filtered swing highs (above candle) - orange
+                            if (showSwingPoints && dirData.filtered_highs && dirData.filtered_highs.length > 0) {
                                 dirData.filtered_highs.forEach((sh) => {
                                     // sh.index is candles back from latest (0 = latest)
                                     const chartIdx = chartCandleCount - 1 - sh.index;
@@ -844,8 +862,8 @@
                                 });
                             }
                             
-                            // Mark swing lows (below candle)
-                            if (dirData.filtered_lows && dirData.filtered_lows.length > 0) {
+                            // Mark filtered swing lows (below candle) - cyan
+                            if (showSwingPoints && dirData.filtered_lows && dirData.filtered_lows.length > 0) {
                                 dirData.filtered_lows.forEach((sl) => {
                                     // sl.index is candles back from latest (0 = latest)
                                     const chartIdx = chartCandleCount - 1 - sl.index;
@@ -859,6 +877,38 @@
                                             text: 'SL',
                                         });
                                         swingPointCount++;
+                                    }
+                                });
+                            }
+                            
+                            // Mark raw swing highs (above candle) - purple
+                            if (showRawSwings && dirData.raw_highs && dirData.raw_highs.length > 0) {
+                                dirData.raw_highs.forEach((rh) => {
+                                    const chartIdx = chartCandleCount - 1 - rh.index;
+                                    if (rh.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
+                                        swingMarkers.push({
+                                            time: candles[chartIdx].time,
+                                            position: 'aboveBar',
+                                            color: '#a855f7',
+                                            shape: 'arrowDown',
+                                            text: 'RH',
+                                        });
+                                    }
+                                });
+                            }
+                            
+                            // Mark raw swing lows (below candle) - pink
+                            if (showRawSwings && dirData.raw_lows && dirData.raw_lows.length > 0) {
+                                dirData.raw_lows.forEach((rl) => {
+                                    const chartIdx = chartCandleCount - 1 - rl.index;
+                                    if (rl.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
+                                        swingMarkers.push({
+                                            time: candles[chartIdx].time,
+                                            position: 'belowBar',
+                                            color: '#ec4899',
+                                            shape: 'arrowUp',
+                                            text: 'RL',
+                                        });
                                     }
                                 });
                             }

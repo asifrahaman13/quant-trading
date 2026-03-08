@@ -40,6 +40,8 @@ type DirectionResult struct {
 // CascadeResult holds the result of cascade direction detection.
 type CascadeResult struct {
 	Direction     string
+	RawHighs      []SwingPoint // All detected swing highs (unfiltered)
+	RawLows       []SwingPoint // All detected swing lows (unfiltered)
 	FilteredHighs []SwingPoint
 	FilteredLows  []SwingPoint
 	CascadeLevel  int
