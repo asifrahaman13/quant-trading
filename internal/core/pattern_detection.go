@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"math"
-	"sort"
 	"time"
 
 	"github.com/asifr/quant-trading/internal/models"
@@ -1331,16 +1330,26 @@ func DetectOrderBlocks(candles CandleSlice, direction string, cfg models.Pattern
 	return orderBlocks
 }
 
-// DetectHTFCHOCH detects Change of Character on Higher Timeframe (4H) candles.
+// DetectHTFCHOCH detects Change of Character on Higher Timeframe using SMC external level approach.
 // This is used by the Direction Service to detect when market structure changes.
 //
+// SMC External Level Algorithm:
+// - Find the extreme swing point (highest SH for bullish, lowest SL for bearish)
+// - Find the previous same-type swing point before the extreme
+// - Find the external level (highest HIGH between two SLs, or lowest LOW between two SHs)
+// - CHOCH is confirmed when a candle CLOSES beyond the external level
+//
 // For a BEARISH market transitioning to BULLISH:
-//   - Find the most recent swing high that was broken (price closed above it)
-//   - The liquidation zone should be marked from the LOWEST swing low in the bearish move
+//   - Find the lowest swing LOW (extreme)
+//   - Find previous swing LOW before it
+//   - Find external HIGH between the two swing lows
+//   - Break = candle CLOSES above external high
 //
 // For a BULLISH market transitioning to BEARISH:
-//   - Find the most recent swing low that was broken (price closed below it)
-//   - The liquidation zone should be marked from the HIGHEST swing high in the bullish move
+//   - Find the highest swing HIGH (extreme)
+//   - Find previous swing HIGH before it
+//   - Find external LOW between the two swing highs
+//   - Break = candle CLOSES below external low
 func DetectHTFCHOCH(candles CandleSlice, currentDirection string, cfg models.HTFCHOCHConfig) *models.HTFCHOCHResult {
 	if len(candles) < cfg.MinSwings*2+cfg.SwingLookback {
 		return nil
@@ -1377,15 +1386,15 @@ func DetectHTFCHOCH(candles CandleSlice, currentDirection string, cfg models.HTF
 	return result
 }
 
-// detectBearishToBullishCHOCH detects CHOCH from bearish to bullish
-// Algorithm:
-// 1. Find the LOWEST swing low (extreme point of bearish move)
-// 2. Find TWO swing highs that formed BEFORE this lowest low (structure highs)
-// 3. Check if ANY candle AFTER the extreme low closed above BOTH swing highs
-// 4. If yes → CHOCH detected, direction changes to BULLISH
-// Returns: liquidation origin at the LOWEST swing low
-func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []SwingPoint) *models.HTFCHOCHResult {
-	if len(swingHighs) < 2 || len(swingLows) == 0 {
+// detectBearishToBullishCHOCH detects CHOCH from bearish to bullish using SMC external level
+// SMC Algorithm:
+// 1. Find the LOWEST swing LOW (extreme point of bearish move)
+// 2. Find the PREVIOUS swing LOW (same type) before the extreme
+// 3. Find the EXTERNAL HIGH - highest candle HIGH between the two swing lows
+// 4. Check if ANY candle AFTER the extreme low CLOSES above the external high
+// 5. If yes → CHOCH detected, direction changes to BULLISH
+func detectBearishToBullishCHOCH(candles CandleSlice, _, swingLows []SwingPoint) *models.HTFCHOCHResult {
+	if len(swingLows) < 2 {
 		return nil
 	}
 
@@ -1397,41 +1406,34 @@ func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 		}
 	}
 
-	// Step 2: Find TWO swing highs that formed BEFORE the lowest low
-	// Sort by index to get them in chronological order
-	var highsBeforeExtreme []SwingPoint
-	for _, sh := range swingHighs {
-		if sh.Index < lowestLow.Index {
-			highsBeforeExtreme = append(highsBeforeExtreme, sh)
+	// Step 2: Find PREVIOUS swing LOW (same type) before the extreme
+	var previousSwingLow *SwingPoint
+	for i := len(swingLows) - 1; i >= 0; i-- {
+		if swingLows[i].Index < lowestLow.Index {
+			previousSwingLow = &swingLows[i]
+			break
 		}
 	}
 
-	if len(highsBeforeExtreme) < 2 {
-		return nil // Need at least 2 swing highs before the extreme
+	if previousSwingLow == nil {
+		return nil // Need a previous swing low before the extreme
 	}
 
-	// Sort by index (chronological order)
-	sort.Slice(highsBeforeExtreme, func(i, j int) bool {
-		return highsBeforeExtreme[i].Index < highsBeforeExtreme[j].Index
-	})
-
-	// Get the two most recent swing highs before the extreme (last two in sorted order)
-	// These are the structure highs that need to be broken
-	secondLastHigh := highsBeforeExtreme[len(highsBeforeExtreme)-2]
-	lastHigh := highsBeforeExtreme[len(highsBeforeExtreme)-1]
-
-	// The higher of the two swing highs is the level that must be broken
-	// (price must close above BOTH, so we check against the higher one)
-	higherSwingHigh := lastHigh
-	if secondLastHigh.Price > lastHigh.Price {
-		higherSwingHigh = secondLastHigh
+	// Step 3: Find EXTERNAL HIGH - highest candle HIGH between the two swing lows
+	// This is the real swing high that caused the move down to the extreme
+	externalHigh := candles[previousSwingLow.Index].High
+	externalHighIdx := previousSwingLow.Index
+	for i := previousSwingLow.Index; i <= lowestLow.Index && i < len(candles); i++ {
+		if candles[i].High > externalHigh {
+			externalHigh = candles[i].High
+			externalHighIdx = i
+		}
 	}
 
-	// Step 3: Check if ANY candle AFTER the extreme low closed above the higher swing high
-	// This means both swing highs have been taken out
+	// Step 4: Check if ANY candle AFTER the extreme low CLOSES above the external high
 	for i := lowestLow.Index + 1; i < len(candles); i++ {
-		if candles[i].Close > higherSwingHigh.Price {
-			// CHOCH detected! Bearish -> Bullish (both swing highs broken)
+		if candles[i].Close > externalHigh {
+			// CHOCH detected! Bearish -> Bullish (external high broken with close)
 			return &models.HTFCHOCHResult{
 				HasCHOCH:          true,
 				PreviousDirection: models.DirectionBearish,
@@ -1442,8 +1444,8 @@ func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 					Type:  "low",
 				},
 				BrokenSwingPoint: models.SwingPoint{
-					Index: higherSwingHigh.Index,
-					Price: higherSwingHigh.Price,
+					Index: externalHighIdx,
+					Price: externalHigh,
 					Type:  "high",
 				},
 				BreakCandleIdx:    i,
@@ -1456,15 +1458,15 @@ func detectBearishToBullishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 	return nil
 }
 
-// detectBullishToBearishCHOCH detects CHOCH from bullish to bearish
-// Algorithm:
-// 1. Find the HIGHEST swing high (extreme point of bullish move)
-// 2. Find TWO swing lows that formed BEFORE this highest high (structure lows)
-// 3. Check if ANY candle AFTER the extreme high closed below BOTH swing lows
-// 4. If yes → CHOCH detected, direction changes to BEARISH
-// Returns: liquidation origin at the HIGHEST swing high
-func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []SwingPoint) *models.HTFCHOCHResult {
-	if len(swingHighs) == 0 || len(swingLows) < 2 {
+// detectBullishToBearishCHOCH detects CHOCH from bullish to bearish using SMC external level
+// SMC Algorithm:
+// 1. Find the HIGHEST swing HIGH (extreme point of bullish move)
+// 2. Find the PREVIOUS swing HIGH (same type) before the extreme
+// 3. Find the EXTERNAL LOW - lowest candle LOW between the two swing highs
+// 4. Check if ANY candle AFTER the extreme high CLOSES below the external low
+// 5. If yes → CHOCH detected, direction changes to BEARISH
+func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, _ []SwingPoint) *models.HTFCHOCHResult {
+	if len(swingHighs) < 2 {
 		return nil
 	}
 
@@ -1476,41 +1478,34 @@ func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 		}
 	}
 
-	// Step 2: Find TWO swing lows that formed BEFORE the highest high
-	// Sort by index to get them in chronological order
-	var lowsBeforeExtreme []SwingPoint
-	for _, sl := range swingLows {
-		if sl.Index < highestHigh.Index {
-			lowsBeforeExtreme = append(lowsBeforeExtreme, sl)
+	// Step 2: Find PREVIOUS swing HIGH (same type) before the extreme
+	var previousSwingHigh *SwingPoint
+	for i := len(swingHighs) - 1; i >= 0; i-- {
+		if swingHighs[i].Index < highestHigh.Index {
+			previousSwingHigh = &swingHighs[i]
+			break
 		}
 	}
 
-	if len(lowsBeforeExtreme) < 2 {
-		return nil // Need at least 2 swing lows before the extreme
+	if previousSwingHigh == nil {
+		return nil // Need a previous swing high before the extreme
 	}
 
-	// Sort by index (chronological order)
-	sort.Slice(lowsBeforeExtreme, func(i, j int) bool {
-		return lowsBeforeExtreme[i].Index < lowsBeforeExtreme[j].Index
-	})
-
-	// Get the two most recent swing lows before the extreme (last two in sorted order)
-	// These are the structure lows that need to be broken
-	secondLastLow := lowsBeforeExtreme[len(lowsBeforeExtreme)-2]
-	lastLow := lowsBeforeExtreme[len(lowsBeforeExtreme)-1]
-
-	// The lower of the two swing lows is the level that must be broken
-	// (price must close below BOTH, so we check against the lower one)
-	lowerSwingLow := lastLow
-	if secondLastLow.Price < lastLow.Price {
-		lowerSwingLow = secondLastLow
+	// Step 3: Find EXTERNAL LOW - lowest candle LOW between the two swing highs
+	// This is the real swing low that caused the move up to the extreme
+	externalLow := candles[previousSwingHigh.Index].Low
+	externalLowIdx := previousSwingHigh.Index
+	for i := previousSwingHigh.Index; i <= highestHigh.Index && i < len(candles); i++ {
+		if candles[i].Low < externalLow {
+			externalLow = candles[i].Low
+			externalLowIdx = i
+		}
 	}
 
-	// Step 3: Check if ANY candle AFTER the extreme high closed below the lower swing low
-	// This means both swing lows have been taken out
+	// Step 4: Check if ANY candle AFTER the extreme high CLOSES below the external low
 	for i := highestHigh.Index + 1; i < len(candles); i++ {
-		if candles[i].Close < lowerSwingLow.Price {
-			// CHOCH detected! Bullish -> Bearish (both swing lows broken)
+		if candles[i].Close < externalLow {
+			// CHOCH detected! Bullish -> Bearish (external low broken with close)
 			return &models.HTFCHOCHResult{
 				HasCHOCH:          true,
 				PreviousDirection: models.DirectionBullish,
@@ -1521,8 +1516,8 @@ func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, swingLows []Sw
 					Type:  "high",
 				},
 				BrokenSwingPoint: models.SwingPoint{
-					Index: lowerSwingLow.Index,
-					Price: lowerSwingLow.Price,
+					Index: externalLowIdx,
+					Price: externalLow,
 					Type:  "low",
 				},
 				BreakCandleIdx:    i,

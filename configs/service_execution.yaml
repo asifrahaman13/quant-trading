@@ -75,6 +75,11 @@ strategy:
     # Require price to actually enter the zone (not just touch)
     require_zone_entry: true
     
+    # Require confirmation pattern before entry
+    # If true: Wait for candlestick confirmation pattern (engulfing, star, etc.) before entering
+    # If false: Enter immediately when price touches the zone (no confirmation needed)
+    require_confirmation: false
+    
     # ============================================
     # Order Execution Settings
     # ============================================
@@ -82,7 +87,7 @@ strategy:
     
     # Position sizing - Fixed USDT amount OR percentage of available balance
     # If trade_amount_usdt > 0, uses fixed amount. Otherwise uses percentage.
-    trade_amount_usdt: 88      # Fixed USDT amount per trade (0 = use percentage instead)
+    trade_amount_usdt: 86      # Fixed USDT amount per trade (0 = use percentage instead)
     trade_amount_percent: 98  # Percentage of available balance (only used if trade_amount_usdt = 0)
     
     # Cooldown after trade

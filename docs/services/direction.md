@@ -253,63 +253,84 @@ The system starts with longer timeframes for stronger confirmation, falling back
 
 ### What is CHOCH?
 
-**Change of Character (CHOCH)** is a Smart Money Concept (SMC) pattern that signals a potential trend reversal when price breaks a key swing point that was formed **before** the extreme point.
+**Change of Character (CHOCH)** is a Smart Money Concept (SMC) pattern that signals a potential trend reversal. The algorithm uses the **external level** approach - finding the real swing point between two same-type swings.
+
+### SMC External Level Algorithm
+
+The key insight is that we need to find the **external level** - the swing point that actually caused the move to the extreme:
+
+1. Find the extreme swing point (highest SH or lowest SL)
+2. Find the previous same-type swing point before the extreme
+3. Find the external level between them (highest HIGH or lowest LOW)
+4. CHOCH is confirmed when a candle **CLOSES** beyond the external level
 
 ### Detection Logic
 
 #### Bearish → Bullish CHOCH
 
 ```
-1. Find the LOWEST swing low in the data (extreme point of bearish move)
-2. Find TWO swing highs that formed BEFORE this lowest low (structure highs)
-3. Identify the HIGHER of these two swing highs (the level that must be broken)
-4. Check if ANY candle AFTER the extreme low CLOSED ABOVE this higher swing high
-5. If yes → CHOCH detected (both swing highs broken), direction changes to BULLISH
+1. Find the LOWEST swing LOW (extreme point of bearish move)
+2. Find the PREVIOUS swing LOW (same type) before the extreme
+3. Find the EXTERNAL HIGH - highest candle HIGH between the two swing lows
+   (This is the real swing high that caused the move down)
+4. Check if ANY candle AFTER the extreme low CLOSES ABOVE the external high
+5. If yes → CHOCH detected, direction changes to BULLISH
 6. Liquidation zone origin = Lowest swing low price
 ```
 
 ```
-                                      Current Close
-                                           ●
-        [Break Point]                     /|
-              ↑                          / |
-        SH2 (higher)                    /  |
-             ●                         /   |
-            /|\                       /    |
-        SH1 |  \                     /     |
-         ●  |   \                   /      |
-        /|\ |    \                 /       |
-       / | \|     ●               ●        |
-      ●  |  ●    SL2             SL3       |
-     SL1 |                        ↑        |
-         |                  [Extreme]      |
-         |                 Lowest Low      |
-         |                                 |
-         └─────────────────────────────────┘
-              Bearish Move      CHOCH! → Bullish
-              
-Liquidation Origin = SL3 (Lowest swing low)
-Broken Level = SH2 (higher of the two swing highs BEFORE the extreme)
-Note: Price must break ABOVE SH2 (the higher one), meaning BOTH SH1 and SH2 are broken
+        Prev SL              Extreme SL (Lowest)
+           \/                     \/
+          /  \                   /  \
+         /    \                 /    \
+        /      \    __________/      \
+       /        \__/                  \_____ Break CLOSE above
+      /              ↑                       = CHOCH! → Bullish
+     /         EXTERNAL HIGH
+    /          (highest between
+               the two SLs)
+
+Liquidation Origin = Extreme SL (Lowest swing low)
+Broken Level = External HIGH (highest point between the two swing lows)
 ```
 
 #### Bullish → Bearish CHOCH
 
 ```
-1. Find the HIGHEST swing high in the data (extreme point of bullish move)
-2. Find TWO swing lows that formed BEFORE this highest high (structure lows)
-3. Identify the LOWER of these two swing lows (the level that must be broken)
-4. Check if ANY candle AFTER the extreme high CLOSED BELOW this lower swing low
-5. If yes → CHOCH detected (both swing lows broken), direction changes to BEARISH
+1. Find the HIGHEST swing HIGH (extreme point of bullish move)
+2. Find the PREVIOUS swing HIGH (same type) before the extreme
+3. Find the EXTERNAL LOW - lowest candle LOW between the two swing highs
+   (This is the real swing low that caused the move up)
+4. Check if ANY candle AFTER the extreme high CLOSES BELOW the external low
+5. If yes → CHOCH detected, direction changes to BEARISH
 6. Liquidation zone origin = Highest swing high price
 ```
 
-**Why Two Swing Points?**
+```
+                    Prev SH              Extreme SH (Highest)
+                      /\                      /\
+                     /  \                    /  \
+                    /    \                  /    \
+                   /      \                /      \
+                  /        \    __________/        \
+                 /          \__/                    \
+                /              ↑                     \_____ Break CLOSE below
+               /         EXTERNAL LOW                       = CHOCH! → Bearish
+              /          (lowest between
+                          the two SHs)
 
-Requiring two swing points to be broken (instead of just one) provides more reliable CHOCH detection:
-- Reduces false signals from minor retracements
-- Confirms stronger structural change in the market
-- Aligns with institutional trading concepts where significant structure breaks involve multiple levels
+Liquidation Origin = Extreme SH (Highest swing high)
+Broken Level = External LOW (lowest point between the two swing highs)
+```
+
+### Why External Levels?
+
+The external level is the swing point that actually caused the move to the extreme - it's the level institutions are protecting. Internal swing points are just noise.
+
+**Key Points:**
+- We look for **same-type** swing points (SH→SH or SL→SL), not opposite types
+- The external level is the **real** swing between them
+- Break must be with candle **CLOSE**, not just wick
 
 ### CHOCH Configuration
 
@@ -318,6 +339,7 @@ structure_change_detection:
   htf_choch_enabled: true
   htf_choch_swing_lookback: 5    # Candles on each side for swing confirmation
   htf_choch_min_swings: 3        # Minimum swings required
+  htf_choch_max_age_candles: 20  # Maximum age of CHOCH break
 ```
 
 ### CHOCH Output
@@ -330,9 +352,9 @@ When CHOCH is detected, the following data is published:
 | `previous_direction` | Direction before CHOCH (from LIS/LDS) |
 | `new_direction` | Direction after CHOCH (overrides LIS/LDS) |
 | `extreme_swing_point` | The extreme point (lowest low or highest high) |
-| `broken_swing_point` | The swing point that was broken |
+| `broken_swing_point` | The external level that was broken |
 | `break_candle_idx` | Index of the candle that caused the break |
-| `break_price` | Price at which the break occurred |
+| `break_price` | Price at which the break occurred (candle close) |
 | `liquidation_origin` | Price to mark liquidation zone from |
 
 ---

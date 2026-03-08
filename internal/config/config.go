@@ -319,8 +319,9 @@ type WatcherConfig struct {
 	OTEWickRejectionMinBodyRatio float64 `yaml:"ote_wick_rejection_min_body_ratio"` // Min body as % of total range (0.5 = 50%)
 
 	// Zone Touch Detection
-	ZoneTouchBufferPct float64 `yaml:"zone_touch_buffer_pct"`
-	RequireZoneEntry   bool    `yaml:"require_zone_entry"`
+	ZoneTouchBufferPct  float64 `yaml:"zone_touch_buffer_pct"`
+	RequireZoneEntry    bool    `yaml:"require_zone_entry"`
+	RequireConfirmation bool    `yaml:"require_confirmation"` // If false, enter immediately on zone touch without confirmation pattern
 
 	// Order Execution
 	OrderType            string  `yaml:"order_type"`

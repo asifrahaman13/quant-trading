@@ -59,8 +59,9 @@ type ExecutionConfig struct {
 	OTEWickRejectionMinBodyRatio float64
 
 	// Zone touch
-	ZoneTouchBufferPct float64
-	RequireZoneEntry   bool
+	ZoneTouchBufferPct  float64
+	RequireZoneEntry    bool
+	RequireConfirmation bool
 
 	// Order execution
 	OrderType            string
@@ -160,6 +161,7 @@ func NewServiceForExchange(
 		OTEWickRejectionMinBodyRatio: watcher.OTEWickRejectionMinBodyRatio,
 		ZoneTouchBufferPct:           watcher.ZoneTouchBufferPct,
 		RequireZoneEntry:             watcher.RequireZoneEntry,
+		RequireConfirmation:          watcher.RequireConfirmation,
 		OrderType:                    watcher.OrderType,
 		TradeAmountUSDT:              watcher.TradeAmountUSDT,
 		TradeAmountPercent:           watcher.TradeAmountPercent,
@@ -451,19 +453,53 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		Str("zone_type", entryZone.Type).
 		Str("direction", watchlistData.Direction).
 		Int("touch_candle_idx", entryZone.TouchCandleIdx).
-		Msg("🎯 Zone touched by candle, checking for confirmation")
+		Bool("require_confirmation", s.config.RequireConfirmation).
+		Msg("🎯 Zone touched by candle")
 
-	// Check for confirmation patterns using the entry zone boundaries
-	confirmation := s.checkConfirmation(candles, watchlistData.Direction, entryZone.Low, entryZone.High, symbol, log)
-	if confirmation == nil {
-		log.Debug().Msg("No confirmation pattern detected")
-		return
+	var confirmation *models.ConfirmationResult
+
+	if s.config.RequireConfirmation {
+		// Check for confirmation patterns using the entry zone boundaries
+		confirmation = s.checkConfirmation(candles, watchlistData.Direction, entryZone.Low, entryZone.High, symbol, log)
+		if confirmation == nil {
+			log.Debug().Msg("No confirmation pattern detected")
+			return
+		}
+
+		log.Info().
+			Str("confirmation_type", confirmation.Type).
+			Int("candle_idx", confirmation.CandleIdx).
+			Msg("✅ CONFIRMATION DETECTED")
+	} else {
+		// No confirmation required - enter immediately on zone touch
+		// Create a synthetic confirmation result for the zone touch
+		// SL is set to the opposite side of the zone:
+		// - For long: zone low (below entry)
+		// - For short: zone high (above entry)
+		touchCandle := candles[entryZone.TouchCandleIdx]
+
+		var stopLoss float64
+		if watchlistData.Direction == models.DirectionBullish || watchlistData.Direction == models.TradeSideLong {
+			stopLoss = entryZone.Low // For long, SL below zone
+		} else {
+			stopLoss = entryZone.High // For short, SL above zone
+		}
+
+		confirmation = &models.ConfirmationResult{
+			Type:      "zone_touch",
+			CandleIdx: entryZone.TouchCandleIdx,
+			Candle:    &touchCandle,
+			StopLoss:  stopLoss,
+		}
+
+		log.Info().
+			Int("touch_candle_idx", entryZone.TouchCandleIdx).
+			Float64("stop_loss", stopLoss).
+			Float64("zone_low", entryZone.Low).
+			Float64("zone_high", entryZone.High).
+			Str("direction", watchlistData.Direction).
+			Msg("✅ ZONE TOUCH ENTRY (no confirmation required)")
 	}
-
-	log.Info().
-		Str("confirmation_type", confirmation.Type).
-		Int("candle_idx", confirmation.CandleIdx).
-		Msg("✅ CONFIRMATION DETECTED")
 
 	// Execute trade
 	s.executeTrade(ctx, symbol, watchlistData, entryZone, currentPrice, confirmation, log)
