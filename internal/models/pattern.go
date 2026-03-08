@@ -106,6 +106,7 @@ type PatternConfig struct {
 	OrderBlockMaxOppositeInMove int     // Max opposite candles allowed within impulsive move
 	OrderBlockATRPeriod         int     // ATR period for zone selection (default: 14)
 	OrderBlockATRMultiplier     float64 // If candle range > ATR * this, use body (default: 0.5)
+	OrderBlockSwingLookback     int     // Swing lookback for BOS validation
 
 	// SMC Fair Value Gap Entry - ALTERNATIVE
 	FVGEnabled       bool    // Enable FVG pattern detection
@@ -208,6 +209,7 @@ type OrderBlockConfig struct {
 	MaxOppositeInMove int     // Max opposite candles allowed within impulsive move
 	ATRPeriod         int     // ATR period for zone selection (default: 14)
 	ATRMultiplier     float64 // If candle range > ATR * this, use body instead of range (default: 0.5)
+	SwingLookback     int     // Swing lookback for BOS validation (uses existing swing_point_lookback)
 }
 
 // OrderBlockResult represents a detected Order Block with full details.

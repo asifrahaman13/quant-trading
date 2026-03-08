@@ -120,6 +120,7 @@ func NewServiceForExchange(
 		OrderBlockMaxOppositeInMove:      smc.OrderBlockMaxOppositeInMove,
 		OrderBlockATRPeriod:              smc.OrderBlockATRPeriod,
 		OrderBlockATRMultiplier:          smc.OrderBlockATRMultiplier,
+		OrderBlockSwingLookback:          smc.FVGSwingLookback, // Reuse FVG swing lookback for BOS validation
 		FVGEnabled:                       smc.FVGEnabled,
 		FVGEntryLevelPct:                 smc.FVGEntryLevelPct,
 		FVGMinGapATRPct:                  smc.FVGMinGapATRPct,
@@ -809,6 +810,10 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					RefinedTop:    refinedTop,
 					RefinedBottom: refinedBottom,
 				}
+				// Add timestamp from pattern candle for dynamic LTF candle calculation
+				if pattern.PatternCandle != nil {
+					fvgData.Timestamp = pattern.PatternCandle.Timestamp.Format(time.RFC3339)
+				}
 				watchlistData.FVGs = append(watchlistData.FVGs, fvgData)
 
 			case models.PatternOrderBlock:
@@ -823,6 +828,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				if pattern.PatternCandle != nil {
 					obData.Open = pattern.PatternCandle.Open
 					obData.Close = pattern.PatternCandle.Close
+					obData.Timestamp = pattern.PatternCandle.Timestamp.Format(time.RFC3339)
 				}
 				watchlistData.OrderBlocks = append(watchlistData.OrderBlocks, obData)
 

@@ -4,10 +4,36 @@ Break of Structure occurs when price breaks through a significant swing point, i
 
 ## Overview
 
-- **Bullish BOS**: Price closes ABOVE a swing high with a bullish candle
-- **Bearish BOS**: Price closes BELOW a swing low with a bearish candle
+- **Bullish BOS**: Price **CLOSES** ABOVE a swing high
+- **Bearish BOS**: Price **CLOSES** BELOW a swing low
+
+**Critical: BOS requires a candle CLOSE beyond the swing point, not just a wick touch.**
 
 The candle BEFORE the break becomes a Point of Interest (POI) zone.
+
+## Candle Close Requirement
+
+BOS validation is strict - only candle **closes** count, not wicks:
+
+```text
+❌ INVALID BOS: Wick breaks swing but candle closes inside
+   ┌─────┐
+   │     │ Wick (above swing high - doesn't count!)
+   ├─────┤
+   │█████│ Close (below swing high)
+   │█████│
+   └─────┘
+   ─────── Swing High
+
+✅ VALID BOS: Candle body closes beyond swing
+   ┌─────┐
+   │█████│ Close (above swing high - BOS confirmed!)
+   │█████│
+   ├─────┤
+   │     │
+   └─────┘
+   ─────── Swing High
+```
 
 ## Algorithm
 
@@ -16,8 +42,7 @@ The candle BEFORE the break becomes a Point of Interest (POI) zone.
 ```text
 For each swing high:
   1. Find the first candle AFTER the swing that:
-     - Closes ABOVE the swing high price
-     - Is a bullish candle (close > open)
+     - CLOSES ABOVE the swing high price
   2. Mark the candle BEFORE the break as POI (support zone)
 ```
 
@@ -26,10 +51,20 @@ For each swing high:
 ```text
 For each swing low:
   1. Find the first candle AFTER the swing that:
-     - Closes BELOW the swing low price
-     - Is a bearish candle (close < open)
+     - CLOSES BELOW the swing low price
   2. Mark the candle BEFORE the break as POI (resistance zone)
 ```
+
+## BOS for Order Block Validation
+
+Order Blocks **require** a valid BOS to be considered valid. An Order Block without a subsequent BOS is discarded.
+
+| OB Direction | BOS Requirement |
+|--------------|-----------------|
+| **Bearish OB** | Impulsive move must have at least one candle that **CLOSES** below previous swing low |
+| **Bullish OB** | Impulsive move must have at least one candle that **CLOSES** above previous swing high |
+
+This ensures Order Blocks represent genuine institutional activity that caused a structural break in the market.
 
 ## Implementation
 
@@ -41,8 +76,8 @@ func FindBullishBOSZones(candles CandleSlice, swingHighs []SwingPoint) []BOSZone
         for i := sh.Index + 1; i < len(candles); i++ {
             candle := candles[i]
             
-            // Check: closes above swing high AND is bullish
-            if candle.Close > sh.Price && candle.Close > candle.Open {
+            // Check: candle CLOSES above swing high (wick doesn't count)
+            if candle.Close > sh.Price {
                 poiCandle := candles[i-1]
                 bosZones = append(bosZones, BOSZone{
                     BOSCandleIdx: i,

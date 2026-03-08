@@ -98,6 +98,68 @@ for i := range orderBlocks {
 
 ---
 
+## Mandatory Break of Structure (BOS) Validation
+
+**Every valid Order Block MUST lead to a Break of Structure.** This is a mandatory validation - Order Blocks that don't cause a BOS are discarded.
+
+### BOS Requirement
+
+| OB Direction | BOS Requirement |
+|--------------|-----------------|
+| **Bearish OB** | At least one candle must **CLOSE** below the previous swing low |
+| **Bullish OB** | At least one candle must **CLOSE** above the previous swing high |
+
+### Critical: Candle CLOSE, Not Wick
+
+The BOS validation requires a **candle close** beyond the swing point, not just a wick touch. This ensures genuine structure breaks rather than false breakouts.
+
+```text
+❌ INVALID: Wick touches below swing low but closes above it
+   ┌─────┐
+   │█████│ Close (above swing low)
+   │█████│
+   ├─────┤
+   │     │
+   │     │ Wick (below swing low - doesn't count!)
+   └─────┘
+   ─────── Swing Low
+
+✅ VALID: Candle body closes below swing low
+   ┌─────┐
+   │     │
+   ├─────┤
+   │█████│
+   │█████│ Close (below swing low - BOS confirmed!)
+   └─────┘
+   ─────── Swing Low
+```
+
+### BOS Detection Algorithm
+
+```go
+// For bearish OB: Find previous swing low, check if any candle CLOSED below it
+for i := obIdx; i <= moveEndIdx; i++ {
+    if candles[i].Close < previousSwingLow {
+        // BOS validated - candle CLOSED below swing low
+        return true
+    }
+}
+// No candle closed below swing low - OB is INVALID
+return false
+```
+
+### Swing Point Lookback
+
+The algorithm searches for swing points within the configured `swing_point_lookback` range before the OB candle. This uses the same lookback value as other swing point detection in the system.
+
+```yaml
+strategy:
+  smart_money_execution:
+    swing_point_lookback: 5  # Used for BOS validation
+```
+
+---
+
 ## Order Block Invalidation
 
 An Order Block is invalidated when any **closed** candle (after the impulsive move) closes 50% into the opposite side of the OB zone.

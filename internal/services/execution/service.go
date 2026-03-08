@@ -31,7 +31,6 @@ type ExecutionConfig struct {
 
 	// LTF settings
 	LTFTimeframe string
-	LTFCandles   int
 
 	// Confirmation methods
 	EngulfingEnabled      bool
@@ -141,7 +140,6 @@ func NewServiceForExchange(
 		Enabled:                      watcher.Enabled,
 		ExecutionEnabled:             watcher.ExecutionEnabled,
 		LTFTimeframe:                 watcher.LTFTimeframe,
-		LTFCandles:                   watcher.LTFCandles,
 		EngulfingEnabled:             watcher.EngulfingEnabled,
 		EngulfingMinBodyRatio:        watcher.EngulfingMinBodyRatio,
 		EngulfingMaxWickRatio:        watcher.EngulfingMaxWickRatio,
@@ -184,9 +182,6 @@ func NewServiceForExchange(
 	// Set defaults
 	if execCfg.LTFTimeframe == "" {
 		execCfg.LTFTimeframe = "1m"
-	}
-	if execCfg.LTFCandles == 0 {
-		execCfg.LTFCandles = 100
 	}
 	if execCfg.EngulfingMinBodyRatio == 0 {
 		execCfg.EngulfingMinBodyRatio = 1.2
@@ -373,6 +368,99 @@ func (s *Service) calculateTradeAmount(ctx context.Context, log *logger.Logger) 
 	return tradeAmount, nil
 }
 
+// calculateRequiredCandles calculates the number of LTF candles needed based on zone timestamps.
+// It finds the oldest zone timestamp and calculates how many candles are needed to cover
+// from that timestamp to now, plus a small buffer.
+func (s *Service) calculateRequiredCandles(watchlistData *models.WatchlistCacheData, log *logger.Logger) int {
+	var oldestTimestamp time.Time
+
+	// Check FVG timestamps
+	for _, fvg := range watchlistData.FVGs {
+		if fvg.Timestamp != "" {
+			if ts, err := time.Parse(time.RFC3339, fvg.Timestamp); err == nil {
+				if oldestTimestamp.IsZero() || ts.Before(oldestTimestamp) {
+					oldestTimestamp = ts
+				}
+			}
+		}
+	}
+
+	// Check Order Block timestamps
+	for _, ob := range watchlistData.OrderBlocks {
+		if ob.Timestamp != "" {
+			if ts, err := time.Parse(time.RFC3339, ob.Timestamp); err == nil {
+				if oldestTimestamp.IsZero() || ts.Before(oldestTimestamp) {
+					oldestTimestamp = ts
+				}
+			}
+		}
+	}
+
+	// Check CHOCH POI zone timestamps
+	if watchlistData.CHOCH != nil && watchlistData.CHOCH.POIZone != nil {
+		if watchlistData.CHOCH.POIZone.StartTimestamp != "" {
+			if ts, err := time.Parse(time.RFC3339, watchlistData.CHOCH.POIZone.StartTimestamp); err == nil {
+				if oldestTimestamp.IsZero() || ts.Before(oldestTimestamp) {
+					oldestTimestamp = ts
+				}
+			}
+		}
+	}
+
+	// If no timestamp found, use minimum candles (zone data is stale/legacy)
+	if oldestTimestamp.IsZero() {
+		log.Warn().Msg("No zone timestamp found - watchlist data may be stale, using minimum candles")
+		return 50 // Minimum reasonable amount
+	}
+
+	// Calculate time difference
+	timeSinceZone := time.Since(oldestTimestamp)
+
+	// Calculate candles based on timeframe
+	var candleMinutes int
+	switch s.config.LTFTimeframe {
+	case "1m":
+		candleMinutes = 1
+	case "3m":
+		candleMinutes = 3
+	case "5m":
+		candleMinutes = 5
+	case "15m":
+		candleMinutes = 15
+	case "30m":
+		candleMinutes = 30
+	case "1h":
+		candleMinutes = 60
+	case "4h":
+		candleMinutes = 240
+	default:
+		candleMinutes = 5 // Default to 5m
+	}
+
+	// Calculate required candles: (time since zone / candle duration) + buffer
+	requiredCandles := int(timeSinceZone.Minutes()/float64(candleMinutes)) + 10 // +10 buffer
+
+	// Apply min/max limits
+	minCandles := 10
+	maxCandles := 500 // Cap to avoid excessive API calls
+
+	if requiredCandles < minCandles {
+		requiredCandles = minCandles
+	}
+	if requiredCandles > maxCandles {
+		requiredCandles = maxCandles
+	}
+
+	log.Debug().
+		Time("oldest_zone_timestamp", oldestTimestamp).
+		Str("ltf_timeframe", s.config.LTFTimeframe).
+		Float64("hours_since_zone", timeSinceZone.Hours()).
+		Int("calculated_candles", requiredCandles).
+		Msg("📊 Dynamic candle calculation based on zone age")
+
+	return requiredCandles
+}
+
 // processSymbol processes a single symbol from the watchlist.
 func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	log := s.logger.WithSymbol(symbol)
@@ -405,8 +493,11 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		}
 	}
 
-	// Fetch LTF candles first - we need them to check zone touch and confirmation
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, s.config.LTFCandles)
+	// Calculate required candles dynamically based on oldest zone timestamp
+	candlesToFetch := s.calculateRequiredCandles(watchlistData, log)
+
+	// Fetch LTF candles - dynamically calculated based on zone age
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to fetch LTF candles")
 		return

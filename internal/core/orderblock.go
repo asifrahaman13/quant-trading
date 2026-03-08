@@ -149,6 +149,19 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 			i = obCandleIdx - 1
 			continue
 		}
+
+		// BOS (Break of Structure) validation - MANDATORY
+		// Impulsive move must break previous swing point
+		if !d.validateBreakOfStructure(candles, obCandleIdx, move.EndIdx, direction) {
+			d.log.Debug().
+				Int("ob_idx", obCandleIdx).
+				Int("move_end_idx", move.EndIdx).
+				Str("direction", direction).
+				Msg("❌ OB rejected: No Break of Structure - impulsive move didn't break previous swing")
+			i = obCandleIdx - 1
+			continue
+		}
+
 		foundOBIndices[obCandleIdx] = true
 
 		result := d.createOrderBlockResult(candles, obCandle, obCandleIdx, move, direction, displacement, obRange, lastIdx)
@@ -176,6 +189,143 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 		Msg("🔍 OB search completed")
 
 	return results
+}
+
+// validateBreakOfStructure checks if the impulsive move after the OB breaks a previous swing point.
+// For bearish OB: At least one candle must CLOSE below the previous swing low
+// For bullish OB: At least one candle must CLOSE above the previous swing high
+// This is MANDATORY for valid Order Blocks - wick touches don't count, only CLOSES.
+func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx, moveEndIdx int, direction string) bool {
+	// Use SwingLookback from config, default to 5 if not set
+	lookback := d.config.SwingLookback
+	if lookback == 0 {
+		lookback = 5
+	}
+
+	// Find the swing point to break (before the OB candle)
+	searchStart := obIdx - 1
+	searchEnd := obIdx - lookback
+	if searchEnd < 0 {
+		searchEnd = 0
+	}
+
+	if searchStart < 0 || searchStart >= len(candles) {
+		return false
+	}
+
+	// Find the previous swing point to break
+	if direction == "bearish" {
+		// For bearish OB, find the previous swing low and check if any candle CLOSED below it
+		var previousSwingLow float64
+		swingFound := false
+
+		// Simple swing low detection: find a low that is lower than neighbors
+		for i := searchStart; i >= searchEnd; i-- {
+			if i <= 0 || i >= len(candles)-1 {
+				continue
+			}
+			// Check if this is a swing low (lower than both neighbors)
+			if candles[i].Low < candles[i-1].Low && candles[i].Low < candles[i+1].Low {
+				previousSwingLow = candles[i].Low
+				swingFound = true
+				d.log.Debug().
+					Int("ob_idx", obIdx).
+					Int("swing_idx", i).
+					Float64("swing_low", previousSwingLow).
+					Msg("🔍 BOS check: Found previous swing low")
+				break
+			}
+		}
+
+		if !swingFound {
+			// No swing found, use the lowest low in the lookback range
+			previousSwingLow = candles[searchStart].Low
+			for i := searchStart; i >= searchEnd; i-- {
+				if candles[i].Low < previousSwingLow {
+					previousSwingLow = candles[i].Low
+				}
+			}
+			d.log.Debug().
+				Int("ob_idx", obIdx).
+				Float64("lowest_low", previousSwingLow).
+				Msg("🔍 BOS check: No swing found, using lowest low in range")
+		}
+
+		// Check if ANY candle in the impulsive move CLOSED below the previous swing low
+		for i := obIdx; i <= moveEndIdx && i < len(candles); i++ {
+			if candles[i].Close < previousSwingLow {
+				d.log.Debug().
+					Int("ob_idx", obIdx).
+					Int("break_candle_idx", i).
+					Float64("previous_swing_low", previousSwingLow).
+					Float64("candle_close", candles[i].Close).
+					Msg("✅ BOS validated: Candle CLOSED below previous swing low")
+				return true
+			}
+		}
+
+		d.log.Debug().
+			Int("ob_idx", obIdx).
+			Float64("previous_swing_low", previousSwingLow).
+			Msg("❌ BOS failed: No candle CLOSED below previous swing low")
+
+	} else {
+		// For bullish OB, find the previous swing high and check if any candle CLOSED above it
+		var previousSwingHigh float64
+		swingFound := false
+
+		// Simple swing high detection: find a high that is higher than neighbors
+		for i := searchStart; i >= searchEnd; i-- {
+			if i <= 0 || i >= len(candles)-1 {
+				continue
+			}
+			// Check if this is a swing high (higher than both neighbors)
+			if candles[i].High > candles[i-1].High && candles[i].High > candles[i+1].High {
+				previousSwingHigh = candles[i].High
+				swingFound = true
+				d.log.Debug().
+					Int("ob_idx", obIdx).
+					Int("swing_idx", i).
+					Float64("swing_high", previousSwingHigh).
+					Msg("🔍 BOS check: Found previous swing high")
+				break
+			}
+		}
+
+		if !swingFound {
+			// No swing found, use the highest high in the lookback range
+			previousSwingHigh = candles[searchStart].High
+			for i := searchStart; i >= searchEnd; i-- {
+				if candles[i].High > previousSwingHigh {
+					previousSwingHigh = candles[i].High
+				}
+			}
+			d.log.Debug().
+				Int("ob_idx", obIdx).
+				Float64("highest_high", previousSwingHigh).
+				Msg("🔍 BOS check: No swing found, using highest high in range")
+		}
+
+		// Check if ANY candle in the impulsive move CLOSED above the previous swing high
+		for i := obIdx; i <= moveEndIdx && i < len(candles); i++ {
+			if candles[i].Close > previousSwingHigh {
+				d.log.Debug().
+					Int("ob_idx", obIdx).
+					Int("break_candle_idx", i).
+					Float64("previous_swing_high", previousSwingHigh).
+					Float64("candle_close", candles[i].Close).
+					Msg("✅ BOS validated: Candle CLOSED above previous swing high")
+				return true
+			}
+		}
+
+		d.log.Debug().
+			Int("ob_idx", obIdx).
+			Float64("previous_swing_high", previousSwingHigh).
+			Msg("❌ BOS failed: No candle CLOSED above previous swing high")
+	}
+
+	return false
 }
 
 // trackImpulsiveMoveBackwards tracks an impulsive move backwards from startIdx.

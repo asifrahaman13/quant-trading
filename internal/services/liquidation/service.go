@@ -1791,6 +1791,7 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		MaxOppositeInMove: s.config.OrderBlockMaxOppositeInMove,
 		ATRPeriod:         s.config.OrderBlockATRPeriod,
 		ATRMultiplier:     s.config.OrderBlockATRMultiplier,
+		SwingLookback:     s.config.SwingPointLookback,
 	}, s.logger.Logger)
 
 	// Get ALL order blocks for FVG filtering (even if we only use one for the zone)

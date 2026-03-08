@@ -1306,6 +1306,7 @@ func DetectOrderBlocks(candles CandleSlice, direction string, cfg models.Pattern
 		MaxOppositeInMove: cfg.OrderBlockMaxOppositeInMove,
 		ATRPeriod:         cfg.OrderBlockATRPeriod,
 		ATRMultiplier:     cfg.OrderBlockATRMultiplier,
+		SwingLookback:     cfg.OrderBlockSwingLookback,
 	}, cfg.Logger)
 
 	results := detector.DetectOrderBlocks(candles, direction)

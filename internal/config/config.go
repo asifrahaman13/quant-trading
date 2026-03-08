@@ -291,7 +291,6 @@ type WatcherConfig struct {
 
 	// LTF timeframe for confirmation
 	LTFTimeframe string `yaml:"ltf_timeframe"`
-	LTFCandles   int    `yaml:"ltf_candles"`
 
 	// Confirmation Methods
 	EngulfingEnabled      bool    `yaml:"engulfing_enabled"`
