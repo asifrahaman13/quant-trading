@@ -106,7 +106,6 @@ func NewServiceForExchange(
 	// Build pattern config directly from config values - NO defaults
 	patternCfg := models.PatternConfig{
 		CHOCHTimeframe:                   smc.CHOCHTimeframe,
-		CHOCHCandles:                     smc.CHOCHCandles,
 		CHOCHAnalysisCandles:             smc.CHOCHAnalysisCandles,
 		CHOCHSwingLookback:               smc.CHOCHSwingLookback,
 		CHOCHRequireLiquidationZoneTouch: smc.CHOCHRequireLiquidationZoneTouch,
@@ -257,6 +256,76 @@ func (s *Service) createPotentialTrade(
 
 // AnalyzeSymbol analyzes a symbol and returns potential trades.
 // Does NOT execute trades - just collects valid candidates for prioritization.
+// calculateCHOCHCandles calculates the number of CHOCH candles needed based on zone timestamps.
+// It finds the oldest zone timestamp and calculates how many candles are needed to cover
+// from that timestamp to now, plus a buffer.
+func (s *Service) calculateCHOCHCandles(zones []models.LiquidationZoneCacheData, timeframe string, log *logger.Logger) int {
+	var oldestTimestamp time.Time
+
+	// Find the oldest zone timestamp from OriginCandle
+	for _, zone := range zones {
+		if zone.OriginCandle != nil && zone.OriginCandle.Timestamp != "" {
+			if ts, err := time.Parse(time.RFC3339, zone.OriginCandle.Timestamp); err == nil {
+				if oldestTimestamp.IsZero() || ts.Before(oldestTimestamp) {
+					oldestTimestamp = ts
+				}
+			}
+		}
+	}
+
+	// If no timestamp found, use a reasonable default
+	if oldestTimestamp.IsZero() {
+		log.Debug().Msg("No zone timestamp found, using default 200 candles")
+		return 200
+	}
+
+	// Calculate time difference
+	timeSinceZone := time.Since(oldestTimestamp)
+
+	// Calculate candles based on timeframe
+	var candleMinutes int
+	switch timeframe {
+	case "1m":
+		candleMinutes = 1
+	case "3m":
+		candleMinutes = 3
+	case "5m":
+		candleMinutes = 5
+	case "15m":
+		candleMinutes = 15
+	case "30m":
+		candleMinutes = 30
+	case "1h":
+		candleMinutes = 60
+	case "4h":
+		candleMinutes = 240
+	default:
+		candleMinutes = 5 // Default to 5m
+	}
+
+	// Calculate required candles: (time since zone / candle duration) + buffer
+	requiredCandles := int(timeSinceZone.Minutes()/float64(candleMinutes)) + 20 // +20 buffer
+
+	// Apply min/max limits
+	minCandles := 50
+	maxCandles := 500 // Cap to avoid excessive API calls
+
+	if requiredCandles < minCandles {
+		requiredCandles = minCandles
+	}
+	if requiredCandles > maxCandles {
+		requiredCandles = maxCandles
+	}
+
+	log.Debug().
+		Time("oldest_zone_ts", oldestTimestamp).
+		Str("timeframe", timeframe).
+		Int("required_candles", requiredCandles).
+		Msg("Calculated dynamic CHOCH candles")
+
+	return requiredCandles
+}
+
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.WatchlistPotentialTrade {
 	// Fetch zone data from Redis
 	zoneData, err := s.getLiquidationFull(ctx, symbol)
@@ -328,6 +397,9 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	var candles models.CandleSlice
 	pcfg := s.config.PatternConfig
 
+	// Calculate required CHOCH candles dynamically based on oldest zone timestamp
+	chochCandlesToFetch := s.calculateCHOCHCandles(zones, pcfg.CHOCHTimeframe, log)
+
 	// Apply rate limiting before API call
 	if s.rateLimiter != nil {
 		if err := s.rateLimiter.Wait(ctx); err != nil {
@@ -336,12 +408,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	}
 
 	var err error
-	chochCandles, err = s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, pcfg.CHOCHCandles)
+	chochCandles, err = s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, chochCandlesToFetch)
 	if err != nil {
 		log.Debug().
 			Err(err).
 			Str("choch_timeframe", pcfg.CHOCHTimeframe).
-			Int("choch_candles", pcfg.CHOCHCandles).
+			Int("choch_candles", chochCandlesToFetch).
 			Msg("CHOCH API call failed for symbol")
 		return nil
 	}

@@ -8,7 +8,7 @@ strategy:
   smart_money_execution:
     # CHOCH Detection
     choch_enabled: true                          # Enable CHOCH algorithm
-    choch_candles: 500                           # Candles to fetch from API (~50 hours of 5M data)
+    # NOTE: choch_candles is now calculated DYNAMICALLY based on zone creation timestamp
     choch_analysis_candles: 480                  # Candles to analyze
     choch_max_age_candles: 150                   # Max age of first break (150x5m = 12.5hrs)
     choch_swing_lookback: 5                      # Swing validation lookback (both sides)
@@ -47,10 +47,9 @@ risk_management:
 ## Key Configuration Rules
 
 ```yaml
-# CRITICAL: These values must be aligned
-choch_candles: 500              # What we fetch
-choch_analysis_candles: 480     # What we analyze  
-# If mismatched: choch_candles=500, analysis=450 → wastes 50 candles per symbol
+# CRITICAL: choch_candles is now DYNAMIC
+# Calculated based on zone creation timestamp - no hardcoding needed
+# The system fetches candles from zone creation time to now + buffer
 
 # Age validation prevents stale trades
 choch_max_age_candles: 150      # Max 150 candles ago for valid break (12.5 hours on 5M)
@@ -240,13 +239,14 @@ strategy:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `choch_enabled` | `true` | Enable CHOCH algorithm |
-| `choch_candles` | `500` | Candles to fetch |
 | `choch_analysis_candles` | `480` | Candles to analyze |
 | `choch_max_age_candles` | `150` | Max age of first break |
 | `choch_swing_lookback` | `5` | Swing validation lookback |
 | `fvg_entry_level_pct` | `0.60` | FVG entry level (60%) |
 | `orderblock_entry_level_pct` | `0.50` | OB entry level (50%) |
 | `sl_buffer_percent` | `0.002` | SL buffer (0.2%) |
+
+> **Note**: `choch_candles` is now calculated dynamically based on zone creation timestamp.
 
 ### Risk Management Parameters
 

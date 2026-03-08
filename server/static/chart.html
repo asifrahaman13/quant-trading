@@ -318,6 +318,10 @@
                                 <span class="indicator blue"></span>
                                 Watchlist
                             </button>
+                            <button class="toggle-btn" id="toggle-swingpoints" onclick="toggleOverlay('swingpoints')">
+                                <span class="indicator" style="background: #f59e0b;"></span>
+                                Swing Points
+                            </button>
                         </div>
                     </div>
 
@@ -364,6 +368,18 @@
                             <div class="legend-color ob"></div>
                             <span>Order Block</span>
                         </div>
+                        <div class="legend-item" id="legend-swingpoints-high" style="display: none;">
+                            <div class="legend-color" style="background: #f59e0b; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 10px solid #f59e0b;"></div>
+                            <span>Swing High (SH)</span>
+                        </div>
+                        <div class="legend-item" id="legend-swingpoints-low" style="display: none;">
+                            <div class="legend-color" style="background: #06b6d4; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid #06b6d4;"></div>
+                            <span>Swing Low (SL)</span>
+                        </div>
+                        <div class="legend-item" id="legend-swingpoints-break" style="display: none;">
+                            <div class="legend-color" style="background: #ef4444; height: 4px; border-style: dashed;"></div>
+                            <span>CHOCH Break</span>
+                        </div>
                     </div>
                 </div>
 
@@ -386,6 +402,7 @@
         let showZones = false;
         let showTargets = false;
         let showWatchlist = true;
+        let showSwingPoints = false;
 
         function toggleOverlay(type) {
             if (type === 'zones') {
@@ -403,6 +420,12 @@
                 document.getElementById('toggle-watchlist').classList.toggle('active', showWatchlist);
                 document.getElementById('legend-fvg').style.display = showWatchlist ? 'flex' : 'none';
                 document.getElementById('legend-ob').style.display = showWatchlist ? 'flex' : 'none';
+            } else if (type === 'swingpoints') {
+                showSwingPoints = !showSwingPoints;
+                document.getElementById('toggle-swingpoints').classList.toggle('active', showSwingPoints);
+                document.getElementById('legend-swingpoints-high').style.display = showSwingPoints ? 'flex' : 'none';
+                document.getElementById('legend-swingpoints-low').style.display = showSwingPoints ? 'flex' : 'none';
+                document.getElementById('legend-swingpoints-break').style.display = showSwingPoints ? 'flex' : 'none';
             }
             loadChart();
         }
@@ -778,6 +801,97 @@
                     }
                 }
 
+                // Fetch and draw swing points data as markers on candles
+                let swingPointCount = 0;
+                let swingMarkers = [];
+                
+                if (showSwingPoints) {
+                    const dirRes = await fetch(`/api/chart/swingpoints?symbol=${symbol}`);
+                    const dirData = dirRes.ok ? await dirRes.json() : null;
+                    
+                    if (dirData && candles.length > 0) {
+                        // Check if chart timeframe matches direction data timeframe
+                        const dirTimeframe = dirData.timeframe || '4h';
+                        const chartTimeframe = document.getElementById('timeframe').value;
+                        
+                        // Only show swing points if timeframe matches
+                        if (dirTimeframe.toLowerCase() !== chartTimeframe.toLowerCase()) {
+                            console.warn(`Swing points disabled: direction uses ${dirTimeframe}, chart uses ${chartTimeframe}. Switch to ${dirTimeframe} to see swing points.`);
+                        } else {
+                            // Index is relative from latest candle (0 = most recent, higher = older)
+                            // Chart candles array: index 0 = oldest, last index = newest
+                            // So we map: chartIdx = chartCandleCount - 1 - dirIndex
+                            const chartCandleCount = candles.length;
+                            
+                            console.log(`Swing points: chart=${chartCandleCount} candles, direction timeframe=${dirTimeframe}`);
+                            
+                            // Mark swing highs (above candle)
+                            if (dirData.filtered_highs && dirData.filtered_highs.length > 0) {
+                                dirData.filtered_highs.forEach((sh) => {
+                                    // sh.index is candles back from latest (0 = latest)
+                                    const chartIdx = chartCandleCount - 1 - sh.index;
+                                    console.log(`SH: ${sh.index} candles ago, chartIdx=${chartIdx}, price=${sh.price}`);
+                                    if (sh.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
+                                        swingMarkers.push({
+                                            time: candles[chartIdx].time,
+                                            position: 'aboveBar',
+                                            color: '#f59e0b',
+                                            shape: 'arrowDown',
+                                            text: 'SH',
+                                        });
+                                        swingPointCount++;
+                                    }
+                                });
+                            }
+                            
+                            // Mark swing lows (below candle)
+                            if (dirData.filtered_lows && dirData.filtered_lows.length > 0) {
+                                dirData.filtered_lows.forEach((sl) => {
+                                    // sl.index is candles back from latest (0 = latest)
+                                    const chartIdx = chartCandleCount - 1 - sl.index;
+                                    console.log(`SL: ${sl.index} candles ago, chartIdx=${chartIdx}, price=${sl.price}`);
+                                    if (sl.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
+                                        swingMarkers.push({
+                                            time: candles[chartIdx].time,
+                                            position: 'belowBar',
+                                            color: '#06b6d4',
+                                            shape: 'arrowUp',
+                                            text: 'SL',
+                                        });
+                                        swingPointCount++;
+                                    }
+                                });
+                            }
+                            
+                            // Sort markers by time (required by lightweight-charts)
+                            swingMarkers.sort((a, b) => a.time - b.time);
+                            
+                            // Set all markers on the candle series
+                            if (swingMarkers.length > 0) {
+                                candleSeries.setMarkers(swingMarkers);
+                            }
+                        }
+                        
+                        // If CHOCH detected, highlight the broken level with a price line (works on any timeframe)
+                        if (dirData.htf_choch_result && dirData.htf_choch_result.has_choch) {
+                            const choch = dirData.htf_choch_result;
+                            
+                            // Draw broken external level (red dashed - this is what was broken for CHOCH)
+                            if (choch.broken_swing_point && choch.broken_swing_point.price > 0) {
+                                const brokenLine = candleSeries.createPriceLine({
+                                    price: choch.broken_swing_point.price,
+                                    color: '#ef4444',
+                                    lineWidth: 2,
+                                    lineStyle: LightweightCharts.LineStyle.Dashed,
+                                    axisLabelVisible: true,
+                                    title: `CHOCH (${choch.previous_direction}→${choch.new_direction})`,
+                                });
+                                liquidationZones.push({ priceLine: brokenLine });
+                            }
+                        }
+                    }
+                }
+
                 // Update status
                 let statusParts = [`${symbol}`, `${candles.length} candles`];
                 if (showZones) statusParts.push(`${zoneCount} zones`);
@@ -786,6 +900,7 @@
                     statusParts.push(`${fvgCount} FVGs`, `${obCount} OBs`);
                     if (poiZoneCount > 0) statusParts.push(`${poiZoneCount} POI`);
                 }
+                if (showSwingPoints && swingPointCount > 0) statusParts.push(`Swing Points (${swingPointCount})`);
                 statusMsg.textContent = statusParts.join(' · ');
 
                 chart.timeScale().fitContent();

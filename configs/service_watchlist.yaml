@@ -7,7 +7,7 @@ strategy:
     enabled: true
     
     # Worker pool configuration for parallel processing
-    max_workers: 100
+    max_workers: 400
 
     # Zone verification
     require_verified_zones: false 
@@ -22,10 +22,10 @@ strategy:
     # ============================================
     # CHOCH is MANDATORY - detected using TWO algorithms. If EITHER detects CHOCH, 
     # we proceed with FVG/Order Block detection and publish zones.
+    # Number of candles to fetch is calculated DYNAMICALLY based on zone creation timestamp.
     
-    choch_timeframe: "5m"           # Use 1-minute candles for faster CHOCH detection
-    choch_candles: 120              # 600 x 1min = ~10 hours of data
-    choch_analysis_candles: 110
+    choch_timeframe: "5m"           # Timeframe for CHOCH detection
+    choch_analysis_candles: 110     # Candles to analyze for CHOCH patterns
     choch_require_liquidation_zone_touch: true
     choch_max_age_candles: 110
 

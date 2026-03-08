@@ -578,3 +578,40 @@ func (h *API) MarketPrecision(w http.ResponseWriter, r *http.Request) {
 		"precision": precision,
 	})
 }
+
+// SwingPoints fetches swing points data including external highs/lows for chart overlay.
+func (h *API) SwingPoints(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	if symbol == "" {
+		OK(w, nil)
+		return
+	}
+
+	data := h.fetchDirectionData(symbol)
+	if data == nil {
+		OK(w, nil)
+		return
+	}
+
+	OK(w, data)
+}
+
+func (h *API) fetchDirectionData(symbol string) *models.DirectionCacheData {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Direction service uses exchange-specific prefix: smc_go:coindcx:direction:SYMBOL
+	// Server redis uses smc_go prefix, so we need to add coindcx manually
+	key := h.redis.BuildKey("coindcx", "direction", symbol)
+	data, err := h.redis.Get(ctx, key)
+	if err != nil || data == "" {
+		return nil
+	}
+
+	var result models.DirectionCacheData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		return nil
+	}
+
+	return &result
+}

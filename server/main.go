@@ -233,6 +233,7 @@ func registerRoutes(srv *Server) {
 	http.HandleFunc("/api/chart/liquidation", srv.api.Liquidation)
 	http.HandleFunc("/api/chart/positions", srv.api.Positions)
 	http.HandleFunc("/api/chart/watchlist", srv.api.Watchlist)
+	http.HandleFunc("/api/chart/swingpoints", srv.api.SwingPoints)
 	http.HandleFunc("/api/liquidation/all", srv.api.AllLiquidation)
 	http.HandleFunc("/api/account/balance", srv.api.AccountBalance)
 	http.HandleFunc("/api/ticker", srv.api.Ticker)

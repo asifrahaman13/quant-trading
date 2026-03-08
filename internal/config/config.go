@@ -230,7 +230,6 @@ type SmartMoneyExecutionConfig struct {
 	FVGATRMultiplier                 float64 `yaml:"fvg_atr_multiplier"` // Used by liquidation service
 	FVGATRPeriod                     int     `yaml:"fvg_atr_period"`     // Used by liquidation service
 	CHOCHTimeframe                   string  `yaml:"choch_timeframe"`
-	CHOCHCandles                     int     `yaml:"choch_candles"`
 	CHOCHAnalysisCandles             int     `yaml:"choch_analysis_candles"`
 	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"`
 	CHOCHRequireLiquidationZoneTouch bool    `yaml:"choch_require_liquidation_zone_touch"`
@@ -291,6 +290,7 @@ type WatcherConfig struct {
 
 	// LTF timeframe for confirmation
 	LTFTimeframe string `yaml:"ltf_timeframe"`
+	LTFCandles   int    `yaml:"ltf_candles"` // Number of candles to fetch for confirmation
 
 	// Confirmation Methods
 	EngulfingEnabled      bool    `yaml:"engulfing_enabled"`

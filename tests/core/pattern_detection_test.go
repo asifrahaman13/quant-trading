@@ -11,7 +11,6 @@ import (
 func testPatternConfig() models.PatternConfig {
 	return models.PatternConfig{
 		CHOCHTimeframe:                   "5m",
-		CHOCHCandles:                     50,
 		CHOCHAnalysisCandles:             25,
 		CHOCHSwingLookback:               2,
 		CHOCHRequireLiquidationZoneTouch: true,

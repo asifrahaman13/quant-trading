@@ -304,7 +304,7 @@ For BULLISH HTF: Same logic but LOWEST swing → FIRST swing HIGH → break abov
 **Configuration**:
 ```yaml
 choch_enabled: true                          # Enable CHOCH detection
-choch_candles: 500                           # Candles to fetch for 5M analysis  
+# choch_candles is calculated DYNAMICALLY based on zone creation timestamp
 choch_analysis_candles: 480                  # Candles to analyze for extremes
 choch_max_age_candles: 150                   # Maximum age of first break (12.5hrs on 5M)
 choch_swing_lookback: 5                      # Swing point validation lookback

@@ -11,20 +11,23 @@ type DirectionCacheData struct {
 	CandlesAnalyzed int                `json:"candles_analyzed"`
 	FilteredHighs   []SwingPointData   `json:"filtered_highs"`
 	FilteredLows    []SwingPointData   `json:"filtered_lows"`
+	ExternalHighs   []SwingPointData   `json:"external_highs,omitempty"` // Highest highs between consecutive swing lows
+	ExternalLows    []SwingPointData   `json:"external_lows,omitempty"`  // Lowest lows between consecutive swing highs
 	LastCandle      *CandleCacheData   `json:"last_candle,omitempty"`
 	HTFCHOCHResult  *HTFCHOCHCacheData `json:"htf_choch_result,omitempty"`
 }
 
 // HTFCHOCHCacheData represents HTF CHOCH detection result for cache.
 type HTFCHOCHCacheData struct {
-	HasCHOCH          bool           `json:"has_choch"`
-	PreviousDirection string         `json:"previous_direction"`
-	NewDirection      string         `json:"new_direction"`
-	ExtremeSwingPoint SwingPointData `json:"extreme_swing_point"`
-	BrokenSwingPoint  SwingPointData `json:"broken_swing_point"`
-	BreakCandleIdx    int            `json:"break_candle_idx"`
-	BreakPrice        float64        `json:"break_price"`
-	LiquidationOrigin float64        `json:"liquidation_origin"`
+	HasCHOCH           bool           `json:"has_choch"`
+	PreviousDirection  string         `json:"previous_direction"`
+	NewDirection       string         `json:"new_direction"`
+	ExtremeSwingPoint  SwingPointData `json:"extreme_swing_point"`
+	PreviousSwingPoint SwingPointData `json:"previous_swing_point"`
+	BrokenSwingPoint   SwingPointData `json:"broken_swing_point"` // External level that was broken
+	BreakCandleIdx     int            `json:"break_candle_idx"`
+	BreakPrice         float64        `json:"break_price"`
+	LiquidationOrigin  float64        `json:"liquidation_origin"`
 }
 
 // SwingPointData represents a swing point for cache storage.

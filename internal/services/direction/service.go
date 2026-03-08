@@ -171,8 +171,8 @@ func (s *Service) Close() error {
 }
 
 // AnalyzeSymbol analyzes market direction for a single symbol.
-// Returns (symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, error)
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, *models.DirectionCacheData, error) {
+// Returns (symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, error)
+func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, float64, float64, *models.DirectionCacheData, error) {
 	log := s.logger.WithSymbol(symbol)
 
 	// Start trace span for symbol analysis
@@ -204,7 +204,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 		log.Error().Err(err).Msg("Failed to fetch candles")
 		span.RecordError(err)
 		span.SetAttributes(attribute.String("error", "fetch_failed"))
-		return symbol, "error", false, "", 0, nil, err
+		return symbol, "error", false, "", 0, 0, 0, nil, err
 	}
 
 	span.SetAttributes(attribute.Int("candles.fetched", len(candles)))
@@ -215,7 +215,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 			Int("need", minCandles).
 			Msg("Insufficient data")
 		span.SetAttributes(attribute.String("error", "insufficient_data"))
-		return symbol, "error", false, "", 0, nil, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
+		return symbol, "error", false, "", 0, 0, 0, nil, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
 	}
 
 	// Run cascade detection
@@ -225,10 +225,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 	hasCHOCH := false
 	chochFrom := ""
 	chochBrokenLevel := 0.0
+	chochExtreme := 0.0
+	chochPrevSwing := 0.0
 	if cascadeResult.HTFCHOCHResult != nil && cascadeResult.HTFCHOCHResult.HasCHOCH {
 		hasCHOCH = true
 		chochFrom = cascadeResult.HTFCHOCHResult.PreviousDirection
 		chochBrokenLevel = cascadeResult.HTFCHOCHResult.BrokenSwingPoint.Price
+		chochExtreme = cascadeResult.HTFCHOCHResult.ExtremeSwingPoint.Price
+		chochPrevSwing = cascadeResult.HTFCHOCHResult.PreviousSwingPoint.Price
 	}
 
 	// Add analysis results to span
@@ -241,7 +245,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 	// Build direction cache data (but don't publish yet - will be bulk published)
 	directionData := s.buildDirectionCacheData(symbol, cascadeResult)
 
-	return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, directionData, nil
+	return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, nil
 }
 
 // getMaxCandlesRequired returns the maximum candles required from cascade config.
@@ -464,15 +468,38 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 
 // buildDirectionCacheData builds the cache data structure from cascade result.
 func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *models.DirectionCacheData {
+	candleCount := len(result.Candles)
+
 	// Convert swing points to cache format
+	// Index is relative from latest candle (0 = most recent, higher = older)
 	filteredHighs := make([]models.SwingPointData, len(result.FilteredHighs))
 	for i, sp := range result.FilteredHighs {
-		filteredHighs[i] = models.SwingPointData{Index: sp.Index, Price: sp.Price}
+		filteredHighs[i] = models.SwingPointData{
+			Index: candleCount - 1 - sp.Index, // Convert to relative from latest
+			Price: sp.Price,
+		}
 	}
 
 	filteredLows := make([]models.SwingPointData, len(result.FilteredLows))
 	for i, sp := range result.FilteredLows {
-		filteredLows[i] = models.SwingPointData{Index: sp.Index, Price: sp.Price}
+		filteredLows[i] = models.SwingPointData{
+			Index: candleCount - 1 - sp.Index, // Convert to relative from latest
+			Price: sp.Price,
+		}
+	}
+
+	// Calculate external highs (highest high between consecutive swing lows)
+	externalHighs := s.calculateExternalHighs(result.Candles, result.FilteredLows)
+	// Convert external highs indices to relative from latest
+	for i := range externalHighs {
+		externalHighs[i].Index = candleCount - 1 - externalHighs[i].Index
+	}
+
+	// Calculate external lows (lowest low between consecutive swing highs)
+	externalLows := s.calculateExternalLows(result.Candles, result.FilteredHighs)
+	// Convert external lows indices to relative from latest
+	for i := range externalLows {
+		externalLows[i].Index = candleCount - 1 - externalLows[i].Index
 	}
 
 	// Build candle data for last candle
@@ -496,9 +523,11 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 		Direction:       result.Direction,
 		Timestamp:       time.Now().Format(time.RFC3339),
 		Timeframe:       s.config.Timeframe,
-		CandlesAnalyzed: len(result.Candles),
+		CandlesAnalyzed: candleCount,
 		FilteredHighs:   filteredHighs,
 		FilteredLows:    filteredLows,
+		ExternalHighs:   externalHighs,
+		ExternalLows:    externalLows,
 		LastCandle:      lastCandle,
 	}
 
@@ -509,20 +538,98 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 			PreviousDirection: result.HTFCHOCHResult.PreviousDirection,
 			NewDirection:      result.HTFCHOCHResult.NewDirection,
 			ExtremeSwingPoint: models.SwingPointData{
-				Index: result.HTFCHOCHResult.ExtremeSwingPoint.Index,
+				Index: candleCount - 1 - result.HTFCHOCHResult.ExtremeSwingPoint.Index,
 				Price: result.HTFCHOCHResult.ExtremeSwingPoint.Price,
 			},
+			PreviousSwingPoint: models.SwingPointData{
+				Index: candleCount - 1 - result.HTFCHOCHResult.PreviousSwingPoint.Index,
+				Price: result.HTFCHOCHResult.PreviousSwingPoint.Price,
+			},
 			BrokenSwingPoint: models.SwingPointData{
-				Index: result.HTFCHOCHResult.BrokenSwingPoint.Index,
+				Index: candleCount - 1 - result.HTFCHOCHResult.BrokenSwingPoint.Index,
 				Price: result.HTFCHOCHResult.BrokenSwingPoint.Price,
 			},
-			BreakCandleIdx:    result.HTFCHOCHResult.BreakCandleIdx,
+			BreakCandleIdx:    candleCount - 1 - result.HTFCHOCHResult.BreakCandleIdx,
 			BreakPrice:        result.HTFCHOCHResult.BreakPrice,
 			LiquidationOrigin: result.HTFCHOCHResult.LiquidationOrigin,
 		}
 	}
 
 	return data
+}
+
+// calculateExternalHighs finds the highest high between each pair of consecutive swing lows.
+// These are the "external highs" in SMC terminology - the swing highs that caused the move down.
+func (s *Service) calculateExternalHighs(candles models.CandleSlice, swingLows []models.SwingPoint) []models.SwingPointData {
+	if len(swingLows) < 2 || len(candles) == 0 {
+		return nil
+	}
+
+	var externalHighs []models.SwingPointData
+
+	// For each pair of consecutive swing lows, find the highest high between them
+	for i := 0; i < len(swingLows)-1; i++ {
+		startIdx := swingLows[i].Index
+		endIdx := swingLows[i+1].Index
+
+		if startIdx >= len(candles) || endIdx >= len(candles) || startIdx >= endIdx {
+			continue
+		}
+
+		// Find highest high between these two swing lows
+		highestHigh := candles[startIdx].High
+		highestIdx := startIdx
+		for j := startIdx; j <= endIdx && j < len(candles); j++ {
+			if candles[j].High > highestHigh {
+				highestHigh = candles[j].High
+				highestIdx = j
+			}
+		}
+
+		externalHighs = append(externalHighs, models.SwingPointData{
+			Index: highestIdx,
+			Price: highestHigh,
+		})
+	}
+
+	return externalHighs
+}
+
+// calculateExternalLows finds the lowest low between each pair of consecutive swing highs.
+// These are the "external lows" in SMC terminology - the swing lows that caused the move up.
+func (s *Service) calculateExternalLows(candles models.CandleSlice, swingHighs []models.SwingPoint) []models.SwingPointData {
+	if len(swingHighs) < 2 || len(candles) == 0 {
+		return nil
+	}
+
+	var externalLows []models.SwingPointData
+
+	// For each pair of consecutive swing highs, find the lowest low between them
+	for i := 0; i < len(swingHighs)-1; i++ {
+		startIdx := swingHighs[i].Index
+		endIdx := swingHighs[i+1].Index
+
+		if startIdx >= len(candles) || endIdx >= len(candles) || startIdx >= endIdx {
+			continue
+		}
+
+		// Find lowest low between these two swing highs
+		lowestLow := candles[startIdx].Low
+		lowestIdx := startIdx
+		for j := startIdx; j <= endIdx && j < len(candles); j++ {
+			if candles[j].Low < lowestLow {
+				lowestLow = candles[j].Low
+				lowestIdx = j
+			}
+		}
+
+		externalLows = append(externalLows, models.SwingPointData{
+			Index: lowestIdx,
+			Price: lowestLow,
+		})
+	}
+
+	return externalLows
 }
 
 // RunAnalysisCycle runs one complete analysis cycle for all symbols.
@@ -605,7 +712,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 		go func() {
 			defer wg.Done()
 			for symbol := range jobs {
-				_, direction, hasCHOCH, chochFrom, chochBrokenLevel, directionData, err := s.AnalyzeSymbol(ctx, symbol)
+				_, direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, err := s.AnalyzeSymbol(ctx, symbol)
 				resultsChan <- AnalysisResult{
 					Symbol:           symbol,
 					Direction:        direction,
@@ -613,6 +720,8 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 					HasCHOCH:         hasCHOCH,
 					CHOCHFrom:        chochFrom,
 					CHOCHBrokenLevel: chochBrokenLevel,
+					CHOCHExtreme:     chochExtreme,
+					CHOCHPrevSwing:   chochPrevSwing,
 					DirectionData:    directionData,
 				}
 			}
@@ -727,15 +836,18 @@ func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, resu
 
 	// Print direction reason table (only for bullish/bearish)
 	s.printDirectionReasonTable(results, detailedResults)
+
+	// Print swing points table for debugging
+	s.printSwingPointsTable(detailedResults)
 }
 
 // printDirectionReasonTable prints a table showing what led to each direction (CHOCH vs Normal)
 func (s *Service) printDirectionReasonTable(results map[string][]string, detailedResults map[string]AnalysisResult) {
 	s.logger.Info().Msg("")
 	s.logger.Info().Msg("📋 DIRECTION REASON TABLE")
-	s.logger.Info().Msg("========================================================================================")
-	s.logger.Info().Msgf("%-20s | %-10s | %-10s | %-25s | %-15s", "SYMBOL", "DIRECTION", "REASON", "DETAILS", "BROKEN LEVEL")
-	s.logger.Info().Msg("----------------------------------------------------------------------------------------")
+	s.logger.Info().Msg("================================================================================================================================")
+	s.logger.Info().Msgf("%-20s | %-10s | %-10s | %-15s | %-12s | %-12s | %-12s", "SYMBOL", "DIRECTION", "REASON", "DETAILS", "EXTREME", "PREV_SWING", "EXT_LEVEL")
+	s.logger.Info().Msg("--------------------------------------------------------------------------------------------------------------------------------")
 
 	// Collect and sort bullish symbols
 	bullishSymbols := results[models.DirectionBullish]
@@ -758,17 +870,21 @@ func (s *Service) printDirectionReasonTable(results map[string][]string, detaile
 
 		reason := "Normal"
 		details := "LIS/LDS"
-		brokenLevel := "-"
+		extreme := "-"
+		prevSwing := "-"
+		extLevel := "-"
 		if result.HasCHOCH {
 			reason = "CHOCH"
-			details = fmt.Sprintf("%s→bullish", result.CHOCHFrom)
-			brokenLevel = fmt.Sprintf("%.8g", result.CHOCHBrokenLevel)
+			details = fmt.Sprintf("%s→bull", result.CHOCHFrom)
+			extreme = fmt.Sprintf("%.6g", result.CHOCHExtreme)
+			prevSwing = fmt.Sprintf("%.6g", result.CHOCHPrevSwing)
+			extLevel = fmt.Sprintf("%.6g", result.CHOCHBrokenLevel)
 			chochCount++
 		} else {
 			normalCount++
 		}
 
-		s.logger.Info().Msgf("%-20s | 🟢 %-7s | %-10s | %-25s | %-15s", symbol, "bullish", reason, details, brokenLevel)
+		s.logger.Info().Msgf("%-20s | 🟢 %-7s | %-10s | %-15s | %-12s | %-12s | %-12s", symbol, "bullish", reason, details, extreme, prevSwing, extLevel)
 	}
 
 	// Print bearish symbols
@@ -780,25 +896,83 @@ func (s *Service) printDirectionReasonTable(results map[string][]string, detaile
 
 		reason := "Normal"
 		details := "LIS/LDS"
-		brokenLevel := "-"
+		extreme := "-"
+		prevSwing := "-"
+		extLevel := "-"
 		if result.HasCHOCH {
 			reason = "CHOCH"
-			details = fmt.Sprintf("%s→bearish", result.CHOCHFrom)
-			brokenLevel = fmt.Sprintf("%.8g", result.CHOCHBrokenLevel)
+			details = fmt.Sprintf("%s→bear", result.CHOCHFrom)
+			extreme = fmt.Sprintf("%.6g", result.CHOCHExtreme)
+			prevSwing = fmt.Sprintf("%.6g", result.CHOCHPrevSwing)
+			extLevel = fmt.Sprintf("%.6g", result.CHOCHBrokenLevel)
 			chochCount++
 		} else {
 			normalCount++
 		}
 
-		s.logger.Info().Msgf("%-20s | 🔴 %-7s | %-10s | %-25s | %-15s", symbol, "bearish", reason, details, brokenLevel)
+		s.logger.Info().Msgf("%-20s | 🔴 %-7s | %-10s | %-15s | %-12s | %-12s | %-12s", symbol, "bearish", reason, details, extreme, prevSwing, extLevel)
 	}
 
-	s.logger.Info().Msg("========================================================================================")
+	s.logger.Info().Msg("================================================================================================================================")
 	s.logger.Info().
 		Int("choch_count", chochCount).
 		Int("normal_count", normalCount).
 		Msg("📊 REASON SUMMARY")
-	s.logger.Info().Msg("========================================================================================")
+	s.logger.Info().Msg("================================================================================================================================")
+}
+
+// printSwingPointsTable prints all swing highs, swing lows, external highs, and external lows for each symbol
+func (s *Service) printSwingPointsTable(detailedResults map[string]AnalysisResult) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("📊 SWING POINTS TABLE")
+	s.logger.Info().Msg("================================================================================================================================")
+
+	// Get sorted symbols
+	symbols := make([]string, 0, len(detailedResults))
+	for symbol := range detailedResults {
+		symbols = append(symbols, symbol)
+	}
+	sort.Strings(symbols)
+
+	for _, symbol := range symbols {
+		result := detailedResults[symbol]
+		if result.DirectionData == nil {
+			continue
+		}
+
+		data := result.DirectionData
+
+		// Print swing highs with index
+		var shPrices []string
+		for _, sh := range data.FilteredHighs {
+			shPrices = append(shPrices, fmt.Sprintf("[%d]%.6g", sh.Index, sh.Price))
+		}
+
+		// Print swing lows with index
+		var slPrices []string
+		for _, sl := range data.FilteredLows {
+			slPrices = append(slPrices, fmt.Sprintf("[%d]%.6g", sl.Index, sl.Price))
+		}
+
+		// Print external highs with index
+		var ehPrices []string
+		for _, eh := range data.ExternalHighs {
+			ehPrices = append(ehPrices, fmt.Sprintf("[%d]%.6g", eh.Index, eh.Price))
+		}
+
+		// Print external lows with index
+		var elPrices []string
+		for _, el := range data.ExternalLows {
+			elPrices = append(elPrices, fmt.Sprintf("[%d]%.6g", el.Index, el.Price))
+		}
+
+		s.logger.Info().Msgf("%-15s | DIR: %-7s | Candles: %d", symbol, data.Direction, data.CandlesAnalyzed)
+		s.logger.Info().Msgf("  Swing Highs (%d): %s", len(shPrices), strings.Join(shPrices, ", "))
+		s.logger.Info().Msgf("  Swing Lows  (%d): %s", len(slPrices), strings.Join(slPrices, ", "))
+		s.logger.Info().Msgf("  Ext Highs   (%d): %s", len(ehPrices), strings.Join(ehPrices, ", "))
+		s.logger.Info().Msgf("  Ext Lows    (%d): %s", len(elPrices), strings.Join(elPrices, ", "))
+		s.logger.Info().Msg("--------------------------------------------------------------------------------------------------------------------------------")
+	}
 }
 
 // logCycleComplete logs the final cycle completion with total time prominently.

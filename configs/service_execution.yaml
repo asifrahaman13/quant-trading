@@ -21,6 +21,7 @@ strategy:
     
     # LTF timeframe for confirmation
     ltf_timeframe: "5m"
+    ltf_candles: 5  # Number of candles to fetch for confirmation patterns
     
     # ============================================
     # Confirmation Methods (all configurable)

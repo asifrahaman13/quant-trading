@@ -1444,6 +1444,11 @@ func detectBearishToBullishCHOCH(candles CandleSlice, _, swingLows []SwingPoint)
 					Price: lowestLow.Price,
 					Type:  "low",
 				},
+				PreviousSwingPoint: models.SwingPoint{
+					Index: previousSwingLow.Index,
+					Price: previousSwingLow.Price,
+					Type:  "low",
+				},
 				BrokenSwingPoint: models.SwingPoint{
 					Index: externalHighIdx,
 					Price: externalHigh,
@@ -1514,6 +1519,11 @@ func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, _ []SwingPoint
 				ExtremeSwingPoint: models.SwingPoint{
 					Index: highestHigh.Index,
 					Price: highestHigh.Price,
+					Type:  "high",
+				},
+				PreviousSwingPoint: models.SwingPoint{
+					Index: previousSwingHigh.Index,
+					Price: previousSwingHigh.Price,
 					Type:  "high",
 				},
 				BrokenSwingPoint: models.SwingPoint{

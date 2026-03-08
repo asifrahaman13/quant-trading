@@ -57,14 +57,15 @@ type CascadeResult struct {
 
 // HTFCHOCHResult holds the result of Higher Timeframe CHOCH detection
 type HTFCHOCHResult struct {
-	HasCHOCH          bool       `json:"has_choch"`
-	PreviousDirection string     `json:"previous_direction"`  // Direction before CHOCH
-	NewDirection      string     `json:"new_direction"`       // Direction after CHOCH
-	ExtremeSwingPoint SwingPoint `json:"extreme_swing_point"` // The extreme point (lowest low or highest high)
-	BrokenSwingPoint  SwingPoint `json:"broken_swing_point"`  // The swing point that was broken
-	BreakCandleIdx    int        `json:"break_candle_idx"`    // Index of the candle that broke the swing
-	BreakPrice        float64    `json:"break_price"`         // Price at which the break occurred
-	LiquidationOrigin float64    `json:"liquidation_origin"`  // Price to mark liquidation from (extreme point)
+	HasCHOCH           bool       `json:"has_choch"`
+	PreviousDirection  string     `json:"previous_direction"`   // Direction before CHOCH
+	NewDirection       string     `json:"new_direction"`        // Direction after CHOCH
+	ExtremeSwingPoint  SwingPoint `json:"extreme_swing_point"`  // The extreme point (lowest low or highest high)
+	PreviousSwingPoint SwingPoint `json:"previous_swing_point"` // The previous swing point (same type as extreme)
+	BrokenSwingPoint   SwingPoint `json:"broken_swing_point"`   // The external level that was broken (high between lows, or low between highs)
+	BreakCandleIdx     int        `json:"break_candle_idx"`     // Index of the candle that broke the swing
+	BreakPrice         float64    `json:"break_price"`          // Price at which the break occurred
+	LiquidationOrigin  float64    `json:"liquidation_origin"`   // Price to mark liquidation from (extreme point)
 }
 
 // AnalysisResult holds the result of a symbol analysis.
@@ -74,6 +75,8 @@ type AnalysisResult struct {
 	Error            error
 	HasCHOCH         bool                // Whether CHOCH was detected for this symbol
 	CHOCHFrom        string              // Previous direction before CHOCH (e.g., "bearish" -> "bullish")
-	CHOCHBrokenLevel float64             // The swing level that was broken to trigger CHOCH
+	CHOCHBrokenLevel float64             // The external level that was broken to trigger CHOCH
+	CHOCHExtreme     float64             // The extreme swing point (lowest low or highest high)
+	CHOCHPrevSwing   float64             // The previous swing point (same type as extreme)
 	DirectionData    *DirectionCacheData // Pre-built cache data for bulk publishing
 }
