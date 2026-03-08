@@ -339,7 +339,7 @@ market:
     - USTCUSDT
     - QNTUSDT
     - FETUSDT
-    - FXSUSDT
+    # - FXSUSDT
     - HOOKUSDT
     - COSUSDT
     - HBARUSDT

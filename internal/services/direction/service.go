@@ -516,19 +516,10 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 		}
 	}
 
-	// Calculate external highs (highest high between consecutive swing lows)
-	externalHighs := s.calculateExternalHighs(result.Candles, result.FilteredLows)
-	// Convert external highs indices to relative from latest
-	for i := range externalHighs {
-		externalHighs[i].Index = candleCount - 1 - externalHighs[i].Index
-	}
-
-	// Calculate external lows (lowest low between consecutive swing highs)
-	externalLows := s.calculateExternalLows(result.Candles, result.FilteredHighs)
-	// Convert external lows indices to relative from latest
-	for i := range externalLows {
-		externalLows[i].Index = candleCount - 1 - externalLows[i].Index
-	}
+	// NOTE: external_highs and external_lows are no longer calculated separately
+	// The filtered_highs/filtered_lows now contain the proper SMC structure:
+	// - Bearish: filtered_highs = LH sequence, filtered_lows = LL (lowest between consecutive LHs)
+	// - Bullish: filtered_lows = HL sequence, filtered_highs = HH (highest between consecutive HLs)
 
 	// Build candle data for last candle
 	var lastCandle *models.CandleCacheData
@@ -556,8 +547,6 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 		RawLows:         rawLows,
 		FilteredHighs:   filteredHighs,
 		FilteredLows:    filteredLows,
-		ExternalHighs:   externalHighs,
-		ExternalLows:    externalLows,
 		LastCandle:      lastCandle,
 	}
 
@@ -972,35 +961,29 @@ func (s *Service) printSwingPointsTable(detailedResults map[string]AnalysisResul
 
 		data := result.DirectionData
 
-		// Print swing highs with index
+		// Print filtered highs with index (LH for bearish, HH for bullish)
 		var shPrices []string
 		for _, sh := range data.FilteredHighs {
 			shPrices = append(shPrices, fmt.Sprintf("[%d]%.6g", sh.Index, sh.Price))
 		}
 
-		// Print swing lows with index
+		// Print filtered lows with index (LL for bearish, HL for bullish)
 		var slPrices []string
 		for _, sl := range data.FilteredLows {
 			slPrices = append(slPrices, fmt.Sprintf("[%d]%.6g", sl.Index, sl.Price))
 		}
 
-		// Print external highs with index
-		var ehPrices []string
-		for _, eh := range data.ExternalHighs {
-			ehPrices = append(ehPrices, fmt.Sprintf("[%d]%.6g", eh.Index, eh.Price))
-		}
-
-		// Print external lows with index
-		var elPrices []string
-		for _, el := range data.ExternalLows {
-			elPrices = append(elPrices, fmt.Sprintf("[%d]%.6g", el.Index, el.Price))
+		// Determine labels based on direction
+		highLabel := "HH"
+		lowLabel := "HL"
+		if data.Direction == models.DirectionBearish {
+			highLabel = "LH"
+			lowLabel = "LL"
 		}
 
 		s.logger.Info().Msgf("%-15s | DIR: %-7s | Candles: %d", symbol, data.Direction, data.CandlesAnalyzed)
-		s.logger.Info().Msgf("  Swing Highs (%d): %s", len(shPrices), strings.Join(shPrices, ", "))
-		s.logger.Info().Msgf("  Swing Lows  (%d): %s", len(slPrices), strings.Join(slPrices, ", "))
-		s.logger.Info().Msgf("  Ext Highs   (%d): %s", len(ehPrices), strings.Join(ehPrices, ", "))
-		s.logger.Info().Msgf("  Ext Lows    (%d): %s", len(elPrices), strings.Join(elPrices, ", "))
+		s.logger.Info().Msgf("  %s (%d): %s", highLabel, len(shPrices), strings.Join(shPrices, ", "))
+		s.logger.Info().Msgf("  %s (%d): %s", lowLabel, len(slPrices), strings.Join(slPrices, ", "))
 		s.logger.Info().Msg("--------------------------------------------------------------------------------------------------------------------------------")
 	}
 }

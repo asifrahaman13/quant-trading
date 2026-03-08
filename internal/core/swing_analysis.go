@@ -90,6 +90,8 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 		}
 
 		// ATR validation for swing high: check price movement on both sides
+		// For a valid swing high, price must have moved UP significantly from both sides
+		// Measure: lowest low on each side should be at least ATR*mult BELOW the swing candle's low
 		if isSwingHigh && cfg.ATRSwingValidation && currentATR > 0 {
 			requiredMove := currentATR * atrSwingMult
 			swingCandleLow := candles[i].Low
@@ -101,7 +103,8 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 					leftLowest = candles[j].Low
 				}
 			}
-			leftMove := currentHigh - leftLowest
+			// Movement = how much lower the left lowest is compared to swing candle's low
+			leftMove := swingCandleLow - leftLowest
 
 			// Check right side: find lowest low in lookback range to the right
 			rightLowest := swingCandleLow
@@ -110,9 +113,10 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 					rightLowest = candles[j].Low
 				}
 			}
-			rightMove := currentHigh - rightLowest
+			// Movement = how much lower the right lowest is compared to swing candle's low
+			rightMove := swingCandleLow - rightLowest
 
-			// Both sides must have at least requiredMove
+			// Both sides must have price dropped at least requiredMove below swing candle's low
 			if leftMove < requiredMove || rightMove < requiredMove {
 				isSwingHigh = false
 			}
@@ -138,6 +142,8 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 		}
 
 		// ATR validation for swing low: check price movement on both sides
+		// For a valid swing low, price must have moved DOWN significantly from both sides
+		// Measure: highest high on each side should be at least ATR*mult ABOVE the swing candle's high
 		if isSwingLow && cfg.ATRSwingValidation && currentATR > 0 {
 			requiredMove := currentATR * atrSwingMult
 			swingCandleHigh := candles[i].High
@@ -149,7 +155,8 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 					leftHighest = candles[j].High
 				}
 			}
-			leftMove := leftHighest - currentLow
+			// Movement = how much higher the left highest is compared to swing candle's high
+			leftMove := leftHighest - swingCandleHigh
 
 			// Check right side: find highest high in lookback range to the right
 			rightHighest := swingCandleHigh
@@ -158,9 +165,10 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 					rightHighest = candles[j].High
 				}
 			}
-			rightMove := rightHighest - currentLow
+			// Movement = how much higher the right highest is compared to swing candle's high
+			rightMove := rightHighest - swingCandleHigh
 
-			// Both sides must have at least requiredMove
+			// Both sides must have price risen at least requiredMove above swing candle's high
 			if leftMove < requiredMove || rightMove < requiredMove {
 				isSwingLow = false
 			}
@@ -517,88 +525,124 @@ func FindSwingHighInRange(candles CandleSlice, startIdx, endIdx int) float64 {
 	return highestHigh
 }
 
-// ApplyBullishCriteria filters swings for bullish market structure.
-// Bullish highs: Higher Highs - start from lowest high, each subsequent must be higher.
-// Bullish lows: must not be broken (closed below) by any subsequent candle.
+// ApplyBullishCriteria filters swings for bullish market structure (SMC).
+// 1. Higher Lows (HL): Start from first swing low, each subsequent HL must have a candle that CLOSED above the previous HL's HIGH
+// 2. Higher Highs (HH): Between two consecutive HLs, only the HIGHEST swing high is the external HH
 func ApplyBullishCriteria(candles CandleSlice, swingHighs, swingLows []SwingPoint) (bullishHighs, bullishLows []SwingPoint) {
-	// Filter swing highs: Higher Highs starting from the lowest high
-	if len(swingHighs) > 0 {
-		// Find the lowest high as starting point
-		lowestIdx := 0
-		for i := 1; i < len(swingHighs); i++ {
-			if swingHighs[i].Price < swingHighs[lowestIdx].Price {
-				lowestIdx = i
-			}
-		}
-
-		// Start from lowest high and build HH sequence
-		bullishHighs = append(bullishHighs, swingHighs[lowestIdx])
-		lastPrice := swingHighs[lowestIdx].Price
-
-		for i := lowestIdx + 1; i < len(swingHighs); i++ {
-			if swingHighs[i].Price > lastPrice {
-				bullishHighs = append(bullishHighs, swingHighs[i])
-				lastPrice = swingHighs[i].Price
-			}
-		}
+	if len(swingLows) == 0 {
+		return nil, nil
 	}
 
-	// Filter swing lows: must not be broken (closed below) by subsequent candles
-	for _, sl := range swingLows {
-		unbroken := true
-		for checkIdx := sl.Index + 1; checkIdx < len(candles); checkIdx++ {
-			// Use Close instead of Low - a break requires closing below the level
-			if candles[checkIdx].Close < sl.Price {
-				unbroken = false
+	// Step 1: Find valid Higher Lows sequence
+	// Start from the first swing low, then find subsequent lows where price CLOSED above previous swing's HIGH
+	bullishLows = append(bullishLows, swingLows[0])
+	lastHLIdx := swingLows[0].Index
+	lastHLLow := swingLows[0].Price                // The low price of the swing
+	lastHLHigh := candles[swingLows[0].Index].High // The high of the swing candle
+
+	for i := 1; i < len(swingLows); i++ {
+		sl := swingLows[i]
+		// Check if any candle between last HL and this swing low CLOSED above last HL's HIGH
+		closedAbove := false
+		for checkIdx := lastHLIdx + 1; checkIdx <= sl.Index && checkIdx < len(candles); checkIdx++ {
+			if candles[checkIdx].Close > lastHLHigh {
+				closedAbove = true
 				break
 			}
 		}
-		if unbroken {
+
+		// This swing low is valid HL if price closed above previous HL's high and this low is higher
+		if closedAbove && sl.Price > lastHLLow {
 			bullishLows = append(bullishLows, sl)
+			lastHLIdx = sl.Index
+			lastHLLow = sl.Price
+			lastHLHigh = candles[sl.Index].High
+		}
+	}
+
+	// Step 2: Find Higher Highs - between each pair of consecutive HLs, find the HIGHEST swing high
+	if len(bullishLows) < 2 {
+		return nil, bullishLows
+	}
+
+	for i := 0; i < len(bullishLows)-1; i++ {
+		startIdx := bullishLows[i].Index
+		endIdx := bullishLows[i+1].Index
+
+		// Find the highest swing high between these two HLs
+		var highestHigh *SwingPoint
+		for _, sh := range swingHighs {
+			if sh.Index > startIdx && sh.Index < endIdx {
+				if highestHigh == nil || sh.Price > highestHigh.Price {
+					highestHigh = &SwingPoint{Index: sh.Index, Price: sh.Price}
+				}
+			}
+		}
+
+		if highestHigh != nil {
+			bullishHighs = append(bullishHighs, *highestHigh)
 		}
 	}
 
 	return bullishHighs, bullishLows
 }
 
-// ApplyBearishCriteria filters swings for bearish market structure.
-// Bearish highs: must not be broken (closed above) by any subsequent candle.
-// Bearish lows: Lower Lows - start from highest low, each subsequent must be lower.
+// ApplyBearishCriteria filters swings for bearish market structure (SMC).
+// 1. Lower Highs (LH): Start from first swing high, each subsequent LH must have a candle that CLOSED below the previous LH's LOW
+// 2. Lower Lows (LL): Between two consecutive LHs, only the LOWEST swing low is the external LL
 func ApplyBearishCriteria(candles CandleSlice, swingHighs, swingLows []SwingPoint) (bearishHighs, bearishLows []SwingPoint) {
-	// Filter swing highs: must not be broken (closed above) by subsequent candles
-	for _, sh := range swingHighs {
-		unbroken := true
-		for checkIdx := sh.Index + 1; checkIdx < len(candles); checkIdx++ {
-			// Use Close instead of High - a break requires closing above the level
-			if candles[checkIdx].Close > sh.Price {
-				unbroken = false
+	if len(swingHighs) == 0 {
+		return nil, nil
+	}
+
+	// Step 1: Find valid Lower Highs sequence
+	// Start from the first swing high, then find subsequent highs where price CLOSED below previous swing's LOW
+	bearishHighs = append(bearishHighs, swingHighs[0])
+	lastLHIdx := swingHighs[0].Index
+	lastLHHigh := swingHighs[0].Price             // The high price of the swing
+	lastLHLow := candles[swingHighs[0].Index].Low // The low of the swing candle
+
+	for i := 1; i < len(swingHighs); i++ {
+		sh := swingHighs[i]
+		// Check if any candle between last LH and this swing high CLOSED below last LH's LOW
+		closedBelow := false
+		for checkIdx := lastLHIdx + 1; checkIdx <= sh.Index && checkIdx < len(candles); checkIdx++ {
+			if candles[checkIdx].Close < lastLHLow {
+				closedBelow = true
 				break
 			}
 		}
-		if unbroken {
+
+		// This swing high is valid LH if price closed below previous LH's low and this high is lower
+		if closedBelow && sh.Price < lastLHHigh {
 			bearishHighs = append(bearishHighs, sh)
+			lastLHIdx = sh.Index
+			lastLHHigh = sh.Price
+			lastLHLow = candles[sh.Index].Low
 		}
 	}
 
-	// Filter swing lows: Lower Lows starting from the highest low
-	if len(swingLows) > 0 {
-		// Find the highest low as starting point
-		highestIdx := 0
-		for i := 1; i < len(swingLows); i++ {
-			if swingLows[i].Price > swingLows[highestIdx].Price {
-				highestIdx = i
+	// Step 2: Find Lower Lows - between each pair of consecutive LHs, find the LOWEST swing low
+	if len(bearishHighs) < 2 {
+		return bearishHighs, nil
+	}
+
+	for i := 0; i < len(bearishHighs)-1; i++ {
+		startIdx := bearishHighs[i].Index
+		endIdx := bearishHighs[i+1].Index
+
+		// Find the lowest swing low between these two LHs
+		var lowestLow *SwingPoint
+		for _, sl := range swingLows {
+			if sl.Index > startIdx && sl.Index < endIdx {
+				if lowestLow == nil || sl.Price < lowestLow.Price {
+					lowestLow = &SwingPoint{Index: sl.Index, Price: sl.Price}
+				}
 			}
 		}
 
-		// Start from highest low and build LL sequence
-		bearishLows = append(bearishLows, swingLows[highestIdx])
-		lastPrice := swingLows[highestIdx].Price
-
-		for i := highestIdx + 1; i < len(swingLows); i++ {
-			if swingLows[i].Price < lastPrice {
-				bearishLows = append(bearishLows, swingLows[i])
-				lastPrice = swingLows[i].Price
-			}
+		if lowestLow != nil {
+			bearishLows = append(bearishLows, *lowestLow)
 		}
 	}
 

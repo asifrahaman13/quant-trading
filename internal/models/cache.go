@@ -9,12 +9,10 @@ type DirectionCacheData struct {
 	Timestamp       string             `json:"timestamp"`
 	Timeframe       string             `json:"timeframe"`
 	CandlesAnalyzed int                `json:"candles_analyzed"`
-	RawHighs        []SwingPointData   `json:"raw_highs,omitempty"`      // All detected swing highs (unfiltered)
-	RawLows         []SwingPointData   `json:"raw_lows,omitempty"`       // All detected swing lows (unfiltered)
-	FilteredHighs   []SwingPointData   `json:"filtered_highs"`           // Direction-filtered swing highs (external)
-	FilteredLows    []SwingPointData   `json:"filtered_lows"`            // Direction-filtered swing lows (external)
-	ExternalHighs   []SwingPointData   `json:"external_highs,omitempty"` // Highest highs between consecutive swing lows
-	ExternalLows    []SwingPointData   `json:"external_lows,omitempty"`  // Lowest lows between consecutive swing highs
+	RawHighs        []SwingPointData   `json:"raw_highs,omitempty"` // All detected swing highs (unfiltered)
+	RawLows         []SwingPointData   `json:"raw_lows,omitempty"`  // All detected swing lows (unfiltered)
+	FilteredHighs   []SwingPointData   `json:"filtered_highs"`      // SMC structure highs (Bearish: LH sequence, Bullish: HH between HLs)
+	FilteredLows    []SwingPointData   `json:"filtered_lows"`       // SMC structure lows (Bearish: LL between LHs, Bullish: HL sequence)
 	LastCandle      *CandleCacheData   `json:"last_candle,omitempty"`
 	HTFCHOCHResult  *HTFCHOCHCacheData `json:"htf_choch_result,omitempty"`
 }
