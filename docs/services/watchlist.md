@@ -52,6 +52,18 @@ strategy:
 
 The service uses the correct SMC (Smart Money Concepts) CHOCH detection algorithm based on **external levels**.
 
+### Dynamic Candle Calculation
+
+The number of candles fetched for CHOCH analysis is **dynamically calculated** based on the origin of the liquidation zone:
+
+| Zone Origin | OriginCandleIdx Source |
+|-------------|------------------------|
+| Order Block (OB) | `ImpulsiveStartIdx` - where the impulsive move started |
+| Fair Value Gap (FVG) | `FVGCandleIdx + 1` - candle after the FVG |
+| OTE (Fibonacci) | Swing high/low index used for calculation |
+
+**Calculation**: Converts HTF candle index to LTF candle count based on timeframe ratios, with min=50 and max=500 limits. Default is 110 candles if no origin index is available.
+
 ### Algorithm: SMC External Level Detection
 
 The key insight is that we need to find the **external level** - the real swing point between two same-type swings:

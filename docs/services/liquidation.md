@@ -16,6 +16,19 @@ The liquidation service supports multiple zone generation methods (each toggleab
 | **Swing** | Swing-based zones for ranged markets | `swing_zones_enabled: false` |
 | **EQH/EQL** | Equal Highs/Lows liquidity pools | `eqhl_zones_enabled: false` |
 
+### Zone Origin Tracking
+
+Each zone stores its **origin candle index** for downstream services (e.g., watchlist) to calculate dynamic lookback periods:
+
+| Zone Type | Origin Field | OriginCandleIdx Value |
+|-----------|--------------|----------------------|
+| Order Block | `"OB"` | `ImpulsiveStartIdx` - where the impulsive move started |
+| FVG | `"FVG"` | `FVGCandleIdx + 1` - candle after the FVG |
+| OTE | `"OTE"` | Swing high/low index used for Fibonacci calculation |
+| EQH/EQL | `"EQH"` / `"EQL"` | Not tracked (uses default) |
+
+This data is stored in Redis and consumed by the watchlist service to dynamically calculate how many LTF candles to fetch for CHOCH detection.
+
 ---
 
 ## Order Block Zone Configuration
@@ -170,13 +183,17 @@ Liquidity Target Generation:
 {
   "symbol": "BTCUSDT",
   "direction": "bearish",
+  "timeframe": "4h",
   "zones": [
     {
       "type": "resistance",
       "zone_type": "order_block",
       "high": 45000.0,
       "low": 44500.0,
-      "strength": 0.75
+      "strength": 0.75,
+      "origin": "OB",
+      "origin_candle_idx": 150,
+      "candles_analyzed": 186
     }
   ],
   "liquidity_targets": {

@@ -40,6 +40,53 @@ CORRECT (SMC approach):
 
 ---
 
+## Dynamic Candle Calculation
+
+The number of candles fetched for CHOCH analysis is **dynamically calculated** based on the origin of the liquidation zone from the HTF (Higher Timeframe) data.
+
+### Why Dynamic Calculation?
+
+- **Too few candles**: Might miss the CHOCH pattern if the zone originated from an older candle
+- **Too many candles**: Wastes API calls and processing time for recent zones
+
+### Zone Origin Types
+
+| Origin | Description | OriginCandleIdx Value |
+|--------|-------------|----------------------|
+| OB | Order Block | Index of the impulsive move start candle (`ImpulsiveStartIdx`) |
+| FVG | Fair Value Gap | Index of the candle after the FVG (`FVGCandleIdx + 1`) |
+| OTE | Optimal Trade Entry (Fibonacci) | Index of the swing high/low used for calculation |
+
+### Calculation Formula
+
+```text
+1. Find oldest zone origin index from liquidation data
+2. Calculate HTF candles since origin: totalHTFCandles - originCandleIdx
+3. Convert to minutes: htfCandlesSinceOrigin × htfMinutes
+4. Convert to CHOCH timeframe: totalMinutes / chochMinutes + 20 (buffer)
+5. Apply limits: min=50, max=500
+```
+
+### Example
+
+Given:
+- HTF Timeframe: 4h (240 minutes)
+- CHOCH Timeframe: 5m (5 minutes)
+- Total HTF Candles: 186
+- Zone OriginCandleIdx: 150 (OB at index 150)
+
+Calculation:
+1. HTF candles since origin: 186 - 150 = 36 candles
+2. Total minutes: 36 × 240 = 8,640 minutes
+3. Required CHOCH candles: 8,640 / 5 + 20 = 1,748 candles
+4. After max cap (500): **500 candles**
+
+### Default Behavior
+
+If no valid `OriginCandleIdx` is found (e.g., for EQH/EQL zones or legacy data), the system defaults to **110 candles**.
+
+---
+
 ## Algorithm Flow
 
 ### For BEARISH Market (HTF Direction) - Looking for Bearish CHOCH
@@ -261,6 +308,20 @@ result.BreakPrice = firstBreakCandle.Close
 result.BreakCandleIdx = firstBreakIdx
 result.POIZoneHigh = poiHigh
 result.POIZoneLow = poiLow
+result.CandleCount = len(chochCandles)  // Number of candles used for detection
+```
+
+---
+
+## Candle Requirement Tolerance
+
+The CHOCH detection allows a **90% tolerance** on the required candle count to avoid skipping analysis due to minor variations in fetched candle counts:
+
+```go
+minRequired := int(float64(cfg.CHOCHAnalysisCandles) * 0.9)
+if minRequired < 50 {
+    minRequired = 50 // Absolute minimum
+}
 ```
 
 ---
