@@ -25,9 +25,9 @@ strategy:
     # Number of candles to fetch is calculated DYNAMICALLY based on zone creation timestamp.
     
     choch_timeframe: "5m"           # Timeframe for CHOCH detection
-    choch_analysis_candles: 110     # Candles to analyze for CHOCH patterns
+    choch_analysis_candles: 100     # Candles to analyze for CHOCH patterns
     choch_require_liquidation_zone_touch: true
-    choch_max_age_candles: 110
+    choch_max_age_candles: 100
 
     # --------------------------------------------
     # Algorithm 1: Structure Break

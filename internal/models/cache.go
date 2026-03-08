@@ -214,6 +214,7 @@ type WatchlistCHOCHData struct {
 	SwingIndex     int     `json:"swing_index"`
 	BreakCandleIdx int     `json:"break_candle_idx"`
 	Timeframe      string  `json:"timeframe"`
+	CandleCount    int     `json:"candle_count"` // Number of candles used for CHOCH detection
 	// POI Zone: Area from extreme swing to CHOCH break candle
 	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
 }

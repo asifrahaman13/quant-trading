@@ -16,6 +16,7 @@ import (
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
+	"github.com/rs/zerolog/log"
 )
 
 // Compile-time interface verification.
@@ -131,6 +132,13 @@ func withRetry[T any](ctx context.Context, cfg models.RetryConfig, operation fun
 	backoff := cfg.InitialBackoff
 
 	for attempt := 0; attempt < cfg.MaxRetries; attempt++ {
+		// Check context before each attempt (including the first)
+		select {
+		case <-ctx.Done():
+			return zero, ctx.Err()
+		default:
+		}
+
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
@@ -164,6 +172,7 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 
 // getKlinesOnce performs a single attempt to fetch kline data.
 func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval string, limit int) (core.CandleSlice, error) {
+	reqStart := time.Now()
 	pair := api.ConvertSymbolToPair(symbol)
 
 	// Convert interval to CoinDCX resolution format
@@ -199,13 +208,25 @@ func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval strin
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := api.client.Do(req)
+	elapsed := time.Since(reqStart)
+
+	// Log slow requests (> 1 second)
+	if elapsed > time.Second {
+		log.Warn().
+			Str("symbol", symbol).
+			Str("interval", interval).
+			Int("limit", limit).
+			Int64("elapsed_ms", elapsed.Milliseconds()).
+			Msg("⚠️ SLOW API: GetKlines")
+	}
+
 	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
+		return nil, fmt.Errorf("request failed (took %dms): %w", elapsed.Milliseconds(), err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("API returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("API returned status %d (took %dms)", resp.StatusCode, elapsed.Milliseconds())
 	}
 
 	var response CandlestickResponse

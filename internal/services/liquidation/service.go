@@ -1968,11 +1968,18 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 			zoneType = models.ZoneTypeResistance
 		}
 
+		// Get the FVG candle (C3) for origin timestamp
+		var poiCandle *models.Candle
+		if fvg.FVGCandleIdx >= 0 && fvg.FVGCandleIdx < len(candles) {
+			poiCandle = &candles[fvg.FVGCandleIdx]
+		}
+
 		zone := RawPOIZone{
-			ZoneLow:  fvg.GapBottom,
-			ZoneHigh: fvg.GapTop,
-			ZoneType: zoneType,
-			Origin:   "FVG",
+			ZoneLow:   fvg.GapBottom,
+			ZoneHigh:  fvg.GapTop,
+			ZoneType:  zoneType,
+			POICandle: poiCandle,
+			Origin:    "FVG",
 		}
 		zones = append(zones, zone)
 

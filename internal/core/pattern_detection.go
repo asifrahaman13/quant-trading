@@ -219,6 +219,7 @@ func DetectCHOCHPattern(
 			BreakIndex:     chochResult.BreakCandleIdx,
 			BreakPrice:     chochResult.BreakPrice,
 			BreakTimestamp: patternCandle.Timestamp.Format(time.RFC3339),
+			CandleCount:    len(chochCandles),
 		},
 
 		// CHOCH POI Zone: Area from extreme swing to CHOCH break candle

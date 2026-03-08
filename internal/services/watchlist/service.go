@@ -275,8 +275,8 @@ func (s *Service) calculateCHOCHCandles(zones []models.LiquidationZoneCacheData,
 
 	// If no timestamp found, use a reasonable default
 	if oldestTimestamp.IsZero() {
-		log.Debug().Msg("No zone timestamp found, using default 200 candles")
-		return 200
+		log.Debug().Msg("No zone timestamp found, using default 110 candles")
+		return 110
 	}
 
 	// Calculate time difference
@@ -815,6 +815,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		HasRefinement bool    // Whether this zone has refinement
 		Algorithm     string  // CHOCH algorithm: structure_break or trend_exhaustion
 		BrokenLevel   float64 // The swing level that was broken for CHOCH
+		CandleCount   int     // Number of candles used for CHOCH detection
 	}
 	var publishedSymbols []publishedSymbolInfo
 
@@ -914,6 +915,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 						SwingIndex:     pattern.CHOCHSwingPoint.SwingIndex,
 						BreakCandleIdx: pattern.CHOCHSwingPoint.BreakIndex,
 						Timeframe:      s.config.PatternConfig.CHOCHTimeframe,
+						CandleCount:    pattern.CHOCHSwingPoint.CandleCount,
 					}
 					// Add POI zone if available
 					if pattern.CHOCHPOIZone != nil {
@@ -990,6 +992,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneType:    "CHOCH",
 				Algorithm:   algorithm,
 				BrokenLevel: watchlistData.CHOCH.SwingPrice,
+				CandleCount: watchlistData.CHOCH.CandleCount,
 			})
 		}
 	}
@@ -1007,11 +1010,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	// Print tabular summary
 	if len(publishedSymbols) > 0 {
 		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
-		s.logger.Info().Msg("│                                        📋 WATCHLIST PUBLISHED TO REDIS                                                       │")
-		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬───────────────┬──────────────────┬─────────────┤")
-		s.logger.Info().Msg("│ Symbol       │ Direction  │ POI Zone                 │ Zone Type     │ Algorithm        │ Broken Lvl  │")
-		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼───────────────┼──────────────────┼─────────────┤")
+		s.logger.Info().Msg("┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
+		s.logger.Info().Msg("│                                           📋 WATCHLIST PUBLISHED TO REDIS                                                              │")
+		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬───────────────┬──────────────────┬─────────────┬─────────┤")
+		s.logger.Info().Msg("│ Symbol       │ Direction  │ POI Zone                 │ Zone Type     │ Algorithm        │ Broken Lvl  │ Candles │")
+		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼───────────────┼──────────────────┼─────────────┼─────────┤")
 		for _, info := range publishedSymbols {
 			algorithm := info.Algorithm
 			if algorithm == "" {
@@ -1021,10 +1024,14 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			if info.BrokenLevel > 0 {
 				brokenLvl = fmt.Sprintf("%.6f", info.BrokenLevel)
 			}
-			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %-13s │ %-16s │ %-11s │",
-				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, info.ZoneType, algorithm, brokenLvl)
+			candleStr := "-"
+			if info.CandleCount > 0 {
+				candleStr = fmt.Sprintf("%d", info.CandleCount)
+			}
+			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %-13s │ %-16s │ %-11s │ %-7s │",
+				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, info.ZoneType, algorithm, brokenLvl, candleStr)
 		}
-		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴───────────────┴──────────────────┴─────────────┘")
+		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴───────────────┴──────────────────┴─────────────┴─────────┘")
 		s.logger.Info().Msg("")
 	}
 

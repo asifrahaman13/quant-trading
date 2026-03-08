@@ -74,6 +74,7 @@ type CHOCHSwingPointInfo struct {
 	BreakIndex     int     `json:"break_index"`     // Candle index where CHOCH break occurred
 	BreakPrice     float64 `json:"break_price"`     // Price at which structure was broken
 	BreakTimestamp string  `json:"break_timestamp"` // When the structure break occurred
+	CandleCount    int     `json:"candle_count"`    // Number of candles used for CHOCH detection
 }
 
 // PatternConfig holds configuration for pattern detection.
