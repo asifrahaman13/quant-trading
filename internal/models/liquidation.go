@@ -63,11 +63,12 @@ type LiquidityTargetInfo struct {
 
 // RawPOIZone represents a raw POI zone before processing.
 type RawPOIZone struct {
-	ZoneLow   float64
-	ZoneHigh  float64
-	ZoneType  string
-	POICandle *Candle
-	Origin    string // Source: "OB", "OTE", "FVG", "SWING"
+	ZoneLow         float64
+	ZoneHigh        float64
+	ZoneType        string
+	POICandle       *Candle
+	Origin          string // Source: "OB", "OTE", "FVG", "SWING", "EQH", "EQL"
+	OriginCandleIdx int    // Candle index in HTF timeframe (for dynamic CHOCH calculation)
 }
 
 // StructureBreak represents a significant market structure break

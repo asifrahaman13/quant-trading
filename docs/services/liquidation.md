@@ -25,9 +25,21 @@ Each zone stores its **origin candle index** for downstream services (e.g., watc
 | Order Block | `"OB"` | `ImpulsiveStartIdx` - where the impulsive move started |
 | FVG | `"FVG"` | `FVGCandleIdx + 1` - candle after the FVG |
 | OTE | `"OTE"` | Swing high/low index used for Fibonacci calculation |
-| EQH/EQL | `"EQH"` / `"EQL"` | Not tracked (uses default) |
+| EQH | `"EQH"` | Oldest candle index in the equal highs cluster |
+| EQL | `"EQL"` | Oldest candle index in the equal lows cluster |
 
 This data is stored in Redis and consumed by the watchlist service to dynamically calculate how many LTF candles to fetch for CHOCH detection.
+
+### Zone Invalidation
+
+All zone types include invalidation logic - if price closes beyond the zone after it was formed, the zone is invalidated and the next valid zone is searched:
+
+| Zone Type | Invalidation Condition |
+|-----------|------------------------|
+| Order Block | Candle closes beyond the entire OB zone |
+| FVG | Candle closes beyond the entire FVG zone |
+| EQH (Equal Highs) | Candle closes above the zone (equal high + buffer) |
+| EQL (Equal Lows) | Candle closes below the zone (equal low - buffer) |
 
 ---
 

@@ -2001,6 +2001,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 // buildEqualHighsLowsZones finds clusters of equal highs or equal lows (liquidity pools)
 // For bearish: find equal highs → zone from high to buffer% above (buy stops)
 // For bullish: find equal lows → zone from low to buffer% below (sell stops)
+// Includes invalidation logic: if price closes beyond the zone, skip and find next valid one.
 func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction string) []RawPOIZone {
 	var zones []RawPOIZone
 
@@ -2010,48 +2011,191 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 	buffer := s.config.EQHLZoneBuffer
 	lookbackWindow := s.config.EQHLLookbackWindow
 
+	lastClosedIdx := len(candles) - 2 // Exclude the latest developing candle
+
 	switch direction {
 	case models.DirectionBearish:
 		// Find equal highs - liquidity above (buy stops)
-		eqHighs := s.findEqualHighs(candles, minCandles, tolerance, lookbackWindow)
-		for _, eqHigh := range eqHighs {
+		// Keep searching until we find a valid (non-invalidated) one
+		eqHighResult := s.findEqualHighsWithInvalidation(candles, minCandles, tolerance, lookbackWindow, buffer, lastClosedIdx)
+		if eqHighResult != nil {
 			zone := &RawPOIZone{
-				ZoneLow:  eqHigh,
-				ZoneHigh: eqHigh * (1 + buffer),
-				ZoneType: models.ZoneTypeResistance,
-				Origin:   "EQH",
+				ZoneLow:         eqHighResult.Price,
+				ZoneHigh:        eqHighResult.Price * (1 + buffer),
+				ZoneType:        models.ZoneTypeResistance,
+				Origin:          "EQH",
+				OriginCandleIdx: eqHighResult.CandleIdx,
 			}
 			zones = append(zones, *zone)
 			s.logger.Debug().
-				Float64("equal_high", eqHigh).
+				Float64("equal_high", eqHighResult.Price).
 				Float64("zone_low", zone.ZoneLow).
 				Float64("zone_high", zone.ZoneHigh).
-				Msg("✅ Equal Highs zone found")
+				Int("candle_idx", eqHighResult.CandleIdx).
+				Msg("✅ Equal Highs zone found (validated)")
 		}
 
 	case models.DirectionBullish:
 		// Find equal lows - liquidity below (sell stops)
-		eqLows := s.findEqualLows(candles, minCandles, tolerance, lookbackWindow)
-		for _, eqLow := range eqLows {
+		// Keep searching until we find a valid (non-invalidated) one
+		eqLowResult := s.findEqualLowsWithInvalidation(candles, minCandles, tolerance, lookbackWindow, buffer, lastClosedIdx)
+		if eqLowResult != nil {
 			zone := &RawPOIZone{
-				ZoneLow:  eqLow * (1 - buffer),
-				ZoneHigh: eqLow,
-				ZoneType: models.ZoneTypeSupport,
-				Origin:   "EQL",
+				ZoneLow:         eqLowResult.Price * (1 - buffer),
+				ZoneHigh:        eqLowResult.Price,
+				ZoneType:        models.ZoneTypeSupport,
+				Origin:          "EQL",
+				OriginCandleIdx: eqLowResult.CandleIdx,
 			}
 			zones = append(zones, *zone)
 			s.logger.Debug().
-				Float64("equal_low", eqLow).
+				Float64("equal_low", eqLowResult.Price).
 				Float64("zone_low", zone.ZoneLow).
 				Float64("zone_high", zone.ZoneHigh).
-				Msg("✅ Equal Lows zone found")
+				Int("candle_idx", eqLowResult.CandleIdx).
+				Msg("✅ Equal Lows zone found (validated)")
 		}
 	}
 
 	return zones
 }
 
+// eqhlResult holds the result of an equal highs/lows search
+type eqhlResult struct {
+	Price     float64
+	CandleIdx int
+}
+
+// findEqualHighsWithInvalidation finds the MOST RECENT valid (non-invalidated) cluster of equal highs
+func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int) *eqhlResult {
+	if len(candles) < minCandles {
+		return nil
+	}
+
+	// Scan from the END (most recent) looking for clusters of equal highs
+	for i := len(candles) - 1; i >= minCandles-1; i-- {
+		baseHigh := candles[i].High
+		matchCount := 1
+		sumHighs := baseHigh
+		oldestMatchIdx := i
+
+		// Look backwards for matching highs within the configured window
+		for j := i - 1; j >= 0 && j >= i-lookbackWindow; j-- {
+			priceDiff := math.Abs(candles[j].High-baseHigh) / baseHigh
+			if priceDiff <= tolerance {
+				matchCount++
+				sumHighs += candles[j].High
+				oldestMatchIdx = j
+			}
+		}
+
+		if matchCount >= minCandles {
+			avgHigh := sumHighs / float64(matchCount)
+			zoneHigh := avgHigh * (1 + buffer)
+
+			// Invalidation check: if any candle AFTER the cluster closed ABOVE the zone, it's invalidated
+			invalidationStartIdx := i + 1
+			if invalidationStartIdx <= lastClosedIdx {
+				invalidated := false
+				for k := invalidationStartIdx; k <= lastClosedIdx; k++ {
+					if candles[k].Close > zoneHigh {
+						s.logger.Debug().
+							Float64("equal_high", avgHigh).
+							Float64("zone_high", zoneHigh).
+							Int("cluster_idx", i).
+							Int("invalidate_idx", k).
+							Float64("close_price", candles[k].Close).
+							Msg("❌ Equal Highs INVALIDATED: candle closed above zone")
+						invalidated = true
+						break
+					}
+				}
+				if invalidated {
+					continue // Try the next cluster
+				}
+			}
+
+			// Found a valid, non-invalidated equal highs cluster
+			s.logger.Debug().
+				Float64("equal_high", avgHigh).
+				Int("match_count", matchCount).
+				Int("candle_idx", i).
+				Int("oldest_match_idx", oldestMatchIdx).
+				Int("candles_from_end", len(candles)-1-i).
+				Msg("🎯 Found VALID equal highs cluster")
+			return &eqhlResult{Price: avgHigh, CandleIdx: oldestMatchIdx}
+		}
+	}
+
+	return nil
+}
+
+// findEqualLowsWithInvalidation finds the MOST RECENT valid (non-invalidated) cluster of equal lows
+func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int) *eqhlResult {
+	if len(candles) < minCandles {
+		return nil
+	}
+
+	// Scan from the END (most recent) looking for clusters of equal lows
+	for i := len(candles) - 1; i >= minCandles-1; i-- {
+		baseLow := candles[i].Low
+		matchCount := 1
+		sumLows := baseLow
+		oldestMatchIdx := i
+
+		// Look backwards for matching lows within the configured window
+		for j := i - 1; j >= 0 && j >= i-lookbackWindow; j-- {
+			priceDiff := math.Abs(candles[j].Low-baseLow) / baseLow
+			if priceDiff <= tolerance {
+				matchCount++
+				sumLows += candles[j].Low
+				oldestMatchIdx = j
+			}
+		}
+
+		if matchCount >= minCandles {
+			avgLow := sumLows / float64(matchCount)
+			zoneLow := avgLow * (1 - buffer)
+
+			// Invalidation check: if any candle AFTER the cluster closed BELOW the zone, it's invalidated
+			invalidationStartIdx := i + 1
+			if invalidationStartIdx <= lastClosedIdx {
+				invalidated := false
+				for k := invalidationStartIdx; k <= lastClosedIdx; k++ {
+					if candles[k].Close < zoneLow {
+						s.logger.Debug().
+							Float64("equal_low", avgLow).
+							Float64("zone_low", zoneLow).
+							Int("cluster_idx", i).
+							Int("invalidate_idx", k).
+							Float64("close_price", candles[k].Close).
+							Msg("❌ Equal Lows INVALIDATED: candle closed below zone")
+						invalidated = true
+						break
+					}
+				}
+				if invalidated {
+					continue // Try the next cluster
+				}
+			}
+
+			// Found a valid, non-invalidated equal lows cluster
+			s.logger.Debug().
+				Float64("equal_low", avgLow).
+				Int("match_count", matchCount).
+				Int("candle_idx", i).
+				Int("oldest_match_idx", oldestMatchIdx).
+				Int("candles_from_end", len(candles)-1-i).
+				Msg("🎯 Found VALID equal lows cluster")
+			return &eqhlResult{Price: avgLow, CandleIdx: oldestMatchIdx}
+		}
+	}
+
+	return nil
+}
+
 // findEqualHighs finds the MOST RECENT cluster of candles with equal highs
+// DEPRECATED: Use findEqualHighsWithInvalidation instead which includes invalidation logic
 func (s *Service) findEqualHighs(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int) []float64 {
 	var equalHighs []float64
 
@@ -2093,6 +2237,7 @@ func (s *Service) findEqualHighs(candles models.CandleSlice, minCandles int, tol
 }
 
 // findEqualLows finds the MOST RECENT cluster of candles with equal lows
+// DEPRECATED: Use findEqualLowsWithInvalidation instead which includes invalidation logic
 func (s *Service) findEqualLows(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int) []float64 {
 	var equalLows []float64
 

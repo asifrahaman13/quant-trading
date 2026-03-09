@@ -66,7 +66,7 @@ strategy:
     swing_zones_enabled: false
 
     # Equal Highs/Lows zones - Liquidity pools where stop losses cluster
-    eqhl_zones_enabled: true 
+    eqhl_zones_enabled: false 
     eqhl_min_candles: 3           # Minimum candles with equal highs/lows
     eqhl_tolerance: 0.001         # Price tolerance for "equal" (0.1%)
     eqhl_zone_buffer: 0.02        # Buffer above/below equal level (2%)
