@@ -34,8 +34,9 @@ type LiquidationZone struct {
 	SizePercent     float64
 	OriginCandle    *CandleData
 	// New fields for structure change context
-	Origin    string    `json:"origin"` // "normal_generation", "structure_change_breakout", etc.
-	CreatedAt time.Time `json:"created_at"`
+	Origin          string    `json:"origin"`            // "OB", "FVG", "OTE", "EQH", "EQL", "SWING"
+	OriginCandleIdx int       `json:"origin_candle_idx"` // Candle index in HTF timeframe for dynamic CHOCH calculation
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 // LiquidationResult holds the result of liquidation zone analysis.

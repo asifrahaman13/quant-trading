@@ -91,6 +91,8 @@ type LiquidationZoneCacheData struct {
 	CandlesAnalyzed int              `json:"candles_analyzed"`
 	LastPrice       float64          `json:"last_price"`
 	OriginCandle    *CandleCacheData `json:"origin_candle,omitempty"`
+	Origin          string           `json:"origin,omitempty"`            // "OB", "FVG", "OTE", "EQH", "EQL", "SWING"
+	OriginCandleIdx int              `json:"origin_candle_idx,omitempty"` // Candle index in HTF timeframe
 }
 
 // ZoneDistanceData represents distance calculation from current price to a zone.

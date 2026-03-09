@@ -26,9 +26,11 @@ strategy:
   smart_money_execution:
     # CHOCH Detection
     choch_enabled: true
-    choch_analysis_candles: 350
-    choch_swing_lookback: 15
-    choch_max_age_candles: 7
+    choch_timeframe: "5m"           # Timeframe for CHOCH detection
+    # choch_analysis_candles is calculated dynamically based on zone origin
+    # Formula: htf_candles_ago × htf_hours × 60 / choch_minutes
+    choch_swing_lookback: 10
+    choch_max_age_candles: 200      # Max age of CHOCH break (0 = use all fetched candles)
     
     # CHOCH Algorithm 1: Structure Break (default)
     # Detects break of swing point before extreme
@@ -56,13 +58,20 @@ The service uses the correct SMC (Smart Money Concepts) CHOCH detection algorith
 
 The number of candles fetched for CHOCH analysis is **dynamically calculated** based on the origin of the liquidation zone:
 
-| Zone Origin | OriginCandleIdx Source |
-|-------------|------------------------|
-| Order Block (OB) | `ImpulsiveStartIdx` - where the impulsive move started |
-| Fair Value Gap (FVG) | `FVGCandleIdx + 1` - candle after the FVG |
-| OTE (Fibonacci) | Swing high/low index used for calculation |
+| Zone Origin | Description |
+|-------------|-------------|
+| Order Block (OB) | How many HTF candles ago the impulsive move started |
+| Fair Value Gap (FVG) | How many HTF candles ago the FVG formed |
+| OTE (Fibonacci) | How many HTF candles ago the swing point was |
+| EQH/EQL | How many HTF candles ago the equal highs/lows formed |
+| SWING | How many HTF candles ago the swing zone formed |
 
-**Calculation**: Converts HTF candle index to LTF candle count based on timeframe ratios, with min=50 and max=500 limits. Default is 110 candles if no origin index is available.
+**Formula**: `htf_candles_ago × htf_hours × 60 / choch_minutes + 10`
+
+**Example**: If an Order Block formed 10 HTF candles ago (4h timeframe) and CHOCH uses 5m:
+- Required candles = 10 × 4 × 60 / 5 + 10 = 490 candles
+
+**Limits**: min=50, max=2000. Default is 100 candles if no origin index is available.
 
 ### Algorithm: SMC External Level Detection
 

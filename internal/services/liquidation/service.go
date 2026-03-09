@@ -698,11 +698,12 @@ func buildFibonacciRetracementPOIZones(
 
 			// Keep updating - the last valid one will be the most recent
 			mostRecentZone = &RawPOIZone{
-				ZoneLow:   zoneLow,
-				ZoneHigh:  zoneHigh,
-				ZoneType:  models.ZoneTypeSupport,
-				POICandle: poi,
-				Origin:    "OTE",
+				ZoneLow:         zoneLow,
+				ZoneHigh:        zoneHigh,
+				ZoneType:        models.ZoneTypeSupport,
+				POICandle:       poi,
+				Origin:          "OTE",
+				OriginCandleIdx: h.Index, // Use swing high index for dynamic CHOCH calculation
 			}
 		}
 
@@ -743,11 +744,12 @@ func buildFibonacciRetracementPOIZones(
 
 		// Keep updating - the last valid one will be the most recent
 		mostRecentZone = &RawPOIZone{
-			ZoneLow:   zoneLow,
-			ZoneHigh:  zoneHigh,
-			ZoneType:  models.ZoneTypeResistance,
-			POICandle: poi,
-			Origin:    "OTE",
+			ZoneLow:         zoneLow,
+			ZoneHigh:        zoneHigh,
+			ZoneType:        models.ZoneTypeResistance,
+			POICandle:       poi,
+			Origin:          "OTE",
+			OriginCandleIdx: lo.Index, // Use swing low index for dynamic CHOCH calculation
 		}
 	}
 
@@ -829,6 +831,7 @@ func (s *Service) buildLiquidationZone(
 		SizePercent:     zoneSize,
 		OriginCandle:    originCandle,
 		Origin:          origin,
+		OriginCandleIdx: raw.OriginCandleIdx,
 	}
 }
 
@@ -893,16 +896,18 @@ func (s *Service) buildLiquidationCacheData(
 	zonesData := make([]map[string]interface{}, len(zones))
 	for i, z := range zones {
 		zoneMap := map[string]interface{}{
-			"low":              z.Low,
-			"high":             z.High,
-			"raw_low":          z.RawLow,
-			"raw_high":         z.RawHigh,
-			"type":             z.ZoneType,
-			"size_percent":     z.SizePercent,
-			"direction":        z.Direction,
-			"confidence":       z.Confidence,
-			"candles_analyzed": z.CandlesAnalyzed,
-			"last_price":       z.LastPrice,
+			"low":               z.Low,
+			"high":              z.High,
+			"raw_low":           z.RawLow,
+			"raw_high":          z.RawHigh,
+			"type":              z.ZoneType,
+			"size_percent":      z.SizePercent,
+			"direction":         z.Direction,
+			"confidence":        z.Confidence,
+			"candles_analyzed":  z.CandlesAnalyzed,
+			"last_price":        z.LastPrice,
+			"origin":            z.Origin,
+			"origin_candle_idx": z.OriginCandleIdx,
 		}
 		if z.OriginCandle != nil {
 			zoneMap["origin_candle"] = z.OriginCandle
@@ -950,6 +955,8 @@ func (s *Service) buildLiquidationCacheData(
 			CandlesAnalyzed: zone.CandlesAnalyzed,
 			LastPrice:       currentPrice,
 			OriginCandle:    originCandle,
+			Origin:          zone.Origin,
+			OriginCandleIdx: zone.OriginCandleIdx,
 		})
 	}
 
@@ -1223,20 +1230,22 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 			// Add only the most recent zones
 			if mostRecentResistance != nil {
 				rawZones = append(rawZones, RawPOIZone{
-					ZoneLow:   mostRecentResistance.ZoneLow,
-					ZoneHigh:  mostRecentResistance.ZoneHigh,
-					ZoneType:  mostRecentResistance.ZoneType,
-					POICandle: mostRecentResistance.POICandle,
-					Origin:    "SWING",
+					ZoneLow:         mostRecentResistance.ZoneLow,
+					ZoneHigh:        mostRecentResistance.ZoneHigh,
+					ZoneType:        mostRecentResistance.ZoneType,
+					POICandle:       mostRecentResistance.POICandle,
+					Origin:          "SWING",
+					OriginCandleIdx: mostRecentResistance.SwingIdx,
 				})
 			}
 			if mostRecentSupport != nil {
 				rawZones = append(rawZones, RawPOIZone{
-					ZoneLow:   mostRecentSupport.ZoneLow,
-					ZoneHigh:  mostRecentSupport.ZoneHigh,
-					ZoneType:  mostRecentSupport.ZoneType,
-					POICandle: mostRecentSupport.POICandle,
-					Origin:    "SWING",
+					ZoneLow:         mostRecentSupport.ZoneLow,
+					ZoneHigh:        mostRecentSupport.ZoneHigh,
+					ZoneType:        mostRecentSupport.ZoneType,
+					POICandle:       mostRecentSupport.POICandle,
+					Origin:          "SWING",
+					OriginCandleIdx: mostRecentSupport.SwingIdx,
 				})
 			}
 		}
@@ -1298,14 +1307,40 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 			origin = "unknown"
 		}
 
+		// Build origin candle data if available
+		var originCandle *models.CandleData
+		if raw.POICandle != nil {
+			originCandle = &models.CandleData{
+				Timestamp: raw.POICandle.Timestamp.Format(time.RFC3339),
+				Open:      raw.POICandle.Open,
+				High:      raw.POICandle.High,
+				Low:       raw.POICandle.Low,
+				Close:     raw.POICandle.Close,
+				Volume:    raw.POICandle.Volume,
+			}
+		}
+
+		// Convert OriginCandleIdx to "candles from end" for dynamic CHOCH calculation
+		// If raw.OriginCandleIdx is absolute index (e.g., 299 out of 399), convert to candles from end (e.g., 100)
+		candlesFromEnd := len(candles) - 1 - raw.OriginCandleIdx
+		if candlesFromEnd < 0 {
+			candlesFromEnd = 0
+		}
+
 		zones = append(zones, LiquidationZone{
-			Low:         raw.ZoneLow,
-			High:        raw.ZoneHigh,
-			ZoneType:    raw.ZoneType,
-			Confidence:  0.8,
-			SizePercent: sizePercent,
-			Origin:      origin,
-			CreatedAt:   time.Now(),
+			Low:             raw.ZoneLow,
+			High:            raw.ZoneHigh,
+			RawLow:          raw.ZoneLow,
+			RawHigh:         raw.ZoneHigh,
+			ZoneType:        raw.ZoneType,
+			Confidence:      0.8,
+			SizePercent:     sizePercent,
+			CandlesAnalyzed: len(candles),
+			LastPrice:       currentPrice,
+			OriginCandle:    originCandle,
+			Origin:          origin,
+			OriginCandleIdx: candlesFromEnd, // Store as "candles from end" not absolute index
+			CreatedAt:       time.Now(),
 		})
 	}
 
@@ -1502,20 +1537,22 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 			// Add only the most recent zones
 			if mostRecentResistance != nil {
 				rawZones = append(rawZones, RawPOIZone{
-					ZoneLow:   mostRecentResistance.ZoneLow,
-					ZoneHigh:  mostRecentResistance.ZoneHigh,
-					ZoneType:  mostRecentResistance.ZoneType,
-					POICandle: mostRecentResistance.POICandle,
-					Origin:    "SWING",
+					ZoneLow:         mostRecentResistance.ZoneLow,
+					ZoneHigh:        mostRecentResistance.ZoneHigh,
+					ZoneType:        mostRecentResistance.ZoneType,
+					POICandle:       mostRecentResistance.POICandle,
+					Origin:          "SWING",
+					OriginCandleIdx: mostRecentResistance.SwingIdx,
 				})
 			}
 			if mostRecentSupport != nil {
 				rawZones = append(rawZones, RawPOIZone{
-					ZoneLow:   mostRecentSupport.ZoneLow,
-					ZoneHigh:  mostRecentSupport.ZoneHigh,
-					ZoneType:  mostRecentSupport.ZoneType,
-					POICandle: mostRecentSupport.POICandle,
-					Origin:    "SWING",
+					ZoneLow:         mostRecentSupport.ZoneLow,
+					ZoneHigh:        mostRecentSupport.ZoneHigh,
+					ZoneType:        mostRecentSupport.ZoneType,
+					POICandle:       mostRecentSupport.POICandle,
+					Origin:          "SWING",
+					OriginCandleIdx: mostRecentSupport.SwingIdx,
 				})
 			}
 		}
@@ -1899,11 +1936,12 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		Msg("✅ Order Block found with valid DISPLACEMENT")
 
 	zone := RawPOIZone{
-		ZoneLow:   selectedOB.Low,
-		ZoneHigh:  selectedOB.High,
-		ZoneType:  zoneType,
-		POICandle: &selectedOB.Candle,
-		Origin:    "OB",
+		ZoneLow:         selectedOB.Low,
+		ZoneHigh:        selectedOB.High,
+		ZoneType:        zoneType,
+		POICandle:       &selectedOB.Candle,
+		Origin:          "OB",
+		OriginCandleIdx: selectedOB.ImpulsiveStartIdx, // Use impulsive start for dynamic CHOCH calculation
 	}
 
 	return []RawPOIZone{zone}, allOBs
@@ -1975,11 +2013,12 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 		}
 
 		zone := RawPOIZone{
-			ZoneLow:   fvg.GapBottom,
-			ZoneHigh:  fvg.GapTop,
-			ZoneType:  zoneType,
-			POICandle: poiCandle,
-			Origin:    "FVG",
+			ZoneLow:         fvg.GapBottom,
+			ZoneHigh:        fvg.GapTop,
+			ZoneType:        zoneType,
+			POICandle:       poiCandle,
+			Origin:          "FVG",
+			OriginCandleIdx: fvg.FVGCandleIdx + 1, // Candle after FVG for dynamic CHOCH calculation
 		}
 		zones = append(zones, zone)
 
@@ -2194,90 +2233,7 @@ func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minC
 	return nil
 }
 
-// findEqualHighs finds the MOST RECENT cluster of candles with equal highs
-// DEPRECATED: Use findEqualHighsWithInvalidation instead which includes invalidation logic
-func (s *Service) findEqualHighs(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int) []float64 {
-	var equalHighs []float64
-
-	if len(candles) < minCandles {
-		return equalHighs
-	}
-
-	// Scan from the END (most recent) looking for clusters of equal highs
-	// Return only the FIRST (most recent) valid cluster found
-	for i := len(candles) - 1; i >= minCandles-1; i-- {
-		baseHigh := candles[i].High
-		matchCount := 1
-		sumHighs := baseHigh
-
-		// Look backwards for matching highs within the configured window
-		for j := i - 1; j >= 0 && j >= i-lookbackWindow; j-- {
-			priceDiff := math.Abs(candles[j].High-baseHigh) / baseHigh
-			if priceDiff <= tolerance {
-				matchCount++
-				sumHighs += candles[j].High
-			}
-		}
-
-		if matchCount >= minCandles {
-			avgHigh := sumHighs / float64(matchCount)
-			// Return immediately - this is the most recent equal highs cluster
-			equalHighs = append(equalHighs, avgHigh)
-			s.logger.Debug().
-				Float64("equal_high", avgHigh).
-				Int("match_count", matchCount).
-				Int("candle_idx", i).
-				Int("candles_from_end", len(candles)-1-i).
-				Msg("🎯 Found MOST RECENT equal highs cluster")
-			return equalHighs // Return only the most recent one
-		}
-	}
-
-	return equalHighs
-}
-
-// findEqualLows finds the MOST RECENT cluster of candles with equal lows
-// DEPRECATED: Use findEqualLowsWithInvalidation instead which includes invalidation logic
-func (s *Service) findEqualLows(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int) []float64 {
-	var equalLows []float64
-
-	if len(candles) < minCandles {
-		return equalLows
-	}
-
-	// Scan from the END (most recent) looking for clusters of equal lows
-	// Return only the FIRST (most recent) valid cluster found
-	for i := len(candles) - 1; i >= minCandles-1; i-- {
-		baseLow := candles[i].Low
-		matchCount := 1
-		sumLows := baseLow
-
-		// Look backwards for matching lows within the configured window
-		for j := i - 1; j >= 0 && j >= i-lookbackWindow; j-- {
-			priceDiff := math.Abs(candles[j].Low-baseLow) / baseLow
-			if priceDiff <= tolerance {
-				matchCount++
-				sumLows += candles[j].Low
-			}
-		}
-
-		if matchCount >= minCandles {
-			avgLow := sumLows / float64(matchCount)
-			// Return immediately - this is the most recent equal lows cluster
-			equalLows = append(equalLows, avgLow)
-			s.logger.Debug().
-				Float64("equal_low", avgLow).
-				Int("match_count", matchCount).
-				Int("candle_idx", i).
-				Int("candles_from_end", len(candles)-1-i).
-				Msg("🎯 Found MOST RECENT equal lows cluster")
-			return equalLows // Return only the most recent one
-		}
-	}
-
-	return equalLows
-}
-
+// findEq
 // Run runs the liquidation service continuously.
 func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	if intervalSeconds == 0 {

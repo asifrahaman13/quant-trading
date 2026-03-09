@@ -53,37 +53,41 @@ The number of candles fetched for CHOCH analysis is **dynamically calculated** b
 
 | Origin | Description | OriginCandleIdx Value |
 |--------|-------------|----------------------|
-| OB | Order Block | Index of the impulsive move start candle (`ImpulsiveStartIdx`) |
-| FVG | Fair Value Gap | Index of the candle after the FVG (`FVGCandleIdx + 1`) |
-| OTE | Optimal Trade Entry (Fibonacci) | Index of the swing high/low used for calculation |
+| OB | Order Block | Candles from end (how many HTF candles ago the OB formed) |
+| FVG | Fair Value Gap | Candles from end (how many HTF candles ago the FVG formed) |
+| OTE | Optimal Trade Entry (Fibonacci) | Candles from end (how many HTF candles ago the swing point was) |
+| EQH/EQL | Equal Highs/Lows | Candles from end (how many HTF candles ago the pattern formed) |
+| SWING | Swing zones (ranged markets) | Candles from end (how many HTF candles ago the swing formed) |
 
 ### Calculation Formula
 
 ```text
-1. Find oldest zone origin index from liquidation data
-2. Calculate HTF candles since origin: totalHTFCandles - originCandleIdx
-3. Convert to minutes: htfCandlesSinceOrigin × htfMinutes
-4. Convert to CHOCH timeframe: totalMinutes / chochMinutes + 20 (buffer)
-5. Apply limits: min=50, max=500
+Formula: htf_candles_ago × htf_hours × 60 / choch_minutes + buffer
+
+Where:
+- htf_candles_ago = OriginCandleIdx (how many HTF candles ago the zone formed)
+- htf_hours = HTF timeframe in hours (e.g., 4 for 4h)
+- choch_minutes = CHOCH timeframe in minutes (e.g., 5 for 5m)
+- buffer = 10 candles (safety margin)
+
+Limits: min=50, max=2000
 ```
 
 ### Example
 
 Given:
-- HTF Timeframe: 4h (240 minutes)
+- HTF Timeframe: 4h (4 hours)
 - CHOCH Timeframe: 5m (5 minutes)
-- Total HTF Candles: 186
-- Zone OriginCandleIdx: 150 (OB at index 150)
+- Zone OriginCandleIdx: 10 (OB formed 10 HTF candles ago)
 
 Calculation:
-1. HTF candles since origin: 186 - 150 = 36 candles
-2. Total minutes: 36 × 240 = 8,640 minutes
-3. Required CHOCH candles: 8,640 / 5 + 20 = 1,748 candles
-4. After max cap (500): **500 candles**
+1. Required CHOCH candles: 10 × 4 × 60 / 5 = 480 candles
+2. With buffer: 480 + 10 = 490 candles
+3. After limits check: **490 candles** (within 50-2000 range)
 
 ### Default Behavior
 
-If no valid `OriginCandleIdx` is found (e.g., for EQH/EQL zones or legacy data), the system defaults to **110 candles**.
+If no valid `OriginCandleIdx` is found (e.g., for legacy data or zones without origin tracking), the system defaults to **100 candles**.
 
 ---
 
@@ -290,9 +294,11 @@ For Bullish CHOCH (looking for long entries):
 
 | Parameter | Description | Example |
 |-----------|-------------|---------|
-| `choch_analysis_candles` | Number of candles to analyze for CHOCH | 90 |
-| `choch_swing_lookback` | Lookback period for swing point validation | 9 |
-| `choch_max_age_candles` | Maximum age of first break to be valid | 90 |
+| `choch_timeframe` | Timeframe for CHOCH detection | "5m" |
+| `choch_swing_lookback` | Lookback period for swing point validation | 10 |
+| `choch_max_age_candles` | Maximum age of first break to be valid (0 = use all fetched candles) | 200 |
+
+**Note**: `choch_analysis_candles` is now calculated dynamically based on zone origin. See "Dynamic Candle Calculation" section above.
 
 ---
 
@@ -315,13 +321,10 @@ result.CandleCount = len(chochCandles)  // Number of candles used for detection
 
 ## Candle Requirement Tolerance
 
-The CHOCH detection allows a **90% tolerance** on the required candle count to avoid skipping analysis due to minor variations in fetched candle counts:
+The CHOCH detection requires a minimum of **30 candles** to perform analysis. This allows the algorithm to work even when fewer candles are available:
 
 ```go
-minRequired := int(float64(cfg.CHOCHAnalysisCandles) * 0.9)
-if minRequired < 50 {
-    minRequired = 50 // Absolute minimum
-}
+minCandlesRequired := 30  // Absolute minimum for CHOCH analysis
 ```
 
 ---

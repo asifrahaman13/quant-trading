@@ -18,17 +18,20 @@ The liquidation service supports multiple zone generation methods (each toggleab
 
 ### Zone Origin Tracking
 
-Each zone stores its **origin candle index** for downstream services (e.g., watchlist) to calculate dynamic lookback periods:
+Each zone stores its **origin candle index** (as "candles from end" - how many HTF candles ago the zone formed) for downstream services (e.g., watchlist) to calculate dynamic lookback periods:
 
 | Zone Type | Origin Field | OriginCandleIdx Value |
 |-----------|--------------|----------------------|
-| Order Block | `"OB"` | `ImpulsiveStartIdx` - where the impulsive move started |
-| FVG | `"FVG"` | `FVGCandleIdx + 1` - candle after the FVG |
-| OTE | `"OTE"` | Swing high/low index used for Fibonacci calculation |
-| EQH | `"EQH"` | Oldest candle index in the equal highs cluster |
-| EQL | `"EQL"` | Oldest candle index in the equal lows cluster |
+| Order Block | `"OB"` | Candles from end (how many HTF candles ago the OB formed) |
+| FVG | `"FVG"` | Candles from end (how many HTF candles ago the FVG formed) |
+| OTE | `"OTE"` | Candles from end (how many HTF candles ago the swing point was) |
+| EQH | `"EQH"` | Candles from end (how many HTF candles ago the equal highs formed) |
+| EQL | `"EQL"` | Candles from end (how many HTF candles ago the equal lows formed) |
+| SWING | `"SWING"` | Candles from end (how many HTF candles ago the swing zone formed) |
 
-This data is stored in Redis and consumed by the watchlist service to dynamically calculate how many LTF candles to fetch for CHOCH detection.
+**Conversion**: The liquidation service converts absolute candle indices to "candles from end" using: `len(candles) - 1 - absoluteIndex`
+
+This data is stored in Redis and consumed by the watchlist service to dynamically calculate how many LTF candles to fetch for CHOCH detection using the formula: `htf_candles_ago × htf_hours × 60 / choch_minutes`
 
 ### Zone Invalidation
 

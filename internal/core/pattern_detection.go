@@ -28,18 +28,19 @@ func DetectCHOCHPattern(
 	chochCandles CandleSlice,
 	cfg models.PatternConfig,
 ) *models.PatternResult {
-	// Use provided CHOCH candles for structure analysis
-	if len(chochCandles) < cfg.CHOCHAnalysisCandles {
+	// Minimum candles needed for meaningful CHOCH analysis
+	minCandlesRequired := 30
+	if len(chochCandles) < minCandlesRequired {
 		debug(cfg, "CHOCH rejected: insufficient candles", map[string]any{
 			"fetched":  len(chochCandles),
-			"required": cfg.CHOCHAnalysisCandles,
+			"required": minCandlesRequired,
 		})
 		return nil
 	}
 
 	// Use closed candles for structure analysis
 	closedCandles := chochCandles[:len(chochCandles)-1]
-	if len(closedCandles) < cfg.CHOCHAnalysisCandles {
+	if len(closedCandles) < minCandlesRequired {
 		return nil
 	}
 
@@ -268,17 +269,24 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 		BreakCandleIdx: -1,
 	}
 
-	if len(candles) < cfg.CHOCHAnalysisCandles {
+	// Minimum candles needed for meaningful CHOCH analysis
+	// We need at least enough candles to find swing points and a break
+	minCandlesRequired := 30
+	if len(candles) < minCandlesRequired {
 		debug(cfg, "Insufficient candles for CHOCH analysis", map[string]any{
 			"symbol":    symbol,
 			"available": len(candles),
-			"required":  cfg.CHOCHAnalysisCandles,
+			"required":  minCandlesRequired,
 		})
 		return result
 	}
 
-	// Step 1: Lookback at the last N candles (use choch_analysis_candles from config)
-	lookbackCandles := cfg.CHOCHAnalysisCandles
+	// Use all available candles for lookback (dynamic calculation already determined the right amount)
+	// If we have more candles than configured, use the configured amount as max lookback
+	lookbackCandles := len(candles)
+	if cfg.CHOCHAnalysisCandles > 0 && lookbackCandles > cfg.CHOCHAnalysisCandles {
+		lookbackCandles = cfg.CHOCHAnalysisCandles
+	}
 	startIdx := len(candles) - lookbackCandles
 	if startIdx < 0 {
 		startIdx = 0
@@ -469,7 +477,13 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 			breakAmount = externalLevel - candle.Close
 		}
 
-		if candlesAgo <= cfg.CHOCHMaxAgeCandles {
+		// If CHOCHMaxAgeCandles is 0 or not set, allow any age (use total candles as limit)
+		maxAge := cfg.CHOCHMaxAgeCandles
+		if maxAge <= 0 {
+			maxAge = len(candles) // No age limit - use all fetched candles
+		}
+
+		if candlesAgo <= maxAge {
 			// The FIRST break is recent enough - CHOCH valid
 			debug(cfg, "🎯 FIRST BREAK is recent - CHOCH VALID", map[string]any{
 				"symbol":            symbol,
@@ -480,7 +494,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 				"external_level":    externalLevel,
 				"break_amount":      breakAmount,
 				"candles_ago":       candlesAgo,
-				"max_age":           cfg.CHOCHMaxAgeCandles,
+				"max_age":           maxAge,
 			})
 
 			// Determine CHOCH type based on break direction
@@ -620,7 +634,7 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 				"first_break_close": candle.Close,
 				"external_level":    externalLevel,
 				"candles_ago":       candlesAgo,
-				"max_age":           cfg.CHOCHMaxAgeCandles,
+				"max_age":           maxAge,
 			})
 		}
 	} else {

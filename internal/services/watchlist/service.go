@@ -256,59 +256,52 @@ func (s *Service) createPotentialTrade(
 
 // AnalyzeSymbol analyzes a symbol and returns potential trades.
 // Does NOT execute trades - just collects valid candidates for prioritization.
-// calculateCHOCHCandles calculates the number of CHOCH candles needed based on zone timestamps.
-// It finds the oldest zone timestamp and calculates how many candles are needed to cover
-// from that timestamp to now, plus a buffer.
-func (s *Service) calculateCHOCHCandles(zones []models.LiquidationZoneCacheData, timeframe string, log *logger.Logger) int {
-	var oldestTimestamp time.Time
+// calculateCHOCHCandles calculates CHOCH candles based on zone origin.
+// If OB formed N HTF candles ago, we need N × HTF_hours × 60 / CHOCH_minutes candles.
+// Example: OB 10 HTF candles ago (4h) for 5m CHOCH = 10 × 4 × 60 / 5 = 480 candles
+func (s *Service) calculateCHOCHCandles(zones []models.LiquidationZoneCacheData, htfTimeframe string, chochTimeframe string, log *logger.Logger) int {
+	// Find the largest OriginCandleIdx (oldest zone - most candles from end)
+	htfCandlesAgo := 0
+	var zoneOrigin string
 
-	// Find the oldest zone timestamp from OriginCandle
 	for _, zone := range zones {
-		if zone.OriginCandle != nil && zone.OriginCandle.Timestamp != "" {
-			if ts, err := time.Parse(time.RFC3339, zone.OriginCandle.Timestamp); err == nil {
-				if oldestTimestamp.IsZero() || ts.Before(oldestTimestamp) {
-					oldestTimestamp = ts
-				}
+		if zone.Origin != "" && zone.Origin != "unknown" {
+			if zone.OriginCandleIdx > htfCandlesAgo {
+				htfCandlesAgo = zone.OriginCandleIdx
+				zoneOrigin = zone.Origin
 			}
 		}
 	}
 
-	// If no timestamp found, use a reasonable default
-	if oldestTimestamp.IsZero() {
-		log.Debug().Msg("No zone timestamp found, using default 110 candles")
-		return 110
+	// If no valid origin found, use default
+	if htfCandlesAgo == 0 {
+		log.Debug().Msg("No zone origin found, using default 100 candles")
+		return 100
 	}
 
-	// Calculate time difference
-	timeSinceZone := time.Since(oldestTimestamp)
+	// Get HTF timeframe in hours
+	htfHours := timeframeToHours(htfTimeframe)
+	// Get CHOCH timeframe in minutes
+	chochMinutes := timeframeToMinutes(chochTimeframe)
 
-	// Calculate candles based on timeframe
-	var candleMinutes int
-	switch timeframe {
-	case "1m":
-		candleMinutes = 1
-	case "3m":
-		candleMinutes = 3
-	case "5m":
-		candleMinutes = 5
-	case "15m":
-		candleMinutes = 15
-	case "30m":
-		candleMinutes = 30
-	case "1h":
-		candleMinutes = 60
-	case "4h":
-		candleMinutes = 240
-	default:
-		candleMinutes = 5 // Default to 5m
+	if htfHours == 0 || chochMinutes == 0 {
+		log.Debug().
+			Str("htf_timeframe", htfTimeframe).
+			Str("choch_timeframe", chochTimeframe).
+			Msg("Invalid timeframe, using default 100 candles")
+		return 100
 	}
 
-	// Calculate required candles: (time since zone / candle duration) + buffer
-	requiredCandles := int(timeSinceZone.Minutes()/float64(candleMinutes)) + 20 // +20 buffer
+	// Formula: htf_candles_ago × htf_hours × 60 / choch_minutes
+	// Example: 10 HTF candles ago (4h) for 5m = 10 × 4 × 60 / 5 = 480 candles
+	requiredCandles := htfCandlesAgo * htfHours * 60 / chochMinutes
+
+	// Add small buffer
+	requiredCandles += 10
 
 	// Apply min/max limits
 	minCandles := 50
-	maxCandles := 500 // Cap to avoid excessive API calls
+	maxCandles := 2000
 
 	if requiredCandles < minCandles {
 		requiredCandles = minCandles
@@ -317,13 +310,61 @@ func (s *Service) calculateCHOCHCandles(zones []models.LiquidationZoneCacheData,
 		requiredCandles = maxCandles
 	}
 
-	log.Debug().
-		Time("oldest_zone_ts", oldestTimestamp).
-		Str("timeframe", timeframe).
+	log.Info().
+		Int("htf_candles_ago", htfCandlesAgo).
+		Str("zone_origin", zoneOrigin).
+		Int("htf_hours", htfHours).
+		Int("choch_minutes", chochMinutes).
 		Int("required_candles", requiredCandles).
-		Msg("Calculated dynamic CHOCH candles")
+		Msg("📊 Dynamic CHOCH candles calculated")
 
 	return requiredCandles
+}
+
+// timeframeToHours converts a timeframe string to hours
+func timeframeToHours(tf string) int {
+	switch tf {
+	case "1m":
+		return 0 // Less than 1 hour
+	case "5m":
+		return 0
+	case "15m":
+		return 0
+	case "30m":
+		return 0
+	case "1h":
+		return 1
+	case "4h":
+		return 4
+	case "1d":
+		return 24
+	default:
+		return 0
+	}
+}
+
+// timeframeToMinutes converts a timeframe string to minutes
+func timeframeToMinutes(tf string) int {
+	switch tf {
+	case "1m":
+		return 1
+	case "3m":
+		return 3
+	case "5m":
+		return 5
+	case "15m":
+		return 15
+	case "30m":
+		return 30
+	case "1h":
+		return 60
+	case "4h":
+		return 240
+	case "1d":
+		return 1440
+	default:
+		return 0
+	}
 }
 
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.WatchlistPotentialTrade {
@@ -397,8 +438,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	var candles models.CandleSlice
 	pcfg := s.config.PatternConfig
 
-	// Calculate required CHOCH candles dynamically based on oldest zone timestamp
-	chochCandlesToFetch := s.calculateCHOCHCandles(zones, pcfg.CHOCHTimeframe, log)
+	// Calculate CHOCH candles dynamically: htf_candles_ago × htf_hours × 60 / choch_minutes
+	chochCandlesToFetch := s.calculateCHOCHCandles(zones, zoneData.Timeframe, pcfg.CHOCHTimeframe, log)
 
 	// Apply rate limiting before API call
 	if s.rateLimiter != nil {

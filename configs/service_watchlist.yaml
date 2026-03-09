@@ -25,9 +25,10 @@ strategy:
     # Number of candles to fetch is calculated DYNAMICALLY based on zone creation timestamp.
     
     choch_timeframe: "5m"           # Timeframe for CHOCH detection
-    choch_analysis_candles: 100     # Candles to analyze for CHOCH patterns
+    # choch_analysis_candles is now calculated dynamically based on zone origin
+    # Formula: htf_candles_ago × htf_hours × 60 / choch_minutes
     choch_require_liquidation_zone_touch: true
-    choch_max_age_candles: 100
+    choch_max_age_candles: 200      # Max age of CHOCH break (0 = use all fetched candles)
 
     # --------------------------------------------
     # Algorithm 1: Structure Break
