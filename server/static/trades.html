@@ -125,6 +125,17 @@
             color: var(--error);
         }
 
+        .partial-badge {
+            display: inline-block;
+            padding: 0.125rem 0.375rem;
+            border-radius: 3px;
+            font-size: 0.625rem;
+            font-weight: 500;
+            background: rgba(147, 51, 234, 0.15);
+            color: #a855f7;
+            margin-left: 0.25rem;
+        }
+
         .exit-badge {
             font-size: 0.6875rem;
             color: var(--text-muted);
@@ -326,6 +337,7 @@
         function updateStats() {
             const wins = allTrades.filter(t => t.result === 'WIN').length;
             const losses = allTrades.filter(t => t.result === 'LOSS').length;
+            const partials = allTrades.filter(t => t.is_partial).length;
             const total = allTrades.length;
             const winRate = total > 0 ? ((wins / total) * 100).toFixed(1) + '%' : '--';
             
@@ -336,7 +348,7 @@
                 totalFees += t.fees || 0;
             });
 
-            document.getElementById('total-count').textContent = total;
+            document.getElementById('total-count').textContent = total + (partials > 0 ? ` (${partials} partial)` : '');
             document.getElementById('wins-count').textContent = wins;
             document.getElementById('losses-count').textContent = losses;
             document.getElementById('winrate').textContent = winRate;
@@ -408,11 +420,12 @@
                 const pnlClass = trade.pnl >= 0 ? 'side-long' : 'side-short';
                 const netPnlClass = trade.net_pnl >= 0 ? 'side-long' : 'side-short';
                 const resultClass = trade.result === 'WIN' ? 'result-win' : 'result-loss';
+                const partialBadge = trade.is_partial ? '<span class="partial-badge">PARTIAL</span>' : '';
 
                 html += `
                     <tr>
                         <td class="mono">${exitTime}</td>
-                        <td><strong>${trade.symbol || '--'}</strong></td>
+                        <td><strong>${trade.symbol || '--'}</strong>${partialBadge}</td>
                         <td class="${sideClass}">${trade.side}</td>
                         <td class="mono">${formatPrice(trade.entry_price)}</td>
                         <td class="mono">${formatPrice(trade.exit_price)}</td>

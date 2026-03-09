@@ -421,6 +421,7 @@ type TradeHistory struct {
 	EntryTime  int64   `json:"entry_time"`
 	ExitTime   int64   `json:"exit_time"`
 	Duration   string  `json:"duration"`
+	IsPartial  bool    `json:"is_partial,omitempty"` // True if this is a partial close
 }
 
 func matchOrdersToTrades(orders []map[string]interface{}, api *exchange.CoinDCXAPI) []TradeHistory {
@@ -429,7 +430,7 @@ func matchOrdersToTrades(orders []map[string]interface{}, api *exchange.CoinDCXA
 
 	for pair, pairOrderList := range pairOrders {
 		entries, exits := separateEntryExitOrders(pairOrderList)
-		pairTrades := matchPairOrders(pair, entries, exits, api)
+		pairTrades := matchPairOrdersWithPartials(pair, entries, exits, api)
 		trades = append(trades, pairTrades...)
 	}
 
@@ -450,49 +451,164 @@ func separateEntryExitOrders(orders []map[string]interface{}) (entries, exits []
 		stage := GetString(o, "stage")
 		category := GetString(o, "order_category")
 
+		// TPSL exits are clearly exit orders
 		if stage == "tpsl_exit" || stage == "exit" || category == "complete_tpsl" {
 			exits = append(exits, o)
 		} else if stage == "default" || stage == "" {
+			// Default stage orders could be entries OR partial closes (market orders to reduce position)
+			// We'll handle this in the matching logic by looking at timing and sides
 			entries = append(entries, o)
 		}
 	}
 	return
 }
 
-func matchPairOrders(pair string, entries, exits []map[string]interface{}, api *exchange.CoinDCXAPI) []TradeHistory {
+// matchPairOrdersWithPartials matches entries to exits, handling partial closes properly.
+// Algorithm:
+// 1. Sort all orders by time
+// 2. Track position state (quantity, side) as we process orders
+// 3. Orders that increase position = entries
+// 4. Orders that decrease position = exits (including partial closes)
+// 5. Create trade records for each exit
+func matchPairOrdersWithPartials(pair string, entries, exits []map[string]interface{}, api *exchange.CoinDCXAPI) []TradeHistory {
 	var trades []TradeHistory
 
-	for _, exit := range exits {
-		exitQty := GetFloat(exit, "total_quantity")
-		exitPrice := GetFloat(exit, "avg_price")
-		exitSide := GetString(exit, "side")
-		exitTime := GetInt64(exit, "updated_at")
-		exitFee := GetFloat(exit, "fee_amount")
+	// Combine all orders and sort by time
+	allOrders := make([]map[string]interface{}, 0, len(entries)+len(exits))
+	allOrders = append(allOrders, entries...)
+	allOrders = append(allOrders, exits...)
 
-		for i, entry := range entries {
-			entryQty := GetFloat(entry, "total_quantity")
-			entrySide := GetString(entry, "side")
+	// Sort by created_at/updated_at (use whichever is available)
+	sort.Slice(allOrders, func(i, j int) bool {
+		timeI := GetInt64(allOrders[i], "created_at")
+		if timeI == 0 {
+			timeI = GetInt64(allOrders[i], "updated_at")
+		}
+		timeJ := GetInt64(allOrders[j], "created_at")
+		if timeJ == 0 {
+			timeJ = GetInt64(allOrders[j], "updated_at")
+		}
+		return timeI < timeJ
+	})
 
-			if entryQty != exitQty || entrySide == exitSide {
-				continue
+	// Track position state
+	type positionState struct {
+		side      string // "buy" or "sell"
+		quantity  float64
+		avgPrice  float64
+		entryTime int64
+		entryFee  float64
+	}
+	var position *positionState
+
+	for _, order := range allOrders {
+		orderSide := GetString(order, "side")
+		orderQty := GetFloat(order, "total_quantity")
+		orderPrice := GetFloat(order, "avg_price")
+		orderFee := GetFloat(order, "fee_amount")
+		stage := GetString(order, "stage")
+		category := GetString(order, "order_category")
+		orderTime := GetInt64(order, "created_at")
+		if orderTime == 0 {
+			orderTime = GetInt64(order, "updated_at")
+		}
+
+		// Determine if this is an exit order
+		isExplicitExit := stage == "tpsl_exit" || stage == "exit" || category == "complete_tpsl"
+
+		if position == nil {
+			// No position - this must be an entry
+			position = &positionState{
+				side:      orderSide,
+				quantity:  orderQty,
+				avgPrice:  orderPrice,
+				entryTime: orderTime,
+				entryFee:  orderFee,
+			}
+			continue
+		}
+
+		// We have a position - check if this order increases or decreases it
+		sameDirection := position.side == orderSide
+
+		if sameDirection && !isExplicitExit {
+			// Same direction = adding to position (average in)
+			totalQty := position.quantity + orderQty
+			position.avgPrice = (position.avgPrice*position.quantity + orderPrice*orderQty) / totalQty
+			position.quantity = totalQty
+			position.entryFee += orderFee
+		} else {
+			// Opposite direction OR explicit exit = closing position (full or partial)
+			closeQty := orderQty
+			if closeQty > position.quantity {
+				closeQty = position.quantity
 			}
 
-			trade := buildTradeHistory(pair, entry, exit, entrySide, entryQty, exitPrice, exitTime, exitFee, api)
+			// Calculate proportional entry fee
+			proportionalEntryFee := 0.0
+			if position.quantity > 0 {
+				proportionalEntryFee = position.entryFee * (closeQty / position.quantity)
+			}
+
+			// Determine if partial
+			isPartial := closeQty < position.quantity
+
+			// Build trade record
+			trade := buildTradeHistoryFromPosition(
+				pair,
+				position.side,
+				position.avgPrice,
+				position.entryTime,
+				proportionalEntryFee,
+				orderPrice,
+				orderTime,
+				orderFee,
+				closeQty,
+				isPartial,
+				order,
+				api,
+			)
 			trades = append(trades, trade)
 
-			entries = append(entries[:i], entries[i+1:]...)
-			break
+			// Update position
+			position.quantity -= closeQty
+			position.entryFee -= proportionalEntryFee
+
+			if position.quantity <= 0.0001 { // Effectively zero
+				position = nil
+			}
+
+			// If this was opposite direction and there's remaining quantity, it starts a new position
+			if !isExplicitExit && orderQty > closeQty {
+				remainingQty := orderQty - closeQty
+				position = &positionState{
+					side:      orderSide,
+					quantity:  remainingQty,
+					avgPrice:  orderPrice,
+					entryTime: orderTime,
+					entryFee:  orderFee * (remainingQty / orderQty),
+				}
+			}
 		}
 	}
 
 	return trades
 }
 
-func buildTradeHistory(pair string, entry, exit map[string]interface{}, entrySide string, qty, exitPrice float64, exitTime int64, exitFee float64, api *exchange.CoinDCXAPI) TradeHistory {
-	entryPrice := GetFloat(entry, "avg_price")
-	entryTime := GetInt64(entry, "created_at")
-	entryFee := GetFloat(entry, "fee_amount")
-
+func buildTradeHistoryFromPosition(
+	pair string,
+	entrySide string,
+	entryPrice float64,
+	entryTime int64,
+	entryFee float64,
+	exitPrice float64,
+	exitTime int64,
+	exitFee float64,
+	qty float64,
+	isPartial bool,
+	exit map[string]interface{},
+	api *exchange.CoinDCXAPI,
+) TradeHistory {
 	var pnl float64
 	var side string
 	if entrySide == "buy" {
@@ -518,6 +634,11 @@ func buildTradeHistory(pair string, entry, exit map[string]interface{}, entrySid
 		result = "LOSS"
 	}
 
+	exitReason := determineExitReason(exit, side, entryPrice, exitPrice)
+	if isPartial {
+		exitReason = "Partial " + exitReason
+	}
+
 	return TradeHistory{
 		Pair:       pair,
 		Symbol:     api.ConvertPairToSymbol(pair),
@@ -532,10 +653,11 @@ func buildTradeHistory(pair string, entry, exit map[string]interface{}, entrySid
 		Fees:       totalFees,
 		NetPnL:     netPnL,
 		Result:     result,
-		ExitReason: determineExitReason(exit, side, entryPrice, exitPrice),
+		ExitReason: exitReason,
 		EntryTime:  entryTime,
 		ExitTime:   exitTime,
 		Duration:   FormatDuration(exitTime - entryTime),
+		IsPartial:  isPartial,
 	}
 }
 
