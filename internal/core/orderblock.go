@@ -338,7 +338,18 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 //   - For BEARISH market: highest Close (green candle with highest body top)
 //   - For BULLISH market: lowest Close (red candle with lowest body bottom)
 //     This ensures the OB zone captures the extreme of the retracement.
+//
+// Consolidation Filtering:
+// - Any candle whose body is completely engulfed by the previous candle's body is ignored.
+// - This filters out noise/consolidation and focuses on true impulsive moves.
 func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, startIdx, earliestIdx int, impulsiveColor string) *models.ImpulsiveMove {
+	// First, filter out consolidation candles to get a "clean" view of the move
+	filteredIndices := d.filterEngulfedCandles(candles, startIdx, earliestIdx)
+
+	if len(filteredIndices) < 2 {
+		return nil
+	}
+
 	move := &models.ImpulsiveMove{
 		EndIdx: startIdx, // The end of the move (most recent impulsive candle)
 		Count:  1,        // We start with one impulsive candle
@@ -348,7 +359,10 @@ func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, st
 	firstOppositeIdx := -1   // Index of the FIRST opposite candle in current consecutive streak
 	totalOppositeInMove := 0 // Total opposite candles within the valid move
 
-	for j := startIdx - 1; j >= earliestIdx; j-- {
+	// Iterate through filtered indices (these are the "significant" candles)
+	for i := 0; i < len(filteredIndices)-1; i++ {
+		j := filteredIndices[i+1] // Get the next candle index (going backwards)
+
 		if d.isImpulsiveCandle(candles[j], impulsiveColor) {
 			// Found an impulsive candle - continue the move
 			move.Count++
@@ -390,6 +404,7 @@ func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, st
 						Int("impulsive_count", move.Count).
 						Int("opposite_in_move", totalOppositeInMove).
 						Int("consecutive_at_break", consecutiveOpposite).
+						Int("filtered_candles", len(filteredIndices)).
 						Float64("ob_high", candles[obIdx].High).
 						Float64("ob_low", candles[obIdx].Low).
 						Float64("ob_close", candles[obIdx].Close).
@@ -405,6 +420,55 @@ func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, st
 	// Reached the earliest index without exceeding consecutive opposite limit
 	// No valid OB found in this move
 	return nil
+}
+
+// filterEngulfedCandles returns indices of "significant" candles, filtering out engulfed ones.
+// A candle is engulfed if its body is completely within the previous significant candle's body range.
+func (d *OrderBlockDetector) filterEngulfedCandles(candles CandleSlice, startIdx, earliestIdx int) []int {
+	var result []int
+	result = append(result, startIdx)
+
+	// The anchor is the last significant candle we've seen
+	anchorIdx := startIdx
+	engulfedCount := 0
+
+	for j := startIdx - 1; j >= earliestIdx; j-- {
+		anchorCandle := candles[anchorIdx]
+		currentCandle := candles[j]
+
+		// Check if current candle's body is engulfed by anchor's body range
+		if d.isBodyEngulfedByAnchor(currentCandle, anchorCandle) {
+			// This candle is engulfed - skip it
+			engulfedCount++
+			continue
+		}
+
+		// Current candle is significant - add it and make it the new anchor
+		result = append(result, j)
+		anchorIdx = j
+	}
+
+	if engulfedCount > 0 {
+		d.log.Debug().
+			Int("start_idx", startIdx).
+			Int("earliest_idx", earliestIdx).
+			Int("total_candles", startIdx-earliestIdx+1).
+			Int("engulfed_filtered", engulfedCount).
+			Int("significant_candles", len(result)).
+			Msg("🔄 Filtered engulfed candles from impulsive move analysis")
+	}
+
+	return result
+}
+
+// isBodyEngulfedByAnchor checks if a candle's body is completely within the anchor candle's body range.
+func (d *OrderBlockDetector) isBodyEngulfedByAnchor(candle, anchor models.Candle) bool {
+	candleBodyHigh := candle.BodyHigh()
+	candleBodyLow := candle.BodyLow()
+	anchorBodyHigh := anchor.BodyHigh()
+	anchorBodyLow := anchor.BodyLow()
+
+	return candleBodyHigh <= anchorBodyHigh && candleBodyLow >= anchorBodyLow
 }
 
 // findExtremeOppositeInRange finds the OPPOSITE candle with the extreme body in the range.

@@ -1,6 +1,6 @@
 # Order Block Algorithm
 
-**This section documents the complete Order Block detection algorithm, including impulsive move tracking, invalidation rules, and FVG filtering.**
+**This section documents the complete Order Block detection algorithm, including impulsive move tracking, engulfed candle filtering, invalidation rules, and FVG filtering.**
 
 ---
 
@@ -12,8 +12,9 @@ An Order Block (OB) represents the last opposite-colored candle before a signifi
 
 1. **Institutional Footprint**: OBs mark areas where smart money accumulated/distributed
 2. **Impulsive Move Validation**: Requires significant displacement after the OB candle
-3. **Invalidation Rules**: OBs become invalid when price closes through them
-4. **FVG Filtering**: FVGs within OB impulsive moves are discarded (OB is superior entry)
+3. **Engulfed Candle Filtering**: Consolidation candles are ignored for cleaner detection
+4. **Invalidation Rules**: OBs become invalid when price closes through them
+5. **FVG Filtering**: FVGs within OB impulsive moves are discarded (OB is superior entry)
 
 ---
 
@@ -25,7 +26,7 @@ An Order Block (OB) represents the last opposite-colored candle before a signifi
 Pattern: Last BULLISH candle before impulsive BEARISH move
 Requirements:
 - OB candle is bullish (close > open)
-- Followed by MinImpulsive bearish candles (default: 2)
+- Followed by MinImpulsive bearish candles (default: 1)
 - Displacement from OB body to lowest point >= OB body × DisplacementMult
 - Allows up to MaxOppositeInMove opposite candles within the sequence
 ```
@@ -36,10 +37,71 @@ Requirements:
 Pattern: Last BEARISH candle before impulsive BULLISH move
 Requirements:
 - OB candle is bearish (close < open)
-- Followed by MinImpulsive bullish candles (default: 2)
+- Followed by MinImpulsive bullish candles (default: 1)
 - Displacement from OB body to highest point >= OB body × DisplacementMult
 - Allows up to MaxOppositeInMove opposite candles within the sequence
 ```
+
+---
+
+## Engulfed Candle Filtering
+
+Before analyzing impulsive moves, the algorithm filters out "engulfed" candles - candles whose body is completely contained within the previous significant candle's body range. This removes noise and consolidation from the analysis.
+
+### How It Works
+
+```text
+1. Start from the most recent candle (anchor)
+2. Go backwards through candles
+3. For each candle, check if its body is engulfed by the anchor's body:
+   - Body High <= Anchor Body High
+   - Body Low >= Anchor Body Low
+4. If engulfed → skip it (consolidation noise)
+5. If NOT engulfed → it's significant, add to filtered list, make it new anchor
+6. Process only filtered "significant" candles for impulsive move detection
+```
+
+### Visual Example
+
+```text
+Anchor Candle:
+    ┌─────┐
+    │     │
+    ├─────┤ Body High = 105
+    │█████│
+    │█████│ ← Anchor Body
+    │█████│
+    ├─────┤ Body Low = 100
+    │     │
+    └─────┘
+
+Engulfed Candle (FILTERED OUT):
+    ┌─────┐
+    │     │
+    ├─────┤ Body High = 103 (≤ 105 ✓)
+    │█████│
+    ├─────┤ Body Low = 101 (≥ 100 ✓)
+    │     │
+    └─────┘
+    → Body is within [100, 105] → IGNORED
+
+Significant Candle (KEPT):
+    ┌─────┐
+    │     │
+    ├─────┤ Body High = 108 (> 105 ✗)
+    │█████│
+    │█████│
+    ├─────┤ Body Low = 102
+    │     │
+    └─────┘
+    → Body breaks above anchor → SIGNIFICANT
+```
+
+### Benefits
+
+1. **Cleaner Detection**: Removes small consolidation candles that don't contribute to the move
+2. **Better OB Identification**: Focuses on candles that actually moved price
+3. **Reduced Noise**: Filters out indecision/ranging periods within impulsive moves
 
 ---
 
@@ -74,13 +136,13 @@ Each Order Block tracks its impulsive move range using two indices:
 
 ### Impulsive Move Detection Algorithm
 
-```go
-// Track impulsive move backwards from most recent candle
-// 1. Start from an impulsive candle
-// 2. Go backwards, counting impulsive candles
-// 3. Allow up to MaxOppositeInMove consecutive opposite candles
-// 4. When we hit MaxOppositeInMove+1 consecutive opposite candles, the move breaks
-// 5. The FIRST opposite candle in the breaking streak is the OB candle
+```text
+1. Filter out engulfed candles to get "significant" candles only
+2. Start from an impulsive candle
+3. Go backwards through significant candles, counting impulsive ones
+4. Allow up to MaxOppositeInMove consecutive opposite candles
+5. When we hit MaxOppositeInMove+1 consecutive opposite candles, the move breaks
+6. The FIRST opposite candle in the breaking streak is the OB candle
 ```
 
 ### Index Adjustment
@@ -311,22 +373,55 @@ Normal Candle (Range ≤ 1.5 × ATR):
 strategy:
   smart_money_execution:
     # Order Block Configuration
-    order_block_enabled: true
-    order_block_entry_level_pct: 0.50           # 50% mitigation into OB
-    order_block_min_impulsive: 2                # Minimum impulsive candles
-    order_block_max_lookback: 100               # Maximum candles to scan
-    order_block_displacement_mult: 1.5          # Displacement multiplier
-    order_block_max_opposite_in_move: 1         # Allowed opposite candles in sequence
-    order_block_require_liquidation_zone_touch: false  # OB must touch liquidation zone
+    order_block_enabled: false                    # Enable/disable OB detection
+    order_block_entry_level_pct: 0.50             # 50% mitigation into OB
+    order_block_min_impulsive: 2                  # Minimum impulsive candles
+    order_block_max_lookback: 300                 # Maximum candles to scan
+    order_block_displacement_mult: 2.5            # Displacement multiplier
+    order_block_max_opposite_in_move: 2           # Allowed opposite candles in sequence
     
     # ATR-based zone selection
-    order_block_atr_period: 14                  # ATR period for zone selection
-    order_block_atr_multiplier: 1.5             # Use body if range > ATR × multiplier
+    order_block_atr_period: 14                    # ATR period for zone selection
+    order_block_atr_multiplier: 0.786             # Use body if range > ATR × multiplier
+```
+
+### Order Block Settings in service_liquidation.yaml
+
+```yaml
+strategy:
+  smart_money_liquidation:
+    # HTF Order Block zones - Last opposing candle before impulse move
+    order_block_zones_enabled: true
+    order_block_min_candles: 2                    # Minimum candles for valid OB
+    order_block_max_age_candles: 186              # Maximum age of OB in candles
+    order_block_min_strength: 0.3                 # Minimum strength score
+    order_block_min_impulsive: 1                  # Minimum impulsive candles in the move
+    order_block_max_lookback: 186                 # Maximum candles to look back for OB
+    order_block_displacement_mult: 1.5            # Displacement must be >= this × OB candle range
+    order_block_max_opposite_in_move: 2           # Max opposite candles allowed within impulsive move
+    
+    # Zone selection: if candle range > ATR × multiplier, use body instead of full range
+    order_block_atr_period: 14
+    order_block_atr_multiplier: 0.786
 ```
 
 ---
 
 ## Order Block Data Structures
+
+### OrderBlockConfig
+
+```go
+type OrderBlockConfig struct {
+    MinImpulsive      int     // Minimum impulsive candles in the move
+    MaxLookback       int     // Maximum candles to look back for OB
+    DisplacementMult  float64 // Displacement must be >= this × OB body
+    MaxOppositeInMove int     // Max opposite candles allowed within impulsive move
+    ATRPeriod         int     // ATR period for zone selection (default: 14)
+    ATRMultiplier     float64 // If candle range > ATR × this, use body (default: 0.786)
+    SwingLookback     int     // Swing lookback for BOS validation
+}
+```
 
 ### OrderBlock Model
 
@@ -372,7 +467,9 @@ internal/
 │       ├── OrderBlockConfig       ← Configuration struct
 │       ├── OrderBlockDetector     ← Main detector struct
 │       ├── DetectOrderBlocks()    ← Detection algorithm
-│       └── DetectMostRecentOrderBlock() ← Single OB detection
+│       ├── DetectMostRecentOrderBlock() ← Single OB detection
+│       ├── filterEngulfedCandles()      ← Consolidation filtering
+│       └── isBodyEngulfedByAnchor()     ← Body containment check
 │
 ├── interfaces/
 │   └── services.go
