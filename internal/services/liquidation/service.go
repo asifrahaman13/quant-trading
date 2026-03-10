@@ -1198,98 +1198,140 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 
 	var rawZones []RawPOIZone
 
-	if direction == models.DirectionRanged {
-		// For ranged markets, use validated swing-based POI zones - only if enabled
-		// Return ONLY the most recent swing zone
-		if s.config.SwingZonesEnabled {
-			poiZones := core.CreatePOIZonesFromSwings(
-				candles, validSwingHighs, validSwingLows,
-				s.config.RangedMaxResistanceZones,
-				s.config.RangedMaxSupportZones,
-				direction,
-			)
+	// Generate zones based on enabled zone types
+	// Priority order: Order Block → FVG → Equal Highs/Lows → OTE → Swing (ranged only)
+	// All algorithms work for all market directions (bullish, bearish, ranged)
 
-			// Find the most recent resistance and support zones by candle index
-			var mostRecentResistance *models.POIZone
-			var mostRecentSupport *models.POIZone
+	// 1. Order Block zones (highest priority) - only if enabled
+	// Also get OB results for FVG filtering
+	var obResults []models.OrderBlockResult
+	if s.config.OrderBlockZonesEnabled {
+		// For ranged markets, detect OBs in both directions
+		if direction == models.DirectionRanged {
+			// Get bullish OBs (for support zones)
+			bullishOBZones, bullishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBullish, symbol)
+			rawZones = append(rawZones, bullishOBZones...)
+			obResults = append(obResults, bullishOBs...)
 
-			for i := range poiZones {
-				pz := &poiZones[i]
-				switch pz.ZoneType {
-				case models.ZoneTypeResistance:
-					if mostRecentResistance == nil || pz.SwingIdx > mostRecentResistance.SwingIdx {
-						mostRecentResistance = pz
-					}
-				case models.ZoneTypeSupport:
-					if mostRecentSupport == nil || pz.SwingIdx > mostRecentSupport.SwingIdx {
-						mostRecentSupport = pz
-					}
-				}
-			}
-
-			// Add only the most recent zones
-			if mostRecentResistance != nil {
-				rawZones = append(rawZones, RawPOIZone{
-					ZoneLow:         mostRecentResistance.ZoneLow,
-					ZoneHigh:        mostRecentResistance.ZoneHigh,
-					ZoneType:        mostRecentResistance.ZoneType,
-					POICandle:       mostRecentResistance.POICandle,
-					Origin:          "SWING",
-					OriginCandleIdx: mostRecentResistance.SwingIdx,
-				})
-			}
-			if mostRecentSupport != nil {
-				rawZones = append(rawZones, RawPOIZone{
-					ZoneLow:         mostRecentSupport.ZoneLow,
-					ZoneHigh:        mostRecentSupport.ZoneHigh,
-					ZoneType:        mostRecentSupport.ZoneType,
-					POICandle:       mostRecentSupport.POICandle,
-					Origin:          "SWING",
-					OriginCandleIdx: mostRecentSupport.SwingIdx,
-				})
-			}
-		}
-	} else {
-		// For trending markets, generate zones based on enabled zone types
-		// Priority order: Order Block → FVG → Equal Highs/Lows → OTE
-
-		// 1. Order Block zones (highest priority) - only if enabled
-		// Also get OB results for FVG filtering
-		var obResults []models.OrderBlockResult
-		if s.config.OrderBlockZonesEnabled {
+			// Get bearish OBs (for resistance zones)
+			bearishOBZones, bearishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBearish, symbol)
+			rawZones = append(rawZones, bearishOBZones...)
+			obResults = append(obResults, bearishOBs...)
+		} else {
 			orderBlockZones, obs := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
 			rawZones = append(rawZones, orderBlockZones...)
 			obResults = obs
 		}
+	}
 
-		// 2. FVG zones - only if enabled
-		// Filter out FVGs that fall within OB impulsive move ranges
-		if s.config.HTFFVGZonesEnabled {
+	// 2. FVG zones - only if enabled
+	// Filter out FVGs that fall within OB impulsive move ranges
+	if s.config.HTFFVGZonesEnabled {
+		if direction == models.DirectionRanged {
+			// Get bullish FVGs (for support zones)
+			bullishFVGZones := s.buildFVGLiquidityZones(candles, models.DirectionBullish, obResults)
+			rawZones = append(rawZones, bullishFVGZones...)
+
+			// Get bearish FVGs (for resistance zones)
+			bearishFVGZones := s.buildFVGLiquidityZones(candles, models.DirectionBearish, obResults)
+			rawZones = append(rawZones, bearishFVGZones...)
+		} else {
 			fvgZones := s.buildFVGLiquidityZones(candles, direction, obResults)
 			rawZones = append(rawZones, fvgZones...)
 		}
+	}
 
-		// 3. Equal Highs/Lows zones - only if enabled
-		if s.config.EQHLZonesEnabled {
+	// 3. Equal Highs/Lows zones - only if enabled
+	if s.config.EQHLZonesEnabled {
+		if direction == models.DirectionRanged {
+			// Get both EQH (resistance) and EQL (support) zones
+			bullishEQHLZones := s.buildEqualHighsLowsZones(candles, models.DirectionBullish)
+			rawZones = append(rawZones, bullishEQHLZones...)
+
+			bearishEQHLZones := s.buildEqualHighsLowsZones(candles, models.DirectionBearish)
+			rawZones = append(rawZones, bearishEQHLZones...)
+		} else {
 			eqhlZones := s.buildEqualHighsLowsZones(candles, direction)
 			rawZones = append(rawZones, eqhlZones...)
 		}
+	}
 
-		// 4. OTE (Fibonacci retracement) zones (lowest priority) - only if enabled
-		if s.config.OTEZonesEnabled {
+	// 4. OTE (Fibonacci retracement) zones - only if enabled
+	if s.config.OTEZonesEnabled {
+		if direction == models.DirectionRanged {
+			// Get OTE zones for both directions
 			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
-				candles,
-				validSwingHighs,
-				validSwingLows,
+				candles, validSwingHighs, validSwingLows,
+				models.DirectionBullish,
+				s.config.FibRetracementLow, s.config.FibRetracementHigh,
+			)...)
+			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
+				candles, validSwingHighs, validSwingLows,
+				models.DirectionBearish,
+				s.config.FibRetracementLow, s.config.FibRetracementHigh,
+			)...)
+		} else {
+			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
+				candles, validSwingHighs, validSwingLows,
 				direction,
-				s.config.FibRetracementLow,
-				s.config.FibRetracementHigh,
+				s.config.FibRetracementLow, s.config.FibRetracementHigh,
 			)...)
 		}
-
-		// Apply final zone limits after combining all sources
-		rawZones = s.applyZoneLimits(rawZones, direction)
 	}
+
+	// 5. Swing-based zones (lowest priority) - only if enabled
+	// Primarily useful for ranged markets as fallback
+	if s.config.SwingZonesEnabled {
+		poiZones := core.CreatePOIZonesFromSwings(
+			candles, validSwingHighs, validSwingLows,
+			s.config.RangedMaxResistanceZones,
+			s.config.RangedMaxSupportZones,
+			direction,
+		)
+
+		// Find the most recent resistance and support zones by candle index
+		var mostRecentResistance *models.POIZone
+		var mostRecentSupport *models.POIZone
+
+		for i := range poiZones {
+			pz := &poiZones[i]
+			switch pz.ZoneType {
+			case models.ZoneTypeResistance:
+				if mostRecentResistance == nil || pz.SwingIdx > mostRecentResistance.SwingIdx {
+					mostRecentResistance = pz
+				}
+			case models.ZoneTypeSupport:
+				if mostRecentSupport == nil || pz.SwingIdx > mostRecentSupport.SwingIdx {
+					mostRecentSupport = pz
+				}
+			}
+		}
+
+		// Add only the most recent swing zones
+		if mostRecentResistance != nil {
+			rawZones = append(rawZones, RawPOIZone{
+				ZoneLow:         mostRecentResistance.ZoneLow,
+				ZoneHigh:        mostRecentResistance.ZoneHigh,
+				ZoneType:        mostRecentResistance.ZoneType,
+				POICandle:       mostRecentResistance.POICandle,
+				Origin:          "SWING",
+				OriginCandleIdx: mostRecentResistance.SwingIdx,
+			})
+		}
+		if mostRecentSupport != nil {
+			rawZones = append(rawZones, RawPOIZone{
+				ZoneLow:         mostRecentSupport.ZoneLow,
+				ZoneHigh:        mostRecentSupport.ZoneHigh,
+				ZoneType:        mostRecentSupport.ZoneType,
+				POICandle:       mostRecentSupport.POICandle,
+				Origin:          "SWING",
+				OriginCandleIdx: mostRecentSupport.SwingIdx,
+			})
+		}
+	}
+
+	// Apply final zone limits after combining all sources
+	rawZones = s.applyZoneLimits(rawZones, direction)
 
 	// Convert raw zones to LiquidationZone format
 	zones := make([]LiquidationZone, 0, len(rawZones))
@@ -1503,96 +1545,140 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 	swingLows = validSwingLows
 
 	// Find raw POI zones based on direction
+	// Generate zones based on enabled zone types
+	// Priority order: Order Block → FVG → Equal Highs/Lows → OTE → Swing
+	// All algorithms work for all market directions (bullish, bearish, ranged)
 	var rawZones []RawPOIZone
 
-	if direction == models.DirectionRanged {
-		// For ranged markets, use swing-based POI zones - only if enabled
-		// Return ONLY the most recent swing zone
-		if s.config.SwingZonesEnabled {
-			poiZones := core.CreatePOIZonesFromSwings(
-				candles, swingHighs, swingLows,
-				s.config.RangedMaxResistanceZones,
-				s.config.RangedMaxSupportZones,
-				direction,
-			)
+	// 1. Order Block zones (highest priority) - only if enabled
+	// Also get OB results for FVG filtering
+	var obResults []models.OrderBlockResult
+	if s.config.OrderBlockZonesEnabled {
+		// For ranged markets, detect OBs in both directions
+		if direction == models.DirectionRanged {
+			// Get bullish OBs (for support zones)
+			bullishOBZones, bullishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBullish, symbol)
+			rawZones = append(rawZones, bullishOBZones...)
+			obResults = append(obResults, bullishOBs...)
 
-			// Find the most recent resistance and support zones by candle index
-			var mostRecentResistance *models.POIZone
-			var mostRecentSupport *models.POIZone
-
-			for i := range poiZones {
-				pz := &poiZones[i]
-				switch pz.ZoneType {
-				case models.ZoneTypeResistance:
-					if mostRecentResistance == nil || pz.SwingIdx > mostRecentResistance.SwingIdx {
-						mostRecentResistance = pz
-					}
-				case models.ZoneTypeSupport:
-					if mostRecentSupport == nil || pz.SwingIdx > mostRecentSupport.SwingIdx {
-						mostRecentSupport = pz
-					}
-				}
-			}
-
-			// Add only the most recent zones
-			if mostRecentResistance != nil {
-				rawZones = append(rawZones, RawPOIZone{
-					ZoneLow:         mostRecentResistance.ZoneLow,
-					ZoneHigh:        mostRecentResistance.ZoneHigh,
-					ZoneType:        mostRecentResistance.ZoneType,
-					POICandle:       mostRecentResistance.POICandle,
-					Origin:          "SWING",
-					OriginCandleIdx: mostRecentResistance.SwingIdx,
-				})
-			}
-			if mostRecentSupport != nil {
-				rawZones = append(rawZones, RawPOIZone{
-					ZoneLow:         mostRecentSupport.ZoneLow,
-					ZoneHigh:        mostRecentSupport.ZoneHigh,
-					ZoneType:        mostRecentSupport.ZoneType,
-					POICandle:       mostRecentSupport.POICandle,
-					Origin:          "SWING",
-					OriginCandleIdx: mostRecentSupport.SwingIdx,
-				})
-			}
-		}
-	} else {
-		// For trending markets, generate zones based on enabled zone types
-		// Priority order: Order Block → FVG → Equal Highs/Lows → OTE
-
-		// 1. Order Block zones (highest priority) - only if enabled
-		// Also get OB results for FVG filtering
-		var obResults []models.OrderBlockResult
-		if s.config.OrderBlockZonesEnabled {
+			// Get bearish OBs (for resistance zones)
+			bearishOBZones, bearishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBearish, symbol)
+			rawZones = append(rawZones, bearishOBZones...)
+			obResults = append(obResults, bearishOBs...)
+		} else {
 			orderBlockZones, obs := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
 			rawZones = append(rawZones, orderBlockZones...)
 			obResults = obs
 		}
+	}
 
-		// 2. FVG zones - only if enabled
-		// Filter out FVGs that fall within OB impulsive move ranges
-		if s.config.HTFFVGZonesEnabled {
+	// 2. FVG zones - only if enabled
+	// Filter out FVGs that fall within OB impulsive move ranges
+	if s.config.HTFFVGZonesEnabled {
+		if direction == models.DirectionRanged {
+			// Get bullish FVGs (for support zones)
+			bullishFVGZones := s.buildFVGLiquidityZones(candles, models.DirectionBullish, obResults)
+			rawZones = append(rawZones, bullishFVGZones...)
+
+			// Get bearish FVGs (for resistance zones)
+			bearishFVGZones := s.buildFVGLiquidityZones(candles, models.DirectionBearish, obResults)
+			rawZones = append(rawZones, bearishFVGZones...)
+		} else {
 			fvgZones := s.buildFVGLiquidityZones(candles, direction, obResults)
 			rawZones = append(rawZones, fvgZones...)
 		}
+	}
 
-		// 3. Equal Highs/Lows zones - only if enabled
-		if s.config.EQHLZonesEnabled {
+	// 3. Equal Highs/Lows zones - only if enabled
+	if s.config.EQHLZonesEnabled {
+		if direction == models.DirectionRanged {
+			// Get both EQH (resistance) and EQL (support) zones
+			bullishEQHLZones := s.buildEqualHighsLowsZones(candles, models.DirectionBullish)
+			rawZones = append(rawZones, bullishEQHLZones...)
+
+			bearishEQHLZones := s.buildEqualHighsLowsZones(candles, models.DirectionBearish)
+			rawZones = append(rawZones, bearishEQHLZones...)
+		} else {
 			eqhlZones := s.buildEqualHighsLowsZones(candles, direction)
 			rawZones = append(rawZones, eqhlZones...)
 		}
+	}
 
-		// 4. OTE (Fibonacci retracement) zones (lowest priority) - only if enabled
-		if s.config.OTEZonesEnabled {
+	// 4. OTE (Fibonacci retracement) zones - only if enabled
+	if s.config.OTEZonesEnabled {
+		if direction == models.DirectionRanged {
+			// Get OTE zones for both directions
+			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
+				candles, swingHighs, swingLows,
+				models.DirectionBullish,
+				s.config.FibRetracementLow, s.config.FibRetracementHigh,
+			)...)
+			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
+				candles, swingHighs, swingLows,
+				models.DirectionBearish,
+				s.config.FibRetracementLow, s.config.FibRetracementHigh,
+			)...)
+		} else {
 			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
 				candles, swingHighs, swingLows, direction,
 				s.config.FibRetracementLow, s.config.FibRetracementHigh,
 			)...)
 		}
-
-		// Apply final zone limits after combining all sources
-		rawZones = s.applyZoneLimits(rawZones, direction)
 	}
+
+	// 5. Swing-based zones (lowest priority) - only if enabled
+	// Primarily useful for ranged markets as fallback
+	if s.config.SwingZonesEnabled {
+		poiZones := core.CreatePOIZonesFromSwings(
+			candles, swingHighs, swingLows,
+			s.config.RangedMaxResistanceZones,
+			s.config.RangedMaxSupportZones,
+			direction,
+		)
+
+		// Find the most recent resistance and support zones by candle index
+		var mostRecentResistance *models.POIZone
+		var mostRecentSupport *models.POIZone
+
+		for i := range poiZones {
+			pz := &poiZones[i]
+			switch pz.ZoneType {
+			case models.ZoneTypeResistance:
+				if mostRecentResistance == nil || pz.SwingIdx > mostRecentResistance.SwingIdx {
+					mostRecentResistance = pz
+				}
+			case models.ZoneTypeSupport:
+				if mostRecentSupport == nil || pz.SwingIdx > mostRecentSupport.SwingIdx {
+					mostRecentSupport = pz
+				}
+			}
+		}
+
+		// Add only the most recent swing zones
+		if mostRecentResistance != nil {
+			rawZones = append(rawZones, RawPOIZone{
+				ZoneLow:         mostRecentResistance.ZoneLow,
+				ZoneHigh:        mostRecentResistance.ZoneHigh,
+				ZoneType:        mostRecentResistance.ZoneType,
+				POICandle:       mostRecentResistance.POICandle,
+				Origin:          "SWING",
+				OriginCandleIdx: mostRecentResistance.SwingIdx,
+			})
+		}
+		if mostRecentSupport != nil {
+			rawZones = append(rawZones, RawPOIZone{
+				ZoneLow:         mostRecentSupport.ZoneLow,
+				ZoneHigh:        mostRecentSupport.ZoneHigh,
+				ZoneType:        mostRecentSupport.ZoneType,
+				POICandle:       mostRecentSupport.POICandle,
+				Origin:          "SWING",
+				OriginCandleIdx: mostRecentSupport.SwingIdx,
+			})
+		}
+	}
+
+	// Apply final zone limits after combining all sources
+	rawZones = s.applyZoneLimits(rawZones, direction)
 
 	if len(rawZones) == 0 {
 		return nil

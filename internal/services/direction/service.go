@@ -577,80 +577,6 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 	return data
 }
 
-// calculateExternalHighs finds the highest high between each pair of consecutive swing lows.
-// These are the "external highs" in SMC terminology - the swing highs that caused the move down.
-func (s *Service) calculateExternalHighs(candles models.CandleSlice, swingLows []models.SwingPoint) []models.SwingPointData {
-	if len(swingLows) < 2 || len(candles) == 0 {
-		return nil
-	}
-
-	var externalHighs []models.SwingPointData
-
-	// For each pair of consecutive swing lows, find the highest high between them
-	for i := 0; i < len(swingLows)-1; i++ {
-		startIdx := swingLows[i].Index
-		endIdx := swingLows[i+1].Index
-
-		if startIdx >= len(candles) || endIdx >= len(candles) || startIdx >= endIdx {
-			continue
-		}
-
-		// Find highest high between these two swing lows
-		highestHigh := candles[startIdx].High
-		highestIdx := startIdx
-		for j := startIdx; j <= endIdx && j < len(candles); j++ {
-			if candles[j].High > highestHigh {
-				highestHigh = candles[j].High
-				highestIdx = j
-			}
-		}
-
-		externalHighs = append(externalHighs, models.SwingPointData{
-			Index: highestIdx,
-			Price: highestHigh,
-		})
-	}
-
-	return externalHighs
-}
-
-// calculateExternalLows finds the lowest low between each pair of consecutive swing highs.
-// These are the "external lows" in SMC terminology - the swing lows that caused the move up.
-func (s *Service) calculateExternalLows(candles models.CandleSlice, swingHighs []models.SwingPoint) []models.SwingPointData {
-	if len(swingHighs) < 2 || len(candles) == 0 {
-		return nil
-	}
-
-	var externalLows []models.SwingPointData
-
-	// For each pair of consecutive swing highs, find the lowest low between them
-	for i := 0; i < len(swingHighs)-1; i++ {
-		startIdx := swingHighs[i].Index
-		endIdx := swingHighs[i+1].Index
-
-		if startIdx >= len(candles) || endIdx >= len(candles) || startIdx >= endIdx {
-			continue
-		}
-
-		// Find lowest low between these two swing highs
-		lowestLow := candles[startIdx].Low
-		lowestIdx := startIdx
-		for j := startIdx; j <= endIdx && j < len(candles); j++ {
-			if candles[j].Low < lowestLow {
-				lowestLow = candles[j].Low
-				lowestIdx = j
-			}
-		}
-
-		externalLows = append(externalLows, models.SwingPointData{
-			Index: lowestIdx,
-			Price: lowestLow,
-		})
-	}
-
-	return externalLows
-}
-
 // RunAnalysisCycle runs one complete analysis cycle for all symbols.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	cycleID := time.Now().Unix()
@@ -856,8 +782,8 @@ func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, resu
 	// Print direction reason table (only for bullish/bearish)
 	s.printDirectionReasonTable(results, detailedResults)
 
-	// Print swing points table for debugging
-	s.printSwingPointsTable(detailedResults)
+	// Swing points table disabled - too verbose
+	// s.printSwingPointsTable(detailedResults)
 }
 
 // printDirectionReasonTable prints a table showing what led to each direction (CHOCH vs Normal)
@@ -938,54 +864,6 @@ func (s *Service) printDirectionReasonTable(results map[string][]string, detaile
 		Int("normal_count", normalCount).
 		Msg("📊 REASON SUMMARY")
 	s.logger.Info().Msg("================================================================================================================================")
-}
-
-// printSwingPointsTable prints all swing highs, swing lows, external highs, and external lows for each symbol
-func (s *Service) printSwingPointsTable(detailedResults map[string]AnalysisResult) {
-	s.logger.Info().Msg("")
-	s.logger.Info().Msg("📊 SWING POINTS TABLE")
-	s.logger.Info().Msg("================================================================================================================================")
-
-	// Get sorted symbols
-	symbols := make([]string, 0, len(detailedResults))
-	for symbol := range detailedResults {
-		symbols = append(symbols, symbol)
-	}
-	sort.Strings(symbols)
-
-	for _, symbol := range symbols {
-		result := detailedResults[symbol]
-		if result.DirectionData == nil {
-			continue
-		}
-
-		data := result.DirectionData
-
-		// Print filtered highs with index (LH for bearish, HH for bullish)
-		var shPrices []string
-		for _, sh := range data.FilteredHighs {
-			shPrices = append(shPrices, fmt.Sprintf("[%d]%.6g", sh.Index, sh.Price))
-		}
-
-		// Print filtered lows with index (LL for bearish, HL for bullish)
-		var slPrices []string
-		for _, sl := range data.FilteredLows {
-			slPrices = append(slPrices, fmt.Sprintf("[%d]%.6g", sl.Index, sl.Price))
-		}
-
-		// Determine labels based on direction
-		highLabel := "HH"
-		lowLabel := "HL"
-		if data.Direction == models.DirectionBearish {
-			highLabel = "LH"
-			lowLabel = "LL"
-		}
-
-		s.logger.Info().Msgf("%-15s | DIR: %-7s | Candles: %d", symbol, data.Direction, data.CandlesAnalyzed)
-		s.logger.Info().Msgf("  %s (%d): %s", highLabel, len(shPrices), strings.Join(shPrices, ", "))
-		s.logger.Info().Msgf("  %s (%d): %s", lowLabel, len(slPrices), strings.Join(slPrices, ", "))
-		s.logger.Info().Msg("--------------------------------------------------------------------------------------------------------------------------------")
-	}
 }
 
 // logCycleComplete logs the final cycle completion with total time prominently.

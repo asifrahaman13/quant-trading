@@ -578,13 +578,20 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 		// First, get the raw CHOCH result to find the extreme swing point for FVG/OB timing
 		closedCandles := chochCandles[:len(chochCandles)-1]
-		rawChochResult := core.DetectCHOCHRaw(closedCandles, marketStructure, pcfg, symbol)
+		// For ranged markets, use patternBias (derived from zone type) instead of marketStructure
+		// because CHOCH detection only handles bullish/bearish, not ranged
+		chochDirection := marketStructure
+		if marketStructure == models.DirectionRanged {
+			chochDirection = patternBias
+		}
+		rawChochResult := core.DetectCHOCHRaw(closedCandles, chochDirection, pcfg, symbol)
 
 		if rawChochResult.HasCHOCH {
 			// We have a valid CHOCH structure (extreme swing + break)
 			// This gives us the timing window for FVG/OB detection
 			// Now check if we also have full CHOCH confirmation (LH/HL pattern)
-			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, marketStructure, chochCandles, pcfg)
+			// For ranged markets, use chochDirection (derived from zone type) instead of marketStructure
+			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, chochDirection, chochCandles, pcfg)
 			if chochPattern != nil {
 				chochConfirmed = true
 				log.Info().

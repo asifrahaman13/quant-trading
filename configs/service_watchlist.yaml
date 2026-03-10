@@ -15,7 +15,7 @@ strategy:
     # Market direction filters
     trade_bullish_markets: true
     trade_bearish_markets: true
-    trade_ranged_markets: false 
+    trade_ranged_markets: true 
 
     # ============================================
     # CHOCH (Change of Character) Detection
