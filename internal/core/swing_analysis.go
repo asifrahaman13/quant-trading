@@ -905,3 +905,49 @@ func AnalyzeMarketStructure(candles CandleSlice, cfg models.MarketStructureConfi
 
 	return result
 }
+
+// FindAbsoluteHighestCandle finds the candle with the absolute highest high in the range.
+// Unlike FindHighestSwingHigh, this doesn't require swing point validation.
+// Returns the point and true if found, or empty point and false if range is invalid.
+func FindAbsoluteHighestCandle(candles CandleSlice, startIdx, endIdx int) (SwingPoint, bool) {
+	if startIdx < 0 {
+		startIdx = 0
+	}
+	if endIdx > len(candles) {
+		endIdx = len(candles)
+	}
+	if startIdx >= endIdx || len(candles) == 0 {
+		return SwingPoint{}, false
+	}
+
+	highest := SwingPoint{Index: startIdx, Price: candles[startIdx].High, Type: "high"}
+	for i := startIdx + 1; i < endIdx; i++ {
+		if candles[i].High > highest.Price {
+			highest = SwingPoint{Index: i, Price: candles[i].High, Type: "high"}
+		}
+	}
+	return highest, true
+}
+
+// FindAbsoluteLowestCandle finds the candle with the absolute lowest low in the range.
+// Unlike FindLowestSwingLow, this doesn't require swing point validation.
+// Returns the point and true if found, or empty point and false if range is invalid.
+func FindAbsoluteLowestCandle(candles CandleSlice, startIdx, endIdx int) (SwingPoint, bool) {
+	if startIdx < 0 {
+		startIdx = 0
+	}
+	if endIdx > len(candles) {
+		endIdx = len(candles)
+	}
+	if startIdx >= endIdx || len(candles) == 0 {
+		return SwingPoint{}, false
+	}
+
+	lowest := SwingPoint{Index: startIdx, Price: candles[startIdx].Low, Type: "low"}
+	for i := startIdx + 1; i < endIdx; i++ {
+		if candles[i].Low < lowest.Price {
+			lowest = SwingPoint{Index: i, Price: candles[i].Low, Type: "low"}
+		}
+	}
+	return lowest, true
+}

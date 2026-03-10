@@ -308,42 +308,45 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 	switch htfDirection {
 	case models.DirectionBullish:
 		// BULLISH HTF: Looking for bullish CHOCH (break above external high)
-		// Step 1a: Find LOWEST swing LOW (extreme swing point)
-		extremeSwingPoint, found = FindLowestSwingLow(candles, startIdx, len(candles), cfg.CHOCHSwingLookback)
+		// Step 1a: Find ABSOLUTE LOWEST candle (extreme point) among all fetched candles
+		extremeSwingPoint, found = FindAbsoluteLowestCandle(candles, startIdx, len(candles))
 		if !found {
-			debug(cfg, "❌ No LOWEST swing LOW found in analysis window", map[string]any{
+			debug(cfg, "❌ No candles found in analysis window", map[string]any{
 				"symbol":           symbol,
 				"analysis_candles": lookbackCandles,
 			})
 			return result
 		}
 
-		debug(cfg, "✅ Bullish HTF: Found LOWEST swing LOW (extreme)", map[string]any{
-			"symbol":              symbol,
-			"extreme_swing_idx":   extremeSwingPoint.Index,
-			"extreme_swing_price": extremeSwingPoint.Price,
-			"extreme_swing_time":  candles[extremeSwingPoint.Index].Timestamp.Format("15:04:05"),
+		debug(cfg, "✅ Bullish HTF: Found ABSOLUTE LOWEST candle (extreme)", map[string]any{
+			"symbol":        symbol,
+			"extreme_idx":   extremeSwingPoint.Index,
+			"extreme_price": extremeSwingPoint.Price,
+			"extreme_time":  candles[extremeSwingPoint.Index].Timestamp.Format("15:04:05"),
 		})
 
 		// Step 1b: Find PREVIOUS swing LOW (same type) before the extreme
+		// We still need a swing point to define the range for external level
 		previousSwingPoint, found = FindFirstSwingLowBefore(candles, extremeSwingPoint.Index, cfg.CHOCHSwingLookback)
 		if !found {
-			debug(cfg, "❌ No previous swing LOW found before extreme swing LOW", map[string]any{
-				"symbol":            symbol,
-				"extreme_swing_idx": extremeSwingPoint.Index,
+			// If no swing low found, use the start of the analysis range
+			previousSwingPoint = SwingPoint{Index: startIdx, Price: candles[startIdx].Low, Type: "low"}
+			debug(cfg, "⚠️ No previous swing LOW found, using start of range", map[string]any{
+				"symbol":      symbol,
+				"start_idx":   startIdx,
+				"start_price": candles[startIdx].Low,
 			})
-			return result
+		} else {
+			debug(cfg, "✅ Found PREVIOUS swing LOW (same type)", map[string]any{
+				"symbol":           symbol,
+				"prev_swing_idx":   previousSwingPoint.Index,
+				"prev_swing_price": previousSwingPoint.Price,
+				"prev_swing_time":  candles[previousSwingPoint.Index].Timestamp.Format("15:04:05"),
+			})
 		}
 
-		debug(cfg, "✅ Found PREVIOUS swing LOW (same type)", map[string]any{
-			"symbol":           symbol,
-			"prev_swing_idx":   previousSwingPoint.Index,
-			"prev_swing_price": previousSwingPoint.Price,
-			"prev_swing_time":  candles[previousSwingPoint.Index].Timestamp.Format("15:04:05"),
-		})
-
-		// Step 1c: Find EXTERNAL HIGH between previous swing low and extreme swing low
-		// This is the highest candle HIGH in the range - the swing high that caused the move down
+		// Step 1c: Find EXTERNAL HIGH between previous swing low and extreme point
+		// This is the highest candle HIGH in the range - the level that must be broken
 		externalLevel = 0
 		externalLevelIdx = -1
 		for i := previousSwingPoint.Index; i <= extremeSwingPoint.Index; i++ {
@@ -371,42 +374,45 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 
 	case models.DirectionBearish:
 		// BEARISH HTF: Looking for bearish CHOCH (break below external low)
-		// Step 1a: Find HIGHEST swing HIGH (extreme swing point)
-		extremeSwingPoint, found = FindHighestSwingHigh(candles, startIdx, len(candles), cfg.CHOCHSwingLookback)
+		// Step 1a: Find ABSOLUTE HIGHEST candle (extreme point) among all fetched candles
+		extremeSwingPoint, found = FindAbsoluteHighestCandle(candles, startIdx, len(candles))
 		if !found {
-			debug(cfg, "❌ No HIGHEST swing HIGH found in analysis window", map[string]any{
+			debug(cfg, "❌ No candles found in analysis window", map[string]any{
 				"symbol":           symbol,
 				"analysis_candles": lookbackCandles,
 			})
 			return result
 		}
 
-		debug(cfg, "✅ Bearish HTF: Found HIGHEST swing HIGH (extreme)", map[string]any{
-			"symbol":              symbol,
-			"extreme_swing_idx":   extremeSwingPoint.Index,
-			"extreme_swing_price": extremeSwingPoint.Price,
-			"extreme_swing_time":  candles[extremeSwingPoint.Index].Timestamp.Format("15:04:05"),
+		debug(cfg, "✅ Bearish HTF: Found ABSOLUTE HIGHEST candle (extreme)", map[string]any{
+			"symbol":        symbol,
+			"extreme_idx":   extremeSwingPoint.Index,
+			"extreme_price": extremeSwingPoint.Price,
+			"extreme_time":  candles[extremeSwingPoint.Index].Timestamp.Format("15:04:05"),
 		})
 
 		// Step 1b: Find PREVIOUS swing HIGH (same type) before the extreme
+		// We still need a swing point to define the range for external level
 		previousSwingPoint, found = FindFirstSwingHighBefore(candles, extremeSwingPoint.Index, cfg.CHOCHSwingLookback)
 		if !found {
-			debug(cfg, "❌ No previous swing HIGH found before extreme swing HIGH", map[string]any{
-				"symbol":            symbol,
-				"extreme_swing_idx": extremeSwingPoint.Index,
+			// If no swing high found, use the start of the analysis range
+			previousSwingPoint = SwingPoint{Index: startIdx, Price: candles[startIdx].High, Type: "high"}
+			debug(cfg, "⚠️ No previous swing HIGH found, using start of range", map[string]any{
+				"symbol":      symbol,
+				"start_idx":   startIdx,
+				"start_price": candles[startIdx].High,
 			})
-			return result
+		} else {
+			debug(cfg, "✅ Found PREVIOUS swing HIGH (same type)", map[string]any{
+				"symbol":           symbol,
+				"prev_swing_idx":   previousSwingPoint.Index,
+				"prev_swing_price": previousSwingPoint.Price,
+				"prev_swing_time":  candles[previousSwingPoint.Index].Timestamp.Format("15:04:05"),
+			})
 		}
 
-		debug(cfg, "✅ Found PREVIOUS swing HIGH (same type)", map[string]any{
-			"symbol":           symbol,
-			"prev_swing_idx":   previousSwingPoint.Index,
-			"prev_swing_price": previousSwingPoint.Price,
-			"prev_swing_time":  candles[previousSwingPoint.Index].Timestamp.Format("15:04:05"),
-		})
-
-		// Step 1c: Find EXTERNAL LOW between previous swing high and extreme swing high
-		// This is the lowest candle LOW in the range - the swing low that caused the move up
+		// Step 1c: Find EXTERNAL LOW between previous swing high and extreme point
+		// This is the lowest candle LOW in the range - the level that must be broken
 		externalLevel = candles[previousSwingPoint.Index].Low
 		externalLevelIdx = previousSwingPoint.Index
 		for i := previousSwingPoint.Index; i <= extremeSwingPoint.Index; i++ {
