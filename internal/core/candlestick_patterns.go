@@ -23,9 +23,6 @@ type CandlestickConfig struct {
 
 	// Three White Soldiers / Three Black Crows
 	ThreeConsecutiveMaxWick float64
-
-	// Zone touch buffer
-	ZoneTouchBufferPct float64
 }
 
 // CandlestickDetector detects candlestick patterns for LTF confirmation.

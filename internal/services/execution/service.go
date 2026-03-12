@@ -59,7 +59,6 @@ type ExecutionConfig struct {
 	OTEWickRejectionMinBodyRatio float64
 
 	// Zone touch
-	ZoneTouchBufferPct  float64
 	RequireZoneEntry    bool
 	RequireConfirmation bool
 
@@ -156,7 +155,6 @@ func NewServiceForExchange(
 		StrongRejectionMinBodyRatio:  watcher.StrongRejectionMinBodyRatio,
 		OTEWickRejectionEnabled:      watcher.OTEWickRejectionEnabled,
 		OTEWickRejectionMinBodyRatio: watcher.OTEWickRejectionMinBodyRatio,
-		ZoneTouchBufferPct:           watcher.ZoneTouchBufferPct,
 		RequireZoneEntry:             watcher.RequireZoneEntry,
 		RequireConfirmation:          watcher.RequireConfirmation,
 		OrderType:                    watcher.OrderType,
@@ -202,7 +200,6 @@ func NewServiceForExchange(
 		ThreeConsecutiveMinBody: execCfg.ThreeConsecutiveMinBody,
 		TweezerTolerancePct:     execCfg.TweezerTolerancePct,
 		ThreeConsecutiveMaxWick: execCfg.ThreeConsecutiveMaxWick,
-		ZoneTouchBufferPct:      execCfg.ZoneTouchBufferPct,
 	})
 
 	return &Service{
