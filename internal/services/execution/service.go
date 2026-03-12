@@ -409,8 +409,13 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		return
 	}
 
-	// Get current price from the latest candle
-	currentPrice := candles[len(candles)-1].Close
+	// Get real-time current price from ticker API
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to fetch ticker price")
+		return
+	}
+	currentPrice := ticker.GetLastPrice()
 
 	// Find entry zone that was touched/penetrated by any of the LTF candles
 	// This checks if any candle in the lookback period touched the zone
