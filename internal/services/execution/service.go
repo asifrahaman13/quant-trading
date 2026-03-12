@@ -84,9 +84,6 @@ type ExecutionConfig struct {
 	MaxTPDistancePct   float64
 	TradingFeePercent  float64
 
-	// Watchlist TTL
-	WatchlistTTLSeconds int
-
 	// Worker pool configuration
 	MaxWorkers int
 }
@@ -177,7 +174,6 @@ func NewServiceForExchange(
 		MinSLDistancePct:             cfg.RiskManagement.MinSLDistancePct,
 		MaxTPDistancePct:             cfg.RiskManagement.MaxTPDistancePct,
 		TradingFeePercent:            cfg.RiskManagement.TradingFeePercent,
-		WatchlistTTLSeconds:          cfg.Redis.WatchlistTTLSeconds,
 		MaxWorkers:                   watcher.MaxWorkers,
 	}
 
@@ -193,9 +189,6 @@ func NewServiceForExchange(
 	}
 	if execCfg.DefaultTPRiskRewardMultiple == 0 {
 		execCfg.DefaultTPRiskRewardMultiple = 3.0
-	}
-	if execCfg.WatchlistTTLSeconds == 0 {
-		execCfg.WatchlistTTLSeconds = 14400 // 4 hours
 	}
 	if execCfg.MaxWorkers == 0 {
 		execCfg.MaxWorkers = 100 // Default worker pool size
@@ -388,16 +381,6 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	if err != nil || watchlistData == nil {
 		log.Debug().Msg("No watchlist data found")
 		return
-	}
-
-	// Check if watchlist entry is expired
-	if watchlistData.ExpiresAt != "" {
-		expiresAt, err := time.Parse(time.RFC3339, watchlistData.ExpiresAt)
-		if err == nil && time.Now().After(expiresAt) {
-			log.Info().Msg("Watchlist entry expired, removing")
-			_ = s.removeWatchlist(ctx, symbol)
-			return
-		}
 	}
 
 	// Check trade cooldown
@@ -1420,9 +1403,6 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 		ttl := time.Duration(s.config.TradeCooldownMinutes) * time.Minute
 		_ = s.setTradeCooldown(ctx, symbol, ttl)
 	}
-
-	// Remove from watchlist after successful trade
-	_ = s.removeWatchlist(ctx, symbol)
 }
 
 // Redis helper functions
@@ -1459,11 +1439,6 @@ func (s *Service) getWatchlist(ctx context.Context, symbol string) (*models.Watc
 		return nil, err
 	}
 	return &result, nil
-}
-
-func (s *Service) removeWatchlist(ctx context.Context, symbol string) error {
-	key := s.redis.BuildKey("watchlist", symbol)
-	return s.redis.Delete(ctx, key)
 }
 
 func (s *Service) isTradeCooldownActive(ctx context.Context, symbol string) (bool, error) {

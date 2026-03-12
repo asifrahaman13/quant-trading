@@ -2,11 +2,8 @@ redis:
   # =========================
   # Service Execution (LTF Confirmation)
   # =========================
-  # Runs every 4 minutes, monitors symbols from watchlist, places market orders on confirmation
-  watcher_interval_seconds: 60  # Run every 4 minutes
-  
-  # Watchlist entry expiry (how long a watchlist entry stays valid)
-  watchlist_ttl_seconds: 14400  # 4 hours
+  # Runs every minute, monitors symbols from watchlist, places market orders on confirmation
+  watcher_interval_seconds: 60
 
 strategy:
   watcher:
@@ -87,7 +84,7 @@ strategy:
     
     # Position sizing - Fixed USDT amount OR percentage of available balance
     # If trade_amount_usdt > 0, uses fixed amount. Otherwise uses percentage.
-    trade_amount_usdt: 85      # Fixed USDT amount per trade (0 = use percentage instead)
+    trade_amount_usdt: 83      # Fixed USDT amount per trade (0 = use percentage instead)
     trade_amount_percent: 98  # Percentage of available balance (only used if trade_amount_usdt = 0)
     
     # Cooldown after trade
@@ -111,7 +108,7 @@ strategy:
 risk_management:
   leverage: 1
   min_risk_reward_ratio: 2.0  # Lower threshold for confirmed entries
-  max_sl_distance_pct:  1.5 # There should be cap on the sl distance to avoid big losses. This is the max sl distance as a percentage of the entry price. And one of the most important parameters to avoid big losses.
+  max_sl_distance_pct:   1.5  # There should be cap on the sl distance to avoid big losses. This is the max sl distance as a percentage of the entry price. And one of the most important parameters to avoid big losses.
   min_sl_distance_pct: 0.1
   max_tp_distance_pct: 15.0
   trading_fee_percent: 0.12

@@ -1,10 +1,11 @@
 redis:
   # Service B (Liquidation) overrides
-  liquidation_ttl: 180000
+  # TTL = 2x analysis_timeframe (1h = 3600s, so 2x = 7200s = 2 hours)
+  liquidation_ttl: 7200
   analysis_interval_seconds: 600
   
   # Timeframe for liquidation zone analysis
-  analysis_timeframe: "4h"
+  analysis_timeframe: "1h"
   
   # Maximum candles to fetch for analysis (must be >= order_block_max_lookback)
   max_candles: 400

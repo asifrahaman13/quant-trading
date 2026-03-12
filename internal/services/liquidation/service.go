@@ -995,15 +995,6 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	)
 	defer span.End()
 
-	// Clean up stale liquidation data before starting new cycle
-	pattern := s.redis.BuildKey("liquidation", "*")
-	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
-	if err != nil {
-		s.logger.Warn().Err(err).Msg("⚠️ Failed to clean up stale liquidation data")
-	} else if deleted > 0 {
-		s.logger.Info().Int64("deleted_keys", deleted).Msg("🧹 Cleaned up stale liquidation data")
-	}
-
 	s.logger.Info().
 		Int("symbols", len(s.symbols)).
 		Msg("🔄 Starting liquidation analysis cycle")

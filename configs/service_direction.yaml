@@ -1,13 +1,14 @@
 redis:
   # Service A (Direction) overrides
-  direction_ttl: 30000
+  # TTL = 2x analysis_timeframe (1h = 3600s, so 2x = 7200s = 2 hours)
+  direction_ttl: 7200
   analysis_interval_seconds: 600
   
   # Worker pool configuration for parallel processing
   max_workers: 400
   
   # Timeframe for direction analysis
-  analysis_timeframe: "4h"
+  analysis_timeframe: "1h"
 
   min_swings_required: 2
   subsequence_threshold_pct: 50.0
@@ -31,7 +32,7 @@ redis:
     break_significance_pct: 0.3         # Must break by >0.3% to be significant
     confirmation_candles: 1             # Wait 3 candles for confirmation
     
-    # HTF CHOCH (Change of Character) detection for 4H timeframe
+    # HTF CHOCH (Change of Character) detection for 1H timeframe
     # When CHOCH occurs, liquidation zones are marked from the extreme swing point
     htf_choch_enabled: true
     htf_choch_swing_lookback: 5        # Lookback for swing point detection

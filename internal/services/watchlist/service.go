@@ -27,6 +27,7 @@ import (
 type ExecutionConfig struct {
 	Timeframe               string
 	AnalysisIntervalSeconds int
+	WatchlistTTLSeconds     int // Watchlist entry expiry
 
 	// Pattern detection
 	PatternConfig models.PatternConfig
@@ -138,6 +139,7 @@ func NewServiceForExchange(
 	execCfg := ExecutionConfig{
 		Timeframe:               smc.ExecutionTimeframe,
 		AnalysisIntervalSeconds: cfg.Redis.ExecutionIntervalSeconds,
+		WatchlistTTLSeconds:     smc.WatchlistTTLSeconds,
 		PatternConfig:           patternCfg,
 		TradeBullishMarkets:     smc.TradeBullishMarkets,
 		TradeBearishMarkets:     smc.TradeBearishMarkets,
@@ -806,15 +808,6 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	)
 	defer span.End()
 
-	// Clean up stale watchlist data before starting new cycle
-	pattern := s.redis.BuildKey("watchlist", "*")
-	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
-	if err != nil {
-		s.logger.Warn().Err(err).Msg("⚠️ Failed to clean up stale watchlist data")
-	} else if deleted > 0 {
-		s.logger.Info().Int64("deleted_keys", deleted).Msg("🧹 Cleaned up stale watchlist data")
-	}
-
 	s.logger.Info().Msg("🔄 Starting watchlist analysis cycle")
 
 	// Fetch ALL ticker prices in a single API call (major optimization)
@@ -869,7 +862,10 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	// Build watchlist data for each symbol (collect for bulk write)
 	var bulkItems []models.BulkSetItem
-	ttl := 4 * time.Hour // Watchlist TTL
+	ttl := time.Duration(s.config.WatchlistTTLSeconds) * time.Second
+	if ttl == 0 {
+		ttl = 4 * time.Hour // Default fallback
+	}
 
 	publishedCount := 0
 	for symbol, trades := range symbolTrades {
@@ -893,7 +889,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			},
 			LiquidityTargets: firstTrade.LiquidityTargets,
 			Timestamp:        time.Now().Format(time.RFC3339),
-			ExpiresAt:        time.Now().Add(4 * time.Hour).Format(time.RFC3339),
+			ExpiresAt:        time.Now().Add(ttl).Format(time.RFC3339),
 			Timeframe:        s.config.Timeframe,
 			FVGs:             []models.WatchlistFVGData{},
 			OrderBlocks:      []models.WatchlistOrderBlockData{},

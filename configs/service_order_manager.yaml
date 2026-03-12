@@ -17,13 +17,13 @@ order_manager:
     enabled: true
     
     # Timeframe for candle analysis (same as execution service)
-    timeframe: "5m"
+    timeframe: "1m"
     
     # Number of candles to fetch for swing analysis
     candle_lookback: 250
     
     # Swing point detection lookback (number of candles on each side)
-    swing_lookback: 10
+    swing_lookback: 15
     
     # Buffer percentage beyond swing point for SL placement
     # 0.001 = 0.1% buffer beyond the swing point

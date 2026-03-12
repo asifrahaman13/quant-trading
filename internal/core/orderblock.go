@@ -238,17 +238,13 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 		}
 
 		if !swingFound {
-			// No swing found, use the lowest low in the lookback range
-			previousSwingLow = candles[searchStart].Low
-			for i := searchStart; i >= searchEnd; i-- {
-				if candles[i].Low < previousSwingLow {
-					previousSwingLow = candles[i].Low
-				}
-			}
+			// No swing found - BOS validation fails
 			d.log.Debug().
 				Int("ob_idx", obIdx).
-				Float64("lowest_low", previousSwingLow).
-				Msg("🔍 BOS check: No swing found, using lowest low in range")
+				Int("search_start", searchStart).
+				Int("search_end", searchEnd).
+				Msg("❌ BOS failed: No valid swing low found in lookback range")
+			return false
 		}
 
 		// Check if ANY candle in the impulsive move CLOSED below the previous swing low
@@ -293,17 +289,13 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 		}
 
 		if !swingFound {
-			// No swing found, use the highest high in the lookback range
-			previousSwingHigh = candles[searchStart].High
-			for i := searchStart; i >= searchEnd; i-- {
-				if candles[i].High > previousSwingHigh {
-					previousSwingHigh = candles[i].High
-				}
-			}
+			// No swing found - BOS validation fails
 			d.log.Debug().
 				Int("ob_idx", obIdx).
-				Float64("highest_high", previousSwingHigh).
-				Msg("🔍 BOS check: No swing found, using highest high in range")
+				Int("search_start", searchStart).
+				Int("search_end", searchEnd).
+				Msg("❌ BOS failed: No valid swing high found in lookback range")
+			return false
 		}
 
 		// Check if ANY candle in the impulsive move CLOSED above the previous swing high

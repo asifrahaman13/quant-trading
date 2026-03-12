@@ -41,7 +41,6 @@ type RedisConfig struct {
 	AnalysisIntervalSeconds  int     `yaml:"analysis_interval_seconds"`
 	ExecutionIntervalSeconds int     `yaml:"execution_interval_seconds"`
 	WatcherIntervalSeconds   int     `yaml:"watcher_interval_seconds"` // Watcher service interval
-	WatchlistTTLSeconds      int     `yaml:"watchlist_ttl_seconds"`    // Watchlist entry expiry
 	AnalysisTimeframe        string  `yaml:"analysis_timeframe"`
 	MaxCandles               int     `yaml:"max_candles"`          // Max candles to fetch for analysis
 	SwingPointLookback       int     `yaml:"swing_point_lookback"` // Swing point lookback for liquidation zones
@@ -268,9 +267,10 @@ type SmartMoneyExecutionConfig struct {
 	LiquiditySwingRetracementEnabled bool    `yaml:"liquidity_swing_retracement_enabled"`
 	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
 
-	ExecutionTimeframe string                `yaml:"execution_timeframe"`
-	SLBufferPercent    float64               `yaml:"sl_buffer_percent"` // Buffer for SL calculation in pattern detection
-	APIRateLimiting    APIRateLimitingConfig `yaml:"api_rate_limiting"`
+	ExecutionTimeframe  string                `yaml:"execution_timeframe"`
+	SLBufferPercent     float64               `yaml:"sl_buffer_percent"`     // Buffer for SL calculation in pattern detection
+	WatchlistTTLSeconds int                   `yaml:"watchlist_ttl_seconds"` // Watchlist entry expiry (choch_max_age_candles × choch_timeframe)
+	APIRateLimiting     APIRateLimitingConfig `yaml:"api_rate_limiting"`
 }
 
 // APIRateLimitingConfig holds API request throttling settings.

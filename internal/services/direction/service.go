@@ -459,18 +459,17 @@ func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string)
 			return cascadeResult
 		}
 
-		// Store ranged result in case it's the last cascade
-		if idx == len(s.config.DirectionCascade)-1 {
-			finalResult = CascadeResult{
-				Direction:     models.DirectionRanged,
-				RawHighs:      rawHighs,
-				RawLows:       rawLows,
-				FilteredHighs: rawHighs,
-				FilteredLows:  rawLows,
-				CascadeLevel:  idx + 1,
-				ConfigUsed:    cascadeConfig,
-				Candles:       cascadeCandles,
-			}
+		// Store ranged result - keep updating with each cascade that has valid swings
+		// This ensures we always have swing points even if direction is ranged
+		finalResult = CascadeResult{
+			Direction:     models.DirectionRanged,
+			RawHighs:      rawHighs,
+			RawLows:       rawLows,
+			FilteredHighs: rawHighs,
+			FilteredLows:  rawLows,
+			CascadeLevel:  idx + 1,
+			ConfigUsed:    cascadeConfig,
+			Candles:       cascadeCandles,
 		}
 	}
 
@@ -591,17 +590,6 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		),
 	)
 	defer span.End()
-
-	// Clean up stale direction data before starting new cycle
-	pattern := s.redis.BuildKey("direction", "*")
-	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
-	if err != nil {
-		s.logger.Warn().Err(err).Msg("⚠️ Failed to clean up stale direction data")
-		span.RecordError(err)
-	} else if deleted > 0 {
-		s.logger.Info().Int64("deleted_keys", deleted).Msg("🧹 Cleaned up stale direction data")
-		span.SetAttributes(attribute.Int64("cleanup.deleted_keys", deleted))
-	}
 
 	s.logger.Info().
 		Int64("cycle_id", cycleID).
