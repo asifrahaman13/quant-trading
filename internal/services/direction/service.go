@@ -580,6 +580,15 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	cycleID := time.Now().Unix()
 
+	// Clear all direction data at the start of each cycle to remove stale entries
+	pattern := s.redis.BuildKey("direction", "*")
+	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("Failed to clear old direction data")
+	} else if deleted > 0 {
+		s.logger.Info().Int64("deleted", deleted).Msg("🗑️ Cleared old direction data")
+	}
+
 	// Start trace span for the analysis cycle
 	tracer := otel.Tracer("direction-service")
 	ctx, span := tracer.Start(ctx, "analysis.cycle",

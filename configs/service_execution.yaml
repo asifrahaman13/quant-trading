@@ -84,7 +84,7 @@ strategy:
     
     # Position sizing - Fixed USDT amount OR percentage of available balance
     # If trade_amount_usdt > 0, uses fixed amount. Otherwise uses percentage.
-    trade_amount_usdt: 83      # Fixed USDT amount per trade (0 = use percentage instead)
+    trade_amount_usdt: 82      # Fixed USDT amount per trade (0 = use percentage instead)
     trade_amount_percent: 98  # Percentage of available balance (only used if trade_amount_usdt = 0)
     
     # Cooldown after trade

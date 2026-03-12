@@ -744,19 +744,19 @@ func (h *API) ChartConfig(w http.ResponseWriter, r *http.Request) {
 	config := map[string]interface{}{
 		// Direction service config
 		"direction": map[string]interface{}{
-			"timeframe":      "1h",
+			"timeframe":      "4h",
 			"max_candles":    186,
 			"swing_lookback": 5,
 		},
 		// Liquidation service config
 		"liquidation": map[string]interface{}{
-			"timeframe":      "1h",
+			"timeframe":      "4h",
 			"max_candles":    400,
 			"swing_lookback": 5,
 		},
 		// Watchlist service config
 		"watchlist": map[string]interface{}{
-			"choch_timeframe":       "1m",
+			"choch_timeframe":       "5m",
 			"choch_max_age_candles": 180,
 			"execution_timeframe":   "15m",
 		},
@@ -767,7 +767,7 @@ func (h *API) ChartConfig(w http.ResponseWriter, r *http.Request) {
 		},
 		// Chart defaults
 		"chart": map[string]interface{}{
-			"default_timeframe": "1h",
+			"default_timeframe": "4h",
 			"default_candles":   186,
 			"candle_options":    []int{100, 186, 200, 300, 400, 500, 1000, 1500, 2000},
 			"timeframe_options": []string{"1m", "5m", "15m", "1h", "4h", "1d"},

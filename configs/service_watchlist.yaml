@@ -24,7 +24,7 @@ strategy:
     # we proceed with FVG/Order Block detection and publish zones.
     # Number of candles to fetch is calculated DYNAMICALLY based on zone creation timestamp.
     
-    choch_timeframe: "1m"           # Timeframe for CHOCH detection
+    choch_timeframe: "5m"           # Timeframe for CHOCH detection
     # choch_analysis_candles is now calculated dynamically based on zone origin
     # Formula: htf_candles_ago × htf_hours × 60 / choch_minutes
     choch_require_liquidation_zone_touch: true
@@ -77,8 +77,8 @@ strategy:
     sl_buffer_percent: 0.001  # 0.1% buffer for SL calculation
     
     # Watchlist entry expiry (choch_max_age_candles × choch_timeframe)
-    # 180 candles × 1m = 10800 seconds = 3 hours
-    watchlist_ttl_seconds: 10800
+    # 180 candles × 5m = 54000 seconds = 15 hours
+    watchlist_ttl_seconds: 54000
 
     # Liquidity zone invalidation
     liquidity_invalidation_enabled: false

@@ -984,6 +984,15 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	startTime := time.Now()
 	cycleID := startTime.Unix()
 
+	// Clear all liquidation data at the start of each cycle to remove stale entries
+	pattern := s.redis.BuildKey("liquidation", "*")
+	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("Failed to clear old liquidation data")
+	} else if deleted > 0 {
+		s.logger.Info().Int64("deleted", deleted).Msg("🗑️ Cleared old liquidation data")
+	}
+
 	// Start trace span for the liquidation cycle
 	tracer := otel.Tracer("liquidation-service")
 	ctx, span := tracer.Start(ctx, "liquidation.cycle",

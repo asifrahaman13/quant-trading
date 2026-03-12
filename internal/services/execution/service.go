@@ -438,15 +438,26 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		return
 	}
 
+	// Check if current price is within the zone - no buffer, must be inside
+	priceInZone := currentPrice >= entryZone.Low && currentPrice <= entryZone.High
+
+	if !priceInZone {
+		log.Debug().
+			Float64("current_price", currentPrice).
+			Float64("zone_low", entryZone.Low).
+			Float64("zone_high", entryZone.High).
+			Str("zone_type", entryZone.Type).
+			Msg("Price not within zone - skipping entry")
+		return
+	}
+
 	log.Info().
 		Float64("price", currentPrice).
 		Float64("zone_low", entryZone.Low).
 		Float64("zone_high", entryZone.High).
 		Str("zone_type", entryZone.Type).
 		Str("direction", watchlistData.Direction).
-		Int("touch_candle_idx", entryZone.TouchCandleIdx).
-		Bool("require_confirmation", s.config.RequireConfirmation).
-		Msg("🎯 Zone touched by candle")
+		Msg("🎯 Price within zone - proceeding with entry")
 
 	var confirmation *models.ConfirmationResult
 
@@ -1118,7 +1129,8 @@ func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData,
 		}
 	}
 
-	// Check CHOCH POI Zone (lowest priority - use when no OB/FVG available)
+	// Check CHOCH POI Zone - entry at the CHOCH swing zone where structure break was detected
+	// The HTF liquidation zone touch was already validated during CHOCH detection
 	if watchlist.CHOCH != nil && watchlist.CHOCH.POIZone != nil {
 		poi := watchlist.CHOCH.POIZone
 		for i, candle := range candles {
