@@ -112,6 +112,7 @@ func NewServiceForExchange(
 		CHOCHRequireLiquidationZoneTouch: smc.CHOCHRequireLiquidationZoneTouch,
 		CHOCHMaxAgeCandles:               smc.CHOCHMaxAgeCandles,
 		CHOCHExhaustionEnabled:           smc.CHOCHExhaustionEnabled,
+		CHOCHLiquiditySweepMinWickPct:    smc.CHOCHLiquiditySweepMinWickPct,
 		OrderBlockEnabled:                smc.OrderBlockEnabled,
 		OrderBlockEntryLevelPct:          smc.OrderBlockEntryLevelPct,
 		OrderBlockMinImpulsive:           smc.OrderBlockMinImpulsive,

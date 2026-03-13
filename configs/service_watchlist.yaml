@@ -28,7 +28,7 @@ strategy:
     # choch_analysis_candles is now calculated dynamically based on zone origin
     # Formula: htf_candles_ago × htf_hours × 60 / choch_minutes
     choch_require_liquidation_zone_touch: true
-    choch_max_age_candles: 180      # Max age of CHOCH break (0 = use all fetched candles)
+    choch_max_age_candles: 200      # Max age of CHOCH break (0 = use all fetched candles)
 
     # --------------------------------------------
     # Algorithm 1: Structure Break
@@ -47,6 +47,7 @@ strategy:
     # - Bullish HTF: Swing low fails to take out previous swing low → Bearish CHOCH
     # Uses the same choch_swing_lookback setting as Algorithm 1.
     choch_exhaustion_enabled: true
+    choch_liquidity_sweep_min_wick_pct: 0.40  # Minimum wick % for liquidity sweep (0.60 = 60%)
 
     # ============================================
     # Order Block Configuration

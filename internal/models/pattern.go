@@ -96,6 +96,9 @@ type PatternConfig struct {
 	// Uses the same CHOCHSwingLookback setting as Algorithm 1
 	CHOCHExhaustionEnabled bool // Enable CHOCH detection via trend exhaustion
 
+	// **CHOCH Algorithm 2: Liquidity Sweep Settings**
+	CHOCHLiquiditySweepMinWickPct float64 // Minimum wick percentage for liquidity sweep (default: 0.60 = 60%)
+
 	// SMC Order Block Entry - ENABLED
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled           bool

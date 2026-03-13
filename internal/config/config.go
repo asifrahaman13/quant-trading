@@ -241,7 +241,8 @@ type SmartMoneyExecutionConfig struct {
 	// For bearish: swing high fails to take out previous swing high
 	// For bullish: swing low fails to take out previous swing low
 	// Uses the same CHOCHSwingLookback setting as Algorithm 1
-	CHOCHExhaustionEnabled bool `yaml:"choch_exhaustion_enabled"`
+	CHOCHExhaustionEnabled        bool    `yaml:"choch_exhaustion_enabled"`
+	CHOCHLiquiditySweepMinWickPct float64 `yaml:"choch_liquidity_sweep_min_wick_pct"` // Minimum wick % for liquidity sweep (default: 0.60)
 
 	// SMC Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)
