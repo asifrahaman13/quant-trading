@@ -69,8 +69,8 @@ logging:
   loki_enabled: true
   loki_endpoint: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
   loki_auth_header: "${OTEL_EXPORTER_OTLP_AUTH}"
-  loki_batch_size: 100
-  loki_flush_period_seconds: 5
+  loki_batch_size: 5000
+  loki_flush_period_seconds: 20
 
 market:
   # =========================

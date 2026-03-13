@@ -8,7 +8,7 @@ redis:
   analysis_timeframe: "4h"
   
   # Maximum candles to fetch for analysis (must be >= order_block_max_lookback)
-  max_candles: 400
+  max_candles: 186 
 
   # Swing point detection for liquidation zones
   swing_point_lookback: 5

@@ -101,11 +101,6 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 		// Found an impulsive candle - now track the impulsive move backwards
 		move := d.trackImpulsiveMoveBackwards(candles, i, earliestIdx, impulsiveColor)
 		if move == nil {
-			d.log.Debug().
-				Int("start_idx", i).
-				Float64("candle_high", candles[i].High).
-				Float64("candle_low", candles[i].Low).
-				Msg("⏭️ No valid impulsive move found from this candle - continuing search")
 			i--
 			continue
 		}
@@ -131,15 +126,6 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 		// Calculate displacement from OB candle to the end of the impulsive move
 		displacement := d.calculateDisplacement(obCandle, candles[move.EndIdx], impulsiveColor)
 		if !d.isDisplacementSufficient(displacement, obRange) {
-			d.log.Debug().
-				Int("ob_idx", obCandleIdx).
-				Float64("ob_high", obCandle.High).
-				Float64("ob_low", obCandle.Low).
-				Float64("ob_range", obRange).
-				Float64("displacement", displacement).
-				Float64("required", obRange*d.config.DisplacementMult).
-				Float64("ratio", displacement/obRange).
-				Msg("❌ Insufficient displacement - skipping OB candidate")
 			i = obCandleIdx - 1
 			continue
 		}
@@ -386,22 +372,6 @@ func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, st
 					move.OBCandleIdx = obIdx
 					move.OppositeCount = totalOppositeInMove
 
-					d.log.Debug().
-						Int("ob_candle_idx", obIdx).
-						Int("streak_start_idx", firstOppositeIdx).
-						Int("streak_end_idx", j).
-						Int("move_end_idx", move.EndIdx).
-						Int("search_range_start", firstOppositeIdx).
-						Int("search_range_end", startIdx).
-						Int("impulsive_count", move.Count).
-						Int("opposite_in_move", totalOppositeInMove).
-						Int("consecutive_at_break", consecutiveOpposite).
-						Int("filtered_candles", len(filteredIndices)).
-						Float64("ob_high", candles[obIdx].High).
-						Float64("ob_low", candles[obIdx].Low).
-						Float64("ob_close", candles[obIdx].Close).
-						Msg("🎯 Found OB candle (extreme in range from first opposite to move end)")
-
 					return move
 				}
 				return nil
@@ -440,14 +410,17 @@ func (d *OrderBlockDetector) filterEngulfedCandles(candles CandleSlice, startIdx
 		anchorIdx = j
 	}
 
-	if engulfedCount > 0 {
-		d.log.Debug().
-			Int("start_idx", startIdx).
-			Int("earliest_idx", earliestIdx).
-			Int("total_candles", startIdx-earliestIdx+1).
-			Int("engulfed_filtered", engulfedCount).
-			Int("significant_candles", len(result)).
-			Msg("🔄 Filtered engulfed candles from impulsive move analysis")
+	if engulfedCount > 0 && d.log.Debug().Enabled() {
+		// Only log if there were significant engulfed candles (>10)
+		if engulfedCount > 10 {
+			d.log.Debug().
+				Int("start_idx", startIdx).
+				Int("earliest_idx", earliestIdx).
+				Int("total_candles", startIdx-earliestIdx+1).
+				Int("engulfed_filtered", engulfedCount).
+				Int("significant_candles", len(result)).
+				Msg("🔄 Filtered engulfed candles from impulsive move analysis")
+		}
 	}
 
 	return result
@@ -471,12 +444,6 @@ func (d *OrderBlockDetector) isBodyEngulfedByAnchor(candle, anchor models.Candle
 func (d *OrderBlockDetector) findExtremeOppositeInRange(candles CandleSlice, startIdx, endIdx int, impulsiveColor string) int {
 	bestIdx := startIdx
 
-	d.log.Debug().
-		Int("start_idx", startIdx).
-		Int("end_idx", endIdx).
-		Str("impulsive_color", impulsiveColor).
-		Msg("🔍 Finding extreme opposite in range")
-
 	if impulsiveColor == models.CandleColorBearish {
 		// Bearish market: opposite candles are GREEN (bullish)
 		// Find the one with HIGHEST Close (highest body top)
@@ -484,22 +451,12 @@ func (d *OrderBlockDetector) findExtremeOppositeInRange(candles CandleSlice, sta
 		for i := startIdx; i <= endIdx; i++ {
 			// Only consider opposite (bullish/green) candles
 			if candles[i].IsBullish() {
-				d.log.Debug().
-					Int("idx", i).
-					Float64("close", candles[i].Close).
-					Float64("current_highest", highestClose).
-					Bool("is_opposite", true).
-					Msg("  Checking opposite candle")
 				if candles[i].Close > highestClose {
 					highestClose = candles[i].Close
 					bestIdx = i
 				}
 			}
 		}
-		d.log.Debug().
-			Int("best_idx", bestIdx).
-			Float64("best_close", candles[bestIdx].Close).
-			Msg("  Selected candle with highest close")
 	} else {
 		// Bullish market: opposite candles are RED (bearish)
 		// Find the one with LOWEST Close (lowest body bottom)

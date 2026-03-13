@@ -2,6 +2,7 @@
 package logger
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -32,6 +33,21 @@ type Config struct {
 	LokiAuthHeader  string // Pre-encoded Authorization header (Basic xxx)
 	LokiBatchSize   int
 	LokiFlushPeriod time.Duration
+}
+
+// levelFilteredWriter wraps a writer and only forwards logs at INFO level or above.
+// This prevents DEBUG logs from being sent to expensive remote endpoints like OTEL/Loki.
+type levelFilteredWriter struct {
+	writer io.Writer
+}
+
+func (w *levelFilteredWriter) Write(p []byte) (n int, err error) {
+	// Check if this is a DEBUG log by looking for "DBG" in the output
+	// zerolog console format uses "DBG" for debug level
+	if bytes.Contains(p, []byte(" DBG ")) || bytes.Contains(p, []byte("\"level\":\"debug\"")) {
+		return len(p), nil // Skip DEBUG logs, pretend we wrote them
+	}
+	return w.writer.Write(p)
 }
 
 // New creates a new logger with the given configuration.
@@ -75,7 +91,7 @@ func New(cfg Config) *Logger {
 		}
 	}
 
-	// OpenTelemetry output to Loki
+	// OpenTelemetry output to Loki (filtered to INFO and above only)
 	if cfg.LokiEnabled && cfg.LokiEndpoint != "" && cfg.LokiAuthHeader != "" {
 		otelCfg := OTelConfig{
 			Enabled:     true,
@@ -93,7 +109,8 @@ func New(cfg Config) *Logger {
 		if err != nil {
 			fmt.Printf("OTel: failed to create writer: %v\n", err)
 		} else {
-			writers = append(writers, otelWriter)
+			// Wrap OTEL writer with level filter to skip DEBUG logs
+			writers = append(writers, &levelFilteredWriter{writer: otelWriter})
 		}
 	}
 
