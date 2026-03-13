@@ -769,7 +769,7 @@ func (h *API) ChartConfig(w http.ResponseWriter, r *http.Request) {
 		"chart": map[string]interface{}{
 			"default_timeframe": "4h",
 			"default_candles":   186,
-			"candle_options":    []int{100, 186, 200, 300, 400, 500, 1000, 1500, 2000},
+			"candle_options":    []int{100, 186, 200, 300, 400, 500, 1000, 1500, 2000, 3000, 5000},
 			"timeframe_options": []string{"1m", "5m", "15m", "1h", "4h", "1d"},
 		},
 	}
