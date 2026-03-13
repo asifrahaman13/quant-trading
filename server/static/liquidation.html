@@ -374,8 +374,9 @@
                     <h1 class="page-title">Market Structure</h1>
                     <div class="filter-bar">
                         <div class="tab-group">
-                            <button class="tab-btn active" id="tab-all" onclick="switchWatchlistTab('all')">All</button>
-                            <button class="tab-btn" id="tab-watchlist" onclick="switchWatchlistTab('watchlist')">Watchlist</button>
+                            <button class="tab-btn active" id="tab-all" onclick="switchTab('all')">All</button>
+                            <button class="tab-btn" id="tab-watchlist" onclick="switchTab('watchlist')">Watchlist</button>
+                            <button class="tab-btn" id="tab-inzone" onclick="switchTab('inzone')">In Zone</button>
                         </div>
                         <input type="text" class="form-control" id="search-input" placeholder="Search symbol..." style="width: 160px;">
                         <select class="form-control" id="direction-filter">
@@ -396,6 +397,10 @@
                     <div class="stat-pill watchlist">
                         <span>Watchlist:</span>
                         <span class="count" id="watchlist-count">--</span>
+                    </div>
+                    <div class="stat-pill" style="border-color: var(--accent);">
+                        <span>In Zone:</span>
+                        <span class="count" id="inzone-count" style="color: var(--accent);">--</span>
                     </div>
                     <div class="stat-pill bullish">
                         <span>Bullish:</span>
@@ -469,17 +474,34 @@
             const bearish = allData.filter(d => getDirection(d) === 'bearish').length;
             const ranged = allData.filter(d => getDirection(d) === 'ranged').length;
             const watchlist = allData.filter(d => d.has_watchlist).length;
+            const inzone = allData.filter(d => isPriceInZone(d)).length;
 
             document.getElementById('total-count').textContent = allData.length;
             document.getElementById('watchlist-count').textContent = watchlist;
+            document.getElementById('inzone-count').textContent = inzone;
             document.getElementById('bullish-count').textContent = bullish;
             document.getElementById('bearish-count').textContent = bearish;
             document.getElementById('ranged-count').textContent = ranged;
         }
 
-        function switchWatchlistTab(tab) {
+        // Check if current price is within any liquidation zone
+        function isPriceInZone(data) {
+            const price = data.current_price || 0;
+            const zones = data.liquidation_zones || [];
+            if (price === 0 || zones.length === 0) return false;
+            
+            for (const zone of zones) {
+                if (price >= zone.low && price <= zone.high) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function switchTab(tab) {
             document.getElementById('tab-all').classList.toggle('active', tab === 'all');
             document.getElementById('tab-watchlist').classList.toggle('active', tab === 'watchlist');
+            document.getElementById('tab-inzone').classList.toggle('active', tab === 'inzone');
             renderCards();
         }
 
@@ -496,6 +518,7 @@
             const filter = document.getElementById('direction-filter').value;
             const search = document.getElementById('search-input').value.toUpperCase().trim();
             const watchlistOnly = document.getElementById('tab-watchlist').classList.contains('active');
+            const inzoneOnly = document.getElementById('tab-inzone').classList.contains('active');
             const content = document.getElementById('content');
 
             let filtered = allData;
@@ -503,6 +526,11 @@
             // Apply watchlist filter
             if (watchlistOnly) {
                 filtered = filtered.filter(d => d.has_watchlist);
+            }
+            
+            // Apply in-zone filter
+            if (inzoneOnly) {
+                filtered = filtered.filter(d => isPriceInZone(d));
             }
             
             // Apply search filter
