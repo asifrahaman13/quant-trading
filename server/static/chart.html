@@ -875,16 +875,21 @@
                 
                 // Draw LTF BOS levels as markers on candles (like swing points)
                 if (showBOS && watchData.choch && watchData.choch.bos_levels && watchData.choch.bos_levels.length > 0) {
+                    const direction = watchData.direction; // "long" or "short"
+                    
                     watchData.choch.bos_levels.forEach((bos, idx) => {
                         const bosTime = bos.timestamp;
                         
                         // Only add if within chart range
                         if (bosTime >= firstTime && bosTime <= lastTime) {
+                            // For short (bearish HTF -> bullish CHOCH): BOS breaks lows, show above candle
+                            // For long (bullish HTF -> bearish CHOCH): BOS breaks highs, show below candle
+                            const isShort = direction === 'short';
                             swingMarkers.push({
                                 time: bosTime,
-                                position: 'aboveBar',
+                                position: isShort ? 'aboveBar' : 'belowBar',
                                 color: '#f472b6',
-                                shape: 'arrowDown',
+                                shape: isShort ? 'arrowDown' : 'arrowUp',
                                 text: `B${idx + 1}`,
                             });
                             bosCount++;
