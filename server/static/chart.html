@@ -253,6 +253,88 @@
             color: var(--text-primary);
             border-color: var(--text-muted);
         }
+
+        .chart-info-panel {
+            position: absolute;
+            top: 0.75rem;
+            left: 0.75rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            font-size: 0.75rem;
+            min-width: 200px;
+            max-width: 280px;
+            z-index: 100;
+        }
+
+        .info-panel-title {
+            font-weight: 600;
+            font-size: 0.8125rem;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .info-panel-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.25rem 0;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .info-panel-row:last-child {
+            border-bottom: none;
+        }
+
+        .info-panel-label {
+            color: var(--text-muted);
+        }
+
+        .info-panel-value {
+            font-weight: 500;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .info-panel-value.long {
+            color: var(--success);
+        }
+
+        .info-panel-value.short {
+            color: var(--error);
+        }
+
+        .info-panel-value.bullish {
+            color: var(--success);
+        }
+
+        .info-panel-value.bearish {
+            color: var(--error);
+        }
+
+        .info-panel-value.ranged {
+            color: var(--warning);
+        }
+
+        .info-badge {
+            display: inline-block;
+            padding: 0.125rem 0.375rem;
+            border-radius: 4px;
+            font-size: 0.6875rem;
+            font-weight: 500;
+        }
+
+        .info-badge.structure-break {
+            background: rgba(147, 51, 234, 0.2);
+            color: #a855f7;
+        }
+
+        .info-badge.liquidity-sweep {
+            background: rgba(59, 130, 246, 0.2);
+            color: #3b82f6;
+        }
     </style>
 </head>
 <body>
@@ -351,6 +433,37 @@
                     <div class="chart-overlay" id="loading">
                         <div class="spinner"></div>
                         <div>Loading chart data...</div>
+                    </div>
+
+                    <div class="chart-info-panel" id="chart-info-panel" style="display: none;">
+                        <div class="info-panel-title">
+                            <span id="info-symbol">--</span>
+                            <span class="info-badge" id="info-algorithm" style="display: none;">--</span>
+                        </div>
+                        <div class="info-panel-row">
+                            <span class="info-panel-label">HTF Direction</span>
+                            <span class="info-panel-value" id="info-htf-direction">--</span>
+                        </div>
+                        <div class="info-panel-row">
+                            <span class="info-panel-label">Trade Direction</span>
+                            <span class="info-panel-value" id="info-trade-direction">--</span>
+                        </div>
+                        <div class="info-panel-row">
+                            <span class="info-panel-label">Zone Type</span>
+                            <span class="info-panel-value" id="info-zone-type">--</span>
+                        </div>
+                        <div class="info-panel-row">
+                            <span class="info-panel-label">Zone</span>
+                            <span class="info-panel-value" id="info-zone-range">--</span>
+                        </div>
+                        <div class="info-panel-row" id="info-choch-row" style="display: none;">
+                            <span class="info-panel-label">CHOCH TF</span>
+                            <span class="info-panel-value" id="info-choch-tf">--</span>
+                        </div>
+                        <div class="info-panel-row" id="info-bos-row" style="display: none;">
+                            <span class="info-panel-label">BOS Count</span>
+                            <span class="info-panel-value" id="info-bos-count">--</span>
+                        </div>
                     </div>
 
                     <div class="chart-legend" id="chart-legend">
@@ -461,6 +574,95 @@
                 document.getElementById('legend-bos').style.display = showBOS ? 'flex' : 'none';
             }
             loadChart();
+        }
+
+        function formatPrice(price) {
+            if (!price) return '--';
+            if (price < 0.01) return price.toFixed(6);
+            if (price < 1) return price.toFixed(4);
+            if (price < 100) return price.toFixed(3);
+            return price.toFixed(2);
+        }
+
+        function updateInfoPanel(watchData, symbol) {
+            const panel = document.getElementById('chart-info-panel');
+            
+            if (!watchData || !watchData.symbol) {
+                panel.style.display = 'none';
+                return;
+            }
+            
+            panel.style.display = 'block';
+            
+            // Symbol
+            document.getElementById('info-symbol').textContent = symbol;
+            
+            // HTF Direction (market structure)
+            const htfDir = document.getElementById('info-htf-direction');
+            const marketStructure = watchData.market_structure || '--';
+            htfDir.textContent = marketStructure.toUpperCase();
+            htfDir.className = 'info-panel-value ' + marketStructure;
+            
+            // Trade Direction
+            const tradeDir = document.getElementById('info-trade-direction');
+            const direction = watchData.direction || '--';
+            tradeDir.textContent = direction.toUpperCase();
+            tradeDir.className = 'info-panel-value ' + direction;
+            
+            // Zone Type
+            const zoneType = document.getElementById('info-zone-type');
+            if (watchData.zone) {
+                zoneType.textContent = watchData.zone.type || '--';
+            } else {
+                zoneType.textContent = '--';
+            }
+            
+            // Zone Range
+            const zoneRange = document.getElementById('info-zone-range');
+            if (watchData.zone) {
+                zoneRange.textContent = `${formatPrice(watchData.zone.low)} - ${formatPrice(watchData.zone.high)}`;
+            } else {
+                zoneRange.textContent = '--';
+            }
+            
+            // Algorithm badge
+            const algoBadge = document.getElementById('info-algorithm');
+            if (watchData.choch && watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm) {
+                const algo = watchData.choch.poi_zone.algorithm;
+                algoBadge.style.display = 'inline-block';
+                if (algo === 'structure_break') {
+                    algoBadge.textContent = 'Structure Break';
+                    algoBadge.className = 'info-badge structure-break';
+                } else if (algo === 'liquidity_sweep') {
+                    algoBadge.textContent = 'Liquidity Sweep';
+                    algoBadge.className = 'info-badge liquidity-sweep';
+                } else {
+                    algoBadge.textContent = algo;
+                    algoBadge.className = 'info-badge';
+                }
+            } else {
+                algoBadge.style.display = 'none';
+            }
+            
+            // CHOCH Timeframe
+            const chochRow = document.getElementById('info-choch-row');
+            const chochTf = document.getElementById('info-choch-tf');
+            if (watchData.choch && watchData.choch.has_choch) {
+                chochRow.style.display = 'flex';
+                chochTf.textContent = (watchData.choch.timeframe || '--').toUpperCase();
+            } else {
+                chochRow.style.display = 'none';
+            }
+            
+            // BOS Count
+            const bosRow = document.getElementById('info-bos-row');
+            const bosCountEl = document.getElementById('info-bos-count');
+            if (watchData.choch && watchData.choch.bos_levels && watchData.choch.bos_levels.length > 0) {
+                bosRow.style.display = 'flex';
+                bosCountEl.textContent = watchData.choch.bos_levels.length;
+            } else {
+                bosRow.style.display = 'none';
+            }
         }
 
         function initChart() {
@@ -713,6 +915,9 @@
                 // Always fetch watchlist data (needed for BOS even if watchlist toggle is off)
                 const watchRes = await fetch(`/api/chart/watchlist?symbol=${symbol}`);
                 const watchData = watchRes.ok ? await watchRes.json() : {};
+                
+                // Update info panel with watchlist data
+                updateInfoPanel(watchData, symbol);
                 
                 if (showWatchlist) {
                     
