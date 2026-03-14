@@ -44,22 +44,28 @@ order_manager:
       # Tier 1: Very tight SL (< 0.5%)
       - max_sl_distance_pct: 0.5
         breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 1.0    # Start trailing immediately at 1x SL distance
+        activation_sl_multiple: 4.0    # Start trailing at 4x SL distance
+        max_tp_payout: 0               # 0 = use existing TP (no early close)
+
+      # Tier 2: Tight SL (0.5% - 0.8%)
+      - max_sl_distance_pct: 0.8
+        breakeven_sl_multiple: 0       # Disabled - no breakeven
+        activation_sl_multiple: 3.0    # Start trailing at 3x SL distance
         max_tp_payout: 0               # 0 = use existing TP (no early close)
       
-      # Tier 2: Tight SL (0.5% - 1.0%)
+      # Tier 3: Normal SL (0.8% - 1.0%)
       - max_sl_distance_pct: 1.0
         breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 0.8    # Start trailing at 0.8x SL distance
+        activation_sl_multiple: 2.0    # Start trailing at 2x SL distance
         max_tp_payout: 0               # 0 = use existing TP (no early close)
       
-      # Tier 3: Normal SL (1.0% - 1.5%)
+      # Tier 4: Wide SL (1.0% - 1.5%)
       - max_sl_distance_pct: 1.5
         breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 0.7    # Start trailing at 0.7x SL distance
+        activation_sl_multiple: 1.8    # Start trailing at 1.8x SL distance
         max_tp_payout: 3.5             # Close position at 3.5x SL distance to book profit
       
-      # Tier 4: Wide SL (> 1.5%) - catch-all
+      # Tier 5: Very wide SL (> 1.5%) - catch-all
       - max_sl_distance_pct: 100.0
         breakeven_sl_multiple: 0       # Disabled - no breakeven
         activation_sl_multiple: 0.5    # Start trailing at 0.5x SL distance

@@ -580,15 +580,6 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	cycleID := time.Now().Unix()
 
-	// Clear all direction data at the start of each cycle to remove stale entries
-	pattern := s.redis.BuildKey("direction", "*")
-	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
-	if err != nil {
-		s.logger.Warn().Err(err).Msg("Failed to clear old direction data")
-	} else if deleted > 0 {
-		s.logger.Info().Int64("deleted", deleted).Msg("🗑️ Cleared old direction data")
-	}
-
 	// Start trace span for the analysis cycle
 	tracer := otel.Tracer("direction-service")
 	ctx, span := tracer.Start(ctx, "analysis.cycle",
@@ -714,6 +705,16 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 
 	// Bulk write all results to Redis in a single pipeline
 	if len(bulkItems) > 0 {
+		// Clear old direction data just before writing new data
+		// This minimizes the window where Redis has no data
+		pattern := s.redis.BuildKey("direction", "*")
+		deleted, err := s.redis.DeleteByPattern(ctx, pattern)
+		if err != nil {
+			s.logger.Warn().Err(err).Msg("Failed to clear old direction data")
+		} else if deleted > 0 {
+			s.logger.Debug().Int64("deleted", deleted).Msg("🗑️ Cleared old direction data before bulk write")
+		}
+
 		s.logger.Info().Int("items", len(bulkItems)).Msg("📤 Bulk publishing directions to Redis...")
 		if err := s.redis.BulkSet(ctx, bulkItems); err != nil {
 			s.logger.Error().Err(err).Msg("❌ Failed to bulk publish directions")

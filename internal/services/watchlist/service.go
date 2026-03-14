@@ -799,15 +799,6 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	startTime := time.Now()
 	cycleID := startTime.Unix()
 
-	// Clear all watchlist data at the start of each cycle to remove stale entries
-	pattern := s.redis.BuildKey("watchlist", "*")
-	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
-	if err != nil {
-		s.logger.Warn().Err(err).Msg("Failed to clear old watchlist data")
-	} else if deleted > 0 {
-		s.logger.Info().Int64("deleted", deleted).Msg("🗑️ Cleared old watchlist data")
-	}
-
 	// Start trace span for the watchlist cycle
 	tracer := otel.Tracer("watchlist-service")
 	ctx, span := tracer.Start(ctx, "watchlist.cycle",
@@ -1054,6 +1045,16 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	// Bulk write all watchlist data to Redis in a single pipeline
 	if len(bulkItems) > 0 {
+		// Clear old watchlist data just before writing new data
+		// This minimizes the window where Redis has no data
+		pattern := s.redis.BuildKey("watchlist", "*")
+		deleted, err := s.redis.DeleteByPattern(ctx, pattern)
+		if err != nil {
+			s.logger.Warn().Err(err).Msg("Failed to clear old watchlist data")
+		} else if deleted > 0 {
+			s.logger.Debug().Int64("deleted", deleted).Msg("🗑️ Cleared old watchlist data before bulk write")
+		}
+
 		s.logger.Info().Int("items", len(bulkItems)).Msg("📤 Bulk publishing watchlist to Redis...")
 		if err := s.redis.BulkSet(ctx, bulkItems); err != nil {
 			s.logger.Error().Err(err).Msg("❌ Failed to bulk publish watchlist")
