@@ -311,11 +311,12 @@ func (h *API) fetchWatchlistData(symbol string) *models.WatchlistCacheData {
 
 // LiquidationZone represents a zone for chart display.
 type LiquidationZone struct {
-	Price float64 `json:"price"`
-	Low   float64 `json:"low,omitempty"`
-	High  float64 `json:"high,omitempty"`
-	Side  string  `json:"side"`
-	Type  string  `json:"type"`
+	Price  float64 `json:"price"`
+	Low    float64 `json:"low,omitempty"`
+	High   float64 `json:"high,omitempty"`
+	Side   string  `json:"side"`
+	Type   string  `json:"type"`
+	Origin string  `json:"origin,omitempty"`
 }
 
 func convertToChartZones(data *models.LiquidationCacheData) []LiquidationZone {
@@ -329,6 +330,16 @@ func convertToChartZones(data *models.LiquidationCacheData) []LiquidationZone {
 					low := GetFloat(zoneMap, "low")
 					high := GetFloat(zoneMap, "high")
 					zoneType := GetString(zoneMap, "type")
+					origin := GetString(zoneMap, "origin")
+
+					switch origin {
+					case "htf_fvg":
+						origin = "FVG"
+					case "htf_order_block":
+						origin = "OB"
+					case "ote_fib":
+						origin = "OTE"
+					}
 
 					side := "sell"
 					if strings.Contains(strings.ToLower(zoneType), "support") {
@@ -336,11 +347,12 @@ func convertToChartZones(data *models.LiquidationCacheData) []LiquidationZone {
 					}
 
 					zones = append(zones, LiquidationZone{
-						Price: (low + high) / 2,
-						Low:   low,
-						High:  high,
-						Side:  side,
-						Type:  zoneType,
+						Price:  (low + high) / 2,
+						Low:    low,
+						High:   high,
+						Side:   side,
+						Type:   zoneType,
+						Origin: origin,
 					})
 				}
 			}

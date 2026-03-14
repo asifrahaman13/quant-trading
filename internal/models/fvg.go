@@ -29,3 +29,10 @@ type FVGEntryResult struct {
 	EntryPrice float64
 	StopLoss   float64
 }
+
+// BOSRangeFilterConfig holds the data needed for BOS-range-based FVG filtering.
+type BOSRangeFilterConfig struct {
+	BOSLevels []BOSLevel
+	Candles   CandleSlice
+	Direction string // "bullish" or "bearish"
+}

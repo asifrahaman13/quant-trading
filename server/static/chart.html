@@ -67,6 +67,14 @@
                                 <span class="indicator green"></span>
                                 Zones
                             </button>
+                            <div class="zone-filter-group" id="zone-filters" style="display: none;">
+                                <label class="zone-filter"><input type="checkbox" value="OTE" checked onchange="updateZoneFilters()"> OTE</label>
+                                <label class="zone-filter"><input type="checkbox" value="OB" checked onchange="updateZoneFilters()"> OB</label>
+                                <label class="zone-filter"><input type="checkbox" value="FVG" checked onchange="updateZoneFilters()"> FVG</label>
+                                <label class="zone-filter"><input type="checkbox" value="SWING" checked onchange="updateZoneFilters()"> Swing</label>
+                                <label class="zone-filter"><input type="checkbox" value="EQH" checked onchange="updateZoneFilters()"> EQH</label>
+                                <label class="zone-filter"><input type="checkbox" value="EQL" checked onchange="updateZoneFilters()"> EQL</label>
+                            </div>
                             <button class="toggle-btn" id="toggle-targets" onclick="toggleOverlay('targets')">
                                 <span class="indicator red"></span>
                                 Liquidity
@@ -75,6 +83,11 @@
                                 <span class="indicator blue"></span>
                                 Watchlist
                             </button>
+                            <div class="zone-filter-group" id="watchlist-filters">
+                                <label class="zone-filter"><input type="checkbox" value="fvg" checked onchange="updateWatchlistFilters()"> FVG</label>
+                                <label class="zone-filter"><input type="checkbox" value="ob" checked onchange="updateWatchlistFilters()"> OB</label>
+                                <label class="zone-filter"><input type="checkbox" value="poi" checked onchange="updateWatchlistFilters()"> POI</label>
+                            </div>
                             <button class="toggle-btn" id="toggle-swingpoints" onclick="toggleOverlay('swingpoints')">
                                 <span class="indicator" style="background: #f59e0b;"></span>
                                 Swing Points

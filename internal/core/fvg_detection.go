@@ -32,30 +32,71 @@ func (f *DirectionFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	return valid
 }
 
-// BOSRangeFilter keeps only FVGs whose price range overlaps with the price
-// range between the two most recent BOS levels. BOS Price is the swing level
-// that was broken. An FVG passes if its gap (GapBottom–GapTop) overlaps with
-// the BOS price range. If fewer than 2 BOS levels are available the filter is
-// a no-op so all FVGs pass through.
+// BOSRangeFilter keeps only FVGs within the price range defined by the two most
+// recent BOS and the extreme candle between them.
+//
+// Bearish (BOS tracks swing highs broken upward):
+//
+//	Range = [lowest low between the two BOS] to [last BOS price]
+//
+// Bullish (BOS tracks swing lows broken downward):
+//
+//	Range = [last BOS price] to [highest high between the two BOS]
+//
+// If fewer than 2 BOS levels are available the filter is a no-op.
 type BOSRangeFilter struct {
-	BOSLevels []models.BOSLevel
+	models.BOSRangeFilterConfig
 }
 
 func (f *BOSRangeFilter) Filter(zones []models.FVGZone) []models.FVGZone {
-	if len(f.BOSLevels) < 2 {
+	if len(f.BOSLevels) < 2 || len(f.Candles) == 0 {
 		return zones
 	}
 	priorBOS := f.BOSLevels[len(f.BOSLevels)-2]
 	lastBOS := f.BOSLevels[len(f.BOSLevels)-1]
 
-	lo, hi := priorBOS.Price, lastBOS.Price
+	startIdx, endIdx := priorBOS.Index, lastBOS.Index
+	if startIdx > endIdx {
+		startIdx, endIdx = endIdx, startIdx
+	}
+	if endIdx >= len(f.Candles) {
+		endIdx = len(f.Candles) - 1
+	}
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	var lo, hi float64
+
+	switch f.Direction {
+	case models.DirectionBearish, models.TradeSideShort:
+		// Find lowest low between the two BOS
+		lowestLow := f.Candles[startIdx].Low
+		for i := startIdx + 1; i <= endIdx; i++ {
+			if f.Candles[i].Low < lowestLow {
+				lowestLow = f.Candles[i].Low
+			}
+		}
+		lo = lowestLow
+		hi = lastBOS.Price
+	default:
+		// Bullish: find highest high between the two BOS
+		highestHigh := f.Candles[startIdx].High
+		for i := startIdx + 1; i <= endIdx; i++ {
+			if f.Candles[i].High > highestHigh {
+				highestHigh = f.Candles[i].High
+			}
+		}
+		lo = lastBOS.Price
+		hi = highestHigh
+	}
+
 	if lo > hi {
 		lo, hi = hi, lo
 	}
 
 	var valid []models.FVGZone
 	for _, fvg := range zones {
-		// Overlap check: FVG gap intersects the BOS price range
 		if fvg.GapTop >= lo && fvg.GapBottom <= hi {
 			valid = append(valid, fvg)
 		}
@@ -172,9 +213,15 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swin
 	}
 	pipeline.Filters = append(pipeline.Filters, &DirectionFilter{Direction: internalDir})
 
-	// Add BOS range filter: keep only FVGs formed between the two most recent BOS
+	// Add BOS range filter: keep only FVGs in the range between the two most recent BOS
 	if len(bosLevels) >= 2 {
-		pipeline.Filters = append(pipeline.Filters, &BOSRangeFilter{BOSLevels: bosLevels})
+		pipeline.Filters = append(pipeline.Filters, &BOSRangeFilter{
+			BOSRangeFilterConfig: models.BOSRangeFilterConfig{
+				BOSLevels: bosLevels,
+				Candles:   candles,
+				Direction: internalDir,
+			},
+		})
 	}
 
 	return pipeline
