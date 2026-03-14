@@ -102,6 +102,16 @@ function initChart() {
         crosshair: { mode: LightweightCharts.CrosshairMode.Normal, vertLine: { color: '#525252', labelBackgroundColor: '#262626' }, horzLine: { color: '#525252', labelBackgroundColor: '#262626' } },
         rightPriceScale: { borderColor: '#262626', scaleMargins: { top: 0.1, bottom: 0.1 } },
         timeScale: { borderColor: '#262626', timeVisible: true, secondsVisible: false },
+        localization: { timeFormatter: (timestamp) => {
+            const date = new Date(timestamp * 1000);
+            const istOffset = 5.5 * 60 * 60 * 1000;
+            const istDate = new Date(date.getTime() + istOffset);
+            const hours = istDate.getUTCHours().toString().padStart(2, '0');
+            const minutes = istDate.getUTCMinutes().toString().padStart(2, '0');
+            const day = istDate.getUTCDate().toString().padStart(2, '0');
+            const month = (istDate.getUTCMonth() + 1).toString().padStart(2, '0');
+            return `${day}/${month} ${hours}:${minutes}`;
+        }},
     });
 
     candleSeries = chart.addCandlestickSeries({
