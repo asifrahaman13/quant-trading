@@ -120,6 +120,9 @@ func DetectCHOCHPattern(
 			chochResult.POIZoneStartIdx = liquiditySweepResult.POIZoneStartIdx
 			chochResult.POIZoneEndIdx = liquiditySweepResult.POIZoneEndIdx
 
+			// Copy BOS levels from liquidity sweep result
+			chochResult.BOSLevels = liquiditySweepResult.BOSLevels
+
 			usedAlgorithm = "liquidity_sweep"
 			debug(cfg, "CHOCH detected via Algorithm 2 (Liquidity Sweep) - PRIORITY", map[string]any{
 				"htf_direction":       htfDirection,

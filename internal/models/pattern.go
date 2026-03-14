@@ -199,6 +199,8 @@ type CHOCHConfirmationResult struct {
 	POIZoneLow      float64 // Low of the POI zone
 	POIZoneStartIdx int     // Start index (extreme swing candle)
 	POIZoneEndIdx   int     // End index (failed swing candle)
+	// BOS Levels for visualization
+	BOSLevels []BOSLevel // All BOS levels found during detection
 }
 
 // OrderBlock represents an Order Block structure for SMC

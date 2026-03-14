@@ -58,7 +58,7 @@ strategy:
     #
     # For Bullish HTF: Mirror logic (start from highest, find swing lows)
     choch_exhaustion_enabled: true
-    choch_liquidity_sweep_min_wick_pct: 0.40  # Minimum wick % for liquidity sweep (0.40 = 40%)
+    choch_liquidity_sweep_min_wick_pct: 0.20  # Minimum wick % for liquidity sweep (0.40 = 40%)
 
     # ============================================
     # Order Block Configuration
