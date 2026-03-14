@@ -140,6 +140,7 @@ function renderRow(data) {
     const nearestSupport = data.nearest_support;
     const nearestResistance = data.nearest_resistance;
     const hasWatchlist = data.has_watchlist || false;
+    const watchlistEntry = data.watchlist_entry || '';
 
     let supportDist = '--';
     let resistanceDist = '--';
@@ -149,6 +150,14 @@ function renderRow(data) {
     }
     if (nearestResistance) {
         resistanceDist = nearestResistance.distance_pct.toFixed(2) + '%';
+    }
+
+    let watchlistBadge = '-';
+    if (hasWatchlist && watchlistEntry) {
+        const badgeClass = watchlistEntry === 'FVG' ? 'fvg' : watchlistEntry === 'OB' ? 'ob' : 'choch';
+        watchlistBadge = `<span class="entry-badge ${badgeClass}">${watchlistEntry}</span>`;
+    } else if (hasWatchlist) {
+        watchlistBadge = '<span class="table-value positive symbol">✓</span>';
     }
 
     return `
@@ -164,7 +173,7 @@ function renderRow(data) {
             <td><span class="table-value positive">${supportDist}</span></td>
             <td><span class="table-value negative">${resistanceDist}</span></td>
             <td><span class="table-value">${zones.length}</span></td>
-            <td><span class="table-value ${hasWatchlist ? 'positive symbol' : ''}">${hasWatchlist ? '✓' : '-'}</span></td>
+            <td>${watchlistBadge}</td>
             <td>
                 <div class="table-actions">
                     <button class="btn-table" onclick="openChart('${data.symbol}')">Chart</button>

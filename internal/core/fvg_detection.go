@@ -32,6 +32,37 @@ func (f *DirectionFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	return valid
 }
 
+// BOSRangeFilter keeps only FVGs whose price range overlaps with the price
+// range between the two most recent BOS levels. BOS Price is the swing level
+// that was broken. An FVG passes if its gap (GapBottom–GapTop) overlaps with
+// the BOS price range. If fewer than 2 BOS levels are available the filter is
+// a no-op so all FVGs pass through.
+type BOSRangeFilter struct {
+	BOSLevels []models.BOSLevel
+}
+
+func (f *BOSRangeFilter) Filter(zones []models.FVGZone) []models.FVGZone {
+	if len(f.BOSLevels) < 2 {
+		return zones
+	}
+	priorBOS := f.BOSLevels[len(f.BOSLevels)-2]
+	lastBOS := f.BOSLevels[len(f.BOSLevels)-1]
+
+	lo, hi := priorBOS.Price, lastBOS.Price
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+
+	var valid []models.FVGZone
+	for _, fvg := range zones {
+		// Overlap check: FVG gap intersects the BOS price range
+		if fvg.GapTop >= lo && fvg.GapBottom <= hi {
+			valid = append(valid, fvg)
+		}
+	}
+	return valid
+}
+
 // --- Calculator Implementations ---
 
 // DefaultEntryCalculator calculates entry at a percentage of the FVG gap.
@@ -117,7 +148,8 @@ type FVGDetectionPipeline struct {
 // NewFVGDetectionPipeline creates a pipeline with default implementations.
 // candles: timeframe candles for FVG detection (e.g., 15m)
 // swingCandles: timeframe candles for SL swing detection (e.g., 1m)
-func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64) *FVGDetectionPipeline {
+// bosLevels: BOS levels from CHOCH detection for range filtering (nil to skip)
+func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64, bosLevels []models.BOSLevel) *FVGDetectionPipeline {
 	pipeline := &FVGDetectionPipeline{
 		EntryCalculator: &DefaultEntryCalculator{},
 		EntryValidator:  &OptimalZoneEntryValidator{},
@@ -139,6 +171,11 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swin
 		internalDir = direction
 	}
 	pipeline.Filters = append(pipeline.Filters, &DirectionFilter{Direction: internalDir})
+
+	// Add BOS range filter: keep only FVGs formed between the two most recent BOS
+	if len(bosLevels) >= 2 {
+		pipeline.Filters = append(pipeline.Filters, &BOSRangeFilter{BOSLevels: bosLevels})
+	}
 
 	return pipeline
 }

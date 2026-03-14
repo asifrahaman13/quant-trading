@@ -470,7 +470,8 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 // DetectAllFVGPatterns detects ALL valid FVG patterns in the zone.
 // candles: timeframe candles for FVG detection (e.g., 15m)
 // swingCandles: timeframe candles for SL swing detection (e.g., 1m), if nil uses candles
-func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, symbol string, swingCandles CandleSlice) []*models.PatternResult {
+// bosLevels: BOS levels from CHOCH detection for optional range filtering
+func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, symbol string, swingCandles CandleSlice, bosLevels []models.BOSLevel) []*models.PatternResult {
 	if !cfg.FVGEnabled || len(candles) < 10 {
 		return nil
 	}
@@ -500,7 +501,7 @@ func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh
 	}
 
 	// Create and run the detection pipeline to get ALL valid FVGs
-	pipeline := NewFVGDetectionPipeline(cfg, candles, slCandles, direction, poiLow, poiHigh)
+	pipeline := NewFVGDetectionPipeline(cfg, candles, slCandles, direction, poiLow, poiHigh, bosLevels)
 	results := pipeline.RunAll(fvgZones, direction, poiLow, poiHigh, cfg)
 
 	if len(results) == 0 {

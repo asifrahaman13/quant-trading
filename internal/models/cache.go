@@ -63,6 +63,13 @@ type LiquidationCacheData struct {
 	LiquidityTargets  *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"`
 }
 
+// LiquidationWithWatchlist extends LiquidationCacheData with watchlist info for API responses.
+type LiquidationWithWatchlist struct {
+	LiquidationCacheData
+	HasWatchlist   bool   `json:"has_watchlist"`
+	WatchlistEntry string `json:"watchlist_entry,omitempty"`
+}
+
 // LiquidityTargetsCacheData represents HTF swing points as TP targets.
 type LiquidityTargetsCacheData struct {
 	SellSideLiquidity []LiquidityTargetData `json:"sell_side_liquidity,omitempty"`

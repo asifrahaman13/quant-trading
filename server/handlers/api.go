@@ -119,12 +119,7 @@ func (h *API) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	type LiquidationWithWatchlist struct {
-		models.LiquidationCacheData
-		HasWatchlist bool `json:"has_watchlist"`
-	}
-
-	results := make([]LiquidationWithWatchlist, 0, len(keys))
+	results := make([]models.LiquidationWithWatchlist, 0, len(keys))
 	for _, key := range keys {
 		data, err := h.redis.Get(ctx, key)
 		if err != nil || data == "" {
@@ -136,9 +131,27 @@ func (h *API) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		results = append(results, LiquidationWithWatchlist{
+		entry := ""
+		if watchlistSymbols[item.Symbol] {
+			wKey := h.redis.BuildKey("coindcx", "watchlist", item.Symbol)
+			if wData, err := h.redis.Get(ctx, wKey); err == nil && wData != "" {
+				var wd models.WatchlistCacheData
+				if json.Unmarshal([]byte(wData), &wd) == nil {
+					if len(wd.FVGs) > 0 {
+						entry = "FVG"
+					} else if len(wd.OrderBlocks) > 0 {
+						entry = "OB"
+					} else if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
+						entry = "CHOCH"
+					}
+				}
+			}
+		}
+
+		results = append(results, models.LiquidationWithWatchlist{
 			LiquidationCacheData: item,
 			HasWatchlist:         watchlistSymbols[item.Symbol],
+			WatchlistEntry:       entry,
 		})
 	}
 

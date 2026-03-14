@@ -69,6 +69,32 @@
 .zone-type.support { color: var(--success); }
 .zone-type.resistance { color: var(--error); }
 
+.entry-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.entry-badge.fvg {
+    background: rgba(59, 130, 246, 0.15);
+    color: var(--accent);
+}
+
+.entry-badge.ob {
+    background: rgba(234, 179, 8, 0.15);
+    color: var(--warning);
+}
+
+.entry-badge.choch {
+    background: rgba(34, 197, 94, 0.15);
+    color: var(--success);
+}
+
 .zone-range {
     font-family: 'JetBrains Mono', monospace;
     color: var(--text-secondary);
