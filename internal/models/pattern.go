@@ -67,14 +67,15 @@ type CHOCHPOIZoneInfo struct {
 
 // CHOCHSwingPointInfo contains information about the swing point that caused CHOCH
 type CHOCHSwingPointInfo struct {
-	SwingPrice     float64 `json:"swing_price"`     // Price level of the protected swing
-	SwingIndex     int     `json:"swing_index"`     // Candle index where swing was formed
-	SwingType      string  `json:"swing_type"`      // "higher_low" or "lower_high"
-	SwingTimestamp string  `json:"swing_timestamp"` // When the swing point was formed
-	BreakIndex     int     `json:"break_index"`     // Candle index where CHOCH break occurred
-	BreakPrice     float64 `json:"break_price"`     // Price at which structure was broken
-	BreakTimestamp string  `json:"break_timestamp"` // When the structure break occurred
-	CandleCount    int     `json:"candle_count"`    // Number of candles used for CHOCH detection
+	SwingPrice     float64    `json:"swing_price"`          // Price level of the protected swing
+	SwingIndex     int        `json:"swing_index"`          // Candle index where swing was formed
+	SwingType      string     `json:"swing_type"`           // "higher_low" or "lower_high"
+	SwingTimestamp string     `json:"swing_timestamp"`      // When the swing point was formed
+	BreakIndex     int        `json:"break_index"`          // Candle index where CHOCH break occurred
+	BreakPrice     float64    `json:"break_price"`          // Price at which structure was broken
+	BreakTimestamp string     `json:"break_timestamp"`      // When the structure break occurred
+	CandleCount    int        `json:"candle_count"`         // Number of candles used for CHOCH detection
+	BOSLevels      []BOSLevel `json:"bos_levels,omitempty"` // All BOS levels found during analysis
 }
 
 // PatternConfig holds configuration for pattern detection.
@@ -147,6 +148,14 @@ type HTFCHOCHConfig struct {
 	MaxAgeCandles int // Max candles since CHOCH break (0 = no limit)
 }
 
+// BOSLevel represents a Break of Structure level
+type BOSLevel struct {
+	Index     int     `json:"index"`     // Candle index where BOS occurred
+	Price     float64 `json:"price"`     // Price level of the BOS (swing high/low that was broken)
+	BOSPrice  float64 `json:"bos_price"` // Close price of the BOS candle
+	Timestamp int64   `json:"timestamp"` // Unix timestamp of the BOS candle
+}
+
 // CHOCHResult represents the result of CHOCH detection
 type CHOCHResult struct {
 	HasCHOCH        bool
@@ -166,6 +175,8 @@ type CHOCHResult struct {
 	POIZoneLow      float64 // Low of the POI zone
 	POIZoneStartIdx int     // Start index (extreme swing candle)
 	POIZoneEndIdx   int     // End index (CHOCH break candle)
+	// All BOS levels found during analysis
+	BOSLevels []BOSLevel `json:"bos_levels,omitempty"`
 }
 
 // CHOCHConfirmationResult represents the result of Liquidity Sweep (Algorithm 2) detection

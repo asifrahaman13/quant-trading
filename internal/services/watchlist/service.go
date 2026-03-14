@@ -970,6 +970,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 						BreakCandleIdx: pattern.CHOCHSwingPoint.BreakIndex,
 						Timeframe:      s.config.PatternConfig.CHOCHTimeframe,
 						CandleCount:    pattern.CHOCHSwingPoint.CandleCount,
+						BOSLevels:      pattern.CHOCHSwingPoint.BOSLevels,
 					}
 					// Add POI zone if available
 					if pattern.CHOCHPOIZone != nil {

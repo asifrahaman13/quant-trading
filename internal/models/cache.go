@@ -218,6 +218,8 @@ type WatchlistCHOCHData struct {
 	CandleCount    int     `json:"candle_count"` // Number of candles used for CHOCH detection
 	// POI Zone: Area from extreme swing to CHOCH break candle
 	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
+	// LTF BOS levels found during CHOCH analysis
+	BOSLevels []BOSLevel `json:"bos_levels,omitempty"`
 }
 
 // WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.

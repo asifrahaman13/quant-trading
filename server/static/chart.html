@@ -328,6 +328,10 @@
                                 <span class="indicator" style="background: #a855f7;"></span>
                                 Raw Swings
                             </button>
+                            <button class="toggle-btn" id="toggle-bos" onclick="toggleOverlay('bos')">
+                                <span class="indicator" style="background: #f472b6;"></span>
+                                LTF BOS
+                            </button>
                         </div>
                     </div>
 
@@ -394,6 +398,10 @@
                             <div class="legend-color" style="background: #ef4444; height: 4px; border-style: dashed;"></div>
                             <span>CHOCH Break</span>
                         </div>
+                        <div class="legend-item" id="legend-bos" style="display: none;">
+                            <div class="legend-color" style="background: #f472b6; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 10px solid #f472b6;"></div>
+                            <span>LTF BOS</span>
+                        </div>
                     </div>
                 </div>
 
@@ -418,6 +426,7 @@
         let showWatchlist = true;
         let showSwingPoints = false;
         let showRawSwings = false;
+        let showBOS = false;
 
         function toggleOverlay(type) {
             if (type === 'zones') {
@@ -446,6 +455,10 @@
                 document.getElementById('toggle-rawswings').classList.toggle('active', showRawSwings);
                 document.getElementById('legend-rawswings-high').style.display = showRawSwings ? 'flex' : 'none';
                 document.getElementById('legend-rawswings-low').style.display = showRawSwings ? 'flex' : 'none';
+            } else if (type === 'bos') {
+                showBOS = !showBOS;
+                document.getElementById('toggle-bos').classList.toggle('active', showBOS);
+                document.getElementById('legend-bos').style.display = showBOS ? 'flex' : 'none';
             }
             loadChart();
         }
@@ -695,10 +708,13 @@
                 let fvgCount = 0;
                 let obCount = 0;
                 let poiZoneCount = 0;
+                let bosCount = 0;
+                
+                // Always fetch watchlist data (needed for BOS even if watchlist toggle is off)
+                const watchRes = await fetch(`/api/chart/watchlist?symbol=${symbol}`);
+                const watchData = watchRes.ok ? await watchRes.json() : {};
                 
                 if (showWatchlist) {
-                    const watchRes = await fetch(`/api/chart/watchlist?symbol=${symbol}`);
-                    const watchData = watchRes.ok ? await watchRes.json() : {};
                     
                     // Draw FVGs (Fair Value Gaps) - Blue
                     // Use refined zone if available, otherwise fall back to original zone
@@ -852,10 +868,31 @@
                         poiZoneCount = 1;
                     }
                 }
+                
+                // Initialize markers array for all marker types (BOS, swing points, etc.)
+                let swingMarkers = [];
+                let swingPointCount = 0;
+                
+                // Draw LTF BOS levels as markers on candles (like swing points)
+                if (showBOS && watchData.choch && watchData.choch.bos_levels && watchData.choch.bos_levels.length > 0) {
+                    watchData.choch.bos_levels.forEach((bos, idx) => {
+                        const bosTime = bos.timestamp;
+                        
+                        // Only add if within chart range
+                        if (bosTime >= firstTime && bosTime <= lastTime) {
+                            swingMarkers.push({
+                                time: bosTime,
+                                position: 'aboveBar',
+                                color: '#f472b6',
+                                shape: 'arrowDown',
+                                text: `B${idx + 1}`,
+                            });
+                            bosCount++;
+                        }
+                    });
+                }
 
                 // Fetch and draw swing points data as markers on candles
-                let swingPointCount = 0;
-                let swingMarkers = [];
                 
                 if (showSwingPoints) {
                     const dirRes = await fetch(`/api/chart/swingpoints?symbol=${symbol}`);
@@ -946,14 +983,6 @@
                                     }
                                 });
                             }
-                            
-                            // Sort markers by time (required by lightweight-charts)
-                            swingMarkers.sort((a, b) => a.time - b.time);
-                            
-                            // Set all markers on the candle series
-                            if (swingMarkers.length > 0) {
-                                candleSeries.setMarkers(swingMarkers);
-                            }
                         }
                         
                         // If CHOCH detected, highlight the broken level with a price line (works on any timeframe)
@@ -975,6 +1004,12 @@
                         }
                     }
                 }
+                
+                // Sort markers by time and set them (required by lightweight-charts)
+                if (swingMarkers.length > 0) {
+                    swingMarkers.sort((a, b) => a.time - b.time);
+                    candleSeries.setMarkers(swingMarkers);
+                }
 
                 // Update status
                 let statusParts = [`${symbol}`, `${candles.length} candles`];
@@ -983,6 +1018,9 @@
                 if (showWatchlist) {
                     statusParts.push(`${fvgCount} FVGs`, `${obCount} OBs`);
                     if (poiZoneCount > 0) statusParts.push(`${poiZoneCount} POI`);
+                }
+                if (showBOS && bosCount > 0) {
+                    statusParts.push(`${bosCount} BOS`);
                 }
                 if (showSwingPoints && swingPointCount > 0) statusParts.push(`Swing Points (${swingPointCount})`);
                 statusMsg.textContent = statusParts.join(' · ');
