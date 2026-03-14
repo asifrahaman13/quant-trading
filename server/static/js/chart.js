@@ -14,25 +14,20 @@ let showFVG = true;
 let showOB = true;
 let showPOI = true;
 
-function getActiveZoneFilters() {
-    const checks = document.querySelectorAll('#zone-filters input[type="checkbox"]');
-    const filters = new Set();
-    checks.forEach(cb => { if (cb.checked) filters.add(cb.value); });
-    return filters;
-}
-
-function updateZoneFilters() {
-    activeZoneFilters = getActiveZoneFilters();
-    loadChart();
-}
-
-function updateWatchlistFilters() {
-    const checks = document.querySelectorAll('#watchlist-filters input[type="checkbox"]');
-    checks.forEach(cb => {
-        if (cb.value === 'fvg') showFVG = cb.checked;
-        else if (cb.value === 'ob') showOB = cb.checked;
-        else if (cb.value === 'poi') showPOI = cb.checked;
-    });
+function toggleFilterPill(btn) {
+    btn.classList.toggle('active');
+    const group = btn.dataset.filter;
+    if (group === 'zone') {
+        activeZoneFilters = new Set();
+        document.querySelectorAll('#zone-filters .filter-pill.active').forEach(b => activeZoneFilters.add(b.dataset.value));
+    } else if (group === 'watchlist') {
+        document.querySelectorAll('#watchlist-filters .filter-pill').forEach(b => {
+            const on = b.classList.contains('active');
+            if (b.dataset.value === 'fvg') showFVG = on;
+            else if (b.dataset.value === 'ob') showOB = on;
+            else if (b.dataset.value === 'poi') showPOI = on;
+        });
+    }
     loadChart();
 }
 
