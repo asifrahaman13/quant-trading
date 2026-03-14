@@ -51,15 +51,15 @@ func DetectCHOCHLiquiditySweep(candles CandleSlice, htfDirection string, cfg mod
 
 	switch htfDirection {
 	case models.DirectionBearish:
-		result = detectBearishLiquiditySweep(candles, startIdx, currentCandleIdx, maxAge, swingLookback, minWickPct, cfg, poiLow, poiHigh, requireZoneTouch)
+		result = detectBearishLiquiditySweep(candles, startIdx, currentCandleIdx, maxAge, swingLookback, minWickPct, cfg, poiLow, requireZoneTouch)
 	case models.DirectionBullish:
-		result = detectBullishLiquiditySweep(candles, startIdx, currentCandleIdx, maxAge, swingLookback, minWickPct, cfg, poiLow, poiHigh, requireZoneTouch)
+		result = detectBullishLiquiditySweep(candles, startIdx, currentCandleIdx, maxAge, swingLookback, minWickPct, cfg, poiHigh, requireZoneTouch)
 	}
 
 	return result
 }
 
-func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiLow, poiHigh float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
+func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiLow float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
 	result := models.CHOCHConfirmationResult{
 		HasConfirmation:    false,
 		Direction:          models.DirectionBearish,
@@ -178,10 +178,9 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 	// Step 5: Find the MOST RECENT sweep candle AFTER the last BOS
 	// Sweep = HIGH > sweepLevel AND CLOSE < sweepLevel
 	var lastValidSweep struct {
-		idx          int
-		candle       models.Candle
-		upperWickPct float64
-		found        bool
+		idx    int
+		candle models.Candle
+		found  bool
 	}
 
 	for i := lastBOS.BreakIdx + 1; i <= currentCandleIdx; i++ {
@@ -233,7 +232,6 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		// This is a valid sweep - record it (we want the most recent one)
 		lastValidSweep.idx = i
 		lastValidSweep.candle = candle
-		lastValidSweep.upperWickPct = upperWickPct
 		lastValidSweep.found = true
 	}
 
@@ -281,7 +279,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 	return result
 }
 
-func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiLow, poiHigh float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
+func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiHigh float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
 	result := models.CHOCHConfirmationResult{
 		HasConfirmation:    false,
 		Direction:          models.DirectionBullish,
@@ -400,10 +398,9 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 	// Step 5: Find the MOST RECENT sweep candle AFTER the last BOS
 	// Sweep = LOW < sweepLevel AND CLOSE > sweepLevel
 	var lastValidSweep struct {
-		idx          int
-		candle       models.Candle
-		lowerWickPct float64
-		found        bool
+		idx    int
+		candle models.Candle
+		found  bool
 	}
 
 	for i := lastBOS.BreakIdx + 1; i <= currentCandleIdx; i++ {
@@ -455,7 +452,6 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		// This is a valid sweep - record it (we want the most recent one)
 		lastValidSweep.idx = i
 		lastValidSweep.candle = candle
-		lastValidSweep.lowerWickPct = lowerWickPct
 		lastValidSweep.found = true
 	}
 
