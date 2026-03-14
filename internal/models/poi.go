@@ -11,6 +11,5 @@ type POIZone struct {
 	RawLow      float64
 	RawHigh     float64
 	Direction   string
-	Confidence  float64
 	SizePercent float64
 }

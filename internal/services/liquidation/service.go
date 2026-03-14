@@ -336,19 +336,6 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
 
-	// Debug: Log candle count and price range
-	if symbol == "COOKIEUSDT" {
-		log.Debug().
-			Str("symbol", symbol).
-			Int("requested_candles", s.config.MaxCandles).
-			Int("received_candles", len(candles)).
-			Float64("oldest_high", candles[0].High).
-			Float64("oldest_low", candles[0].Low).
-			Float64("newest_high", candles[len(candles)-1].High).
-			Float64("newest_low", candles[len(candles)-1].Low).
-			Msg("📊 Candle data fetched")
-	}
-
 	// Exclude developing candle
 	closedCandles := candles[:len(candles)-1]
 	if len(closedCandles) < 5 {
@@ -825,7 +812,6 @@ func (s *Service) buildLiquidationZone(
 		RawHigh:         zoneHigh,
 		ZoneType:        zoneType,
 		Direction:       direction,
-		Confidence:      0.8,
 		CandlesAnalyzed: candleCount,
 		LastPrice:       lastPrice,
 		SizePercent:     zoneSize,
@@ -881,7 +867,6 @@ func (s *Service) buildLiquidationCacheData(
 					RawHigh:         zone.RawHigh,
 					ZoneType:        zone.Type,
 					Direction:       zone.Direction,
-					Confidence:      zone.Confidence,
 					CandlesAnalyzed: zone.CandlesAnalyzed,
 					LastPrice:       zone.LastPrice,
 					SizePercent:     zone.SizePercent,
@@ -903,7 +888,6 @@ func (s *Service) buildLiquidationCacheData(
 			"type":              z.ZoneType,
 			"size_percent":      z.SizePercent,
 			"direction":         z.Direction,
-			"confidence":        z.Confidence,
 			"candles_analyzed":  z.CandlesAnalyzed,
 			"last_price":        z.LastPrice,
 			"origin":            z.Origin,
@@ -951,7 +935,6 @@ func (s *Service) buildLiquidationCacheData(
 			Type:            zone.ZoneType,
 			SizePercent:     zone.SizePercent,
 			Direction:       zone.Direction,
-			Confidence:      zone.Confidence,
 			CandlesAnalyzed: zone.CandlesAnalyzed,
 			LastPrice:       currentPrice,
 			OriginCandle:    originCandle,
@@ -1375,7 +1358,6 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 			RawLow:          raw.ZoneLow,
 			RawHigh:         raw.ZoneHigh,
 			ZoneType:        raw.ZoneType,
-			Confidence:      0.8,
 			SizePercent:     sizePercent,
 			CandlesAnalyzed: len(candles),
 			LastPrice:       currentPrice,
@@ -2185,14 +2167,8 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 	return zones
 }
 
-// eqhlResult holds the result of an equal highs/lows search
-type eqhlResult struct {
-	Price     float64
-	CandleIdx int
-}
-
 // findEqualHighsWithInvalidation finds the MOST RECENT valid (non-invalidated) cluster of equal highs
-func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int) *eqhlResult {
+func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int) *models.EQHLResult {
 	if len(candles) < minCandles {
 		return nil
 	}
@@ -2248,7 +2224,7 @@ func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, min
 				Int("oldest_match_idx", oldestMatchIdx).
 				Int("candles_from_end", len(candles)-1-i).
 				Msg("🎯 Found VALID equal highs cluster")
-			return &eqhlResult{Price: avgHigh, CandleIdx: oldestMatchIdx}
+			return &models.EQHLResult{Price: avgHigh, CandleIdx: oldestMatchIdx}
 		}
 	}
 
@@ -2256,7 +2232,7 @@ func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, min
 }
 
 // findEqualLowsWithInvalidation finds the MOST RECENT valid (non-invalidated) cluster of equal lows
-func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int) *eqhlResult {
+func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int) *models.EQHLResult {
 	if len(candles) < minCandles {
 		return nil
 	}
@@ -2312,7 +2288,7 @@ func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minC
 				Int("oldest_match_idx", oldestMatchIdx).
 				Int("candles_from_end", len(candles)-1-i).
 				Msg("🎯 Found VALID equal lows cluster")
-			return &eqhlResult{Price: avgLow, CandleIdx: oldestMatchIdx}
+			return &models.EQHLResult{Price: avgLow, CandleIdx: oldestMatchIdx}
 		}
 	}
 

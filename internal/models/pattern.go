@@ -272,3 +272,9 @@ type CandlestickConfig struct {
 	// Three White Soldiers / Three Black Crows
 	ThreeConsecutiveMaxWick float64
 }
+
+// EQHLResult holds the result of an equal highs/lows search.
+type EQHLResult struct {
+	Price     float64
+	CandleIdx int
+}

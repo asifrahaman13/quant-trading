@@ -28,7 +28,6 @@ type LiquidationZone struct {
 	RawHigh         float64
 	ZoneType        string // "normal_support", "breakout_support", etc.
 	Direction       string
-	Confidence      float64
 	CandlesAnalyzed int
 	LastPrice       float64
 	SizePercent     float64

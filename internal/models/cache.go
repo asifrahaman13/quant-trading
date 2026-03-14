@@ -87,7 +87,6 @@ type LiquidationZoneCacheData struct {
 	Type            string           `json:"type"`
 	SizePercent     float64          `json:"size_percent"`
 	Direction       string           `json:"direction"`
-	Confidence      float64          `json:"confidence"`
 	CandlesAnalyzed int              `json:"candles_analyzed"`
 	LastPrice       float64          `json:"last_price"`
 	OriginCandle    *CandleCacheData `json:"origin_candle,omitempty"`

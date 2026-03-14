@@ -47,7 +47,6 @@ type CascadeResult struct {
 	CascadeLevel  int
 	ConfigUsed    []int
 	Candles       CandleSlice
-	Confidence    float64
 	// Structure change context
 	PreviousDirection        string
 	PendingDirection         string

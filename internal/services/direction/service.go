@@ -1296,7 +1296,6 @@ func (s *Service) runCascadeDetectionWithStructureAwareness(candles models.Candl
 			PendingDirection:         structureBreak.PotentialNewDirection,
 			TransitionMode:           true,
 			StructureChangeConfirmed: false,
-			Confidence:               0.3, // Low confidence during transition
 			CascadeLevel:             0,
 			Candles:                  candles,
 		}
@@ -1351,7 +1350,6 @@ func (s *Service) handleTransitionMode(candles models.CandleSlice, symbol string
 	return CascadeResult{
 		Direction:      "transitioning",
 		TransitionMode: true,
-		Confidence:     0.4,
 		CascadeLevel:   0,
 		Candles:        candles,
 	}
