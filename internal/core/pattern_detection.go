@@ -72,20 +72,8 @@ func DetectCHOCHPattern(
 	var chochResult models.CHOCHResult
 	var usedAlgorithm string
 
-	// Try Algorithm 1: Original CHOCH (extreme swing break)
-	algo1Result := detectCHOCH(closedCandles, htfDirection, cfg, "")
-	if algo1Result.HasCHOCH && validateZoneTouch(algo1Result, "Algorithm 1") {
-		chochResult = algo1Result
-		usedAlgorithm = "structure_break"
-		debug(cfg, "CHOCH detected via Algorithm 1 (Structure Break)", map[string]any{
-			"new_structure":   chochResult.NewStructure,
-			"protected_swing": chochResult.ProtectedSwing,
-			"break_price":     chochResult.BreakPrice,
-		})
-	}
-
-	// Try Algorithm 2: Liquidity Sweep CHOCH if Algorithm 1 didn't produce valid result
-	if chochResult.HasCHOCH == false && cfg.CHOCHExhaustionEnabled {
+	// Try Algorithm 2 FIRST: Liquidity Sweep CHOCH (PRIORITY)
+	if cfg.CHOCHExhaustionEnabled {
 		liquiditySweepResult := DetectCHOCHLiquiditySweep(closedCandles, htfDirection, cfg)
 
 		if liquiditySweepResult.HasConfirmation {
@@ -105,7 +93,7 @@ func DetectCHOCHPattern(
 				ProtectedSwing: liquiditySweepResult.ExtremeSwingPrice,
 			}
 
-			// Validate zone touch for Algorithm 2 as well
+			// Validate zone touch for Algorithm 2
 			if validateZoneTouch(tempResult, "Algorithm 2 (Liquidity Sweep)") {
 				chochResult = tempResult
 				chochResult.LatestSwingPrice = liquiditySweepResult.SLPrice
@@ -129,7 +117,7 @@ func DetectCHOCHPattern(
 				chochResult.POIZoneEndIdx = liquiditySweepResult.POIZoneEndIdx
 
 				usedAlgorithm = "liquidity_sweep"
-				debug(cfg, "CHOCH detected via Algorithm 2 (Liquidity Sweep)", map[string]any{
+				debug(cfg, "CHOCH detected via Algorithm 2 (Liquidity Sweep) - PRIORITY", map[string]any{
 					"htf_direction":       htfDirection,
 					"swing_price":         liquiditySweepResult.ExhaustedSwing1,
 					"sweep_price":         liquiditySweepResult.ExhaustedSwing2,
@@ -140,10 +128,23 @@ func DetectCHOCHPattern(
 		}
 	}
 
+	// Try Algorithm 1: Original CHOCH (extreme swing break) - only if Algorithm 2 didn't find anything
+	if chochResult.HasCHOCH == false {
+		algo1Result := detectCHOCH(closedCandles, htfDirection, cfg, "")
+		if algo1Result.HasCHOCH && validateZoneTouch(algo1Result, "Algorithm 1") {
+			chochResult = algo1Result
+			usedAlgorithm = "structure_break"
+			debug(cfg, "CHOCH detected via Algorithm 1 (Structure Break)", map[string]any{
+				"new_structure":   chochResult.NewStructure,
+				"protected_swing": chochResult.ProtectedSwing,
+				"break_price":     chochResult.BreakPrice,
+			})
+		}
+	}
+
 	if !chochResult.HasCHOCH {
 		debug(cfg, "CHOCH rejected: no valid structure change from either algorithm", map[string]any{
 			"htf_direction":           htfDirection,
-			"algo1_found":             algo1Result.HasCHOCH,
 			"liquidity_sweep_enabled": cfg.CHOCHExhaustionEnabled,
 		})
 		return nil
