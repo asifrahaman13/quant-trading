@@ -21,7 +21,7 @@ Direction Service (4H) → Liquidation Service (4H) → Execution Service (5M)
 - **Direction Service**: 4H market direction using swing structure analysis + HTF CHOCH detection
 - **Liquidation Service**: 4H liquidity zone identification (Order Blocks, FVGs) + Liquidity targets for TP
 - **Execution Service**: 5M SMC pattern execution with precise entries:
-  - **CHOCH (Change of Character)**: Structure change confirmation with Lower High/Higher Low validation
+  - **CHOCH (Change of Character)**: Two detection algorithms - Liquidity Sweep (priority) and Structure Break
   - **Fair Value Gaps**: Gap-based entries (60% mitigation)
   - **Order Blocks**: 3-candle institutional formations (50% mitigation) [Optional]
 - **Order Manager Service**: Manages stale orders + Trailing Stop Loss
@@ -120,7 +120,9 @@ Optional: Order Manager Service ──→ Exchange (Cleanup stale orders)
 
 ### ✅ **Advanced Pattern Detection**
 
-- **CHOCH Confirmation**: Structure change with Lower High/Higher Low validation
+- **CHOCH Confirmation**: Two algorithms in priority order:
+  - **Liquidity Sweep (Priority)**: Detects when price sweeps above/below BOS with wick rejection
+  - **Structure Break (Fallback)**: External level break between same-type swing points
 - **Fair Value Gap Analysis**: 3-candle gap structures with ATR validation (70% ATR minimum)
 - **Order Block Recognition**: 3+ candle formations with displacement validation [Optional]
 - **Zone Overlap Validation**: Configurable pattern-zone intersection requirements

@@ -236,13 +236,13 @@ type SmartMoneyExecutionConfig struct {
 	// **CHOCH Validation - Age Limit**
 	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"`
 
-	// **CHOCH Algorithm 2: Trend Exhaustion**
-	// Detects failed swing attempts indicating trend exhaustion
-	// For bearish: swing high fails to take out previous swing high
-	// For bullish: swing low fails to take out previous swing low
+	// **CHOCH Algorithm 2: Liquidity Sweep**
+	// Detects when price sweeps liquidity above/below a BOS level and rejects with a wick.
+	// For bearish: wick goes above BOS high, closes below BOS high
+	// For bullish: wick goes below BOS low, closes above BOS low
 	// Uses the same CHOCHSwingLookback setting as Algorithm 1
 	CHOCHExhaustionEnabled        bool    `yaml:"choch_exhaustion_enabled"`
-	CHOCHLiquiditySweepMinWickPct float64 `yaml:"choch_liquidity_sweep_min_wick_pct"` // Minimum wick % for liquidity sweep (default: 0.60)
+	CHOCHLiquiditySweepMinWickPct float64 `yaml:"choch_liquidity_sweep_min_wick_pct"` // Minimum wick % for liquidity sweep (default: 0.40)
 
 	// SMC Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)

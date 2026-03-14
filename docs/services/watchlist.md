@@ -32,11 +32,12 @@ strategy:
     choch_swing_lookback: 10
     choch_max_age_candles: 200      # Max age of CHOCH break (0 = use all fetched candles)
     
-    # CHOCH Algorithm 1: Structure Break (default)
-    # Detects break of swing point before extreme
+    # CHOCH Algorithm 1: Structure Break (fallback)
+    # Detects break of external level between same-type swings
     
-    # CHOCH Algorithm 2: Trend Exhaustion (alternative)
+    # CHOCH Algorithm 2: Liquidity Sweep (priority - checked first)
     choch_exhaustion_enabled: true
+    choch_liquidity_sweep_min_wick_pct: 0.40  # Minimum wick % (40%)
     
     # FVG Detection
     fvg_enabled: true
@@ -112,17 +113,27 @@ Example (Bearish CHOCH):
 
 **Important**: Break must be with candle CLOSE, not just wick. A wick touching the level is not a valid break.
 
-### Algorithm 2: Trend Exhaustion (Alternative)
+### Algorithm 2: Liquidity Sweep (Priority)
 
-An alternative CHOCH detection based on trend exhaustion patterns:
+The primary CHOCH detection algorithm based on liquidity sweeps:
 
 ```text
-1. Analyze recent swing points for trend patterns
-2. Detect when trend momentum is exhausting
-3. Confirm with structure break
+Bearish Liquidity Sweep:
+1. Find LOWEST point in analysis window
+2. Find swing HIGHs after that point
+3. Keep finding ALL BOS (candle CLOSES above swing high)
+4. Take the LAST valid BOS
+5. Find sweep candle that:
+   - HIGH > BOS HIGH (wick swept above)
+   - CLOSE < BOS HIGH (rejected back down)
+   - HIGH penetrates HTF zone
+   - Upper wick >= 40%
+   - Is the HIGHEST point from BOS to current
+
+Bullish Liquidity Sweep: Mirror logic
 ```
 
-**Note**: If either algorithm detects CHOCH, the pattern is considered valid.
+**Note**: Algorithm 2 is checked FIRST. If it finds a valid CHOCH, Algorithm 1 is skipped.
 
 ## Pattern Detection
 

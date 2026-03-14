@@ -864,7 +864,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		RefinedLow    float64 // Refined zone low (for FVG)
 		RefinedHigh   float64 // Refined zone high (for FVG)
 		HasRefinement bool    // Whether this zone has refinement
-		Algorithm     string  // CHOCH algorithm: structure_break or trend_exhaustion
+		Algorithm     string  // CHOCH algorithm: structure_break or liquidity_sweep
 		BrokenLevel   float64 // The swing level that was broken for CHOCH
 		CandleCount   int     // Number of candles used for CHOCH detection
 	}

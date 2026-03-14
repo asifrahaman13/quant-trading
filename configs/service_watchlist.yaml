@@ -40,14 +40,25 @@ strategy:
     choch_swing_lookback: 10         # Lookback for 5-min swing detection
 
     # --------------------------------------------
-    # Algorithm 2: Trend Exhaustion
+    # Algorithm 2: Liquidity Sweep (PRIORITY)
     # --------------------------------------------
-    # Detects CHOCH when swing points fail to continue the trend.
-    # - Bearish HTF: Swing high fails to take out previous swing high → Bullish CHOCH
-    # - Bullish HTF: Swing low fails to take out previous swing low → Bearish CHOCH
-    # Uses the same choch_swing_lookback setting as Algorithm 1.
+    # Detects CHOCH when price sweeps liquidity above/below a BOS level
+    # and rejects with a significant wick. Checked FIRST before Algorithm 1.
+    #
+    # For Bearish HTF:
+    #   1. Find LOWEST point → find swing highs
+    #   2. Keep finding ALL BOS (candle CLOSES above swing high)
+    #   3. Take the LAST BOS
+    #   4. Find sweep candle that:
+    #      - HIGH > BOS HIGH (wick swept above)
+    #      - CLOSE < BOS HIGH (rejected back down)
+    #      - HIGH penetrates HTF zone (>= zone_low)
+    #      - Upper wick >= min_wick_pct (40%)
+    #      - Is the HIGHEST point from BOS to current
+    #
+    # For Bullish HTF: Mirror logic (start from highest, find swing lows)
     choch_exhaustion_enabled: true
-    choch_liquidity_sweep_min_wick_pct: 0.40  # Minimum wick % for liquidity sweep (0.60 = 60%)
+    choch_liquidity_sweep_min_wick_pct: 0.40  # Minimum wick % for liquidity sweep (0.40 = 40%)
 
     # ============================================
     # Order Block Configuration

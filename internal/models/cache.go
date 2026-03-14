@@ -229,7 +229,7 @@ type WatchlistPOIZoneData struct {
 	EndIdx         int     `json:"end_idx"`
 	StartTimestamp string  `json:"start_timestamp"`
 	EndTimestamp   string  `json:"end_timestamp"`
-	Algorithm      string  `json:"algorithm"` // "structure_break" or "trend_exhaustion"
+	Algorithm      string  `json:"algorithm"` // "structure_break" or "liquidity_sweep"
 }
 
 // WatchlistFVGData represents a Fair Value Gap entry zone.

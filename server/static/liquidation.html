@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Market Structure - Quant Trading</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
@@ -91,6 +92,7 @@
         .stat-pill.bearish .count { color: var(--error); }
         .stat-pill.ranged .count { color: var(--warning); }
         .stat-pill.watchlist .count { color: var(--accent); }
+        .stat-pill.inzone .count { color: #a855f7; }
 
         .table-card {
             background: var(--bg-card);
@@ -398,9 +400,9 @@
                         <span>Watchlist:</span>
                         <span class="count" id="watchlist-count">--</span>
                     </div>
-                    <div class="stat-pill" style="border-color: var(--accent);">
+                    <div class="stat-pill inzone">
                         <span>In Zone:</span>
-                        <span class="count" id="inzone-count" style="color: var(--accent);">--</span>
+                        <span class="count" id="inzone-count">--</span>
                     </div>
                     <div class="stat-pill bullish">
                         <span>Bullish:</span>

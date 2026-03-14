@@ -310,6 +310,12 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/javascript"
 	case strings.HasSuffix(path, ".html"):
 		contentType = "text/html; charset=utf-8"
+	case strings.HasSuffix(path, ".svg"):
+		contentType = "image/svg+xml"
+	case strings.HasSuffix(path, ".png"):
+		contentType = "image/png"
+	case strings.HasSuffix(path, ".ico"):
+		contentType = "image/x-icon"
 	}
 
 	w.Header().Set("Content-Type", contentType)

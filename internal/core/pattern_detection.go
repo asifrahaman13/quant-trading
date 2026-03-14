@@ -18,7 +18,7 @@ func debug(cfg models.PatternConfig, msg string, fields map[string]any) {
 // DetectCHOCHPattern detects Change of Character (CHOCH) pattern.
 // This pattern identifies trend reversals in market structure using TWO algorithms:
 // 1. Original CHOCH: Extreme swing taken out → break of prior opposite swing
-// 2. Exhaustion CHOCH: Failed swing attempts (swing fails to take out previous swing of same type)
+// 2. Liquidity Sweep CHOCH: Price sweeps above/below BOS with wick rejection
 // If EITHER algorithm detects CHOCH, we proceed with entry detection.
 func DetectCHOCHPattern(
 	candles CandleSlice,

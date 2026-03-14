@@ -209,8 +209,8 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			continue
 		}
 
-		// Check if HIGH touches the zone
-		touchesZone := candle.High >= poiLow && candle.High <= poiHigh
+		// Check if HIGH penetrates the zone (can go through to other side)
+		touchesZone := candle.High >= poiLow
 		if requireZoneTouch && !touchesZone {
 			continue
 		}
@@ -412,8 +412,8 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			continue
 		}
 
-		// Check if LOW touches the zone
-		touchesZone := candle.Low >= poiLow && candle.Low <= poiHigh
+		// Check if LOW penetrates the zone (can go through to other side)
+		touchesZone := candle.Low <= poiHigh
 		if requireZoneTouch && !touchesZone {
 			continue
 		}

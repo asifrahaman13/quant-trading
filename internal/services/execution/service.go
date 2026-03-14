@@ -193,7 +193,7 @@ func NewServiceForExchange(
 	}
 
 	// Create candlestick pattern detector
-	candlestickDetector := core.NewCandlestickDetector(core.CandlestickConfig{
+	candlestickDetector := core.NewCandlestickDetector(models.CandlestickConfig{
 		EngulfingMinBodyRatio:   execCfg.EngulfingMinBodyRatio,
 		EngulfingMaxWickRatio:   execCfg.EngulfingMaxWickRatio,
 		StarBodyRatio:           execCfg.StarBodyRatio,

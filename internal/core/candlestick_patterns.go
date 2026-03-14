@@ -8,33 +8,16 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// CandlestickConfig holds configuration for candlestick pattern detection.
-type CandlestickConfig struct {
-	// Engulfing pattern
-	EngulfingMinBodyRatio float64
-	EngulfingMaxWickRatio float64 // Max wick as % of candle range (0.3 = 30%)
-
-	// Star patterns (Morning Star, Evening Star)
-	StarBodyRatio           float64
-	ThreeConsecutiveMinBody float64
-
-	// Tweezer patterns
-	TweezerTolerancePct float64
-
-	// Three White Soldiers / Three Black Crows
-	ThreeConsecutiveMaxWick float64
-}
-
 // CandlestickDetector detects candlestick patterns for LTF confirmation.
 type CandlestickDetector struct {
-	config CandlestickConfig
+	config models.CandlestickConfig
 }
 
 // Compile-time interface verification
 var _ interfaces.CandlestickPatternDetector = (*CandlestickDetector)(nil)
 
 // NewCandlestickDetector creates a new candlestick pattern detector.
-func NewCandlestickDetector(cfg CandlestickConfig) *CandlestickDetector {
+func NewCandlestickDetector(cfg models.CandlestickConfig) *CandlestickDetector {
 	return &CandlestickDetector{config: cfg}
 }
 

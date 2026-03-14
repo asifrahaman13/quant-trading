@@ -62,7 +62,7 @@ type CHOCHPOIZoneInfo struct {
 	EndIdx         int     `json:"end_idx"`         // End index (CHOCH break candle)
 	StartTimestamp string  `json:"start_timestamp"` // Timestamp of start candle
 	EndTimestamp   string  `json:"end_timestamp"`   // Timestamp of end candle
-	Algorithm      string  `json:"algorithm"`       // "structure_break" or "trend_exhaustion"
+	Algorithm      string  `json:"algorithm"`       // "structure_break" or "liquidity_sweep"
 }
 
 // CHOCHSwingPointInfo contains information about the swing point that caused CHOCH
@@ -89,12 +89,12 @@ type PatternConfig struct {
 	// **CHOCH Validation - Age Limit**
 	CHOCHMaxAgeCandles int // Maximum age of CHOCH break in candles (default: 5)
 
-	// **CHOCH Algorithm 2: Trend Exhaustion**
-	// Detects failed swing attempts indicating trend exhaustion
-	// For bearish: swing high fails to take out previous swing high
-	// For bullish: swing low fails to take out previous swing low
+	// **CHOCH Algorithm 2: Liquidity Sweep**
+	// Detects when price sweeps liquidity above/below a BOS level and rejects with a wick.
+	// For bearish: wick goes above BOS high, closes below BOS high
+	// For bullish: wick goes below BOS low, closes above BOS low
 	// Uses the same CHOCHSwingLookback setting as Algorithm 1
-	CHOCHExhaustionEnabled bool // Enable CHOCH detection via trend exhaustion
+	CHOCHExhaustionEnabled bool // Enable CHOCH detection via liquidity sweep (Algorithm 2)
 
 	// **CHOCH Algorithm 2: Liquidity Sweep Settings**
 	CHOCHLiquiditySweepMinWickPct float64 // Minimum wick percentage for liquidity sweep (default: 0.60 = 60%)
@@ -168,10 +168,10 @@ type CHOCHResult struct {
 	POIZoneEndIdx   int     // End index (CHOCH break candle)
 }
 
-// CHOCHConfirmationResult represents the result of CHOCH Confirmation (trend exhaustion) detection
+// CHOCHConfirmationResult represents the result of Liquidity Sweep (Algorithm 2) detection
 type CHOCHConfirmationResult struct {
-	HasConfirmation    bool    // Whether trend exhaustion was detected
-	Direction          string  // "bullish" or "bearish" - the NEW direction after exhaustion
+	HasConfirmation    bool    // Whether liquidity sweep was detected
+	Direction          string  // "bullish" or "bearish" - the NEW direction after sweep
 	ExhaustedSwing1    float64 // First swing point (the one that was NOT taken out)
 	ExhaustedSwing2    float64 // Second swing point (failed to take out the first)
 	ExhaustedSwing1Idx int     // Index of first swing
@@ -254,4 +254,21 @@ type EntryZone struct {
 	EntryPrice     float64 // Suggested entry price
 	StopLoss       float64 // Suggested stop loss
 	TouchCandleIdx int     // Index of the candle that touched the zone
+}
+
+// CandlestickConfig holds configuration for candlestick pattern detection.
+type CandlestickConfig struct {
+	// Engulfing pattern
+	EngulfingMinBodyRatio float64
+	EngulfingMaxWickRatio float64 // Max wick as % of candle range (0.3 = 30%)
+
+	// Star patterns (Morning Star, Evening Star)
+	StarBodyRatio           float64
+	ThreeConsecutiveMinBody float64
+
+	// Tweezer patterns
+	TweezerTolerancePct float64
+
+	// Three White Soldiers / Three Black Crows
+	ThreeConsecutiveMaxWick float64
 }
