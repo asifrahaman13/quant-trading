@@ -97,11 +97,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	}
 
 	// Step 3: Find ALL BOS by extending higher highs
-	type BOSInfo struct {
-		Idx       int
-		SwingHigh float64
-	}
-	var allBOS []BOSInfo
+	var allBOS []models.BOSInfoHigh
 	var bosLevels []models.BOSLevel
 
 	currentSwingHigh := candles[firstSwingIdx].High
@@ -134,7 +130,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			}
 		}
 
-		allBOS = append(allBOS, BOSInfo{Idx: extendedIdx, SwingHigh: currentSwingHigh})
+		allBOS = append(allBOS, models.BOSInfoHigh{Idx: extendedIdx, SwingHigh: currentSwingHigh})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
 			Price:     currentSwingHigh,
@@ -298,11 +294,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	}
 
 	// Step 3: Find ALL BOS by extending lower lows
-	type BOSInfo struct {
-		Idx      int
-		SwingLow float64
-	}
-	var allBOS []BOSInfo
+	var allBOS []models.BOSInfoLow
 	var bosLevels []models.BOSLevel
 
 	currentSwingLow := candles[firstSwingIdx].Low
@@ -335,7 +327,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			}
 		}
 
-		allBOS = append(allBOS, BOSInfo{Idx: extendedIdx, SwingLow: currentSwingLow})
+		allBOS = append(allBOS, models.BOSInfoLow{Idx: extendedIdx, SwingLow: currentSwingLow})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
 			Price:     currentSwingLow,

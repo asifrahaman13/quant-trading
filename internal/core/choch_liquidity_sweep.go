@@ -83,11 +83,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 	})
 
 	// Step 2: Find ALL swing highs after lowest point (monotonically increasing)
-	type SwingHigh struct {
-		Idx   int
-		Price float64
-	}
-	var swingHighs []SwingHigh
+	var swingHighs []models.SwingHighPoint
 	highestSeen := 0.0
 
 	for i := lowestIdx + 1; i < len(candles)-swingLookback; i++ {
@@ -97,7 +93,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		if isSwingHighWithLookback(candles, i, swingLookback) {
 			// Only add if it's higher than all previous swing highs (monotonically increasing)
 			if candles[i].High > highestSeen {
-				swingHighs = append(swingHighs, SwingHigh{Idx: i, Price: candles[i].High})
+				swingHighs = append(swingHighs, models.SwingHighPoint{Idx: i, Price: candles[i].High})
 				highestSeen = candles[i].High
 			}
 		}
@@ -110,13 +106,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 
 	// Step 3: Find ALL BOS - for each swing high, find candles that CLOSE above it
 	// Then find the HIGHEST HIGH reached after the break (the extended BOS level)
-	type BOSLevel struct {
-		SwingIdx  int
-		SwingHigh float64
-		BreakIdx  int
-		BreakHigh float64 // The HIGHEST high reached after breaking the swing
-	}
-	var allBOS []BOSLevel
+	var allBOS []models.BOSLevelBearish
 
 	for swingIdx, swing := range swingHighs {
 		// Find the FIRST candle after this swing that closes above it
@@ -149,7 +139,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			}
 		}
 
-		allBOS = append(allBOS, BOSLevel{
+		allBOS = append(allBOS, models.BOSLevelBearish{
 			SwingIdx:  swing.Idx,
 			SwingHigh: swing.Price,
 			BreakIdx:  highestIdx, // Use the index of the highest high
@@ -303,11 +293,7 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 	})
 
 	// Step 2: Find ALL swing lows after highest point (monotonically decreasing)
-	type SwingLow struct {
-		Idx   int
-		Price float64
-	}
-	var swingLows []SwingLow
+	var swingLows []models.SwingLowPoint
 	lowestSeen := highestHigh // Start with a high value
 
 	for i := highestIdx + 1; i < len(candles)-swingLookback; i++ {
@@ -317,7 +303,7 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		if isSwingLowWithLookback(candles, i, swingLookback) {
 			// Only add if it's lower than all previous swing lows (monotonically decreasing)
 			if candles[i].Low < lowestSeen {
-				swingLows = append(swingLows, SwingLow{Idx: i, Price: candles[i].Low})
+				swingLows = append(swingLows, models.SwingLowPoint{Idx: i, Price: candles[i].Low})
 				lowestSeen = candles[i].Low
 			}
 		}
@@ -330,13 +316,7 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 
 	// Step 3: Find ALL BOS - for each swing low, find candles that CLOSE below it
 	// Then find the LOWEST LOW reached after the break (the extended BOS level)
-	type BOSLevel struct {
-		SwingIdx int
-		SwingLow float64
-		BreakIdx int
-		BreakLow float64 // The LOWEST low reached after breaking the swing
-	}
-	var allBOS []BOSLevel
+	var allBOS []models.BOSLevelBullish
 
 	for swingIdx, swing := range swingLows {
 		// Find the FIRST candle after this swing that closes below it
@@ -369,7 +349,7 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			}
 		}
 
-		allBOS = append(allBOS, BOSLevel{
+		allBOS = append(allBOS, models.BOSLevelBullish{
 			SwingIdx: swing.Idx,
 			SwingLow: swing.Price,
 			BreakIdx: lowestIdx, // Use the index of the lowest low
