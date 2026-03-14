@@ -189,13 +189,14 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 	}
 
 	// Find the swing point to break (before the OB candle)
+	// We need enough candles before the OB to detect a proper swing with lookback
 	searchStart := obIdx - 1
-	searchEnd := obIdx - lookback
-	if searchEnd < 0 {
-		searchEnd = 0
+	searchEnd := obIdx - lookback*3 // Search further back to find a valid swing
+	if searchEnd < lookback {
+		searchEnd = lookback
 	}
 
-	if searchStart < 0 || searchStart >= len(candles) {
+	if searchStart < lookback || searchStart >= len(candles) {
 		return false
 	}
 
@@ -205,19 +206,20 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 		var previousSwingLow float64
 		swingFound := false
 
-		// Simple swing low detection: find a low that is lower than neighbors
+		// Proper swing low detection: find a low that is lower than 'lookback' candles on each side
 		for i := searchStart; i >= searchEnd; i-- {
-			if i <= 0 || i >= len(candles)-1 {
+			if i < lookback || i >= len(candles)-lookback {
 				continue
 			}
-			// Check if this is a swing low (lower than both neighbors)
-			if candles[i].Low < candles[i-1].Low && candles[i].Low < candles[i+1].Low {
+			// Check if this is a swing low (lower than 'lookback' candles on each side)
+			if isSwingLowWithLookback(candles, i, lookback) {
 				previousSwingLow = candles[i].Low
 				swingFound = true
 				d.log.Debug().
 					Int("ob_idx", obIdx).
 					Int("swing_idx", i).
 					Float64("swing_low", previousSwingLow).
+					Int("lookback", lookback).
 					Msg("🔍 BOS check: Found previous swing low")
 				break
 			}
@@ -229,6 +231,7 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 				Int("ob_idx", obIdx).
 				Int("search_start", searchStart).
 				Int("search_end", searchEnd).
+				Int("lookback", lookback).
 				Msg("❌ BOS failed: No valid swing low found in lookback range")
 			return false
 		}
@@ -256,19 +259,20 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 		var previousSwingHigh float64
 		swingFound := false
 
-		// Simple swing high detection: find a high that is higher than neighbors
+		// Proper swing high detection: find a high that is higher than 'lookback' candles on each side
 		for i := searchStart; i >= searchEnd; i-- {
-			if i <= 0 || i >= len(candles)-1 {
+			if i < lookback || i >= len(candles)-lookback {
 				continue
 			}
-			// Check if this is a swing high (higher than both neighbors)
-			if candles[i].High > candles[i-1].High && candles[i].High > candles[i+1].High {
+			// Check if this is a swing high (higher than 'lookback' candles on each side)
+			if isSwingHighWithLookback(candles, i, lookback) {
 				previousSwingHigh = candles[i].High
 				swingFound = true
 				d.log.Debug().
 					Int("ob_idx", obIdx).
 					Int("swing_idx", i).
 					Float64("swing_high", previousSwingHigh).
+					Int("lookback", lookback).
 					Msg("🔍 BOS check: Found previous swing high")
 				break
 			}
@@ -280,6 +284,7 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 				Int("ob_idx", obIdx).
 				Int("search_start", searchStart).
 				Int("search_end", searchEnd).
+				Int("lookback", lookback).
 				Msg("❌ BOS failed: No valid swing high found in lookback range")
 			return false
 		}
