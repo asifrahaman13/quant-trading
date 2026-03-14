@@ -45,24 +45,31 @@ func DetectCHOCHPattern(
 	}
 
 	// Helper function to validate zone touch for a CHOCH result
+	// For BEARISH: The HIGHEST candle must penetrate into the HTF liquidation zone
+	// For BULLISH: The LOWEST candle must penetrate into the HTF liquidation zone
 	validateZoneTouch := func(result models.CHOCHResult, algorithmName string) bool {
 		if !cfg.CHOCHRequireLiquidationZoneTouch || poiHigh <= poiLow {
 			return true // Zone validation disabled or no valid zone
 		}
 
-		extremeSwingCandle := &closedCandles[result.SwingIndex]
-		extremeSwingOverlaps := extremeSwingCandle.Low <= poiHigh && extremeSwingCandle.High >= poiLow
-		isAlreadyAligned := result.HasCHOCH && result.PrevStructure == htfDirection
+		// For bearish CHOCH: check if the HIGHEST point (LatestSwingPrice) touches the zone
+		// For bullish CHOCH: check if the LOWEST point (LatestSwingPrice) touches the zone
+		// LatestSwingPrice is the extreme extension point (highest for bearish, lowest for bullish)
+		var touchesZone bool
+		if result.NewStructure == models.DirectionBearish {
+			// Bearish: highest point must be within zone
+			touchesZone = result.LatestSwingPrice >= poiLow && result.LatestSwingPrice <= poiHigh
+		} else {
+			// Bullish: lowest point must be within zone
+			touchesZone = result.LatestSwingPrice >= poiLow && result.LatestSwingPrice <= poiHigh
+		}
 
-		if !extremeSwingOverlaps && !isAlreadyAligned {
-			debug(cfg, fmt.Sprintf("CHOCH %s: extreme swing doesn't touch zone", algorithmName), map[string]any{
-				"swing_index":    result.SwingIndex,
-				"swing_price":    result.ProtectedSwing,
-				"swing_low":      extremeSwingCandle.Low,
-				"swing_high":     extremeSwingCandle.High,
-				"zone_low":       poiLow,
-				"zone_high":      poiHigh,
-				"prev_structure": result.PrevStructure,
+		if !touchesZone {
+			debug(cfg, fmt.Sprintf("CHOCH %s: extreme point doesn't touch zone", algorithmName), map[string]any{
+				"new_structure":      result.NewStructure,
+				"latest_swing_price": result.LatestSwingPrice,
+				"zone_low":           poiLow,
+				"zone_high":          poiHigh,
 			})
 			return false
 		}
@@ -74,7 +81,7 @@ func DetectCHOCHPattern(
 
 	// Try Algorithm 2 FIRST: Liquidity Sweep CHOCH (PRIORITY)
 	if cfg.CHOCHExhaustionEnabled {
-		liquiditySweepResult := DetectCHOCHLiquiditySweep(closedCandles, htfDirection, cfg)
+		liquiditySweepResult := DetectCHOCHLiquiditySweep(closedCandles, htfDirection, cfg, poiLow, poiHigh)
 
 		if liquiditySweepResult.HasConfirmation {
 			// For CHOCH, PrevStructure should be OPPOSITE of the new direction
@@ -84,47 +91,43 @@ func DetectCHOCHPattern(
 				prevStructure = models.DirectionBullish
 			}
 
-			// Convert liquidity sweep result to CHOCH result format (temporary for validation)
-			tempResult := models.CHOCHResult{
+			// Convert liquidity sweep result to CHOCH result format
+			// Zone touch is already validated inside DetectCHOCHLiquiditySweep
+			chochResult = models.CHOCHResult{
 				HasCHOCH:       true,
 				NewStructure:   liquiditySweepResult.Direction,
 				PrevStructure:  prevStructure,
 				SwingIndex:     liquiditySweepResult.ExtremeSwingIdx,
 				ProtectedSwing: liquiditySweepResult.ExtremeSwingPrice,
 			}
+			chochResult.LatestSwingPrice = liquiditySweepResult.SLPrice
+			chochResult.LatestSwingIndex = liquiditySweepResult.ExtremeSwingIdx
 
-			// Validate zone touch for Algorithm 2
-			if validateZoneTouch(tempResult, "Algorithm 2 (Liquidity Sweep)") {
-				chochResult = tempResult
-				chochResult.LatestSwingPrice = liquiditySweepResult.SLPrice
-				chochResult.LatestSwingIndex = liquiditySweepResult.ExtremeSwingIdx
-
-				if liquiditySweepResult.Direction == models.DirectionBullish {
-					chochResult.SwingType = "higher_low"
-				} else {
-					chochResult.SwingType = "lower_high"
-				}
-
-				chochResult.BreakCandleIdx = liquiditySweepResult.ExhaustedSwing2Idx
-				if chochResult.BreakCandleIdx >= 0 && chochResult.BreakCandleIdx < len(closedCandles) {
-					chochResult.BreakPrice = closedCandles[chochResult.BreakCandleIdx].Close
-				}
-
-				// Copy POI zone from liquidity sweep result
-				chochResult.POIZoneHigh = liquiditySweepResult.POIZoneHigh
-				chochResult.POIZoneLow = liquiditySweepResult.POIZoneLow
-				chochResult.POIZoneStartIdx = liquiditySweepResult.POIZoneStartIdx
-				chochResult.POIZoneEndIdx = liquiditySweepResult.POIZoneEndIdx
-
-				usedAlgorithm = "liquidity_sweep"
-				debug(cfg, "CHOCH detected via Algorithm 2 (Liquidity Sweep) - PRIORITY", map[string]any{
-					"htf_direction":       htfDirection,
-					"swing_price":         liquiditySweepResult.ExhaustedSwing1,
-					"sweep_price":         liquiditySweepResult.ExhaustedSwing2,
-					"extreme_swing_price": liquiditySweepResult.ExtremeSwingPrice,
-					"new_direction":       liquiditySweepResult.Direction,
-				})
+			if liquiditySweepResult.Direction == models.DirectionBullish {
+				chochResult.SwingType = "higher_low"
+			} else {
+				chochResult.SwingType = "lower_high"
 			}
+
+			chochResult.BreakCandleIdx = liquiditySweepResult.ExhaustedSwing2Idx
+			if chochResult.BreakCandleIdx >= 0 && chochResult.BreakCandleIdx < len(closedCandles) {
+				chochResult.BreakPrice = closedCandles[chochResult.BreakCandleIdx].Close
+			}
+
+			// Copy POI zone from liquidity sweep result
+			chochResult.POIZoneHigh = liquiditySweepResult.POIZoneHigh
+			chochResult.POIZoneLow = liquiditySweepResult.POIZoneLow
+			chochResult.POIZoneStartIdx = liquiditySweepResult.POIZoneStartIdx
+			chochResult.POIZoneEndIdx = liquiditySweepResult.POIZoneEndIdx
+
+			usedAlgorithm = "liquidity_sweep"
+			debug(cfg, "CHOCH detected via Algorithm 2 (Liquidity Sweep) - PRIORITY", map[string]any{
+				"htf_direction":       htfDirection,
+				"swing_price":         liquiditySweepResult.ExhaustedSwing1,
+				"sweep_price":         liquiditySweepResult.ExhaustedSwing2,
+				"extreme_swing_price": liquiditySweepResult.ExtremeSwingPrice,
+				"new_direction":       liquiditySweepResult.Direction,
+			})
 		}
 	}
 

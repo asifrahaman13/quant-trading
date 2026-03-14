@@ -37,7 +37,7 @@ strategy:
     # after taking out the extreme swing (liquidity grab).
     # - Bearish HTF: Lowest low taken → break above prior swing high → Bullish CHOCH
     # - Bullish HTF: Highest high taken → break below prior swing low → Bearish CHOCH
-    choch_swing_lookback: 10         # Lookback for 1-min swing detection
+    choch_swing_lookback: 10         # Lookback for 5-min swing detection
 
     # --------------------------------------------
     # Algorithm 2: Trend Exhaustion
@@ -47,7 +47,7 @@ strategy:
     # - Bullish HTF: Swing low fails to take out previous swing low → Bearish CHOCH
     # Uses the same choch_swing_lookback setting as Algorithm 1.
     choch_exhaustion_enabled: true
-    choch_liquidity_sweep_min_wick_pct: 0.20  # Minimum wick % for liquidity sweep (0.60 = 60%)
+    choch_liquidity_sweep_min_wick_pct: 0.40  # Minimum wick % for liquidity sweep (0.60 = 60%)
 
     # ============================================
     # Order Block Configuration
