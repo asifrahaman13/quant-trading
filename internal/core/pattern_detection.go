@@ -45,27 +45,27 @@ func DetectCHOCHPattern(
 	}
 
 	// Helper function to validate zone touch for a CHOCH result
-	// For BEARISH: The HIGHEST candle must penetrate into the HTF liquidation zone
-	// For BULLISH: The LOWEST candle must penetrate into the HTF liquidation zone
+	// For BEARISH: The HIGHEST point must PENETRATE into the HTF liquidation zone (>= poiLow)
+	// For BULLISH: The LOWEST point must PENETRATE into the HTF liquidation zone (<= poiHigh)
+	// Same logic as liquidity sweep - can go through to other side
 	validateZoneTouch := func(result models.CHOCHResult, algorithmName string) bool {
 		if !cfg.CHOCHRequireLiquidationZoneTouch || poiHigh <= poiLow {
 			return true // Zone validation disabled or no valid zone
 		}
 
-		// For bearish CHOCH: check if the HIGHEST point (LatestSwingPrice) touches the zone
-		// For bullish CHOCH: check if the LOWEST point (LatestSwingPrice) touches the zone
-		// LatestSwingPrice is the extreme extension point (highest for bearish, lowest for bullish)
+		// For bearish CHOCH: highest point must penetrate zone (>= poiLow)
+		// For bullish CHOCH: lowest point must penetrate zone (<= poiHigh)
 		var touchesZone bool
 		if result.NewStructure == models.DirectionBearish {
-			// Bearish: highest point must be within zone
-			touchesZone = result.LatestSwingPrice >= poiLow && result.LatestSwingPrice <= poiHigh
+			// Bearish: highest point must penetrate into zone (can go through)
+			touchesZone = result.LatestSwingPrice >= poiLow
 		} else {
-			// Bullish: lowest point must be within zone
-			touchesZone = result.LatestSwingPrice >= poiLow && result.LatestSwingPrice <= poiHigh
+			// Bullish: lowest point must penetrate into zone (can go through)
+			touchesZone = result.LatestSwingPrice <= poiHigh
 		}
 
 		if !touchesZone {
-			debug(cfg, fmt.Sprintf("CHOCH %s: extreme point doesn't touch zone", algorithmName), map[string]any{
+			debug(cfg, fmt.Sprintf("CHOCH %s: extreme point doesn't penetrate zone", algorithmName), map[string]any{
 				"new_structure":      result.NewStructure,
 				"latest_swing_price": result.LatestSwingPrice,
 				"zone_low":           poiLow,

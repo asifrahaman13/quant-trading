@@ -7,6 +7,7 @@ import (
 )
 
 // detectCHOCHPureSMC implements the pure SMC CHOCH detection algorithm.
+// It finds the LAST (most recent) valid CHOCH, not the first one.
 //
 // For Bearish HTF (looking for bearish CHOCH):
 // 1. Find the LOWEST point among all fetched candles (starting point)
@@ -14,8 +15,10 @@ import (
 // 3. From swing high A, find candle that closes above A's high
 // 4. Keep extending while subsequent candles have highs above - find the last one (C)
 // 5. Check if any candle after C closes below the lowest between A and C
-//   - YES → CHOCH confirmed
+//   - YES → Store as potential CHOCH, continue searching for more
 //   - NO → Take C as new reference, repeat
+//
+// 6. Return the LAST valid CHOCH found
 //
 // For Bullish HTF: Mirror logic (start from highest, find swing low, etc.)
 func detectCHOCHPureSMC(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string) models.CHOCHResult {
@@ -69,11 +72,9 @@ func detectCHOCHPureSMC(candles CandleSlice, htfDirection string, cfg models.Pat
 
 	switch htfDirection {
 	case models.DirectionBearish:
-		// Looking for BEARISH CHOCH (bullish structure breaking down)
 		result = detectBearishCHOCHPureSMC(candles, startIdx, currentCandleIdx, maxAge, swingLookback, cfg, symbol)
 
 	case models.DirectionBullish:
-		// Looking for BULLISH CHOCH (bearish structure breaking up)
 		result = detectBullishCHOCHPureSMC(candles, startIdx, currentCandleIdx, maxAge, swingLookback, cfg, symbol)
 
 	default:
@@ -86,7 +87,8 @@ func detectCHOCHPureSMC(candles CandleSlice, htfDirection string, cfg models.Pat
 	return result
 }
 
-// detectBearishCHOCHPureSMC detects bearish CHOCH using pure SMC logic
+// detectBearishCHOCHPureSMC detects bearish CHOCH using pure SMC logic.
+// Returns the LAST (most recent) valid CHOCH found.
 func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
@@ -95,6 +97,9 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		SwingIndex:     -1,
 		BreakCandleIdx: -1,
 	}
+
+	// Track the LAST valid CHOCH found
+	var lastValidCHOCH *models.CHOCHResult
 
 	// Step 1: Find the LOWEST point among all fetched candles
 	lowestIdx := startIdx
@@ -113,7 +118,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		"lowest_time":  candles[lowestIdx].Timestamp.Format("15:04:05"),
 	})
 
-	// Step 2: Find the first swing high after the lowest point (only time we use lookback)
+	// Step 2: Find the first swing high after the lowest point
 	var swingHighA SwingPoint
 	found := false
 	for i := lowestIdx + 1; i < len(candles)-swingLookback; i++ {
@@ -155,15 +160,10 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		}
 
 		if bosStartIdx == -1 {
-			debug(cfg, "❌ No BOS found above swing high", map[string]any{
-				"symbol":     symbol,
-				"swing_high": fmt.Sprintf("%.6f@%d", currentSwingHigh.Price, currentSwingHigh.Index),
-			})
 			break
 		}
 
 		// Step 4: Keep extending while subsequent candles have highs above
-		// Find the LAST candle in this upward extension (C)
 		lastExtensionIdx := bosStartIdx
 		lastExtensionHigh := candles[bosStartIdx].High
 
@@ -172,7 +172,6 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 				lastExtensionIdx = i
 				lastExtensionHigh = candles[i].High
 			} else {
-				// No longer extending upward, stop here
 				break
 			}
 		}
@@ -193,12 +192,6 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			}
 		}
 
-		debug(cfg, "📍 Internal low between A and C", map[string]any{
-			"symbol":       symbol,
-			"internal_low": internalLow,
-			"range":        fmt.Sprintf("%d to %d", currentSwingHigh.Index, lastExtensionIdx),
-		})
-
 		// Step 6: Check if any candle AFTER C closes below the internal low
 		chochIdx := -1
 		for i := lastExtensionIdx + 1; i < len(candles); i++ {
@@ -212,29 +205,27 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			// CHOCH found! Check if within max age
 			candlesAgo := currentCandleIdx - chochIdx
 			if candlesAgo <= maxAge {
-				debug(cfg, "🔥 BEARISH CHOCH CONFIRMED", map[string]any{
-					"symbol":       symbol,
-					"swing_high_a": fmt.Sprintf("%.6f@%d", currentSwingHigh.Price, currentSwingHigh.Index),
-					"extension_c":  fmt.Sprintf("%.6f@%d", lastExtensionHigh, lastExtensionIdx),
-					"internal_low": internalLow,
-					"choch_idx":    chochIdx,
-					"choch_close":  candles[chochIdx].Close,
-					"candles_ago":  candlesAgo,
+				debug(cfg, "🔥 BEARISH CHOCH FOUND (storing, continuing search)", map[string]any{
+					"symbol":         symbol,
+					"extension_high": lastExtensionHigh,
+					"choch_idx":      chochIdx,
+					"candles_ago":    candlesAgo,
 				})
 
-				result.HasCHOCH = true
-				result.NewStructure = models.DirectionBearish
-				result.PrevStructure = models.DirectionBullish
-				result.SwingIndex = lastExtensionIdx
-				result.SwingType = "swing_high"
-				result.ProtectedSwing = lastExtensionHigh
-				result.BreakPrice = candles[chochIdx].Close
-				result.BreakCandleIdx = chochIdx
-				result.BreakCandleIdxs = []int{chochIdx}
-
-				// Use the extension high for SL
-				result.LatestSwingPrice = lastExtensionHigh
-				result.LatestSwingIndex = lastExtensionIdx
+				// Store this CHOCH (will be overwritten if we find a more recent one)
+				chochResult := models.CHOCHResult{
+					HasCHOCH:        true,
+					NewStructure:    models.DirectionBearish,
+					PrevStructure:   models.DirectionBullish,
+					SwingIndex:      lastExtensionIdx,
+					SwingType:       "swing_high",
+					ProtectedSwing:  lastExtensionHigh,
+					BreakPrice:      candles[chochIdx].Close,
+					BreakCandleIdx:  chochIdx,
+					BreakCandleIdxs: []int{chochIdx},
+				}
+				chochResult.LatestSwingPrice = lastExtensionHigh
+				chochResult.LatestSwingIndex = lastExtensionIdx
 
 				// Calculate POI Zone (0.618-1 Fib)
 				fullRangeHigh := lastExtensionHigh
@@ -248,53 +239,40 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 					}
 				}
 				fullRange := fullRangeHigh - fullRangeLow
-				result.POIZoneLow = fullRangeLow + 0.618*fullRange
-				result.POIZoneHigh = fullRangeHigh
-				result.POIZoneStartIdx = lastExtensionIdx
-				result.POIZoneEndIdx = chochIdx
+				chochResult.POIZoneLow = fullRangeLow + 0.618*fullRange
+				chochResult.POIZoneHigh = fullRangeHigh
+				chochResult.POIZoneStartIdx = lastExtensionIdx
+				chochResult.POIZoneEndIdx = chochIdx
 
-				debug(cfg, "📍 POI Zone calculated", map[string]any{
-					"symbol":        symbol,
-					"poi_zone_high": result.POIZoneHigh,
-					"poi_zone_low":  result.POIZoneLow,
-				})
-
-				return result
+				lastValidCHOCH = &chochResult
 			}
-
-			debug(cfg, "⏰ CHOCH too old, continuing search", map[string]any{
-				"symbol":      symbol,
-				"choch_idx":   chochIdx,
-				"candles_ago": candlesAgo,
-				"max_age":     maxAge,
-			})
 		}
 
-		// No CHOCH found, move forward
-		// Take C (lastExtensionIdx) as new reference point
-		// Find next swing high after C
+		// Continue searching - find next swing high
 		newSwingFound := false
 		for i := lastExtensionIdx + 1; i < len(candles)-3; i++ {
-			// Just need any local high point, no strict lookback needed now
 			if i > 0 && i < len(candles)-1 {
 				if candles[i].High > candles[i-1].High && candles[i].High > candles[i+1].High {
 					currentSwingHigh = SwingPoint{Index: i, Price: candles[i].High}
 					newSwingFound = true
-					debug(cfg, "📍 Moving to next swing high", map[string]any{
-						"symbol":    symbol,
-						"new_swing": fmt.Sprintf("%.6f@%d", currentSwingHigh.Price, currentSwingHigh.Index),
-					})
 					break
 				}
 			}
 		}
 
 		if !newSwingFound {
-			debug(cfg, "❌ No more swing highs found", map[string]any{
-				"symbol": symbol,
-			})
 			break
 		}
+	}
+
+	// Return the LAST valid CHOCH found
+	if lastValidCHOCH != nil {
+		debug(cfg, "✅ Returning LAST bearish CHOCH", map[string]any{
+			"symbol":         symbol,
+			"extension_high": lastValidCHOCH.LatestSwingPrice,
+			"choch_idx":      lastValidCHOCH.BreakCandleIdx,
+		})
+		return *lastValidCHOCH
 	}
 
 	debug(cfg, "❌ No bearish CHOCH found", map[string]any{
@@ -303,7 +281,8 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	return result
 }
 
-// detectBullishCHOCHPureSMC detects bullish CHOCH using pure SMC logic
+// detectBullishCHOCHPureSMC detects bullish CHOCH using pure SMC logic.
+// Returns the LAST (most recent) valid CHOCH found.
 func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
@@ -312,6 +291,9 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		SwingIndex:     -1,
 		BreakCandleIdx: -1,
 	}
+
+	// Track the LAST valid CHOCH found
+	var lastValidCHOCH *models.CHOCHResult
 
 	// Step 1: Find the HIGHEST point among all fetched candles
 	highestIdx := startIdx
@@ -372,10 +354,6 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		}
 
 		if bosStartIdx == -1 {
-			debug(cfg, "❌ No BOS found below swing low", map[string]any{
-				"symbol":    symbol,
-				"swing_low": fmt.Sprintf("%.6f@%d", currentSwingLow.Price, currentSwingLow.Index),
-			})
 			break
 		}
 
@@ -408,12 +386,6 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			}
 		}
 
-		debug(cfg, "📍 Internal high between A and C", map[string]any{
-			"symbol":        symbol,
-			"internal_high": internalHigh,
-			"range":         fmt.Sprintf("%d to %d", currentSwingLow.Index, lastExtensionIdx),
-		})
-
 		// Step 6: Check if any candle AFTER C closes above the internal high
 		chochIdx := -1
 		for i := lastExtensionIdx + 1; i < len(candles); i++ {
@@ -426,28 +398,27 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		if chochIdx != -1 {
 			candlesAgo := currentCandleIdx - chochIdx
 			if candlesAgo <= maxAge {
-				debug(cfg, "🔥 BULLISH CHOCH CONFIRMED", map[string]any{
+				debug(cfg, "🔥 BULLISH CHOCH FOUND (storing, continuing search)", map[string]any{
 					"symbol":        symbol,
-					"swing_low_a":   fmt.Sprintf("%.6f@%d", currentSwingLow.Price, currentSwingLow.Index),
-					"extension_c":   fmt.Sprintf("%.6f@%d", lastExtensionLow, lastExtensionIdx),
-					"internal_high": internalHigh,
+					"extension_low": lastExtensionLow,
 					"choch_idx":     chochIdx,
-					"choch_close":   candles[chochIdx].Close,
 					"candles_ago":   candlesAgo,
 				})
 
-				result.HasCHOCH = true
-				result.NewStructure = models.DirectionBullish
-				result.PrevStructure = models.DirectionBearish
-				result.SwingIndex = lastExtensionIdx
-				result.SwingType = "swing_low"
-				result.ProtectedSwing = lastExtensionLow
-				result.BreakPrice = candles[chochIdx].Close
-				result.BreakCandleIdx = chochIdx
-				result.BreakCandleIdxs = []int{chochIdx}
-
-				result.LatestSwingPrice = lastExtensionLow
-				result.LatestSwingIndex = lastExtensionIdx
+				// Store this CHOCH (will be overwritten if we find a more recent one)
+				chochResult := models.CHOCHResult{
+					HasCHOCH:        true,
+					NewStructure:    models.DirectionBullish,
+					PrevStructure:   models.DirectionBearish,
+					SwingIndex:      lastExtensionIdx,
+					SwingType:       "swing_low",
+					ProtectedSwing:  lastExtensionLow,
+					BreakPrice:      candles[chochIdx].Close,
+					BreakCandleIdx:  chochIdx,
+					BreakCandleIdxs: []int{chochIdx},
+				}
+				chochResult.LatestSwingPrice = lastExtensionLow
+				chochResult.LatestSwingIndex = lastExtensionIdx
 
 				// Calculate POI Zone
 				fullRangeHigh := candles[chochIdx].High
@@ -461,50 +432,40 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 					}
 				}
 				fullRange := fullRangeHigh - fullRangeLow
-				result.POIZoneHigh = fullRangeHigh - 0.618*fullRange
-				result.POIZoneLow = fullRangeLow
-				result.POIZoneStartIdx = lastExtensionIdx
-				result.POIZoneEndIdx = chochIdx
+				chochResult.POIZoneHigh = fullRangeHigh - 0.618*fullRange
+				chochResult.POIZoneLow = fullRangeLow
+				chochResult.POIZoneStartIdx = lastExtensionIdx
+				chochResult.POIZoneEndIdx = chochIdx
 
-				debug(cfg, "📍 POI Zone calculated", map[string]any{
-					"symbol":        symbol,
-					"poi_zone_high": result.POIZoneHigh,
-					"poi_zone_low":  result.POIZoneLow,
-				})
-
-				return result
+				lastValidCHOCH = &chochResult
 			}
-
-			debug(cfg, "⏰ CHOCH too old, continuing search", map[string]any{
-				"symbol":      symbol,
-				"choch_idx":   chochIdx,
-				"candles_ago": candlesAgo,
-				"max_age":     maxAge,
-			})
 		}
 
-		// No CHOCH found, move forward
+		// Continue searching - find next swing low
 		newSwingFound := false
 		for i := lastExtensionIdx + 1; i < len(candles)-3; i++ {
 			if i > 0 && i < len(candles)-1 {
 				if candles[i].Low < candles[i-1].Low && candles[i].Low < candles[i+1].Low {
 					currentSwingLow = SwingPoint{Index: i, Price: candles[i].Low}
 					newSwingFound = true
-					debug(cfg, "📍 Moving to next swing low", map[string]any{
-						"symbol":    symbol,
-						"new_swing": fmt.Sprintf("%.6f@%d", currentSwingLow.Price, currentSwingLow.Index),
-					})
 					break
 				}
 			}
 		}
 
 		if !newSwingFound {
-			debug(cfg, "❌ No more swing lows found", map[string]any{
-				"symbol": symbol,
-			})
 			break
 		}
+	}
+
+	// Return the LAST valid CHOCH found
+	if lastValidCHOCH != nil {
+		debug(cfg, "✅ Returning LAST bullish CHOCH", map[string]any{
+			"symbol":        symbol,
+			"extension_low": lastValidCHOCH.LatestSwingPrice,
+			"choch_idx":     lastValidCHOCH.BreakCandleIdx,
+		})
+		return *lastValidCHOCH
 	}
 
 	debug(cfg, "❌ No bullish CHOCH found", map[string]any{
