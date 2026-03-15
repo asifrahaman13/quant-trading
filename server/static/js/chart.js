@@ -131,9 +131,10 @@ function initChart() {
             const istDate = new Date(date.getTime() + istOffset);
             const hours = istDate.getUTCHours().toString().padStart(2, '0');
             const minutes = istDate.getUTCMinutes().toString().padStart(2, '0');
-            const day = istDate.getUTCDate().toString().padStart(2, '0');
-            const month = (istDate.getUTCMonth() + 1).toString().padStart(2, '0');
-            return `${day}/${month} ${hours}:${minutes}`;
+            const day = istDate.getUTCDate();
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const month = months[istDate.getUTCMonth()];
+            return `${day} ${month} ${hours}:${minutes}`;
         }},
     });
 
