@@ -91,38 +91,46 @@ func isGapTestedBearish(candles, fvgCandleIdx, gapTop, gapBottom):
 
 ## Timing Window Filter
 
-### SMC Timing Rule - FVGs Only Valid Within Momentum Window
+### BOS Range Filter - FVGs Must Overlap with Internal Structure
 
-```go
-// FVG must form: extremeSwingIdx <= fvgCandleIdx <= lastClosedCandleIdx
-// Note: lastClosedCandleIdx = len(candles) - 2 (ignore developing candle)
-if fvg.FVGCandleIdx >= extremeSwingIdx && fvg.FVGCandleIdx <= lastClosedCandleIdx {
-    validFVGs = append(validFVGs, fvg) // ✅ ACCEPT
-} else {
-    // ❌ REJECT - Outside momentum window
-}
-```
+FVGs are filtered to only include those that overlap with the price range between the last two BOS (Break of Structure) candles.
 
-**Important**: The timing window now extends from the extreme swing point to the **last closed candle** (not the CHOCH break candle). This allows FVGs that form after the CHOCH break to be considered, as long as they're not the developing candle.
-
-### Timing Window Examples
-
-#### Bearish Market Setup
 ```text
-Highest Swing (idx=100) → FVG1 (idx=120) → CHOCH Break (idx=160) → FVG2 (idx=180) → Current (idx=200)
-                           ✅ VALID                                  ✅ VALID        ❌ INVALID (developing)
+IMPORTANT: The range is calculated EXCLUDING the BOS candles themselves.
+
+For both Bearish and Bullish:
+1. Find the last two BOS levels
+2. Find the LOWEST LOW between them (excluding BOS candles)
+3. Find the HIGHEST HIGH between them (excluding BOS candles)
+4. FVG must overlap with this range [lowestLow, highestHigh]
 ```
 
-#### Bullish Market Setup
+### Why This Filter?
+
+- **Relevance**: FVGs within the internal structure are part of the current institutional move
+- **Timing**: Ensures FVGs are from the recent momentum window
+- **Quality**: Filters out old FVGs that may no longer be relevant
+
+### Age Validation - FVG Age Relative to CHOCH Break
+
+FVGs are also filtered by their age relative to the CHOCH break candle:
+
 ```text
-Lowest Swing (idx=100) → FVG1 (idx=120) → CHOCH Break (idx=160) → FVG2 (idx=180) → Current (idx=200)
-                          ✅ VALID                                  ✅ VALID        ❌ INVALID (developing)
+- FVGs formed BEFORE the CHOCH break candle → Always valid
+- FVGs formed AFTER the CHOCH break candle → Must be within fvg_max_age_after_choch_candles
+
+Example with fvg_max_age_after_choch_candles = 5:
+  CHOCH Break at index 100
+  FVG at index 95 → VALID (before break)
+  FVG at index 103 → VALID (3 candles after break, within limit)
+  FVG at index 108 → INVALID (8 candles after break, exceeds limit)
 ```
 
-### Rejection Reasons
+### Configuration
 
-- **Before Extreme Swing**: "Not part of current institutional move"
-- **Developing Candle**: "Candle not yet closed"
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `fvg_max_age_after_choch_candles` | Max candles AFTER CHOCH break for FVG to be valid | 5 |
 
 ---
 
@@ -226,24 +234,40 @@ FVG detected at index 215
 
 ## Configuration Parameters
 
-### FVG Settings in service_execution.yaml
+### FVG Settings in service_watchlist.yaml
 
 ```yaml
 strategy:
   smart_money_execution:
     # FVG Configuration
     fvg_enabled: true
-    fvg_require_liquidation_zone_touch: false    # FVG does NOT need to be in liquidation zone
     fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
-    fvg_min_gap_atr_pct: 0.70                    # Minimum gap size as % of ATR (70%)
+    fvg_min_gap_atr_pct: 0.20                    # Minimum gap size as % of ATR (20%)
+    fvg_mitigation_pct: 0.618                    # Fib retracement for refined zone (61.8%)
+    fvg_swing_lookback: 10                       # Lookback for swing point detection (SL)
     
-    # CHOCH Integration (FVG requires CHOCH confirmation when enabled)
-    choch_enabled: true
-    choch_max_age_candles: 150                   # Maximum CHOCH age (150x5m = 12.5hrs)
-    choch_analysis_candles: 480                  # Candles for 5M analysis
+    # Age Validation
+    fvg_max_age_after_choch_candles: 5           # Max candles after CHOCH break for FVG
+    
+    # CHOCH Integration (FVG requires CHOCH confirmation)
+    choch_max_age_candles: 10                    # Maximum CHOCH age from present
 ```
 
-**Note**: ALL valid FVGs are published to Redis. The execution service monitors all zones and enters when price reacts to any of them.
+### FVG Refined Zone (Fib Retracement)
+
+The FVG refined zone is calculated using the `fvg_mitigation_pct` (default 0.618 = 61.8%):
+
+```text
+For Bullish FVG (price retraces DOWN into gap):
+  - refinedBottom = gapBottom
+  - refinedTop = gapBottom + (gapSize × mitigationPct)
+
+For Bearish FVG (price retraces UP into gap):
+  - refinedTop = gapTop
+  - refinedBottom = gapTop - (gapSize × mitigationPct)
+```
+
+**Note**: ALL valid FVGs are published to Redis with both raw zone and refined zone. The execution service monitors all zones and enters when price reacts to any of them.
 
 ### ATR Configuration in Code
 

@@ -106,28 +106,34 @@ func NewServiceForExchange(
 
 	// Build pattern config directly from config values - NO defaults
 	patternCfg := models.PatternConfig{
-		CHOCHTimeframe:                   smc.CHOCHTimeframe,
-		CHOCHAnalysisCandles:             smc.CHOCHAnalysisCandles,
-		CHOCHSwingLookback:               smc.CHOCHSwingLookback,
-		CHOCHRequireLiquidationZoneTouch: smc.CHOCHRequireLiquidationZoneTouch,
-		CHOCHMaxAgeCandles:               smc.CHOCHMaxAgeCandles,
-		CHOCHExhaustionEnabled:           smc.CHOCHExhaustionEnabled,
-		CHOCHLiquiditySweepMinWickPct:    smc.CHOCHLiquiditySweepMinWickPct,
-		OrderBlockEnabled:                smc.OrderBlockEnabled,
-		OrderBlockEntryLevelPct:          smc.OrderBlockEntryLevelPct,
-		OrderBlockMinImpulsive:           smc.OrderBlockMinImpulsive,
-		OrderBlockMaxLookback:            smc.OrderBlockMaxLookback,
-		OrderBlockDisplacementMult:       smc.OrderBlockDisplacementMult,
-		OrderBlockMaxOppositeInMove:      smc.OrderBlockMaxOppositeInMove,
-		OrderBlockATRPeriod:              smc.OrderBlockATRPeriod,
-		OrderBlockATRMultiplier:          smc.OrderBlockATRMultiplier,
-		OrderBlockSwingLookback:          smc.FVGSwingLookback, // Reuse FVG swing lookback for BOS validation
-		FVGEnabled:                       smc.FVGEnabled,
-		FVGEntryLevelPct:                 smc.FVGEntryLevelPct,
-		FVGMinGapATRPct:                  smc.FVGMinGapATRPct,
-		FVGMitigationPct:                 smc.FVGMitigationPct,
-		FVGSwingLookback:                 smc.FVGSwingLookback,
-		SLBufferPercent:                  smc.SLBufferPercent,
+		CHOCHTimeframe:                    smc.CHOCHTimeframe,
+		CHOCHAnalysisCandles:              smc.CHOCHAnalysisCandles,
+		CHOCHSwingLookback:                smc.CHOCHSwingLookback,
+		CHOCHRequireLiquidationZoneTouch:  smc.CHOCHRequireLiquidationZoneTouch,
+		CHOCHMaxAgeCandles:                smc.CHOCHMaxAgeCandles,
+		LiquiditySweepMinAgeCandles:       smc.LiquiditySweepMinAgeCandles,
+		LiquiditySweepMaxAgeCandles:       smc.LiquiditySweepMaxAgeCandles,
+		FVGMaxAgeAfterCHOCHCandles:        smc.FVGMaxAgeAfterCHOCHCandles,
+		FVGMaxAgeCandles:                  smc.FVGMaxAgeCandles,
+		OrderBlockMaxAgeAfterCHOCHCandles: smc.OrderBlockMaxAgeAfterCHOCHCandles,
+		OrderBlockMaxAgeCandles:           smc.OrderBlockMaxAgeCandles,
+		CHOCHExhaustionEnabled:            smc.CHOCHExhaustionEnabled,
+		CHOCHLiquiditySweepMinWickPct:     smc.CHOCHLiquiditySweepMinWickPct,
+		OrderBlockEnabled:                 smc.OrderBlockEnabled,
+		OrderBlockEntryLevelPct:           smc.OrderBlockEntryLevelPct,
+		OrderBlockMinImpulsive:            smc.OrderBlockMinImpulsive,
+		OrderBlockMaxLookback:             smc.OrderBlockMaxLookback,
+		OrderBlockDisplacementMult:        smc.OrderBlockDisplacementMult,
+		OrderBlockMaxOppositeInMove:       smc.OrderBlockMaxOppositeInMove,
+		OrderBlockATRPeriod:               smc.OrderBlockATRPeriod,
+		OrderBlockATRMultiplier:           smc.OrderBlockATRMultiplier,
+		OrderBlockSwingLookback:           smc.FVGSwingLookback, // Reuse FVG swing lookback for BOS validation
+		FVGEnabled:                        smc.FVGEnabled,
+		FVGEntryLevelPct:                  smc.FVGEntryLevelPct,
+		FVGMinGapATRPct:                   smc.FVGMinGapATRPct,
+		FVGMitigationPct:                  smc.FVGMitigationPct,
+		FVGSwingLookback:                  smc.FVGSwingLookback,
+		SLBufferPercent:                   smc.SLBufferPercent,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
 			Enabled:                 smc.LiquidityInvalidationEnabled,
 			CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
@@ -618,7 +624,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		// Detect ALL FVGs (CHOCH structure already validated above)
 		if pcfg.FVGEnabled {
 			// Use chochCandles for swing/SL detection, candles for FVG detection (same 5m timeframe)
-			fvgPatterns = core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol, chochCandles, rawChochResult.BOSLevels)
+			// Pass CHOCH break candle index for age validation
+			fvgPatterns = core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol, chochCandles, rawChochResult.BOSLevels, rawChochResult.BreakCandleIdx)
 			if len(fvgPatterns) > 0 {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -637,7 +644,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		// Detect ALL Order Blocks (CHOCH structure already validated above)
 		if pcfg.OrderBlockEnabled {
 			// Use chochCandles for swing/SL detection, candles for OB detection (same 5m timeframe)
-			obPatterns = core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochCandles)
+			// Pass CHOCH break candle index for age validation
+			obPatterns = core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochCandles, rawChochResult.BreakCandleIdx)
 			if len(obPatterns) > 0 {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -941,14 +949,17 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				// Add CHOCH data
 				if pattern.CHOCHSwingPoint != nil {
 					watchlistData.CHOCH = &models.WatchlistCHOCHData{
-						HasCHOCH:       true,
-						BreakPrice:     pattern.CHOCHSwingPoint.BreakPrice,
-						SwingPrice:     pattern.CHOCHSwingPoint.SwingPrice,
-						SwingIndex:     pattern.CHOCHSwingPoint.SwingIndex,
-						BreakCandleIdx: pattern.CHOCHSwingPoint.BreakIndex,
-						Timeframe:      s.config.PatternConfig.CHOCHTimeframe,
-						CandleCount:    pattern.CHOCHSwingPoint.CandleCount,
-						BOSLevels:      pattern.CHOCHSwingPoint.BOSLevels,
+						HasCHOCH:         true,
+						BreakPrice:       pattern.CHOCHSwingPoint.BreakPrice,
+						SwingPrice:       pattern.CHOCHSwingPoint.SwingPrice,
+						SwingIndex:       pattern.CHOCHSwingPoint.SwingIndex,
+						BreakCandleIdx:   pattern.CHOCHSwingPoint.BreakIndex,
+						Timeframe:        s.config.PatternConfig.CHOCHTimeframe,
+						CandleCount:      pattern.CHOCHSwingPoint.CandleCount,
+						InternalLevel:    pattern.CHOCHSwingPoint.InternalLevel,
+						InternalLevelIdx: pattern.CHOCHSwingPoint.InternalLevelIdx,
+						BOSLevels:        pattern.CHOCHSwingPoint.BOSLevels,
+						InternalLevels:   pattern.CHOCHSwingPoint.InternalLevels,
 					}
 					// Add POI zone if available
 					if pattern.CHOCHPOIZone != nil {
@@ -1032,8 +1043,8 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			})
 		}
 
-		// Add CHOCH if present and no FVG/OB
-		if len(watchlistData.FVGs) == 0 && len(watchlistData.OrderBlocks) == 0 && watchlistData.CHOCH != nil {
+		// Always add CHOCH if present (it's the structure confirmation, shown alongside FVG/OB)
+		if watchlistData.CHOCH != nil {
 			// Use POI zone if available, otherwise fall back to HTF zone
 			zoneLow := watchlistData.Zone.Low
 			zoneHigh := watchlistData.Zone.High
@@ -1079,11 +1090,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	// Print tabular summary
 	if len(publishedSymbols) > 0 {
 		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
-		s.logger.Info().Msg("│                                           📋 WATCHLIST PUBLISHED TO REDIS                                                              │")
-		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬───────────────┬──────────────────┬─────────────┬─────────┤")
-		s.logger.Info().Msg("│ Symbol       │ Direction  │ POI Zone                 │ Zone Type     │ Algorithm        │ Broken Lvl  │ Candles │")
-		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼───────────────┼──────────────────┼─────────────┼─────────┤")
+		s.logger.Info().Msg("┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
+		s.logger.Info().Msg("│                                                    📋 WATCHLIST PUBLISHED TO REDIS                                                                                   │")
+		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬──────────────────────────┬───────────────┬──────────────────┬─────────────┬─────────┤")
+		s.logger.Info().Msg("│ Symbol       │ Direction  │ Raw FVG Zone             │ Refined Zone (Fib)       │ Zone Type     │ Algorithm        │ Broken Lvl  │ Candles │")
+		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼──────────────────────────┼───────────────┼──────────────────┼─────────────┼─────────┤")
 		for _, info := range publishedSymbols {
 			algorithm := info.Algorithm
 			if algorithm == "" {
@@ -1097,10 +1108,20 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			if info.CandleCount > 0 {
 				candleStr = fmt.Sprintf("%d", info.CandleCount)
 			}
-			s.logger.Info().Msgf("│ %-12s │ %-10s │ %10.6f - %-10.6f │ %-13s │ %-16s │ %-11s │ %-7s │",
-				info.Symbol, info.OrderType, info.ZoneLow, info.ZoneHigh, info.ZoneType, algorithm, brokenLvl, candleStr)
+
+			// Format raw zone
+			rawZone := fmt.Sprintf("%10.6f - %-10.6f", info.ZoneLow, info.ZoneHigh)
+
+			// Format refined zone (only for FVGs with refinement)
+			refinedZone := "          -            "
+			if info.HasRefinement && info.RefinedLow > 0 && info.RefinedHigh > 0 {
+				refinedZone = fmt.Sprintf("%10.6f - %-10.6f", info.RefinedLow, info.RefinedHigh)
+			}
+
+			s.logger.Info().Msgf("│ %-12s │ %-10s │ %s │ %s │ %-13s │ %-16s │ %-11s │ %-7s │",
+				info.Symbol, info.OrderType, rawZone, refinedZone, info.ZoneType, algorithm, brokenLvl, candleStr)
 		}
-		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴───────────────┴──────────────────┴─────────────┴─────────┘")
+		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴──────────────────────────┴───────────────┴──────────────────┴─────────────┴─────────┘")
 		s.logger.Info().Msg("")
 	}
 

@@ -37,10 +37,9 @@ func DetectCHOCHLiquiditySweep(candles CandleSlice, htfDirection string, cfg mod
 	}
 	currentCandleIdx := len(candles) - 1
 
-	maxAge := cfg.CHOCHMaxAgeCandles
-	if maxAge <= 0 {
-		maxAge = 100
-	}
+	// Use LiquiditySweepMinAgeCandles and LiquiditySweepMaxAgeCandles for liquidity sweep age validation
+	minAge := cfg.LiquiditySweepMinAgeCandles
+	maxAge := cfg.LiquiditySweepMaxAgeCandles
 
 	minWickPct := cfg.CHOCHLiquiditySweepMinWickPct
 	if minWickPct <= 0 || minWickPct > 1 {
@@ -51,15 +50,15 @@ func DetectCHOCHLiquiditySweep(candles CandleSlice, htfDirection string, cfg mod
 
 	switch htfDirection {
 	case models.DirectionBearish:
-		result = detectBearishLiquiditySweep(candles, startIdx, currentCandleIdx, maxAge, swingLookback, minWickPct, cfg, poiLow, requireZoneTouch)
+		result = detectBearishLiquiditySweep(candles, startIdx, currentCandleIdx, minAge, maxAge, swingLookback, minWickPct, cfg, poiLow, requireZoneTouch)
 	case models.DirectionBullish:
-		result = detectBullishLiquiditySweep(candles, startIdx, currentCandleIdx, maxAge, swingLookback, minWickPct, cfg, poiHigh, requireZoneTouch)
+		result = detectBullishLiquiditySweep(candles, startIdx, currentCandleIdx, minAge, maxAge, swingLookback, minWickPct, cfg, poiHigh, requireZoneTouch)
 	}
 
 	return result
 }
 
-func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiLow float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
+func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, minAge, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiLow float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
 	result := models.CHOCHConfirmationResult{
 		HasConfirmation:    false,
 		Direction:          models.DirectionBearish,
@@ -68,7 +67,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		ExtremeSwingIdx:    -1,
 	}
 
-	// Step 1: Find the LOWEST point (same as Algorithm 1)
+	// Step 1: Find the LOWEST point (same as structure break Algorithm 1)
 	lowestIdx := startIdx
 	lowestLow := candles[startIdx].Low
 	for i := startIdx + 1; i < currentCandleIdx; i++ {
@@ -82,69 +81,78 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		"lowest_idx": lowestIdx, "lowest_price": lowestLow,
 	})
 
-	// Step 2: Find ALL swing highs after lowest point (monotonically increasing)
-	var swingHighs []models.SwingHighPoint
-	highestSeen := 0.0
-
+	// Step 2: Find first swing high after lowest point (same as structure break)
+	firstSwingIdx := -1
 	for i := lowestIdx + 1; i < len(candles)-swingLookback; i++ {
 		if i < swingLookback {
 			continue
 		}
 		if isSwingHighWithLookback(candles, i, swingLookback) {
-			// Only add if it's higher than all previous swing highs (monotonically increasing)
-			if candles[i].High > highestSeen {
-				swingHighs = append(swingHighs, models.SwingHighPoint{Idx: i, Price: candles[i].High})
-				highestSeen = candles[i].High
-			}
+			firstSwingIdx = i
+			break
 		}
 	}
 
-	if len(swingHighs) == 0 {
+	if firstSwingIdx == -1 {
 		debug(cfg, "Liquidity Sweep (Bearish): no swing high found", nil)
 		return result
 	}
 
-	// Step 3: Find ALL BOS - for each swing high, find candles that CLOSE above it
-	// Then find the HIGHEST HIGH reached after the break (the extended BOS level)
+	// Step 3: Build BOS chain using SAME logic as structure break algorithm
+	// (close-based extension)
 	var allBOS []models.BOSLevelBearish
+	var bosLevels []models.BOSLevel
+	currentSwingHigh := candles[firstSwingIdx].High
+	searchFrom := firstSwingIdx + 1
 
-	for swingIdx, swing := range swingHighs {
-		// Find the FIRST candle after this swing that closes above it
-		breakIdx := -1
-		for i := swing.Idx + 1; i < len(candles); i++ {
-			if candles[i].Close > swing.Price {
-				breakIdx = i
+	for {
+		// Find next BOS (candle closes above swing high)
+		bosIdx := -1
+		for i := searchFrom; i < len(candles); i++ {
+			if candles[i].Close > currentSwingHigh {
+				bosIdx = i
 				break
 			}
 		}
 
-		if breakIdx == -1 {
-			continue // No break found for this swing
+		if bosIdx == -1 {
+			break
 		}
 
-		// Find the HIGHEST HIGH from the break candle until:
-		// - The next swing high in our list, OR
-		// - The end of candles
-		endIdx := len(candles) - 1
-		if swingIdx+1 < len(swingHighs) {
-			endIdx = swingHighs[swingIdx+1].Idx
-		}
-
-		highestHigh := candles[breakIdx].High
-		highestIdx := breakIdx
-		for i := breakIdx; i <= endIdx && i < len(candles); i++ {
-			if candles[i].High > highestHigh {
-				highestHigh = candles[i].High
-				highestIdx = i
+		// Extend the BOS: keep going as long as candles CLOSE at higher highs
+		// (SAME logic as structure break)
+		extendedHigh := candles[bosIdx].High
+		extendedIdx := bosIdx
+		for i := bosIdx + 1; i < len(candles); i++ {
+			if candles[i].Close > candles[extendedIdx].High {
+				extendedHigh = candles[i].High
+				extendedIdx = i
+			} else {
+				break
 			}
 		}
 
 		allBOS = append(allBOS, models.BOSLevelBearish{
-			SwingIdx:  swing.Idx,
-			SwingHigh: swing.Price,
-			BreakIdx:  highestIdx, // Use the index of the highest high
-			BreakHigh: highestHigh,
+			SwingIdx:  firstSwingIdx,
+			SwingHigh: currentSwingHigh,
+			BreakIdx:  extendedIdx,
+			BreakHigh: extendedHigh,
 		})
+		bosLevels = append(bosLevels, models.BOSLevel{
+			Index:     extendedIdx,
+			Price:     currentSwingHigh,
+			BOSPrice:  candles[extendedIdx].Close,
+			Timestamp: candles[extendedIdx].Timestamp.Unix(),
+		})
+
+		debug(cfg, "Liquidity Sweep (Bearish): BOS found", map[string]any{
+			"bos_idx": bosIdx, "extended_idx": extendedIdx, "bos_num": len(allBOS),
+			"swing_high": currentSwingHigh, "extended_high": extendedHigh,
+		})
+
+		// The new swing high to break is the extended high
+		currentSwingHigh = extendedHigh
+		searchFrom = extendedIdx + 1
 	}
 
 	if len(allBOS) == 0 {
@@ -152,13 +160,35 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		return result
 	}
 
-	// Step 4: Take the LAST BOS (the one with the highest BreakIdx)
-	lastBOS := allBOS[0]
-	for _, bos := range allBOS {
-		if bos.BreakIdx > lastBOS.BreakIdx {
-			lastBOS = bos
+	// Calculate internal levels between each consecutive BOS pair
+	// For bearish structure (bullish BOS chain), internal level is the LOW between BOS candles
+	var internalLevels []models.InternalLevel
+	for i := 0; i < len(allBOS)-1; i++ {
+		priorIdx := allBOS[i].BreakIdx
+		nextIdx := allBOS[i+1].BreakIdx
+
+		// Find internal LOW between this BOS and next BOS (excluding both BOS candles)
+		if nextIdx-priorIdx >= 2 {
+			internalLow := candles[priorIdx+1].Low
+			internalLowIdx := priorIdx + 1
+			for j := priorIdx + 1; j < nextIdx; j++ {
+				if candles[j].Low < internalLow {
+					internalLow = candles[j].Low
+					internalLowIdx = j
+				}
+			}
+			internalLevels = append(internalLevels, models.InternalLevel{
+				Price:     internalLow,
+				Index:     internalLowIdx,
+				Timestamp: candles[internalLowIdx].Timestamp.Unix(),
+				FromBOS:   i,
+				ToBOS:     i + 1,
+			})
 		}
 	}
+
+	// Step 4: Take the LAST BOS
+	lastBOS := allBOS[len(allBOS)-1]
 	sweepLevel := lastBOS.BreakHigh // The level to check for sweep
 
 	debug(cfg, "Liquidity Sweep (Bearish): LAST BOS", map[string]any{
@@ -173,6 +203,10 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		found  bool
 	}
 
+	debug(cfg, "Liquidity Sweep (Bearish): checking candles for sweep", map[string]any{
+		"from_idx": lastBOS.BreakIdx + 1, "to_idx": currentCandleIdx, "sweep_level": sweepLevel,
+	})
+
 	for i := lastBOS.BreakIdx + 1; i <= currentCandleIdx; i++ {
 		candle := candles[i]
 
@@ -181,8 +215,15 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			continue
 		}
 
+		debug(cfg, "Liquidity Sweep (Bearish): candle HIGH above sweep level", map[string]any{
+			"idx": i, "high": candle.High, "close": candle.Close, "sweep_level": sweepLevel,
+		})
+
 		// CLOSE must be BELOW the sweep level (rejection)
 		if candle.Close >= sweepLevel {
+			debug(cfg, "Liquidity Sweep (Bearish): REJECTED - close not below sweep level", map[string]any{
+				"idx": i, "close": candle.Close, "sweep_level": sweepLevel,
+			})
 			continue
 		}
 
@@ -213,9 +254,18 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			continue
 		}
 
-		// Check age
+		// Check age - sweep must be between minAge and maxAge candles old (range-bound)
 		candlesAgo := currentCandleIdx - i
+		if candlesAgo < minAge {
+			debug(cfg, "Liquidity Sweep (Bearish): REJECTED - sweep too recent", map[string]any{
+				"idx": i, "candles_ago": candlesAgo, "min_age": minAge,
+			})
+			continue
+		}
 		if candlesAgo > maxAge {
+			debug(cfg, "Liquidity Sweep (Bearish): REJECTED - sweep too old", map[string]any{
+				"idx": i, "candles_ago": candlesAgo, "max_age": maxAge,
+			})
 			continue
 		}
 
@@ -241,17 +291,6 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		"sweep_idx": i, "sweep_high": candle.High, "sweep_level": sweepLevel,
 	})
 
-	// Convert allBOS to models.BOSLevel for output
-	var bosLevels []models.BOSLevel
-	for _, bos := range allBOS {
-		bosLevels = append(bosLevels, models.BOSLevel{
-			Index:     bos.BreakIdx,
-			Price:     bos.SwingHigh,
-			BOSPrice:  bos.BreakHigh,
-			Timestamp: candles[bos.BreakIdx].Timestamp.Unix(),
-		})
-	}
-
 	result.HasConfirmation = true
 	result.Direction = models.DirectionBearish
 	result.ExhaustedSwing1 = sweepLevel
@@ -269,7 +308,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 	return result
 }
 
-func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiHigh float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
+func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, minAge, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiHigh float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
 	result := models.CHOCHConfirmationResult{
 		HasConfirmation:    false,
 		Direction:          models.DirectionBullish,
@@ -278,7 +317,7 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		ExtremeSwingIdx:    -1,
 	}
 
-	// Step 1: Find the HIGHEST point (same as Algorithm 1)
+	// Step 1: Find the HIGHEST point (same as structure break Algorithm 1)
 	highestIdx := startIdx
 	highestHigh := candles[startIdx].High
 	for i := startIdx + 1; i < currentCandleIdx; i++ {
@@ -292,69 +331,78 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		"highest_idx": highestIdx, "highest_price": highestHigh,
 	})
 
-	// Step 2: Find ALL swing lows after highest point (monotonically decreasing)
-	var swingLows []models.SwingLowPoint
-	lowestSeen := highestHigh // Start with a high value
-
+	// Step 2: Find first swing low after highest point (same as structure break)
+	firstSwingIdx := -1
 	for i := highestIdx + 1; i < len(candles)-swingLookback; i++ {
 		if i < swingLookback {
 			continue
 		}
 		if isSwingLowWithLookback(candles, i, swingLookback) {
-			// Only add if it's lower than all previous swing lows (monotonically decreasing)
-			if candles[i].Low < lowestSeen {
-				swingLows = append(swingLows, models.SwingLowPoint{Idx: i, Price: candles[i].Low})
-				lowestSeen = candles[i].Low
-			}
+			firstSwingIdx = i
+			break
 		}
 	}
 
-	if len(swingLows) == 0 {
+	if firstSwingIdx == -1 {
 		debug(cfg, "Liquidity Sweep (Bullish): no swing low found", nil)
 		return result
 	}
 
-	// Step 3: Find ALL BOS - for each swing low, find candles that CLOSE below it
-	// Then find the LOWEST LOW reached after the break (the extended BOS level)
+	// Step 3: Build BOS chain using SAME logic as structure break algorithm
+	// (close-based extension)
 	var allBOS []models.BOSLevelBullish
+	var bosLevels []models.BOSLevel
+	currentSwingLow := candles[firstSwingIdx].Low
+	searchFrom := firstSwingIdx + 1
 
-	for swingIdx, swing := range swingLows {
-		// Find the FIRST candle after this swing that closes below it
-		breakIdx := -1
-		for i := swing.Idx + 1; i < len(candles); i++ {
-			if candles[i].Close < swing.Price {
-				breakIdx = i
+	for {
+		// Find next BOS (candle closes below swing low)
+		bosIdx := -1
+		for i := searchFrom; i < len(candles); i++ {
+			if candles[i].Close < currentSwingLow {
+				bosIdx = i
 				break
 			}
 		}
 
-		if breakIdx == -1 {
-			continue // No break found for this swing
+		if bosIdx == -1 {
+			break
 		}
 
-		// Find the LOWEST LOW from the break candle until:
-		// - The next swing low in our list, OR
-		// - The end of candles
-		endIdx := len(candles) - 1
-		if swingIdx+1 < len(swingLows) {
-			endIdx = swingLows[swingIdx+1].Idx
-		}
-
-		lowestLow := candles[breakIdx].Low
-		lowestIdx := breakIdx
-		for i := breakIdx; i <= endIdx && i < len(candles); i++ {
-			if candles[i].Low < lowestLow {
-				lowestLow = candles[i].Low
-				lowestIdx = i
+		// Extend the BOS: keep going as long as candles CLOSE at lower lows
+		// (SAME logic as structure break)
+		extendedLow := candles[bosIdx].Low
+		extendedIdx := bosIdx
+		for i := bosIdx + 1; i < len(candles); i++ {
+			if candles[i].Close < candles[extendedIdx].Low {
+				extendedLow = candles[i].Low
+				extendedIdx = i
+			} else {
+				break
 			}
 		}
 
 		allBOS = append(allBOS, models.BOSLevelBullish{
-			SwingIdx: swing.Idx,
-			SwingLow: swing.Price,
-			BreakIdx: lowestIdx, // Use the index of the lowest low
-			BreakLow: lowestLow,
+			SwingIdx: firstSwingIdx,
+			SwingLow: currentSwingLow,
+			BreakIdx: extendedIdx,
+			BreakLow: extendedLow,
 		})
+		bosLevels = append(bosLevels, models.BOSLevel{
+			Index:     extendedIdx,
+			Price:     currentSwingLow,
+			BOSPrice:  candles[extendedIdx].Close,
+			Timestamp: candles[extendedIdx].Timestamp.Unix(),
+		})
+
+		debug(cfg, "Liquidity Sweep (Bullish): BOS found", map[string]any{
+			"bos_idx": bosIdx, "extended_idx": extendedIdx, "bos_num": len(allBOS),
+			"swing_low": currentSwingLow, "extended_low": extendedLow,
+		})
+
+		// The new swing low to break is the extended low
+		currentSwingLow = extendedLow
+		searchFrom = extendedIdx + 1
 	}
 
 	if len(allBOS) == 0 {
@@ -362,13 +410,35 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 		return result
 	}
 
-	// Step 4: Take the LAST BOS (the one with the highest BreakIdx)
-	lastBOS := allBOS[0]
-	for _, bos := range allBOS {
-		if bos.BreakIdx > lastBOS.BreakIdx {
-			lastBOS = bos
+	// Calculate internal levels between each consecutive BOS pair
+	// For bullish structure (bearish BOS chain), internal level is the HIGH between BOS candles
+	var internalLevels []models.InternalLevel
+	for i := 0; i < len(allBOS)-1; i++ {
+		priorIdx := allBOS[i].BreakIdx
+		nextIdx := allBOS[i+1].BreakIdx
+
+		// Find internal HIGH between this BOS and next BOS (excluding both BOS candles)
+		if nextIdx-priorIdx >= 2 {
+			internalHigh := candles[priorIdx+1].High
+			internalHighIdx := priorIdx + 1
+			for j := priorIdx + 1; j < nextIdx; j++ {
+				if candles[j].High > internalHigh {
+					internalHigh = candles[j].High
+					internalHighIdx = j
+				}
+			}
+			internalLevels = append(internalLevels, models.InternalLevel{
+				Price:     internalHigh,
+				Index:     internalHighIdx,
+				Timestamp: candles[internalHighIdx].Timestamp.Unix(),
+				FromBOS:   i,
+				ToBOS:     i + 1,
+			})
 		}
 	}
+
+	// Step 4: Take the LAST BOS
+	lastBOS := allBOS[len(allBOS)-1]
 	sweepLevel := lastBOS.BreakLow // The level to check for sweep
 
 	debug(cfg, "Liquidity Sweep (Bullish): LAST BOS", map[string]any{
@@ -423,9 +493,18 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			continue
 		}
 
-		// Check age
+		// Check age - sweep must be between minAge and maxAge candles old (range-bound)
 		candlesAgo := currentCandleIdx - i
+		if candlesAgo < minAge {
+			debug(cfg, "Liquidity Sweep (Bullish): REJECTED - sweep too recent", map[string]any{
+				"idx": i, "candles_ago": candlesAgo, "min_age": minAge,
+			})
+			continue
+		}
 		if candlesAgo > maxAge {
+			debug(cfg, "Liquidity Sweep (Bullish): REJECTED - sweep too old", map[string]any{
+				"idx": i, "candles_ago": candlesAgo, "max_age": maxAge,
+			})
 			continue
 		}
 
@@ -450,17 +529,6 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 	debug(cfg, "✅ Liquidity Sweep (Bullish): VALID SWEEP!", map[string]any{
 		"sweep_idx": i, "sweep_low": candle.Low, "sweep_level": sweepLevel,
 	})
-
-	// Convert allBOS to models.BOSLevel for output
-	var bosLevels []models.BOSLevel
-	for _, bos := range allBOS {
-		bosLevels = append(bosLevels, models.BOSLevel{
-			Index:     bos.BreakIdx,
-			Price:     bos.SwingLow,
-			BOSPrice:  bos.BreakLow,
-			Timestamp: candles[bos.BreakIdx].Timestamp.Unix(),
-		})
-	}
 
 	result.HasConfirmation = true
 	result.Direction = models.DirectionBullish

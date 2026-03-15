@@ -153,12 +153,6 @@ type FVGFilter interface {
 	Filter(zones []models.FVGZone) []models.FVGZone
 }
 
-// FVGEntryValidator validates if an entry price is valid for a given direction.
-type FVGEntryValidator interface {
-	// IsValid checks if the entry price is valid for the given direction and zone.
-	IsValid(entryPrice float64, direction string, zoneLow, zoneHigh float64) bool
-}
-
 // FVGEntryCalculator calculates entry price for an FVG.
 type FVGEntryCalculator interface {
 	// Calculate calculates the entry price for an FVG based on entry level percentage.

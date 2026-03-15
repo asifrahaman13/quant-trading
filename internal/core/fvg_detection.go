@@ -10,7 +10,6 @@ import (
 var (
 	_ interfaces.FVGFilter             = (*DirectionFilter)(nil)
 	_ interfaces.FVGEntryCalculator    = (*DefaultEntryCalculator)(nil)
-	_ interfaces.FVGEntryValidator     = (*OptimalZoneEntryValidator)(nil)
 	_ interfaces.FVGStopLossCalculator = (*SwingBasedStopLossCalculator)(nil)
 )
 
@@ -33,17 +32,12 @@ func (f *DirectionFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 }
 
 // BOSRangeFilter keeps only FVGs within the price range defined by the two most
-// recent BOS and the extreme candle between them.
+// recent BOS levels.
 //
-// Bearish (BOS tracks swing highs broken upward):
+// The range is [lowest low between BOS candles] to [highest high between BOS candles]
+// EXCLUDING the BOS candles themselves.
 //
-//	Range = [lowest low between the two BOS] to [last BOS price]
-//
-// Bullish (BOS tracks swing lows broken downward):
-//
-//	Range = [last BOS price] to [highest high between the two BOS]
-//
-// If fewer than 2 BOS levels are available the filter is a no-op.
+// If fewer than 2 BOS levels are available or no candles between them, the filter is a no-op.
 type BOSRangeFilter struct {
 	models.BOSRangeFilterConfig
 }
@@ -55,48 +49,43 @@ func (f *BOSRangeFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	priorBOS := f.BOSLevels[len(f.BOSLevels)-2]
 	lastBOS := f.BOSLevels[len(f.BOSLevels)-1]
 
-	startIdx, endIdx := priorBOS.Index, lastBOS.Index
+	// Validate indices
+	priorIdx := priorBOS.Index
+	lastIdx := lastBOS.Index
+	if priorIdx < 0 || priorIdx >= len(f.Candles) || lastIdx < 0 || lastIdx >= len(f.Candles) {
+		return zones
+	}
+
+	// Ensure startIdx < endIdx for iteration
+	startIdx, endIdx := priorIdx, lastIdx
 	if startIdx > endIdx {
 		startIdx, endIdx = endIdx, startIdx
 	}
-	if endIdx >= len(f.Candles) {
-		endIdx = len(f.Candles) - 1
-	}
-	if startIdx < 0 {
-		startIdx = 0
+
+	// Check if there are candles between the two BOS (excluding both BOS candles)
+	if endIdx-startIdx < 2 {
+		// No candles between BOS, skip filter
+		return zones
 	}
 
-	var lo, hi float64
-
-	switch f.Direction {
-	case models.DirectionBearish, models.TradeSideShort:
-		// Find lowest low between the two BOS
-		lowestLow := f.Candles[startIdx].Low
-		for i := startIdx + 1; i <= endIdx; i++ {
-			if f.Candles[i].Low < lowestLow {
-				lowestLow = f.Candles[i].Low
-			}
+	// Find lowest low and highest high BETWEEN the two BOS candles (EXCLUDING the BOS candles)
+	lowestLow := f.Candles[startIdx+1].Low
+	highestHigh := f.Candles[startIdx+1].High
+	for i := startIdx + 1; i < endIdx; i++ {
+		if f.Candles[i].Low < lowestLow {
+			lowestLow = f.Candles[i].Low
 		}
-		lo = lowestLow
-		hi = lastBOS.Price
-	default:
-		// Bullish: find highest high between the two BOS
-		highestHigh := f.Candles[startIdx].High
-		for i := startIdx + 1; i <= endIdx; i++ {
-			if f.Candles[i].High > highestHigh {
-				highestHigh = f.Candles[i].High
-			}
+		if f.Candles[i].High > highestHigh {
+			highestHigh = f.Candles[i].High
 		}
-		lo = lastBOS.Price
-		hi = highestHigh
 	}
 
-	if lo > hi {
-		lo, hi = hi, lo
-	}
+	lo := lowestLow
+	hi := highestHigh
 
 	var valid []models.FVGZone
 	for _, fvg := range zones {
+		// FVG must overlap with the BOS range (not be completely outside)
 		if fvg.GapTop >= lo && fvg.GapBottom <= hi {
 			valid = append(valid, fvg)
 		}
@@ -111,22 +100,6 @@ type DefaultEntryCalculator struct{}
 
 func (c *DefaultEntryCalculator) Calculate(fvg models.FVGZone, entryLevelPct float64) float64 {
 	return fvg.GapBottom + (fvg.GapTop-fvg.GapBottom)*entryLevelPct
-}
-
-// --- Validator Implementations ---
-
-// OptimalZoneEntryValidator validates entry is in optimal zone.
-// Long: entry <= zoneHigh (buying at discount)
-// Short: entry >= zoneLow (selling at premium)
-type OptimalZoneEntryValidator struct{}
-
-func (v *OptimalZoneEntryValidator) IsValid(entryPrice float64, direction string, zoneLow, zoneHigh float64) bool {
-	switch direction {
-	case models.DirectionBullish, models.TradeSideLong:
-		return entryPrice <= zoneHigh
-	default:
-		return entryPrice >= zoneLow
-	}
 }
 
 // --- Stop Loss Implementations ---
@@ -182,8 +155,8 @@ func (c *SwingBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction s
 type FVGDetectionPipeline struct {
 	Filters         []interfaces.FVGFilter
 	EntryCalculator interfaces.FVGEntryCalculator
-	EntryValidator  interfaces.FVGEntryValidator
 	SLCalculator    interfaces.FVGStopLossCalculator
+	DebugLog        func(msg string, fields map[string]any)
 }
 
 // NewFVGDetectionPipeline creates a pipeline with default implementations.
@@ -193,7 +166,6 @@ type FVGDetectionPipeline struct {
 func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64, bosLevels []models.BOSLevel) *FVGDetectionPipeline {
 	pipeline := &FVGDetectionPipeline{
 		EntryCalculator: &DefaultEntryCalculator{},
-		EntryValidator:  &OptimalZoneEntryValidator{},
 		SLCalculator: &SwingBasedStopLossCalculator{
 			Candles:      candles,
 			SwingCandles: swingCandles,
@@ -213,7 +185,7 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swin
 	}
 	pipeline.Filters = append(pipeline.Filters, &DirectionFilter{Direction: internalDir})
 
-	// Add BOS range filter: keep only FVGs in the range between the two most recent BOS
+	// Add BOS range filter: keep only FVGs formed between the last two BOS levels
 	if len(bosLevels) >= 2 {
 		pipeline.Filters = append(pipeline.Filters, &BOSRangeFilter{
 			BOSRangeFilterConfig: models.BOSRangeFilterConfig{
@@ -229,32 +201,60 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swin
 
 // RunAll executes the pipeline and returns ALL valid FVGs with entry details.
 func (p *FVGDetectionPipeline) RunAll(zones []models.FVGZone, direction string, zoneLow, zoneHigh float64, cfg models.PatternConfig) []*models.FVGEntryResult {
+	debugLog := func(msg string, fields map[string]any) {
+		if p.DebugLog != nil {
+			p.DebugLog(msg, fields)
+		}
+	}
+
 	// Apply all filters
 	filtered := zones
-	for _, filter := range p.Filters {
+	for i, filter := range p.Filters {
+		beforeCount := len(filtered)
 		filtered = filter.Filter(filtered)
+		if beforeCount > len(filtered) {
+			debugLog("FVG: filter reduced zones", map[string]any{
+				"filter_idx":   i,
+				"before_count": beforeCount,
+				"after_count":  len(filtered),
+			})
+		}
 		if len(filtered) == 0 {
+			debugLog("FVG: all zones filtered out", map[string]any{"filter_idx": i})
 			return nil
 		}
 	}
 
-	// Build list of valid FVGs (those with valid entry AND valid SL)
+	debugLog("FVG: after filters", map[string]any{"remaining": len(filtered)})
+
+	// Build list of valid FVGs (those with valid SL)
 	var results []*models.FVGEntryResult
 
-	for _, fvg := range filtered {
+	for idx, fvg := range filtered {
 		entryPrice := p.EntryCalculator.Calculate(fvg, cfg.FVGEntryLevelPct)
-
-		if !p.EntryValidator.IsValid(entryPrice, direction, zoneLow, zoneHigh) {
-			continue
-		}
 
 		// Calculate SL using entry price to validate swing is on correct side
 		slPrice := p.SLCalculator.Calculate(fvg, direction, entryPrice, cfg.SLBufferPercent)
 
 		// Reject FVG if no valid swing point found for SL (no fallbacks)
 		if slPrice == 0 {
+			debugLog("FVG: no valid swing for SL", map[string]any{
+				"fvg_idx":     idx,
+				"entry_price": entryPrice,
+				"direction":   direction,
+				"gap_top":     fvg.GapTop,
+				"gap_bottom":  fvg.GapBottom,
+			})
 			continue
 		}
+
+		debugLog("FVG: valid pattern found", map[string]any{
+			"fvg_idx":     idx,
+			"entry_price": entryPrice,
+			"sl_price":    slPrice,
+			"gap_top":     fvg.GapTop,
+			"gap_bottom":  fvg.GapBottom,
+		})
 
 		results = append(results, &models.FVGEntryResult{
 			FVG:        fvg,

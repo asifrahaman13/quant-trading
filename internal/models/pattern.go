@@ -67,15 +67,18 @@ type CHOCHPOIZoneInfo struct {
 
 // CHOCHSwingPointInfo contains information about the swing point that caused CHOCH
 type CHOCHSwingPointInfo struct {
-	SwingPrice     float64    `json:"swing_price"`          // Price level of the protected swing
-	SwingIndex     int        `json:"swing_index"`          // Candle index where swing was formed
-	SwingType      string     `json:"swing_type"`           // "higher_low" or "lower_high"
-	SwingTimestamp string     `json:"swing_timestamp"`      // When the swing point was formed
-	BreakIndex     int        `json:"break_index"`          // Candle index where CHOCH break occurred
-	BreakPrice     float64    `json:"break_price"`          // Price at which structure was broken
-	BreakTimestamp string     `json:"break_timestamp"`      // When the structure break occurred
-	CandleCount    int        `json:"candle_count"`         // Number of candles used for CHOCH detection
-	BOSLevels      []BOSLevel `json:"bos_levels,omitempty"` // All BOS levels found during analysis
+	SwingPrice       float64         `json:"swing_price"`               // Price level of the protected swing
+	SwingIndex       int             `json:"swing_index"`               // Candle index where swing was formed
+	SwingType        string          `json:"swing_type"`                // "higher_low" or "lower_high"
+	SwingTimestamp   string          `json:"swing_timestamp"`           // When the swing point was formed
+	BreakIndex       int             `json:"break_index"`               // Candle index where CHOCH break occurred
+	BreakPrice       float64         `json:"break_price"`               // Price at which structure was broken
+	BreakTimestamp   string          `json:"break_timestamp"`           // When the structure break occurred
+	CandleCount      int             `json:"candle_count"`              // Number of candles used for CHOCH detection
+	InternalLevel    float64         `json:"internal_level"`            // Internal low/high between last two BOS (level to break for CHOCH)
+	InternalLevelIdx int             `json:"internal_level_idx"`        // Index of the candle with the internal level
+	BOSLevels        []BOSLevel      `json:"bos_levels,omitempty"`      // All BOS levels found during analysis
+	InternalLevels   []InternalLevel `json:"internal_levels,omitempty"` // Internal levels between consecutive BOS pairs
 }
 
 // PatternConfig holds configuration for pattern detection.
@@ -87,8 +90,23 @@ type PatternConfig struct {
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
 
-	// **CHOCH Validation - Age Limit**
-	CHOCHMaxAgeCandles int // Maximum age of CHOCH break in candles (default: 5)
+	// ============================================
+	// Age Validation Settings
+	// ============================================
+	// CHOCH Structure Break: Max candles from present candle to breaking candle
+	CHOCHMaxAgeCandles int
+	// Liquidity Sweep: Min candles from present candle to sweep candle (range-bound requirement)
+	LiquiditySweepMinAgeCandles int
+	// Liquidity Sweep: Max candles from present candle to sweep candle
+	LiquiditySweepMaxAgeCandles int
+	// FVG: Max candles AFTER the CHOCH breaking candle (FVG before breaking candle is fine)
+	FVGMaxAgeAfterCHOCHCandles int
+	// FVG: Max candles from CURRENT candle (absolute limit)
+	FVGMaxAgeCandles int
+	// Order Block: Max candles AFTER the CHOCH breaking candle (OB before breaking candle is fine)
+	OrderBlockMaxAgeAfterCHOCHCandles int
+	// Order Block: Max candles from CURRENT candle (absolute limit)
+	OrderBlockMaxAgeCandles int
 
 	// **CHOCH Algorithm 2: Liquidity Sweep**
 	// Detects when price sweeps liquidity above/below a BOS level and rejects with a wick.
@@ -156,6 +174,15 @@ type BOSLevel struct {
 	Timestamp int64   `json:"timestamp"` // Unix timestamp of the BOS candle
 }
 
+// InternalLevel represents the internal level between two consecutive BOS
+type InternalLevel struct {
+	Price     float64 `json:"price"`     // The internal low (bearish) or high (bullish) between two BOS
+	Index     int     `json:"index"`     // Candle index where the internal level was found
+	Timestamp int64   `json:"timestamp"` // Unix timestamp of the internal level candle
+	FromBOS   int     `json:"from_bos"`  // Index of the prior BOS (0-based)
+	ToBOS     int     `json:"to_bos"`    // Index of the next BOS (0-based)
+}
+
 // CHOCHResult represents the result of CHOCH detection
 type CHOCHResult struct {
 	HasCHOCH        bool
@@ -175,8 +202,13 @@ type CHOCHResult struct {
 	POIZoneLow      float64 // Low of the POI zone
 	POIZoneStartIdx int     // Start index (extreme swing candle)
 	POIZoneEndIdx   int     // End index (CHOCH break candle)
+	// Internal level between last two BOS (the level that must be broken for CHOCH)
+	InternalLevel    float64 // The internal low/high between last two BOS
+	InternalLevelIdx int     // Index of the candle with the internal level
 	// All BOS levels found during analysis
 	BOSLevels []BOSLevel `json:"bos_levels,omitempty"`
+	// All internal levels between consecutive BOS pairs
+	InternalLevels []InternalLevel `json:"internal_levels,omitempty"`
 }
 
 // CHOCHConfirmationResult represents the result of Liquidity Sweep (Algorithm 2) detection

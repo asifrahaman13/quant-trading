@@ -223,10 +223,15 @@ type WatchlistCHOCHData struct {
 	BreakCandleIdx int     `json:"break_candle_idx"`
 	Timeframe      string  `json:"timeframe"`
 	CandleCount    int     `json:"candle_count"` // Number of candles used for CHOCH detection
+	// Internal level between last two BOS (the level that must be broken for CHOCH)
+	InternalLevel    float64 `json:"internal_level,omitempty"`     // The internal low/high between last two BOS
+	InternalLevelIdx int     `json:"internal_level_idx,omitempty"` // Index of the candle with the internal level
 	// POI Zone: Area from extreme swing to CHOCH break candle
 	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
 	// LTF BOS levels found during CHOCH analysis
 	BOSLevels []BOSLevel `json:"bos_levels,omitempty"`
+	// Internal levels between consecutive BOS pairs
+	InternalLevels []InternalLevel `json:"internal_levels,omitempty"`
 }
 
 // WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.

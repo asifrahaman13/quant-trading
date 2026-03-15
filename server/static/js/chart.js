@@ -114,6 +114,12 @@ function updateInfoPanel(watchData, symbol) {
     if (watchData.choch && watchData.choch.bos_levels && watchData.choch.bos_levels.length > 0) {
         bosRow.style.display = 'flex';
         document.getElementById('info-bos-count').textContent = watchData.choch.bos_levels.length;
+        // Show internal level if available
+        if (watchData.choch.internal_level && watchData.choch.internal_level > 0) {
+            const isShort = watchData.direction === 'short';
+            document.getElementById('info-bos-count').textContent = 
+                `${watchData.choch.bos_levels.length} (${isShort ? 'INT-L' : 'INT-H'}: ${watchData.choch.internal_level.toFixed(6)})`;
+        }
     } else { bosRow.style.display = 'none'; }
 }
 
@@ -309,13 +315,32 @@ async function loadChart() {
         
         if (showBOS && watchData.choch && watchData.choch.bos_levels && watchData.choch.bos_levels.length > 0) {
             const direction = watchData.direction;
+            const isShort = direction === 'short';
+            
+            // Draw BOS markers
             watchData.choch.bos_levels.forEach((bos, idx) => {
                 if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
-                    const isShort = direction === 'short';
                     swingMarkers.push({ time: bos.timestamp, position: isShort ? 'aboveBar' : 'belowBar', color: '#f472b6', shape: isShort ? 'arrowDown' : 'arrowUp', text: `B${idx + 1}` });
                     bosCount++;
                 }
             });
+            
+            // Draw internal levels between BOS pairs as markers
+            if (watchData.choch.internal_levels && watchData.choch.internal_levels.length > 0) {
+                watchData.choch.internal_levels.forEach((il, idx) => {
+                    if (il.price && il.price > 0) {
+                        // For bearish (short), internal level is the LOW between BOS - mark below bar
+                        // For bullish (long), internal level is the HIGH between BOS - mark above bar
+                        swingMarkers.push({
+                            time: il.timestamp,
+                            position: isShort ? 'belowBar' : 'aboveBar',
+                            color: '#22d3ee',
+                            shape: 'square',
+                            text: `L${idx + 1}`
+                        });
+                    }
+                });
+            }
         }
 
         if (showSwingPoints) {
@@ -386,7 +411,10 @@ async function loadChart() {
         if (showZones) statusParts.push(`${zoneCount} zones`);
         if (showTargets) statusParts.push(`${targetCount} targets`);
         if (showWatchlist) { statusParts.push(`${fvgCount} FVGs`, `${obCount} OBs`); if (poiZoneCount > 0) statusParts.push(`${poiZoneCount} POI`); }
-        if (showBOS && bosCount > 0) statusParts.push(`${bosCount} BOS`);
+        if (showBOS && bosCount > 0) {
+            const ilCount = watchData?.choch?.internal_levels?.length || 0;
+            statusParts.push(`${bosCount} BOS, ${ilCount} IL`);
+        }
         if (showSwingPoints && swingPointCount > 0) statusParts.push(`Swing Points (${swingPointCount})`);
         statusMsg.textContent = statusParts.join(' · ');
 

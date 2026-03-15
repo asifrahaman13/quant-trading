@@ -264,8 +264,23 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"`
 	CHOCHRequireLiquidationZoneTouch bool    `yaml:"choch_require_liquidation_zone_touch"`
 
-	// **CHOCH Validation - Age Limit**
+	// ============================================
+	// Age Validation Settings
+	// ============================================
+	// CHOCH Structure Break: Max candles from present candle to breaking candle
 	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"`
+	// Liquidity Sweep: Min candles from present candle to sweep candle (range-bound requirement)
+	LiquiditySweepMinAgeCandles int `yaml:"liquidity_sweep_min_age_candles"`
+	// Liquidity Sweep: Max candles from present candle to sweep candle
+	LiquiditySweepMaxAgeCandles int `yaml:"liquidity_sweep_max_age_candles"`
+	// FVG: Max candles AFTER the CHOCH breaking candle (FVG before breaking candle is fine)
+	FVGMaxAgeAfterCHOCHCandles int `yaml:"fvg_max_age_after_choch_candles"`
+	// FVG: Max candles from CURRENT candle (absolute limit)
+	FVGMaxAgeCandles int `yaml:"fvg_max_age_candles"`
+	// Order Block: Max candles AFTER the CHOCH breaking candle (OB before breaking candle is fine)
+	OrderBlockMaxAgeAfterCHOCHCandles int `yaml:"order_block_max_age_after_choch_candles"`
+	// Order Block: Max candles from CURRENT candle (absolute limit)
+	OrderBlockMaxAgeCandles int `yaml:"order_block_max_age_candles"`
 
 	// **CHOCH Algorithm 2: Liquidity Sweep**
 	// Detects when price sweeps liquidity above/below a BOS level and rejects with a wick.

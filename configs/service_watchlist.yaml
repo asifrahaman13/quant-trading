@@ -28,7 +28,44 @@ strategy:
     # choch_analysis_candles is now calculated dynamically based on zone origin
     # Formula: htf_candles_ago × htf_hours × 60 / choch_minutes
     choch_require_liquidation_zone_touch: true
-    choch_max_age_candles: 200      # Max age of CHOCH break (0 = use all fetched candles)
+
+    # ============================================
+    # Age Validation Settings
+    # ============================================
+    # All ages are measured in candles (5m timeframe)
+    #
+    # CHOCH Structure Break: Max candles from present candle to breaking candle
+    choch_max_age_candles: 5
+    
+    # Liquidity Sweep Age Validation (Range-Bound)
+    # ============================================
+    # The sweep candle must be between min_age and max_age candles old.
+    #
+    # WHY MINIMUM AGE (3 candles)?
+    # - The sweep should be the EXTREME point (highest/lowest after BOS)
+    # - If sweep is too recent, we cannot confirm it "holds"
+    # - A sweep that doesn't hold (price continues beyond) is a FALSE signal
+    # - This is a SAFETY MECHANISM to avoid entering on sweeps that fail
+    #
+    # WHY MAXIMUM AGE (10 candles)?
+    # - Ensures the sweep is recent and relevant to current price action
+    # - Old sweeps may no longer be valid market structure
+    liquidity_sweep_min_age_candles: 3
+    liquidity_sweep_max_age_candles: 10
+    
+    # FVG Age Validation
+    # ==================
+    # fvg_max_age_after_choch_candles: Max candles AFTER the CHOCH breaking candle
+    # fvg_max_age_candles: Max candles from CURRENT candle (absolute limit)
+    fvg_max_age_after_choch_candles: 5
+    fvg_max_age_candles: 5
+    
+    # Order Block Age Validation
+    # ==========================
+    # order_block_max_age_after_choch_candles: Max candles AFTER the CHOCH breaking candle
+    # order_block_max_age_candles: Max candles from CURRENT candle (absolute limit)
+    order_block_max_age_after_choch_candles: 5
+    order_block_max_age_candles: 5
 
     # --------------------------------------------
     # Algorithm 1: Structure Break
@@ -58,7 +95,7 @@ strategy:
     #
     # For Bullish HTF: Mirror logic (start from highest, find swing lows)
     choch_exhaustion_enabled: true
-    choch_liquidity_sweep_min_wick_pct: 0.20  # Minimum wick % for liquidity sweep (0.40 = 40%)
+    choch_liquidity_sweep_min_wick_pct: 0.20  # Minimum wick % for liquidity sweep (0.40 = 20%)
 
     # ============================================
     # Order Block Configuration
@@ -78,7 +115,7 @@ strategy:
     # ============================================
     fvg_enabled: true
     fvg_entry_level_pct: 0.60
-    fvg_min_gap_atr_pct: 0.30
+    fvg_min_gap_atr_pct: 0.20
     fvg_mitigation_pct: 0.618  # Required retracement into FVG (0.618 = 61.8% - golden ratio)
     fvg_swing_lookback: 10     # Lookback candles for swing point detection (stop loss)
 
@@ -89,8 +126,8 @@ strategy:
     sl_buffer_percent: 0.001  # 0.1% buffer for SL calculation
     
     # Watchlist entry expiry (choch_max_age_candles × choch_timeframe)
-    # 180 candles × 5m = 54000 seconds = 15 hours
-    watchlist_ttl_seconds: 54000
+    # 10 candles × 5m = 3000 seconds = 50 minutes
+    watchlist_ttl_seconds: 3000
 
     # Liquidity zone invalidation
     liquidity_invalidation_enabled: false

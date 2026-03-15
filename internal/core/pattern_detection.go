@@ -123,6 +123,11 @@ func DetectCHOCHPattern(
 			// Copy BOS levels from liquidity sweep result
 			chochResult.BOSLevels = liquiditySweepResult.BOSLevels
 
+			// For liquidity sweep, the "internal level" is the sweep level (last BOS high/low)
+			// This is the level that was swept (wicked beyond but closed back)
+			chochResult.InternalLevel = liquiditySweepResult.ExhaustedSwing1
+			chochResult.InternalLevelIdx = liquiditySweepResult.ExhaustedSwing1Idx
+
 			usedAlgorithm = "liquidity_sweep"
 			debug(cfg, "CHOCH detected via Algorithm 2 (Liquidity Sweep) - PRIORITY", map[string]any{
 				"htf_direction":       htfDirection,
@@ -238,11 +243,14 @@ func DetectCHOCHPattern(
 				}
 				return time.Now().Format(time.RFC3339)
 			}(),
-			BreakIndex:     chochResult.BreakCandleIdx,
-			BreakPrice:     chochResult.BreakPrice,
-			BreakTimestamp: patternCandle.Timestamp.Format(time.RFC3339),
-			CandleCount:    len(chochCandles),
-			BOSLevels:      chochResult.BOSLevels,
+			BreakIndex:       chochResult.BreakCandleIdx,
+			BreakPrice:       chochResult.BreakPrice,
+			BreakTimestamp:   patternCandle.Timestamp.Format(time.RFC3339),
+			CandleCount:      len(chochCandles),
+			InternalLevel:    chochResult.InternalLevel,
+			InternalLevelIdx: chochResult.InternalLevelIdx,
+			BOSLevels:        chochResult.BOSLevels,
+			InternalLevels:   chochResult.InternalLevels,
 		},
 
 		// CHOCH POI Zone: Area from extreme swing to CHOCH break candle
@@ -286,12 +294,15 @@ func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 // candles: timeframe candles for OB detection (e.g., 15m)
 // swingCandles: timeframe candles for SL swing detection (e.g., 5m), if nil uses candles
 // Order Blocks are detected within the max lookback range. Invalidation logic filters stale OBs.
-func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, swingCandles CandleSlice) []*models.PatternResult {
+// DetectAllOrderBlockPatterns detects ALL valid Order Block patterns in the zone.
+// chochBreakIdx: index of the CHOCH break candle for age validation (-1 to skip age validation)
+func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, swingCandles CandleSlice, chochBreakIdx int) []*models.PatternResult {
 	debug(cfg, "Order Block pattern detection started", map[string]any{
-		"direction":     direction,
-		"candles":       len(candles),
-		"swing_candles": len(swingCandles),
-		"enabled":       cfg.OrderBlockEnabled,
+		"direction":       direction,
+		"candles":         len(candles),
+		"swing_candles":   len(swingCandles),
+		"enabled":         cfg.OrderBlockEnabled,
+		"choch_break_idx": chochBreakIdx,
 	})
 
 	if !cfg.OrderBlockEnabled || len(candles) < 10 {
@@ -344,11 +355,53 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 		orderBlocks[i].ImpulsiveEndIdx += startIdx
 	}
 
+	// Age filter: OB must be max N candles AFTER the CHOCH break candle
+	// OBs BEFORE the break candle are always valid
+	maxAgeAfterCHOCH := cfg.OrderBlockMaxAgeAfterCHOCHCandles
+	// Absolute max age from current candle
+	maxAgeFromCurrent := cfg.OrderBlockMaxAgeCandles
+	currentCandleIdx := len(candles) - 1
+
 	// Collect ALL valid order blocks that align with the liquidation zone
 	var results []*models.PatternResult
 	for _, ob := range orderBlocks {
 		if ob.Direction != internalDirection || !ob.IsValid {
 			continue
+		}
+
+		// Age validation 1: OB start index relative to CHOCH break
+		if chochBreakIdx >= 0 {
+			candlesAfterCHOCH := ob.StartIdx - chochBreakIdx
+			// OBs before or at CHOCH break are always valid
+			// OBs after CHOCH break must be within maxAgeAfterCHOCH candles
+			if candlesAfterCHOCH > maxAgeAfterCHOCH {
+				debug(cfg, "Order Block filtered by age (too far after CHOCH)", map[string]any{
+					"direction":       direction,
+					"ob_start_idx":    ob.StartIdx,
+					"choch_break_idx": chochBreakIdx,
+					"candles_after":   candlesAfterCHOCH,
+					"max_age_after":   maxAgeAfterCHOCH,
+					"ob_high":         ob.High,
+					"ob_low":          ob.Low,
+				})
+				continue
+			}
+		}
+
+		// Age validation 2: Absolute max age from current candle
+		if maxAgeFromCurrent > 0 {
+			candlesAgo := currentCandleIdx - ob.StartIdx
+			if candlesAgo > maxAgeFromCurrent {
+				debug(cfg, "Order Block filtered by absolute age (too old from current)", map[string]any{
+					"direction":    direction,
+					"ob_start_idx": ob.StartIdx,
+					"candles_ago":  candlesAgo,
+					"max_age":      maxAgeFromCurrent,
+					"ob_high":      ob.High,
+					"ob_low":       ob.Low,
+				})
+				continue
+			}
 		}
 
 		// Invalidation check using shared function
@@ -471,8 +524,17 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 // candles: timeframe candles for FVG detection (e.g., 15m)
 // swingCandles: timeframe candles for SL swing detection (e.g., 1m), if nil uses candles
 // bosLevels: BOS levels from CHOCH detection for optional range filtering
-func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, symbol string, swingCandles CandleSlice, bosLevels []models.BOSLevel) []*models.PatternResult {
+// chochBreakIdx: index of the CHOCH break candle for age validation (-1 to skip age validation)
+func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, symbol string, swingCandles CandleSlice, bosLevels []models.BOSLevel, chochBreakIdx int) []*models.PatternResult {
+	debugLog := func(msg string, fields map[string]any) {
+		if cfg.DebugLog != nil {
+			fields["symbol"] = symbol
+			cfg.DebugLog(msg, fields)
+		}
+	}
+
 	if !cfg.FVGEnabled || len(candles) < 10 {
+		debugLog("FVG: disabled or insufficient candles", map[string]any{"enabled": cfg.FVGEnabled, "candles": len(candles)})
 		return nil
 	}
 
@@ -497,14 +559,81 @@ func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh
 	}
 	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
 	if len(fvgZones) == 0 {
+		debugLog("FVG: no raw FVG zones found", map[string]any{"direction": internalDirection, "min_gap_atr_pct": cfg.FVGMinGapATRPct})
 		return nil
+	}
+
+	debugLog("FVG: raw zones found", map[string]any{"count": len(fvgZones), "direction": internalDirection})
+
+	// Age filter 1: FVG must be max N candles AFTER the CHOCH break candle
+	// FVGs BEFORE the break candle are always valid
+	maxAgeAfterCHOCH := cfg.FVGMaxAgeAfterCHOCHCandles
+
+	if chochBreakIdx >= 0 {
+		var ageFilteredZones []models.FVGZone
+		for _, fvg := range fvgZones {
+			// FVG candle index relative to CHOCH break
+			candlesAfterCHOCH := fvg.FVGCandleIdx - chochBreakIdx
+
+			// FVGs before or at CHOCH break are always valid
+			// FVGs after CHOCH break must be within maxAgeAfterCHOCH candles
+			if candlesAfterCHOCH <= maxAgeAfterCHOCH {
+				ageFilteredZones = append(ageFilteredZones, fvg)
+			} else {
+				debugLog("FVG: filtered by age (too far after CHOCH)", map[string]any{
+					"fvg_idx":         fvg.FVGCandleIdx,
+					"choch_break_idx": chochBreakIdx,
+					"candles_after":   candlesAfterCHOCH,
+					"max_age_after":   maxAgeAfterCHOCH,
+					"gap_top":         fvg.GapTop,
+					"gap_bottom":      fvg.GapBottom,
+				})
+			}
+		}
+		fvgZones = ageFilteredZones
+
+		if len(fvgZones) == 0 {
+			debugLog("FVG: all zones filtered by age", map[string]any{"choch_break_idx": chochBreakIdx, "max_age_after": maxAgeAfterCHOCH})
+			return nil
+		}
+		debugLog("FVG: after age filter", map[string]any{"remaining": len(fvgZones)})
+	}
+
+	// Age filter 2: FVG must be max N candles from CURRENT candle (absolute limit)
+	maxAgeFromCurrent := cfg.FVGMaxAgeCandles
+	if maxAgeFromCurrent > 0 {
+		currentCandleIdx := len(candles) - 1
+		var absoluteAgeFilteredZones []models.FVGZone
+		for _, fvg := range fvgZones {
+			candlesAgo := currentCandleIdx - fvg.FVGCandleIdx
+			if candlesAgo <= maxAgeFromCurrent {
+				absoluteAgeFilteredZones = append(absoluteAgeFilteredZones, fvg)
+			} else {
+				debugLog("FVG: filtered by absolute age (too old from current)", map[string]any{
+					"fvg_idx":     fvg.FVGCandleIdx,
+					"candles_ago": candlesAgo,
+					"max_age":     maxAgeFromCurrent,
+					"gap_top":     fvg.GapTop,
+					"gap_bottom":  fvg.GapBottom,
+				})
+			}
+		}
+		fvgZones = absoluteAgeFilteredZones
+
+		if len(fvgZones) == 0 {
+			debugLog("FVG: all zones filtered by absolute age", map[string]any{"max_age": maxAgeFromCurrent})
+			return nil
+		}
+		debugLog("FVG: after absolute age filter", map[string]any{"remaining": len(fvgZones)})
 	}
 
 	// Create and run the detection pipeline to get ALL valid FVGs
 	pipeline := NewFVGDetectionPipeline(cfg, candles, slCandles, direction, poiLow, poiHigh, bosLevels)
+	pipeline.DebugLog = debugLog
 	results := pipeline.RunAll(fvgZones, direction, poiLow, poiHigh, cfg)
 
 	if len(results) == 0 {
+		debugLog("FVG: all zones filtered out by pipeline", map[string]any{"raw_count": len(fvgZones)})
 		return nil
 	}
 

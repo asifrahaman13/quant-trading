@@ -25,12 +25,12 @@ This algorithm detects when price sweeps liquidity above/below a BOS (Break of S
 Step 1: Find the LOWEST point in the analysis window
 Step 2: Find the first swing HIGH after that lowest point
 Step 3: Keep finding ALL BOS (candle CLOSES above swing high)
-Step 4: Take the LAST valid BOS (within max_age_candles)
+Step 4: Take the LAST valid BOS (within liquidity_sweep_max_age_candles from present)
 Step 5: Find sweep candle AFTER the BOS that:
         - Has HIGH ABOVE the BOS candle's HIGH (wick swept above)
         - CLOSES BELOW the BOS candle's HIGH (rejected back down)
         - HIGH penetrates the HTF liquidation zone (>= zone_low)
-        - Has significant upper wick (>= min_wick_pct, default 40%)
+        - Has significant upper wick (>= min_wick_pct, default 20%)
         - Is the HIGHEST point from BOS to current candle
 ```
 
@@ -40,12 +40,12 @@ Step 5: Find sweep candle AFTER the BOS that:
 Step 1: Find the HIGHEST point in the analysis window
 Step 2: Find the first swing LOW after that highest point
 Step 3: Keep finding ALL BOS (candle CLOSES below swing low)
-Step 4: Take the LAST valid BOS (within max_age_candles)
+Step 4: Take the LAST valid BOS (within liquidity_sweep_max_age_candles from present)
 Step 5: Find sweep candle AFTER the BOS that:
         - Has LOW BELOW the BOS candle's LOW (wick swept below)
         - CLOSES ABOVE the BOS candle's LOW (rejected back up)
         - LOW penetrates the HTF liquidation zone (<= zone_high)
-        - Has significant lower wick (>= min_wick_pct, default 40%)
+        - Has significant lower wick (>= min_wick_pct, default 20%)
         - Is the LOWEST point from BOS to current candle
 ```
 
@@ -79,7 +79,7 @@ Step 5: Find sweep candle AFTER the BOS that:
            (close >    ALL BOS, take     - HIGH > BOS HIGH
            swing high) the LAST one      - CLOSE < BOS HIGH
                                          - Touch zone
-                                         - Wick >= 40%
+                                         - Wick >= 20%
                                          - Be highest point
 ```
 
@@ -91,48 +91,71 @@ For Liquidity Sweep, the **POI zone is the sweep candle itself** (its full range
 
 ## Algorithm 1: Structure Break (Fallback)
 
-This algorithm detects CHOCH when price breaks the external level between same-type swing points.
+This algorithm detects CHOCH when price breaks the internal level between the last two BOS candles.
 
-### Key Principle
+### Key Principle: Internal Level Detection
 
 ```text
-To find the REAL swing low (external low) that matters:
-1. Find the extreme swing HIGH
-2. Find the PREVIOUS swing HIGH (same type - high to high)
-3. The EXTERNAL LOW is the lowest point BETWEEN these two swing highs
-4. This external low is what must be broken for CHOCH confirmation
+IMPORTANT: The internal level is found BETWEEN the last two BOS candles,
+EXCLUDING the BOS candles themselves.
 
-Similarly for bullish CHOCH:
-1. Find the extreme swing LOW
-2. Find the PREVIOUS swing LOW (same type - low to low)
-3. The EXTERNAL HIGH is the highest point BETWEEN these two swing lows
-4. This external high is what must be broken for CHOCH confirmation
+For Bearish CHOCH:
+1. Find the last two BOS (Break of Structure) levels
+2. Find the INTERNAL LOW - lowest low BETWEEN the two BOS candles (excluding them)
+3. If any candle CLOSES below this internal low → CHOCH confirmed
+
+For Bullish CHOCH:
+1. Find the last two BOS (Break of Structure) levels
+2. Find the INTERNAL HIGH - highest high BETWEEN the two BOS candles (excluding them)
+3. If any candle CLOSES above this internal high → CHOCH confirmed
 ```
 
 ### For Bearish Market (HTF Direction) - Looking for Bearish CHOCH
 
 ```text
 Step 1: Find LOWEST point in analysis window
-Step 2: Find first swing HIGH after lowest point
-Step 3: Find candle that CLOSES above swing high (BOS)
-Step 4: Keep extending while subsequent candles have higher highs
-Step 5: Find internal LOW between swing high and extension end
-Step 6: Check if any candle AFTER extension CLOSES below internal low
-        - YES → CHOCH confirmed (if within max_age_candles)
-        - NO → Move to next swing high, repeat
+Step 2: Find swing HIGHs after lowest point (monotonically increasing)
+Step 3: Find ALL BOS (candle CLOSES above swing high, extends to highest high)
+Step 4: Take the LAST TWO BOS
+Step 5: Find internal LOW BETWEEN the two BOS candles (EXCLUDING the BOS candles)
+Step 6: Check if any candle AFTER last BOS CLOSES below internal low
+        - YES → CHOCH confirmed (if within choch_max_age_candles from present)
+        - NO → No CHOCH
 ```
 
 ### For Bullish Market (HTF Direction) - Looking for Bullish CHOCH
 
 ```text
 Step 1: Find HIGHEST point in analysis window
-Step 2: Find first swing LOW after highest point
-Step 3: Find candle that CLOSES below swing low (BOS)
-Step 4: Keep extending while subsequent candles have lower lows
-Step 5: Find internal HIGH between swing low and extension end
-Step 6: Check if any candle AFTER extension CLOSES above internal high
-        - YES → CHOCH confirmed (if within max_age_candles)
-        - NO → Move to next swing low, repeat
+Step 2: Find swing LOWs after highest point (monotonically decreasing)
+Step 3: Find ALL BOS (candle CLOSES below swing low, extends to lowest low)
+Step 4: Take the LAST TWO BOS
+Step 5: Find internal HIGH BETWEEN the two BOS candles (EXCLUDING the BOS candles)
+Step 6: Check if any candle AFTER last BOS CLOSES above internal high
+        - YES → CHOCH confirmed (if within choch_max_age_candles from present)
+        - NO → No CHOCH
+```
+
+### Visual Example (Bearish Structure Break)
+
+```text
+                Prior BOS          Last BOS
+                   ▲                  ▲
+                  /│\                /│\
+                 / │ \              / │ \
+                /  │  \            /  │  \
+               /   │   \          /   │   \
+              /    │    \        /    │    \
+             /     │     \______/     │     \
+            /      │      ↑          │      \
+           /       │   Internal      │       \
+          /        │   LOW here      │        \
+         /         │   (EXCLUDING    │         \
+        /          │   BOS candles)  │          \
+       /           │                 │           \
+      ▼            │                 │            ▼
+   Lowest          │                 │         CHOCH Break
+   Point           │                 │         (CLOSE < internal low)
 ```
 
 ### Zone Touch Validation
@@ -158,16 +181,71 @@ Only when the candle CLOSES beyond the level is CHOCH confirmed.
 
 ---
 
+## Age Validation Settings
+
+All ages are measured in candles (typically 5m timeframe).
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `choch_max_age_candles` | CHOCH Structure Break: Max candles from current candle to breaking candle | 5 |
+| `liquidity_sweep_min_age_candles` | Liquidity Sweep: Min candles from current candle to sweep candle | 3 |
+| `liquidity_sweep_max_age_candles` | Liquidity Sweep: Max candles from current candle to sweep candle | 10 |
+| `fvg_max_age_after_choch_candles` | FVG: Max candles AFTER the CHOCH breaking candle (before is fine) | 5 |
+| `fvg_max_age_candles` | FVG: Max candles from CURRENT candle (absolute limit) | 5 |
+| `order_block_max_age_after_choch_candles` | Order Block: Max candles AFTER the CHOCH breaking candle (before is fine) | 5 |
+| `order_block_max_age_candles` | Order Block: Max candles from CURRENT candle (absolute limit) | 5 |
+
+### Age Validation Logic
+
+- **CHOCH Structure Break**: Breaking candle must be within `choch_max_age_candles` from current candle
+- **Liquidity Sweep**: Sweep candle must be between `liquidity_sweep_min_age_candles` and `liquidity_sweep_max_age_candles` from current candle (range-bound)
+- **FVG**: Must pass BOTH checks:
+  1. If after CHOCH break: within `fvg_max_age_after_choch_candles` candles after break
+  2. Absolute: within `fvg_max_age_candles` candles from current candle
+- **Order Block**: Must pass BOTH checks:
+  1. If after CHOCH break: within `order_block_max_age_after_choch_candles` candles after break
+  2. Absolute: within `order_block_max_age_candles` candles from current candle
+
+### Liquidity Sweep Range-Bound Validation
+
+```text
+IMPORTANT: Liquidity sweep must be range-bound (between min and max age).
+
+Why minimum age (default 3 candles)?
+- The sweep candle should be the EXTREME point (highest/lowest after BOS)
+- If the sweep is too recent (< 3 candles), we cannot confirm it "holds"
+- A sweep that doesn't hold (price continues beyond) is a FALSE signal
+- This is a SAFETY MECHANISM to avoid entering on sweeps that fail
+
+Why maximum age (default 10 candles)?
+- Ensures the sweep is recent and relevant to current price action
+- Old sweeps may no longer be valid market structure
+- Keeps the pattern detection focused on actionable setups
+
+Example (Bearish):
+- Sweep at candle -2 (2 candles ago): REJECTED - too recent, might not hold
+- Sweep at candle -5 (5 candles ago): VALID - within range, confirmed to hold
+- Sweep at candle -15 (15 candles ago): REJECTED - too old, may be stale
+```
+
+---
+
 ## Configuration Parameters
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `choch_timeframe` | Timeframe for CHOCH detection | "5m" |
 | `choch_swing_lookback` | Lookback period for swing point validation | 10 |
-| `choch_max_age_candles` | Maximum age of CHOCH break to be valid | 200 |
+| `choch_max_age_candles` | Maximum age of CHOCH break (from current candle) | 5 |
+| `liquidity_sweep_min_age_candles` | Minimum age of liquidity sweep (from current candle) | 3 |
+| `liquidity_sweep_max_age_candles` | Maximum age of liquidity sweep (from current candle) | 10 |
+| `fvg_max_age_after_choch_candles` | FVG: Max candles after CHOCH break | 5 |
+| `fvg_max_age_candles` | FVG: Max candles from current candle | 5 |
+| `order_block_max_age_after_choch_candles` | Order Block: Max candles after CHOCH break | 5 |
+| `order_block_max_age_candles` | Order Block: Max candles from current candle | 5 |
 | `choch_require_liquidation_zone_touch` | Require extreme point to touch HTF zone | true |
 | `choch_exhaustion_enabled` | Enable Algorithm 2 (Liquidity Sweep) | true |
-| `choch_liquidity_sweep_min_wick_pct` | Minimum wick % for liquidity sweep | 0.40 (40%) |
+| `choch_liquidity_sweep_min_wick_pct` | Minimum wick % for liquidity sweep | 0.20 (20%) |
 
 **Note**: `choch_analysis_candles` is calculated dynamically based on zone origin.
 
