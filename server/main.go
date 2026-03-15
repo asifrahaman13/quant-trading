@@ -212,11 +212,21 @@ func loggingMiddleware() gin.HandlerFunc {
 		c.Next()
 		duration := time.Since(start)
 
+		// Format duration with unit for clarity
+		var durationStr string
+		if duration < time.Millisecond {
+			durationStr = fmt.Sprintf("%.2fµs", float64(duration.Microseconds()))
+		} else if duration < time.Second {
+			durationStr = fmt.Sprintf("%.2fms", float64(duration.Microseconds())/1000)
+		} else {
+			durationStr = fmt.Sprintf("%.2fs", duration.Seconds())
+		}
+
 		srvLog.Info().
 			Str("method", c.Request.Method).
 			Str("path", c.Request.URL.Path).
 			Int("status", c.Writer.Status()).
-			Dur("duration", duration).
+			Str("duration", durationStr).
 			Msg("HTTP request")
 	}
 }

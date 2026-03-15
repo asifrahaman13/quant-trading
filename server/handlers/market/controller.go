@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/asifr/quant-trading/internal/interfaces"
@@ -117,32 +118,90 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	results := make([]models.LiquidationWithWatchlist, 0, len(keys))
+	// Fetch all liquidation data in parallel
+	type fetchResult struct {
+		key  string
+		data string
+		err  error
+	}
+
+	resultsChan := make(chan fetchResult, len(keys))
+	var wg sync.WaitGroup
+
 	for _, key := range keys {
-		data, err := c.redis.Get(ctx, key)
-		if err != nil || data == "" {
+		wg.Add(1)
+		go func(k string) {
+			defer wg.Done()
+			data, err := c.redis.Get(ctx, k)
+			resultsChan <- fetchResult{key: k, data: data, err: err}
+		}(key)
+	}
+
+	go func() {
+		wg.Wait()
+		close(resultsChan)
+	}()
+
+	// Collect liquidation data
+	liquidationData := make(map[string]models.LiquidationCacheData)
+	for result := range resultsChan {
+		if result.err != nil || result.data == "" {
 			continue
 		}
-
 		var item models.LiquidationCacheData
-		if err := json.Unmarshal([]byte(data), &item); err != nil {
+		if err := json.Unmarshal([]byte(result.data), &item); err != nil {
 			continue
 		}
+		liquidationData[item.Symbol] = item
+	}
 
-		entry := ""
-		if watchlistSymbols[item.Symbol] {
-			wKey := c.redis.BuildKey(c.exchangeName, "watchlist", item.Symbol)
-			if wData, err := c.redis.Get(ctx, wKey); err == nil && wData != "" {
-				var wd models.WatchlistCacheData
-				if json.Unmarshal([]byte(wData), &wd) == nil {
-					if len(wd.FVGs) > 0 {
-						entry = "FVG"
-					} else if len(wd.OrderBlocks) > 0 {
-						entry = "OB"
-					} else if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
-						entry = "CHOCH"
+	// Fetch watchlist data in parallel for symbols that have watchlist
+	watchlistData := make(map[string]models.WatchlistCacheData)
+	if len(watchlistSymbols) > 0 {
+		wlResultsChan := make(chan struct {
+			symbol string
+			data   models.WatchlistCacheData
+		}, len(watchlistSymbols))
+		var wlWg sync.WaitGroup
+
+		for symbol := range watchlistSymbols {
+			wlWg.Add(1)
+			go func(sym string) {
+				defer wlWg.Done()
+				wKey := c.redis.BuildKey(c.exchangeName, "watchlist", sym)
+				if wData, err := c.redis.Get(ctx, wKey); err == nil && wData != "" {
+					var wd models.WatchlistCacheData
+					if json.Unmarshal([]byte(wData), &wd) == nil {
+						wlResultsChan <- struct {
+							symbol string
+							data   models.WatchlistCacheData
+						}{symbol: sym, data: wd}
 					}
 				}
+			}(symbol)
+		}
+
+		go func() {
+			wlWg.Wait()
+			close(wlResultsChan)
+		}()
+
+		for result := range wlResultsChan {
+			watchlistData[result.symbol] = result.data
+		}
+	}
+
+	// Build results
+	results := make([]models.LiquidationWithWatchlist, 0, len(liquidationData))
+	for _, item := range liquidationData {
+		entry := ""
+		if wd, ok := watchlistData[item.Symbol]; ok {
+			if len(wd.FVGs) > 0 {
+				entry = "FVG"
+			} else if len(wd.OrderBlocks) > 0 {
+				entry = "OB"
+			} else if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
+				entry = "CHOCH"
 			}
 		}
 
@@ -173,16 +232,31 @@ func (c *Controller) Watchlist(w http.ResponseWriter, r *http.Request) {
 	handlers.OK(w, data)
 }
 
-// Ticker fetches real-time futures prices.
+// Ticker fetches real-time futures prices with short-term caching.
 func (c *Controller) Ticker(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+
+	// Try cache first (5 second TTL for ticker data)
+	cacheKey := c.redis.BuildKey("cache", c.exchangeName, "ticker")
+	if cached, err := c.redis.Get(ctx, cacheKey); err == nil && cached != "" {
+		var prices map[string]float64
+		if json.Unmarshal([]byte(cached), &prices) == nil {
+			handlers.OK(w, prices)
+			return
+		}
+	}
 
 	prices, err := c.api.GetAllTickers(ctx)
 	if err != nil {
 		log.Printf("Failed to fetch ticker: %v", err)
 		handlers.OK(w, map[string]float64{})
 		return
+	}
+
+	// Cache for 5 seconds
+	if cacheBytes, err := json.Marshal(prices); err == nil {
+		c.redis.Set(ctx, cacheKey, string(cacheBytes), 5*time.Second)
 	}
 
 	handlers.OK(w, prices)
