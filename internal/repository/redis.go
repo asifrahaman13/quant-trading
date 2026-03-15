@@ -38,6 +38,13 @@ func NewRedisRepository(cfg RedisConfig, log *logger.Logger) (*RedisRepository, 
 		Username: cfg.Username,
 		Password: cfg.Password,
 		DB:       cfg.DB,
+
+		// Connection pool settings
+		PoolSize:        50,               // Max connections in pool
+		MinIdleConns:    10,               // Min idle connections to maintain
+		PoolTimeout:     30 * time.Second, // Wait time for connection from pool
+		ConnMaxIdleTime: 5 * time.Minute,  // Close idle connections after this
+		ConnMaxLifetime: 30 * time.Minute, // Max connection lifetime
 	}
 
 	// Enable TLS for cloud Redis connections
@@ -60,6 +67,7 @@ func NewRedisRepository(cfg RedisConfig, log *logger.Logger) (*RedisRepository, 
 		Str("host", cfg.Host).
 		Int("port", cfg.Port).
 		Int("db", cfg.DB).
+		Int("pool_size", opts.PoolSize).
 		Msg("✅ Redis connected")
 
 	return &RedisRepository{

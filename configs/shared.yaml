@@ -26,6 +26,18 @@ redis:
   tls: false  # Set to true only if Redis Cloud requires TLS
 
 # =========================
+# HTTP Client Configuration
+# =========================
+# Connection pool settings for exchange API calls.
+# Higher values allow more parallel requests (useful for many symbols).
+http:
+  max_idle_conns: 100             # Total max idle connections across all hosts
+  max_idle_conns_per_host: 10     # Max idle connections per exchange host
+  max_conns_per_host: 0           # Max total connections per exchange host (0 = unlimited)
+  idle_conn_timeout_secs: 90      # Close idle connections after this many seconds
+  request_timeout_secs: 90        # Request timeout in seconds
+
+# =========================
 # Multi-Exchange Configuration
 # =========================
 # Configure multiple exchanges to run in parallel.

@@ -154,18 +154,37 @@ func filterTrades(trades []models.Trade, symbol, side string) []models.Trade {
 }
 
 func (c *Controller) fetchAllOrders(ctx context.Context, maxPages int) []map[string]interface{} {
-	// Fetch all pages in parallel for better performance
+	// Fetch first page to determine if we need more
+	firstOrders, err := c.api.GetFuturesOrders(ctx, "filled", "", 1, 100)
+	if err != nil {
+		log.Printf("Failed to fetch orders page 1: %v", err)
+		return nil
+	}
+
+	var allOrders []map[string]interface{}
+	for _, o := range firstOrders {
+		if raw := o.GetRaw(); raw != nil {
+			allOrders = append(allOrders, raw)
+		}
+	}
+
+	// If first page is not full, we're done
+	if len(firstOrders) < 100 || maxPages <= 1 {
+		return allOrders
+	}
+
+	// Fetch remaining pages in parallel
 	type pageResult struct {
 		page   int
 		orders []map[string]interface{}
 		err    error
 	}
 
-	results := make(chan pageResult, maxPages)
+	remainingPages := maxPages - 1
+	results := make(chan pageResult, remainingPages)
 	var wg sync.WaitGroup
 
-	// Launch parallel fetches
-	for page := 1; page <= maxPages; page++ {
+	for page := 2; page <= maxPages; page++ {
 		wg.Add(1)
 		go func(p int) {
 			defer wg.Done()
@@ -185,13 +204,12 @@ func (c *Controller) fetchAllOrders(ctx context.Context, maxPages int) []map[str
 		}(page)
 	}
 
-	// Close channel when all goroutines complete
 	go func() {
 		wg.Wait()
 		close(results)
 	}()
 
-	// Collect results in order
+	// Collect results
 	pageOrders := make(map[int][]map[string]interface{})
 	for result := range results {
 		if result.err != nil {
@@ -201,16 +219,15 @@ func (c *Controller) fetchAllOrders(ctx context.Context, maxPages int) []map[str
 		pageOrders[result.page] = result.orders
 	}
 
-	// Combine in page order
-	var allOrders []map[string]interface{}
-	for page := 1; page <= maxPages; page++ {
+	// Combine in page order, stopping at first incomplete page
+	for page := 2; page <= maxPages; page++ {
 		orders, ok := pageOrders[page]
 		if !ok || len(orders) == 0 {
-			break // Stop if a page is missing or empty
+			break
 		}
 		allOrders = append(allOrders, orders...)
 		if len(orders) < 100 {
-			break // Last page
+			break
 		}
 	}
 

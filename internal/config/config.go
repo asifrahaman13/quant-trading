@@ -17,6 +17,7 @@ import (
 // Config represents the complete application configuration.
 type Config struct {
 	Redis          RedisConfig          `yaml:"redis"`
+	HTTP           HTTPConfig           `yaml:"http"`
 	RiskManagement RiskManagementConfig `yaml:"risk_management"`
 	Strategy       StrategyConfig       `yaml:"strategy"`
 	OrderManager   OrderManagerConfig   `yaml:"order_manager"`
@@ -63,6 +64,36 @@ type RedisConfig struct {
 	RangedMaxSupportZones       int                   `yaml:"ranged_max_support_zones"`
 	BullishMaxSupportZones      int                   `yaml:"bullish_max_support_zones"`
 	BearishMaxResistanceZones   int                   `yaml:"bearish_max_resistance_zones"`
+}
+
+// HTTPConfig holds HTTP client connection pool settings.
+type HTTPConfig struct {
+	MaxIdleConns        int `yaml:"max_idle_conns"`          // Total max idle connections (default: 1000)
+	MaxIdleConnsPerHost int `yaml:"max_idle_conns_per_host"` // Max idle connections per host (default: 500)
+	MaxConnsPerHost     int `yaml:"max_conns_per_host"`      // Max total connections per host (default: 500)
+	IdleConnTimeoutSecs int `yaml:"idle_conn_timeout_secs"`  // Idle connection timeout in seconds (default: 90)
+	RequestTimeoutSecs  int `yaml:"request_timeout_secs"`    // Request timeout in seconds (default: 90)
+}
+
+// GetHTTPConfigWithDefaults returns HTTP config with sensible defaults.
+func (c *Config) GetHTTPConfigWithDefaults() HTTPConfig {
+	cfg := c.HTTP
+	if cfg.MaxIdleConns == 0 {
+		cfg.MaxIdleConns = 1000
+	}
+	if cfg.MaxIdleConnsPerHost == 0 {
+		cfg.MaxIdleConnsPerHost = 500
+	}
+	if cfg.MaxConnsPerHost == 0 {
+		cfg.MaxConnsPerHost = 500
+	}
+	if cfg.IdleConnTimeoutSecs == 0 {
+		cfg.IdleConnTimeoutSecs = 90
+	}
+	if cfg.RequestTimeoutSecs == 0 {
+		cfg.RequestTimeoutSecs = 90
+	}
+	return cfg
 }
 
 // StructureChangeConfig holds structure change detection settings

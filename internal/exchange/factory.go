@@ -67,18 +67,20 @@ func (r *ExchangeRegistry) Names() []string {
 // NewExchangeAPI creates a single exchange API instance based on the exchange name.
 // This is the factory function that creates the appropriate exchange implementation.
 func NewExchangeAPI(exchangeName, baseURL, apiKey, apiSecret string, log *logger.Logger, useFutures bool) (interfaces.ExchangeAPI, error) {
+	return NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret, log, useFutures, DefaultHTTPClientConfig())
+}
+
+// NewExchangeAPIWithConfig creates a single exchange API instance with custom HTTP settings.
+func NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret string, log *logger.Logger, useFutures bool, httpCfg HTTPClientConfig) (interfaces.ExchangeAPI, error) {
 	switch strings.ToLower(exchangeName) {
 	case "coindcx":
-		api := NewCoinDCXAPI(apiKey, apiSecret, baseURL, log, useFutures)
+		api := NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
 		return NewCoinDCXAPIAdapter(api), nil
 
 	// Future exchanges can be added here:
 	// case "binance":
-	//     api := NewBinanceAPI(apiKey, apiSecret, baseURL, log, useFutures)
+	//     api := NewBinanceAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
 	//     return NewBinanceAPIAdapter(api), nil
-	// case "bybit":
-	//     api := NewBybitAPI(apiKey, apiSecret, baseURL, log, useFutures)
-	//     return NewBybitAPIAdapter(api), nil
 
 	default:
 		return nil, fmt.Errorf("unsupported exchange: %s", exchangeName)
@@ -109,14 +111,24 @@ func CreateExchangeRegistry(
 		// Create exchange-specific logger
 		exLog := log.WithField("exchange", exConfig.Name)
 
-		// Create the exchange API
-		api, err := NewExchangeAPI(
+		// Get HTTP config with defaults
+		httpCfg := cfg.GetHTTPConfigWithDefaults()
+
+		// Create the exchange API with HTTP config
+		api, err := NewExchangeAPIWithConfig(
 			exConfig.Name,
 			exConfig.BaseURL,
 			exCreds.APIKey,
 			exCreds.APISecret,
 			exLog,
 			exConfig.UseFutures,
+			HTTPClientConfig{
+				MaxIdleConns:        httpCfg.MaxIdleConns,
+				MaxIdleConnsPerHost: httpCfg.MaxIdleConnsPerHost,
+				MaxConnsPerHost:     httpCfg.MaxConnsPerHost,
+				IdleConnTimeoutSecs: httpCfg.IdleConnTimeoutSecs,
+				RequestTimeoutSecs:  httpCfg.RequestTimeoutSecs,
+			},
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create exchange API for %s: %w", exConfig.Name, err)

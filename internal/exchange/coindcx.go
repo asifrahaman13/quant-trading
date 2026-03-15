@@ -34,8 +34,41 @@ type CoinDCXAPI struct {
 	marketInfo *marketDetailsCache
 }
 
-// NewCoinDCXAPI creates a new CoinDCX API client.
+// HTTPClientConfig holds HTTP client configuration.
+type HTTPClientConfig struct {
+	MaxIdleConns        int
+	MaxIdleConnsPerHost int
+	MaxConnsPerHost     int
+	IdleConnTimeoutSecs int
+	RequestTimeoutSecs  int
+}
+
+// DefaultHTTPClientConfig returns default HTTP client configuration.
+func DefaultHTTPClientConfig() HTTPClientConfig {
+	return HTTPClientConfig{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 10,
+		MaxConnsPerHost:     0, // 0 means unlimited
+		IdleConnTimeoutSecs: 90,
+		RequestTimeoutSecs:  90,
+	}
+}
+
+// NewCoinDCXAPI creates a new CoinDCX API client with default HTTP settings.
 func NewCoinDCXAPI(apiKey, apiSecret, baseURL string, log *logger.Logger, useFutures bool) *CoinDCXAPI {
+	return NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, DefaultHTTPClientConfig())
+}
+
+// NewCoinDCXAPIWithConfig creates a new CoinDCX API client with custom HTTP settings.
+func NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL string, log *logger.Logger, useFutures bool, httpCfg HTTPClientConfig) *CoinDCXAPI {
+	transport := &http.Transport{
+		MaxIdleConns:        httpCfg.MaxIdleConns,
+		MaxIdleConnsPerHost: httpCfg.MaxIdleConnsPerHost,
+		MaxConnsPerHost:     httpCfg.MaxConnsPerHost,
+		IdleConnTimeout:     time.Duration(httpCfg.IdleConnTimeoutSecs) * time.Second,
+		DisableCompression:  false,
+	}
+
 	return &CoinDCXAPI{
 		apiKey:     apiKey,
 		apiSecret:  apiSecret,
@@ -43,7 +76,8 @@ func NewCoinDCXAPI(apiKey, apiSecret, baseURL string, log *logger.Logger, useFut
 		logger:     log,
 		useFutures: useFutures,
 		client: &http.Client{
-			Timeout: 90 * time.Second,
+			Timeout:   time.Duration(httpCfg.RequestTimeoutSecs) * time.Second,
+			Transport: transport,
 		},
 		marketInfo: newMarketDetailsCache(log),
 	}
