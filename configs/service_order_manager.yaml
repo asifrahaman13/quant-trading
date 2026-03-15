@@ -83,7 +83,7 @@ order_manager:
     #   R:R = profit_pct / original_sl_distance_pct
     #
     partial_profit:
-      enabled: true
+      enabled: false 
       tiers:
         # Tier 1: First partial at 1.5R AND 2% profit
         - min_rr_multiple: 1.5           # Minimum 1.5x risk-reward
