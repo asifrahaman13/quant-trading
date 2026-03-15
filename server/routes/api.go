@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/repository"
 	"github.com/asifr/quant-trading/server/handlers/account"
@@ -45,7 +47,6 @@ func (r *ExchangeRegistry) Register(name string, api interfaces.ExchangeAPI, sym
 		Symbols: symbols,
 	}
 
-	// First registered exchange becomes the default
 	if r.defaultEx == "" {
 		r.defaultEx = name
 	}
@@ -84,10 +85,9 @@ func (r *ExchangeRegistry) Names() []string {
 
 // Controllers holds all API controllers with exchange selection support.
 type Controllers struct {
-	registry *ExchangeRegistry
+	Registry *ExchangeRegistry
 	redis    *repository.RedisRepository
 
-	// Controller caches per exchange
 	marketControllers  map[string]*market.Controller
 	tradesControllers  map[string]*trades.Controller
 	accountControllers map[string]*account.Controller
@@ -97,7 +97,7 @@ type Controllers struct {
 // NewControllers creates controllers with exchange registry support.
 func NewControllers(registry *ExchangeRegistry, redis *repository.RedisRepository) *Controllers {
 	return &Controllers{
-		registry:           registry,
+		Registry:           registry,
 		redis:              redis,
 		marketControllers:  make(map[string]*market.Controller),
 		tradesControllers:  make(map[string]*trades.Controller),
@@ -105,7 +105,6 @@ func NewControllers(registry *ExchangeRegistry, redis *repository.RedisRepositor
 	}
 }
 
-// getMarketController returns or creates a market controller for the exchange.
 func (c *Controllers) getMarketController(exchangeName string) *market.Controller {
 	c.mu.RLock()
 	if ctrl, ok := c.marketControllers[exchangeName]; ok {
@@ -117,12 +116,11 @@ func (c *Controllers) getMarketController(exchangeName string) *market.Controlle
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// Double-check after acquiring write lock
 	if ctrl, ok := c.marketControllers[exchangeName]; ok {
 		return ctrl
 	}
 
-	ex := c.registry.Get(exchangeName)
+	ex := c.Registry.Get(exchangeName)
 	if ex == nil {
 		return nil
 	}
@@ -132,7 +130,6 @@ func (c *Controllers) getMarketController(exchangeName string) *market.Controlle
 	return ctrl
 }
 
-// getTradesController returns or creates a trades controller for the exchange.
 func (c *Controllers) getTradesController(exchangeName string) *trades.Controller {
 	c.mu.RLock()
 	if ctrl, ok := c.tradesControllers[exchangeName]; ok {
@@ -148,7 +145,7 @@ func (c *Controllers) getTradesController(exchangeName string) *trades.Controlle
 		return ctrl
 	}
 
-	ex := c.registry.Get(exchangeName)
+	ex := c.Registry.Get(exchangeName)
 	if ex == nil {
 		return nil
 	}
@@ -158,7 +155,6 @@ func (c *Controllers) getTradesController(exchangeName string) *trades.Controlle
 	return ctrl
 }
 
-// getAccountController returns or creates an account controller for the exchange.
 func (c *Controllers) getAccountController(exchangeName string) *account.Controller {
 	c.mu.RLock()
 	if ctrl, ok := c.accountControllers[exchangeName]; ok {
@@ -174,7 +170,7 @@ func (c *Controllers) getAccountController(exchangeName string) *account.Control
 		return ctrl
 	}
 
-	ex := c.registry.Get(exchangeName)
+	ex := c.Registry.Get(exchangeName)
 	if ex == nil {
 		return nil
 	}
@@ -184,126 +180,132 @@ func (c *Controllers) getAccountController(exchangeName string) *account.Control
 	return ctrl
 }
 
-// extractExchange gets the exchange name from query parameter, defaulting to the first registered.
-func (c *Controllers) extractExchange(r *http.Request) string {
-	exchange := r.URL.Query().Get("exchange")
+func (c *Controllers) extractExchange(ctx *gin.Context) string {
+	exchange := ctx.Query("exchange")
 	if exchange == "" {
-		if def := c.registry.GetDefault(); def != nil {
+		if def := c.Registry.GetDefault(); def != nil {
 			return def.Name
 		}
 	}
 	return strings.ToLower(exchange)
 }
 
-// wrapHandler creates a handler that routes to the correct exchange controller.
-func (c *Controllers) wrapMarketHandler(handler func(*market.Controller) http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		exchangeName := c.extractExchange(r)
+// Middleware to inject exchange controller
+func (c *Controllers) withMarketController(handler func(*gin.Context, *market.Controller)) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		exchangeName := c.extractExchange(ctx)
 		ctrl := c.getMarketController(exchangeName)
 		if ctrl == nil {
-			http.Error(w, "Exchange not found: "+exchangeName, http.StatusBadRequest)
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "Exchange not found: " + exchangeName})
 			return
 		}
-		handler(ctrl)(w, r)
+		handler(ctx, ctrl)
 	}
 }
 
-func (c *Controllers) wrapTradesHandler(handler func(*trades.Controller) http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		exchangeName := c.extractExchange(r)
+func (c *Controllers) withTradesController(handler func(*gin.Context, *trades.Controller)) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		exchangeName := c.extractExchange(ctx)
 		ctrl := c.getTradesController(exchangeName)
 		if ctrl == nil {
-			http.Error(w, "Exchange not found: "+exchangeName, http.StatusBadRequest)
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "Exchange not found: " + exchangeName})
 			return
 		}
-		handler(ctrl)(w, r)
+		handler(ctx, ctrl)
 	}
 }
 
-func (c *Controllers) wrapAccountHandler(handler func(*account.Controller) http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		exchangeName := c.extractExchange(r)
+func (c *Controllers) withAccountController(handler func(*gin.Context, *account.Controller)) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		exchangeName := c.extractExchange(ctx)
 		ctrl := c.getAccountController(exchangeName)
 		if ctrl == nil {
-			http.Error(w, "Exchange not found: "+exchangeName, http.StatusBadRequest)
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "Exchange not found: " + exchangeName})
 			return
 		}
-		handler(ctrl)(w, r)
+		handler(ctx, ctrl)
 	}
 }
 
-// GetExchanges returns the list of available exchanges (for API endpoint).
-func (c *Controllers) GetExchanges(w http.ResponseWriter, r *http.Request) {
-	names := c.registry.Names()
-	defaultEx := ""
-	if def := c.registry.GetDefault(); def != nil {
-		defaultEx = def.Name
-	}
+// RegisterAPIRoutes registers all API routes with Gin router.
+func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
+	api := router.Group("/api")
+	{
+		// Exchange list endpoint
+		api.GET("/exchanges", func(ctx *gin.Context) {
+			names := c.Registry.Names()
+			defaultEx := ""
+			if def := c.Registry.GetDefault(); def != nil {
+				defaultEx = def.Name
+			}
+			ctx.JSON(http.StatusOK, gin.H{
+				"exchanges": names,
+				"default":   defaultEx,
+			})
+		})
 
-	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(`{"exchanges":[`))
-	for i, name := range names {
-		if i > 0 {
-			w.Write([]byte(","))
+		// Chart endpoints
+		chart := api.Group("/chart")
+		{
+			chart.GET("/candles", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.Candles(ctx.Writer, ctx.Request)
+			}))
+			chart.GET("/liquidation", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.Liquidation(ctx.Writer, ctx.Request)
+			}))
+			chart.GET("/positions", c.withAccountController(func(ctx *gin.Context, ctrl *account.Controller) {
+				ctrl.Positions(ctx.Writer, ctx.Request)
+			}))
+			chart.GET("/watchlist", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.Watchlist(ctx.Writer, ctx.Request)
+			}))
+			chart.GET("/swingpoints", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.SwingPoints(ctx.Writer, ctx.Request)
+			}))
 		}
-		w.Write([]byte(`"` + name + `"`))
+
+		// Liquidation endpoints
+		api.GET("/liquidation/all", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+			ctrl.AllLiquidation(ctx.Writer, ctx.Request)
+		}))
+
+		// Account endpoints
+		accountGroup := api.Group("/account")
+		{
+			accountGroup.GET("/balance", c.withAccountController(func(ctx *gin.Context, ctrl *account.Controller) {
+				ctrl.Balance(ctx.Writer, ctx.Request)
+			}))
+		}
+
+		// Market data endpoints
+		api.GET("/ticker", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+			ctrl.Ticker(ctx.Writer, ctx.Request)
+		}))
+
+		marketGroup := api.Group("/market")
+		{
+			marketGroup.GET("/precision", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.MarketPrecision(ctx.Writer, ctx.Request)
+			}))
+		}
+
+		// Config endpoints
+		configGroup := api.Group("/config")
+		{
+			configGroup.GET("/symbols", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.Symbols(ctx.Writer, ctx.Request)
+			}))
+			configGroup.GET("/chart", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.ChartConfig(ctx.Writer, ctx.Request)
+			}))
+		}
+
+		// Trade endpoints
+		api.GET("/trades", c.withTradesController(func(ctx *gin.Context, ctrl *trades.Controller) {
+			ctrl.ActiveTrades(ctx.Writer, ctx.Request)
+		}))
+		api.GET("/trades/history", c.withTradesController(func(ctx *gin.Context, ctrl *trades.Controller) {
+			ctrl.TradeHistory(ctx.Writer, ctx.Request)
+		}))
 	}
-	w.Write([]byte(`],"default":"` + defaultEx + `"}`))
-}
-
-// RegisterAPIRoutes registers all API routes with exchange selection support.
-func RegisterAPIRoutes(c *Controllers) {
-	// Exchange list endpoint
-	http.HandleFunc("/api/exchanges", c.GetExchanges)
-
-	// Chart endpoints
-	http.HandleFunc("/api/chart/candles", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.Candles
-	}))
-	http.HandleFunc("/api/chart/liquidation", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.Liquidation
-	}))
-	http.HandleFunc("/api/chart/positions", c.wrapAccountHandler(func(ctrl *account.Controller) http.HandlerFunc {
-		return ctrl.Positions
-	}))
-	http.HandleFunc("/api/chart/watchlist", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.Watchlist
-	}))
-	http.HandleFunc("/api/chart/swingpoints", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.SwingPoints
-	}))
-
-	// Liquidation endpoints
-	http.HandleFunc("/api/liquidation/all", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.AllLiquidation
-	}))
-
-	// Account endpoints
-	http.HandleFunc("/api/account/balance", c.wrapAccountHandler(func(ctrl *account.Controller) http.HandlerFunc {
-		return ctrl.Balance
-	}))
-
-	// Market data endpoints
-	http.HandleFunc("/api/ticker", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.Ticker
-	}))
-	http.HandleFunc("/api/market/precision", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.MarketPrecision
-	}))
-
-	// Config endpoints
-	http.HandleFunc("/api/config/symbols", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.Symbols
-	}))
-	http.HandleFunc("/api/config/chart", c.wrapMarketHandler(func(ctrl *market.Controller) http.HandlerFunc {
-		return ctrl.ChartConfig
-	}))
-
-	// Trade endpoints
-	http.HandleFunc("/api/trades", c.wrapTradesHandler(func(ctrl *trades.Controller) http.HandlerFunc {
-		return ctrl.ActiveTrades
-	}))
-	http.HandleFunc("/api/trades/history", c.wrapTradesHandler(func(ctrl *trades.Controller) http.HandlerFunc {
-		return ctrl.TradeHistory
-	}))
 }

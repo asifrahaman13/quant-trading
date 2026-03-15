@@ -58,3 +58,5 @@ old_config.yaml
 *.json
 
 tmp/
+
+profiles/
