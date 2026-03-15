@@ -9,6 +9,7 @@ let showWatchlist = true;
 let showSwingPoints = false;
 let showRawSwings = false;
 let showBOS = false;
+let showOMBOS = false;
 let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
 let showFVG = true;
 let showOB = true;
@@ -64,6 +65,12 @@ function toggleOverlay(type) {
         showBOS = !showBOS;
         document.getElementById('toggle-bos').classList.toggle('active', showBOS);
         document.getElementById('legend-bos').style.display = showBOS ? 'flex' : 'none';
+    } else if (type === 'ombos') {
+        showOMBOS = !showOMBOS;
+        document.getElementById('toggle-ombos').classList.toggle('active', showOMBOS);
+        document.getElementById('legend-ombos-entry').style.display = showOMBOS ? 'flex' : 'none';
+        document.getElementById('legend-ombos-bos').style.display = showOMBOS ? 'flex' : 'none';
+        document.getElementById('legend-ombos-internal').style.display = showOMBOS ? 'flex' : 'none';
     }
     loadChart();
 }
@@ -343,6 +350,75 @@ async function loadChart() {
             }
         }
 
+        // Order Manager BOS visualization
+        let omBosCount = 0;
+        let omInternalCount = 0;
+        if (showOMBOS) {
+            try {
+                const omRes = await fetchWithExchange(`/api/chart/ordermanager-bos?symbol=${symbol}&timeframe=${document.getElementById('timeframe').value}&limit=${document.getElementById('candles').value}`);
+                const omData = omRes.ok ? await omRes.json() : null;
+                
+                if (omData && omData.has_trade_data) {
+                    const isShort = omData.side === 'short' || omData.side === 'sell';
+                    
+                    // Draw BOS chain markers
+                    // LONG: BOS tracks higher HIGHS → mark above bar with up arrow
+                    // SHORT: BOS tracks lower LOWS → mark below bar with down arrow
+                    if (omData.bos_chain && omData.bos_chain.length > 0) {
+                        omData.bos_chain.forEach((bos, idx) => {
+                            const bosTime = bos.timestamp;
+                            if (bosTime >= firstTime && bosTime <= lastTime) {
+                                const isEntry = bos.type === 'entry';
+                                swingMarkers.push({
+                                    time: bosTime,
+                                    position: isShort ? 'belowBar' : 'aboveBar',
+                                    color: isEntry ? '#22c55e' : '#3b82f6',
+                                    shape: isEntry ? 'circle' : (isShort ? 'arrowDown' : 'arrowUp'),
+                                    text: isEntry ? 'E' : `B${idx}`
+                                });
+                                omBosCount++;
+                            }
+                        });
+                    }
+                    
+                    // Draw internal levels as markers
+                    // LONG: Internal is the LOW between BOS → mark below bar
+                    // SHORT: Internal is the HIGH between BOS → mark above bar
+                    if (omData.internal_levels && omData.internal_levels.length > 0) {
+                        omData.internal_levels.forEach((il, idx) => {
+                            const ilTime = il.timestamp;
+                            if (ilTime >= firstTime && ilTime <= lastTime) {
+                                swingMarkers.push({
+                                    time: ilTime,
+                                    position: isShort ? 'aboveBar' : 'belowBar',
+                                    color: '#f59e0b',
+                                    shape: 'square',
+                                    text: `I${idx + 1}`
+                                });
+                                omInternalCount++;
+                            }
+                        });
+                    }
+                    
+                    // Draw entry price line
+                    if (omData.entry_price > 0) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: omData.entry_price,
+                                color: '#22c55e',
+                                lineWidth: 2,
+                                lineStyle: LightweightCharts.LineStyle.Dashed,
+                                axisLabelVisible: true,
+                                title: `Entry (${omData.side})`
+                            })
+                        });
+                    }
+                }
+            } catch (e) {
+                console.error('Failed to fetch order manager BOS:', e);
+            }
+        }
+
         if (showSwingPoints) {
             const dirRes = await fetchWithExchange(`/api/chart/swingpoints?symbol=${symbol}`);
             const dirData = dirRes.ok ? await dirRes.json() : null;
@@ -414,6 +490,9 @@ async function loadChart() {
         if (showBOS && bosCount > 0) {
             const ilCount = watchData?.choch?.internal_levels?.length || 0;
             statusParts.push(`${bosCount} BOS, ${ilCount} IL`);
+        }
+        if (showOMBOS && (omBosCount > 0 || omInternalCount > 0)) {
+            statusParts.push(`OM: ${omBosCount} BOS, ${omInternalCount} IL`);
         }
         if (showSwingPoints && swingPointCount > 0) statusParts.push(`Swing Points (${swingPointCount})`);
         statusMsg.textContent = statusParts.join(' · ');

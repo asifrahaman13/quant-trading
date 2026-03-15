@@ -497,32 +497,31 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 		}
 	}
 
-	// Calculate trailing SL
+	// Check for max TP payout and breakeven (tier-based)
 	calculator := NewTrailingSLCalculator(cfg, s.api, s.redis, s.log)
-	newSL, profitMultiple, shouldUpdate, updateType, err := calculator.CalculateTrailingSL(
-		ctx, job.Pair, symbol, job.Side, job.AvgPrice, currentPrice, job.CurrentSL, job.CurrentTP,
+	profitMultiple, maxTPResult := calculator.CheckMaxTPAndBreakeven(
+		ctx, job.Pair, symbol, job.Side, job.AvgPrice, currentPrice, job.CurrentSL,
 	)
-	if err != nil {
-		s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to calculate trailing SL")
-		return nil
-	}
 
-	if !shouldUpdate {
-		return nil
-	}
-
-	// Handle close_position (max_tp_payout reached)
-	if updateType == models.TSLUpdateTypeClosePosition {
+	// Handle max_tp_payout (close position to book profit)
+	if maxTPResult != nil && maxTPResult.UpdateType == models.TSLUpdateTypeClosePosition {
 		return s.closePositionForProfit(ctx, symbol, job, profitMultiple, currentPrice)
 	}
 
-	// For breakeven/trailing, newSL must be valid
-	if newSL == 0 {
-		return nil
+	// Handle breakeven
+	if maxTPResult != nil && maxTPResult.UpdateType == models.TSLUpdateTypeBreakeven {
+		return s.updatePositionSL(ctx, symbol, job, maxTPResult.NewSL, profitMultiple, models.TSLUpdateTypeBreakeven, currentPrice)
 	}
 
-	// Update SL
-	return s.updatePositionSL(ctx, symbol, job, newSL, profitMultiple, updateType, currentPrice)
+	// Check for CHOCH exit (SMC-based) - primary exit strategy
+	if cfg.CHOCHExit.Enabled {
+		chochResult := s.checkCHOCHExit(ctx, job, symbol, candles, currentPrice, cfg)
+		if chochResult != nil {
+			return chochResult
+		}
+	}
+
+	return nil
 }
 
 // checkPartialProfit checks and executes partial profit taking if conditions are met.
@@ -567,6 +566,146 @@ func (s *Service) checkPartialProfit(ctx context.Context, job models.PositionJob
 			OldSL:          job.CurrentSL,
 			NewSL:          job.CurrentSL, // SL unchanged for partial profit
 			UpdateType:     fmt.Sprintf("%s_tier%d_%.2f", models.TSLUpdateTypePartialProfit, tierIdx+1, quantityClosed),
+		},
+		Success: true,
+	}
+}
+
+// checkCHOCHExit checks for SMC-based CHOCH exit signal.
+func (s *Service) checkCHOCHExit(ctx context.Context, job models.PositionJob, symbol string, candles []models.Candle, currentPrice float64, cfg config.TrailingStopLossConfig) *models.PositionResult {
+	chochCfg := cfg.CHOCHExit
+
+	// Check minimum profit multiple before activating CHOCH exit
+	if chochCfg.MinProfitMultiple > 0 {
+		var profitMultiple float64
+		if job.CurrentSL > 0 && job.AvgPrice > 0 {
+			if job.Side == models.TradeSideLong {
+				if job.CurrentSL < job.AvgPrice {
+					slDistance := job.AvgPrice - job.CurrentSL
+					profitMultiple = (currentPrice - job.AvgPrice) / slDistance
+				}
+			} else {
+				if job.CurrentSL > job.AvgPrice {
+					slDistance := job.CurrentSL - job.AvgPrice
+					profitMultiple = (job.AvgPrice - currentPrice) / slDistance
+				}
+			}
+		}
+
+		if profitMultiple < chochCfg.MinProfitMultiple {
+			s.log.Debug().
+				Str("symbol", symbol).
+				Float64("profit_multiple", profitMultiple).
+				Float64("min_required", chochCfg.MinProfitMultiple).
+				Msg("CHOCH exit not active - below minimum profit multiple")
+			return nil
+		}
+	}
+
+	// Get trade entry info from Redis - REQUIRED for CHOCH exit
+	calculator := NewCHOCHExitCalculator(chochCfg, s.api, s.redis, s.log)
+	entryTime, entryPrice, found := calculator.GetTradeEntryInfo(ctx, job.Pair)
+	if !found {
+		// Cannot run CHOCH exit without actual entry data
+		// Estimating entry time leads to false CHOCH signals
+		s.log.Debug().
+			Str("symbol", symbol).
+			Str("pair", job.Pair).
+			Msg("CHOCH exit skipped - no trade entry data in Redis")
+		return nil
+	}
+
+	// Check for CHOCH exit
+	result, err := calculator.CheckCHOCHExit(ctx, job.Pair, symbol, job.Side, entryPrice, entryTime, candles)
+	if err != nil {
+		s.log.Warn().Err(err).Str("symbol", symbol).Msg("CHOCH exit check failed")
+		return nil
+	}
+
+	if !result.ShouldExit {
+		s.log.Debug().
+			Str("symbol", symbol).
+			Int("bos_count", result.BOSCount).
+			Float64("internal_level", result.InternalLevel).
+			Msg("No CHOCH exit signal")
+		return nil
+	}
+
+	// CHOCH detected - exit position immediately
+	s.log.Info().
+		Str("symbol", symbol).
+		Str("side", job.Side).
+		Str("reason", result.Reason).
+		Float64("internal_level", result.InternalLevel).
+		Float64("break_price", result.BreakPrice).
+		Int("bos_count", result.BOSCount).
+		Msg("🚨 CHOCH EXIT: Closing position due to structure change")
+
+	return s.closePositionForCHOCH(ctx, symbol, job, result, currentPrice)
+}
+
+// closePositionForCHOCH closes a position due to CHOCH exit signal.
+func (s *Service) closePositionForCHOCH(ctx context.Context, symbol string, job models.PositionJob, chochResult *CHOCHExitResult, currentPrice float64) *models.PositionResult {
+	s.log.Info().
+		Str("symbol", symbol).
+		Str("position_id", job.PositionID).
+		Str("side", job.Side).
+		Float64("avg_price", job.AvgPrice).
+		Float64("current_price", currentPrice).
+		Float64("quantity", job.Quantity).
+		Str("reason", chochResult.Reason).
+		Msg("🚨 Closing position due to CHOCH exit")
+
+	// Use the position exit API
+	err := s.api.ExitPosition(ctx, job.PositionID)
+	if err != nil {
+		s.log.Error().
+			Err(err).
+			Str("symbol", symbol).
+			Str("position_id", job.PositionID).
+			Float64("quantity", job.Quantity).
+			Msg("Failed to close position for CHOCH exit")
+		return nil
+	}
+
+	// Calculate profit multiple for logging
+	var profitMultiple float64
+	if job.CurrentSL > 0 && job.AvgPrice > 0 {
+		if job.Side == models.TradeSideLong {
+			if job.CurrentSL < job.AvgPrice {
+				slDistance := job.AvgPrice - job.CurrentSL
+				profitMultiple = (currentPrice - job.AvgPrice) / slDistance
+			}
+		} else {
+			if job.CurrentSL > job.AvgPrice {
+				slDistance := job.CurrentSL - job.AvgPrice
+				profitMultiple = (job.AvgPrice - currentPrice) / slDistance
+			}
+		}
+	}
+
+	s.log.Info().
+		Str("symbol", symbol).
+		Str("side", job.Side).
+		Str("position_id", job.PositionID).
+		Float64("avg_price", job.AvgPrice).
+		Float64("current_price", currentPrice).
+		Float64("quantity", job.Quantity).
+		Float64("profit_multiple", profitMultiple).
+		Float64("internal_level", chochResult.InternalLevel).
+		Int("bos_count", chochResult.BOSCount).
+		Msg("✅ Position closed due to CHOCH - structure changed")
+
+	return &models.PositionResult{
+		Update: &models.TrailingSLUpdate{
+			Symbol:         symbol,
+			Side:           job.Side,
+			AvgPrice:       job.AvgPrice,
+			CurrentPrice:   currentPrice,
+			ProfitMultiple: profitMultiple,
+			OldSL:          job.CurrentSL,
+			NewSL:          0, // Position closed, no new SL
+			UpdateType:     models.TSLUpdateTypeCHOCHExit,
 		},
 		Success: true,
 	}

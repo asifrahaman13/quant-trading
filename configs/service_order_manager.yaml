@@ -11,64 +11,55 @@ order_manager:
   # Worker pool size for parallel processing (uses shared max_workers if not set)
   max_workers: 400
 
-  # Trailing Stop Loss Configuration
+  # Trade Management Configuration
+  # ================================
+  # Uses SMC-based CHOCH exit strategy instead of swing-based trailing.
+  # Partial profit and max TP payout are still available.
   trailing_sl:
-    # Enable/disable trailing stop loss feature
+    # Enable/disable trade management features
     enabled: true
     
-    # Timeframe for candle analysis (same as execution service)
+    # Timeframe for candle analysis
     timeframe: "5m"
     
-    # Number of candles to fetch for swing analysis
+    # Number of candles to fetch for analysis
     candle_lookback: 250
     
-    # Swing point detection lookback (number of candles on each side)
-    swing_lookback: 10
-    
-    # Buffer percentage beyond swing point for SL placement
-    # 0.001 = 0.1% buffer beyond the swing point
-    sl_buffer_pct: 0.001
-    
-    # Only update SL if new SL is better (tighter) than current
-    # For long: new SL must be higher than current
-    # For short: new SL must be lower than current
-    only_improve: true
-    
-    # Dynamic trailing SL tiers based on SL distance percentage
-    # Tiers are evaluated in order - first matching tier is used
-    # Example: If SL distance is 0.4%, the first tier (max_sl_distance_pct: 0.5) applies
+    # Dynamic SL tiers based on SL distance percentage
+    # Used for: breakeven moves and max TP payout
+    # Note: activation_sl_multiple is no longer used (CHOCH exit replaces swing trailing)
     # 
-    # breakeven_sl_multiple: 0 = disabled (no breakeven move)
-    # activation_sl_multiple: when price moves this many times SL distance, start trailing
+    # breakeven_sl_multiple: when to move SL to entry (0 = disabled)
+    # max_tp_payout: when to close position to book profit (0 = disabled)
     sl_tiers:
       # Tier 1: Very tight SL (< 0.5%)
       - max_sl_distance_pct: 0.5
         breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 4.0    # Start trailing at 4x SL distance
+        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
         max_tp_payout: 0               # 0 = use existing TP (no early close)
 
       # Tier 2: Tight SL (0.5% - 0.8%)
       - max_sl_distance_pct: 0.8
         breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 3.0    # Start trailing at 3x SL distance
+        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
         max_tp_payout: 0               # 0 = use existing TP (no early close)
       
       # Tier 3: Normal SL (0.8% - 1.0%)
       - max_sl_distance_pct: 1.0
         breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 2.0    # Start trailing at 2x SL distance
+        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
         max_tp_payout: 0               # 0 = use existing TP (no early close)
       
       # Tier 4: Wide SL (1.0% - 1.5%)
       - max_sl_distance_pct: 1.5
         breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 1.8    # Start trailing at 1.8x SL distance
+        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
         max_tp_payout: 3.5             # Close position at 3.5x SL distance to book profit
       
       # Tier 5: Very wide SL (> 1.5%) - catch-all
       - max_sl_distance_pct: 100.0
         breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 0.5    # Start trailing at 0.5x SL distance
+        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
         max_tp_payout: 3.0             # Close position at 3x SL distance to book profit
 
     # ============================================
@@ -103,3 +94,37 @@ order_manager:
         - min_rr_multiple: 2.5           # Minimum 2.5x risk-reward
           min_profit_pct: 3.5            # Minimum 2.5% price move from entry
           close_percent: 0.5             # Close 50% of remaining position
+
+    # ============================================
+    # CHOCH Exit Strategy (SMC-based)
+    # ============================================
+    # Pure SMC approach to trade management - exit on Change of Character.
+    # 
+    # How it works:
+    # 1. Entry candle = first BOS (Break of Structure)
+    # 2. Find subsequent BOS (candles that close beyond previous BOS extreme)
+    # 3. Calculate internal level between last two BOS (excluding BOS candles)
+    #    - For SHORT: internal level = HIGH between BOS
+    #    - For LONG: internal level = LOW between BOS
+    # 4. If any candle CLOSES beyond internal level → CHOCH → EXIT immediately
+    #
+    # Why this is better than swing-based trailing:
+    # - Uses actual market structure instead of arbitrary lookback periods
+    # - Exits only when structure actually changes (CHOCH)
+    # - Same logic as entry detection (consistency)
+    # - No arbitrary swing lookback numbers
+    #
+    choch_exit:
+      enabled: true
+      
+      # Timeframe for candle analysis (should match trailing_sl timeframe)
+      timeframe: "5m"
+      
+      # Number of candles to fetch for BOS chain analysis
+      candle_lookback: 250
+      
+      # Minimum profit multiple before CHOCH exit is active
+      # This prevents exiting too early when position is barely in profit
+      # 0 = always active (exit on any CHOCH)
+      # 1.0 = only active after 1x SL distance profit
+      min_profit_multiple: 0

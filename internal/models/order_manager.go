@@ -2,15 +2,15 @@ package models
 
 import "time"
 
-// TrailingSLUpdateType constants for trailing SL update types.
+// TrailingSLUpdateType constants for trade management update types.
 const (
 	TSLUpdateTypeBreakeven     = "breakeven"
-	TSLUpdateTypeTrailing      = "trailing"
 	TSLUpdateTypeClosePosition = "close_position"
 	TSLUpdateTypePartialProfit = "partial_profit"
+	TSLUpdateTypeCHOCHExit     = "choch_exit"
 )
 
-// TrailingSLUpdate represents a trailing stop loss update result.
+// TrailingSLUpdate represents a trade management update result.
 type TrailingSLUpdate struct {
 	Symbol         string
 	Side           string
@@ -22,7 +22,7 @@ type TrailingSLUpdate struct {
 	UpdateType     string
 }
 
-// PositionJob represents a position to be processed for trailing SL.
+// PositionJob represents a position to be processed for trade management.
 type PositionJob struct {
 	PositionID string
 	Pair       string
@@ -48,8 +48,9 @@ type StaleOrder struct {
 	Age       time.Duration
 }
 
-// TrailingSLTier defines trailing SL behavior for a specific SL distance range.
+// TrailingSLTier defines trade management behavior for a specific SL distance range.
 // Tiers are evaluated in order - first matching tier (sl_distance_pct <= MaxSLDistancePct) is used.
+// Note: ActivationSLMultiple is deprecated - CHOCH exit strategy replaces swing-based trailing.
 type TrailingSLTier struct {
 	// Maximum SL distance percentage for this tier (e.g., 0.5 means SL <= 0.5%)
 	// Use a large value (e.g., 100) for the "catch-all" tier
@@ -58,7 +59,7 @@ type TrailingSLTier struct {
 	// Break-even: move SL to entry when profit reaches this multiple of SL distance (0 to disable)
 	BreakevenSLMultiple float64 `yaml:"breakeven_sl_multiple"`
 
-	// Trailing: activate swing-based trailing when profit reaches this multiple of SL distance
+	// Deprecated: No longer used - CHOCH exit strategy handles trailing
 	ActivationSLMultiple float64 `yaml:"activation_sl_multiple"`
 
 	// Max TP payout: close position to book profit when profit reaches this multiple of SL distance

@@ -159,24 +159,37 @@ type TrailingStopLossConfig struct {
 	// Timeframe for candle analysis (e.g., "5m", "15m")
 	Timeframe string `yaml:"timeframe"`
 
-	// Number of candles to fetch for swing analysis
+	// Number of candles to fetch for analysis
 	CandleLookback int `yaml:"candle_lookback"`
 
-	// Swing point detection lookback (number of candles on each side)
-	SwingLookback int `yaml:"swing_lookback"`
-
-	// Buffer percentage beyond swing point for SL placement (e.g., 0.002 = 0.2%)
-	SLBufferPct float64 `yaml:"sl_buffer_pct"`
-
-	// Only trail if new SL is better than current SL (closer to entry but still in profit)
-	OnlyImprove bool `yaml:"only_improve"`
-
 	// Dynamic SL tiers based on SL distance percentage
-	// Each tier defines breakeven and activation multiples for a given SL range
+	// Used for: breakeven moves and max TP payout
+	// Note: activation_sl_multiple is no longer used (CHOCH exit replaces swing trailing)
 	SLTiers []models.TrailingSLTier `yaml:"sl_tiers"`
 
 	// Partial profit taking configuration
 	PartialProfit PartialProfitConfig `yaml:"partial_profit"`
+
+	// CHOCH-based exit strategy (SMC)
+	CHOCHExit CHOCHExitConfig `yaml:"choch_exit"`
+}
+
+// CHOCHExitConfig holds configuration for SMC-based CHOCH exit strategy.
+// This replaces arbitrary swing-based trailing with pure SMC logic.
+type CHOCHExitConfig struct {
+	// Enable/disable CHOCH exit strategy
+	Enabled bool `yaml:"enabled"`
+
+	// Timeframe for candle analysis (should match trailing_sl timeframe)
+	Timeframe string `yaml:"timeframe"`
+
+	// Number of candles to fetch for BOS chain analysis
+	CandleLookback int `yaml:"candle_lookback"`
+
+	// Minimum profit multiple before CHOCH exit is active
+	// This prevents exiting too early when position is barely in profit
+	// 0 = always active, 1.0 = active after 1x SL distance profit
+	MinProfitMultiple float64 `yaml:"min_profit_multiple"`
 }
 
 // PartialProfitConfig holds configuration for partial profit taking.

@@ -71,11 +71,13 @@ type OrderManagerService interface {
 // Trading & Position Interfaces
 // =============================================================================
 
-// TrailingSLCalculator defines the contract for trailing stop loss calculations.
+// TrailingSLCalculator defines the contract for trade management calculations.
+// Note: Swing-based trailing has been replaced by CHOCH exit strategy.
+// This interface now handles max TP payout and breakeven logic.
 type TrailingSLCalculator interface {
-	// CalculateTrailingSL calculates a new trailing stop loss based on swing points.
-	// Returns the new SL price, profit multiple (times SL distance), whether to update, update type, and error.
-	// updateType is "breakeven" or "trailing"
+	// CalculateTrailingSL checks for max TP payout and breakeven conditions.
+	// Returns the new SL price, profit multiple, whether to update, update type, and error.
+	// updateType is "breakeven" or "close_position"
 	CalculateTrailingSL(
 		ctx context.Context,
 		pair string,
