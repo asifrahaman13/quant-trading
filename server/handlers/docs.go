@@ -79,10 +79,11 @@ var docOrder = map[string]int{
 	"contributing": 2,
 	"security":     3,
 	// Guides
-	"overview":       0,
-	"architecture":   1,
-	"configuration":  2,
-	"multi-exchange": 3,
+	"overview":           0,
+	"architecture":       1,
+	"configuration":      2,
+	"multi-exchange":     3,
+	"redis-data-samples": 4,
 	// Services
 	"direction":     0,
 	"liquidation":   1,

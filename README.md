@@ -308,7 +308,7 @@ strategy:
 
 ## Prerequisites
 
-- **Go**: `go 1.24+` (see `go.mod`)
+- **Go**: `go 1.26+` (see `go.mod`)
 - **Docker**: For containerized deployment
 - **Redis**: For service communication and trade data persistence
 - **Exchange Account**: With futures trading enabled

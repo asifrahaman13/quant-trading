@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Redis Data Samples documentation**: New `docs/guides/redis-data-samples.md` with comprehensive examples of data structures stored by each service
 - **ATR-based swing point validation**: New filter for swing points requiring significant price movement (configurable via `atr_swing_validation`, `atr_swing_multiplier`, `atr_swing_period`)
 - **Two-swing-point CHOCH requirement**: Direction Service CHOCH detection now requires TWO swing points to be broken (not just one) for more reliable trend reversal signals
 - **ATR-based Order Block zone selection**: Order Block zones dynamically use body (Open/Close) or full range (High/Low) based on candle volatility relative to ATR
@@ -21,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Impulsive move tracking for Order Blocks**: `ImpulsiveStartIdx` and `ImpulsiveEndIdx` fields added to track the full impulsive move range
 
 ### Changed
+- **Go version upgraded**: 1.24 → 1.26.1 (go.mod, all Dockerfiles)
+- **OpenTelemetry upgraded**: otel/sdk/log v0.4.0 → v0.18.0 (and related packages to v1.42.0)
+- **Server code reorganized**: Split monolithic `api.go` into proper structure with `dto/`, `handlers/{account,market,trades}/`, and `routes/`
 - **Project renamed**: `go-scalping` → `quant-trading` (module name, app labels, documentation)
 - **Direction Service CHOCH algorithm**: Now requires breaking TWO swing points before the extreme for a valid CHOCH, reducing false signals
 - **Swing point validation**: Added ATR-based validation requiring price movement of `atr_swing_multiplier × ATR` on both sides of a swing point
