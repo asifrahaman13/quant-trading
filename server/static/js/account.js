@@ -183,8 +183,28 @@ function renderPnLBarChart() {
                 legend: { display: false },
                 tooltip: {
                     callbacks: {
-                        title: (ctx) => sortedTrades[ctx[0].dataIndex]?.symbol || '',
-                        label: (ctx) => `PnL: ${ctx.raw >= 0 ? '+' : ''}${ctx.raw.toFixed(2)} USDT`
+                        title: (ctx) => {
+                            const pos = sortedPositions[ctx[0].dataIndex];
+                            return pos?.symbol || '';
+                        },
+                        label: (ctx) => {
+                            const pos = sortedPositions[ctx.dataIndex];
+                            const pnl = ctx.raw;
+                            return `Net PnL: ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT`;
+                        },
+                        afterLabel: (ctx) => {
+                            const pos = sortedPositions[ctx.dataIndex];
+                            if (!pos) return '';
+                            const lines = [
+                                `Side: ${pos.side}`,
+                                `Entry: ${pos.entry_price}`,
+                                `Duration: ${pos.duration}`,
+                            ];
+                            if (pos.trade_count > 1) {
+                                lines.push(`Closes: ${pos.trade_count} (includes partials)`);
+                            }
+                            return lines;
+                        }
                     }
                 }
             },
