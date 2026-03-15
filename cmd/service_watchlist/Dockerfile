@@ -2,7 +2,7 @@
 # ==========================================
 
 # ---- Production Build ----
-FROM golang:1.24-alpine AS builder
+FROM golang:1.26-alpine AS builder
 
 RUN apk add --no-cache git make gcc musl-dev
 
@@ -30,12 +30,12 @@ ENTRYPOINT ["/app/service_watchlist"]
 CMD ["--config", "/app/configs/service_watchlist.yaml"]
 
 # ---- Development Image ----
-FROM golang:1.24-alpine AS development
+FROM golang:1.26-alpine AS development
 
 RUN apk add --no-cache git make gcc musl-dev
 
-# Install air for hot reload (pinned to v1.61.7 for Go 1.24 compatibility)
-RUN go install github.com/air-verse/air@v1.61.7
+# Install air for hot reload
+RUN go install github.com/air-verse/air@latest
 
 WORKDIR /app
 
