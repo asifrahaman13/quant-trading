@@ -24,6 +24,7 @@ import (
 	"github.com/asifr/quant-trading/internal/repository"
 	"github.com/asifr/quant-trading/internal/telemetry"
 	"github.com/asifr/quant-trading/server/handlers"
+	"github.com/asifr/quant-trading/server/routes"
 )
 
 //go:embed static/*
@@ -33,7 +34,7 @@ var staticFiles embed.FS
 type Server struct {
 	docs        *handlers.DocsLoader
 	staticFiles embed.FS
-	api         *handlers.API
+	controllers *routes.Controllers
 	tracer      trace.Tracer
 	log         *logger.Logger
 }
@@ -122,12 +123,13 @@ func main() {
 	srv := &Server{
 		docs:        docsLoader,
 		staticFiles: staticFiles,
-		api:         handlers.NewAPI(coindcx, redis, cfg.Market.Symbols),
+		controllers: routes.NewControllers(coindcx, redis, cfg.Market.Symbols),
 		tracer:      otel.Tracer(models.ServiceWebServer),
 		log:         srvLog,
 	}
 
 	registerRoutes(srv)
+	routes.RegisterAPIRoutes(srv.controllers)
 
 	addr := fmt.Sprintf(":%d", *port)
 	srvLog.Info().Str("addr", addr).Msg("📚 Web server starting")
@@ -219,29 +221,17 @@ func loadEnv() {
 }
 
 func registerRoutes(srv *Server) {
+	// Page routes
 	http.HandleFunc("/", srv.handleIndex)
 	http.HandleFunc("/account", srv.servePage("account.html"))
 	http.HandleFunc("/chart", srv.servePage("chart.html"))
 	http.HandleFunc("/liquidation", srv.servePage("liquidation.html"))
 	http.HandleFunc("/trades", srv.servePage("trades.html"))
 
+	// Documentation routes
 	http.HandleFunc("/doc/", srv.handleDoc)
 	http.HandleFunc("/static/", srv.handleStatic)
 	http.HandleFunc("/api/search", srv.handleSearch)
-
-	http.HandleFunc("/api/chart/candles", srv.api.Candles)
-	http.HandleFunc("/api/chart/liquidation", srv.api.Liquidation)
-	http.HandleFunc("/api/chart/positions", srv.api.Positions)
-	http.HandleFunc("/api/chart/watchlist", srv.api.Watchlist)
-	http.HandleFunc("/api/chart/swingpoints", srv.api.SwingPoints)
-	http.HandleFunc("/api/liquidation/all", srv.api.AllLiquidation)
-	http.HandleFunc("/api/account/balance", srv.api.AccountBalance)
-	http.HandleFunc("/api/ticker", srv.api.Ticker)
-	http.HandleFunc("/api/config/symbols", srv.api.Symbols)
-	http.HandleFunc("/api/config/chart", srv.api.ChartConfig)
-	http.HandleFunc("/api/market/precision", srv.api.MarketPrecision)
-	http.HandleFunc("/api/trades", srv.api.ActiveTrades)
-	http.HandleFunc("/api/trades/history", srv.api.TradeHistory)
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {

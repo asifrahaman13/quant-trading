@@ -1,5 +1,6 @@
 let allTrades = [];
 let activeTrades = [];
+let tradeStats = null;
 let currentTab = 'history';
 
 function switchTab(tab) {
@@ -27,7 +28,9 @@ async function loadData() {
         ]);
 
         if (historyRes.ok) {
-            allTrades = await historyRes.json() || [];
+            const data = await historyRes.json() || {};
+            allTrades = data.trades || [];
+            tradeStats = data.stats || null;
         }
         if (activeRes.ok) {
             activeTrades = await activeRes.json() || [];
@@ -52,30 +55,20 @@ async function loadData() {
 }
 
 function updateStats() {
-    const wins = allTrades.filter(t => t.result === 'WIN').length;
-    const losses = allTrades.filter(t => t.result === 'LOSS').length;
-    const partials = allTrades.filter(t => t.is_partial).length;
-    const total = allTrades.length;
-    const winRate = total > 0 ? ((wins / total) * 100).toFixed(1) + '%' : '--';
+    if (!tradeStats) return;
     
-    let totalPnL = 0;
-    let totalFees = 0;
-    allTrades.forEach(t => {
-        totalPnL += t.net_pnl || 0;
-        totalFees += t.fees || 0;
-    });
-
-    document.getElementById('total-count').textContent = total + (partials > 0 ? ` (${partials} partial)` : '');
-    document.getElementById('wins-count').textContent = wins;
-    document.getElementById('losses-count').textContent = losses;
-    document.getElementById('winrate').textContent = winRate;
+    const partialText = tradeStats.partial_count > 0 ? ` (${tradeStats.partial_count} partial)` : '';
+    document.getElementById('total-count').textContent = tradeStats.total_trades + partialText;
+    document.getElementById('wins-count').textContent = tradeStats.wins;
+    document.getElementById('losses-count').textContent = tradeStats.losses;
+    document.getElementById('winrate').textContent = tradeStats.win_rate.toFixed(1) + '%';
     
     const pnlEl = document.getElementById('total-pnl');
-    pnlEl.textContent = (totalPnL >= 0 ? '+' : '') + totalPnL.toFixed(2);
-    pnlEl.parentElement.classList.toggle('profit', totalPnL >= 0);
-    pnlEl.parentElement.classList.toggle('loss', totalPnL < 0);
+    pnlEl.textContent = (tradeStats.net_pnl >= 0 ? '+' : '') + tradeStats.net_pnl.toFixed(2);
+    pnlEl.parentElement.classList.toggle('profit', tradeStats.net_pnl >= 0);
+    pnlEl.parentElement.classList.toggle('loss', tradeStats.net_pnl < 0);
     
-    document.getElementById('total-fees').textContent = totalFees.toFixed(2);
+    document.getElementById('total-fees').textContent = tradeStats.total_fees.toFixed(2);
 }
 
 function renderTrades() {
