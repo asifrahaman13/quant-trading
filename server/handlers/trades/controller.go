@@ -65,37 +65,64 @@ func (c *Controller) ActiveTrades(w http.ResponseWriter, r *http.Request) {
 }
 
 // TradeHistory fetches and calculates PnL for completed trades.
+// Results are cached in Redis for 60 seconds to avoid repeated API calls.
 func (c *Controller) TradeHistory(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
-	allOrders := c.fetchAllOrders(ctx, 5)
-	if len(allOrders) == 0 {
-		handlers.Empty(w)
-		return
-	}
-
-	trades := matchOrdersToTrades(allOrders, c.coindcx)
-	sortTradesByExitTime(trades)
-
-	positions := aggregateTradesByPosition(trades)
-
-	// Check for count parameter to limit positions
+	// Check for count parameter
 	countStr := r.URL.Query().Get("count")
-	count := len(positions)
+	countParam := 0
 	if countStr != "" {
-		if parsed, err := strconv.Atoi(countStr); err == nil && parsed > 0 && parsed < len(positions) {
-			count = parsed
+		if parsed, err := strconv.Atoi(countStr); err == nil && parsed > 0 {
+			countParam = parsed
 		}
 	}
 
-	// Slice positions to the requested count
-	limitedPositions := positions
-	if count < len(positions) {
-		limitedPositions = positions[:count]
+	// Try to get cached data first
+	cacheKey := c.redis.BuildKey("cache", "trade_history")
+	cachedData, err := c.redis.Get(ctx, cacheKey)
+
+	var trades []dto.TradeHistory
+	var positions []dto.PositionSummary
+
+	if err == nil && cachedData != "" {
+		// Use cached data
+		var cached dto.TradeHistoryResponse
+		if json.Unmarshal([]byte(cachedData), &cached) == nil {
+			trades = cached.Trades
+			positions = cached.Positions
+		}
 	}
 
-	// Calculate stats for the limited positions
+	// If no cache, fetch from API
+	if len(trades) == 0 {
+		allOrders := c.fetchAllOrders(ctx, 5)
+		if len(allOrders) == 0 {
+			handlers.Empty(w)
+			return
+		}
+
+		trades = matchOrdersToTrades(allOrders, c.coindcx)
+		sortTradesByExitTime(trades)
+		positions = aggregateTradesByPosition(trades)
+
+		// Cache the full result for 60 seconds
+		fullResponse := dto.TradeHistoryResponse{
+			Trades:    trades,
+			Positions: positions,
+		}
+		if cacheBytes, err := json.Marshal(fullResponse); err == nil {
+			c.redis.Set(ctx, cacheKey, string(cacheBytes), 60*time.Second)
+		}
+	}
+
+	// Apply count limit for stats calculation
+	limitedPositions := positions
+	if countParam > 0 && countParam < len(positions) {
+		limitedPositions = positions[:countParam]
+	}
+
 	stats := calculateTradeStatsForPositions(trades, limitedPositions)
 
 	handlers.OK(w, dto.TradeHistoryResponse{
