@@ -32,6 +32,78 @@ func (f *DirectionFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	return valid
 }
 
+// BOSRangeFilter keeps only FVGs within the price range defined by the two most
+// recent BOS and the extreme candle between them.
+//
+// Bearish (BOS tracks swing highs broken upward):
+//
+//	Range = [lowest low between the two BOS] to [last BOS price]
+//
+// Bullish (BOS tracks swing lows broken downward):
+//
+//	Range = [last BOS price] to [highest high between the two BOS]
+//
+// If fewer than 2 BOS levels are available the filter is a no-op.
+type BOSRangeFilter struct {
+	models.BOSRangeFilterConfig
+}
+
+func (f *BOSRangeFilter) Filter(zones []models.FVGZone) []models.FVGZone {
+	if len(f.BOSLevels) < 2 || len(f.Candles) == 0 {
+		return zones
+	}
+	priorBOS := f.BOSLevels[len(f.BOSLevels)-2]
+	lastBOS := f.BOSLevels[len(f.BOSLevels)-1]
+
+	startIdx, endIdx := priorBOS.Index, lastBOS.Index
+	if startIdx > endIdx {
+		startIdx, endIdx = endIdx, startIdx
+	}
+	if endIdx >= len(f.Candles) {
+		endIdx = len(f.Candles) - 1
+	}
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	var lo, hi float64
+
+	switch f.Direction {
+	case models.DirectionBearish, models.TradeSideShort:
+		// Find lowest low between the two BOS
+		lowestLow := f.Candles[startIdx].Low
+		for i := startIdx + 1; i <= endIdx; i++ {
+			if f.Candles[i].Low < lowestLow {
+				lowestLow = f.Candles[i].Low
+			}
+		}
+		lo = lowestLow
+		hi = lastBOS.Price
+	default:
+		// Bullish: find highest high between the two BOS
+		highestHigh := f.Candles[startIdx].High
+		for i := startIdx + 1; i <= endIdx; i++ {
+			if f.Candles[i].High > highestHigh {
+				highestHigh = f.Candles[i].High
+			}
+		}
+		lo = lastBOS.Price
+		hi = highestHigh
+	}
+
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+
+	var valid []models.FVGZone
+	for _, fvg := range zones {
+		if fvg.GapTop >= lo && fvg.GapBottom <= hi {
+			valid = append(valid, fvg)
+		}
+	}
+	return valid
+}
+
 // --- Calculator Implementations ---
 
 // DefaultEntryCalculator calculates entry at a percentage of the FVG gap.
@@ -117,7 +189,8 @@ type FVGDetectionPipeline struct {
 // NewFVGDetectionPipeline creates a pipeline with default implementations.
 // candles: timeframe candles for FVG detection (e.g., 15m)
 // swingCandles: timeframe candles for SL swing detection (e.g., 1m)
-func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64) *FVGDetectionPipeline {
+// bosLevels: BOS levels from CHOCH detection for range filtering (nil to skip)
+func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64, bosLevels []models.BOSLevel) *FVGDetectionPipeline {
 	pipeline := &FVGDetectionPipeline{
 		EntryCalculator: &DefaultEntryCalculator{},
 		EntryValidator:  &OptimalZoneEntryValidator{},
@@ -139,6 +212,17 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swin
 		internalDir = direction
 	}
 	pipeline.Filters = append(pipeline.Filters, &DirectionFilter{Direction: internalDir})
+
+	// Add BOS range filter: keep only FVGs in the range between the two most recent BOS
+	if len(bosLevels) >= 2 {
+		pipeline.Filters = append(pipeline.Filters, &BOSRangeFilter{
+			BOSRangeFilterConfig: models.BOSRangeFilterConfig{
+				BOSLevels: bosLevels,
+				Candles:   candles,
+				Direction: internalDir,
+			},
+		})
+	}
 
 	return pipeline
 }

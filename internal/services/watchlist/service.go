@@ -462,21 +462,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		return nil
 	}
 
-	// Fetch separate candles for FVG/OB detection (different timeframe)
-	// Apply rate limiting before API call
-	if s.rateLimiter != nil {
-		if err := s.rateLimiter.Wait(ctx); err != nil {
-			log.Debug().Err(err).Msg("Rate limiter wait failed")
-		}
-	}
-	candles, err = s.api.GetKlines(ctx, symbol, s.config.Timeframe, 100)
-	if err != nil {
-		log.Debug().
-			Err(err).
-			Str("timeframe", s.config.Timeframe).
-			Msg("Failed to fetch candles for FVG/OB detection")
-		return nil
-	}
+	// Reuse the same 5m candles for FVG/OB detection (same timeframe as CHOCH)
+	candles = chochCandles
 
 	// Ensure we have sufficient candles
 	if len(candles) < 10 { // Very minimal requirement - just need some basic data
@@ -630,8 +617,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 		// Detect ALL FVGs (CHOCH structure already validated above)
 		if pcfg.FVGEnabled {
-			// Use chochCandles (1m) for swing/SL detection, candles (15m) for FVG detection
-			fvgPatterns = core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol, chochCandles)
+			// Use chochCandles for swing/SL detection, candles for FVG detection (same 5m timeframe)
+			fvgPatterns = core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol, chochCandles, rawChochResult.BOSLevels)
 			if len(fvgPatterns) > 0 {
 				log.Info().
 					Int("zone", zoneIdx+1).
@@ -649,7 +636,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 		// Detect ALL Order Blocks (CHOCH structure already validated above)
 		if pcfg.OrderBlockEnabled {
-			// Use chochCandles (1m) for swing/SL detection, candles (15m) for OB detection
+			// Use chochCandles for swing/SL detection, candles for OB detection (same 5m timeframe)
 			obPatterns = core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochCandles)
 			if len(obPatterns) > 0 {
 				log.Info().
@@ -996,6 +983,16 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 		// Add ALL FVGs to the summary (one row per FVG)
 		for _, fvg := range watchlistData.FVGs {
+			algorithm := ""
+			brokenLevel := 0.0
+			candleCount := 0
+			if watchlistData.CHOCH != nil {
+				brokenLevel = watchlistData.CHOCH.SwingPrice
+				candleCount = watchlistData.CHOCH.CandleCount
+				if watchlistData.CHOCH.POIZone != nil {
+					algorithm = watchlistData.CHOCH.POIZone.Algorithm
+				}
+			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
 				Symbol:        symbol,
 				OrderType:     watchlistData.Direction,
@@ -1005,17 +1002,33 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				RefinedLow:    fvg.RefinedBottom,
 				RefinedHigh:   fvg.RefinedTop,
 				HasRefinement: true,
+				Algorithm:     algorithm,
+				BrokenLevel:   brokenLevel,
+				CandleCount:   candleCount,
 			})
 		}
 
 		// Add ALL Order Blocks to the summary (one row per OB)
 		for _, ob := range watchlistData.OrderBlocks {
+			algorithm := ""
+			brokenLevel := 0.0
+			candleCount := 0
+			if watchlistData.CHOCH != nil {
+				brokenLevel = watchlistData.CHOCH.SwingPrice
+				candleCount = watchlistData.CHOCH.CandleCount
+				if watchlistData.CHOCH.POIZone != nil {
+					algorithm = watchlistData.CHOCH.POIZone.Algorithm
+				}
+			}
 			publishedSymbols = append(publishedSymbols, publishedSymbolInfo{
-				Symbol:    symbol,
-				OrderType: watchlistData.Direction,
-				ZoneLow:   ob.Low,
-				ZoneHigh:  ob.High,
-				ZoneType:  "OB",
+				Symbol:      symbol,
+				OrderType:   watchlistData.Direction,
+				ZoneLow:     ob.Low,
+				ZoneHigh:    ob.High,
+				ZoneType:    "OB",
+				Algorithm:   algorithm,
+				BrokenLevel: brokenLevel,
+				CandleCount: candleCount,
 			})
 		}
 

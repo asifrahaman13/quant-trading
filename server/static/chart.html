@@ -67,6 +67,14 @@
                                 <span class="indicator green"></span>
                                 Zones
                             </button>
+                            <div class="zone-filter-group" id="zone-filters" style="display: none;">
+                                <button class="filter-pill active" data-filter="zone" data-value="OTE" onclick="toggleFilterPill(this)">OTE</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="OB" onclick="toggleFilterPill(this)">OB</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="FVG" onclick="toggleFilterPill(this)">FVG</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="SWING" onclick="toggleFilterPill(this)">Swing</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="EQH" onclick="toggleFilterPill(this)">EQH</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="EQL" onclick="toggleFilterPill(this)">EQL</button>
+                            </div>
                             <button class="toggle-btn" id="toggle-targets" onclick="toggleOverlay('targets')">
                                 <span class="indicator red"></span>
                                 Liquidity
@@ -75,6 +83,17 @@
                                 <span class="indicator blue"></span>
                                 Watchlist
                             </button>
+                            <div class="zone-filter-group" id="watchlist-filters">
+                                <button class="filter-pill active" data-filter="watchlist" data-value="fvg" onclick="toggleFilterPill(this)">
+                                    <span class="filter-dot" style="background: var(--accent);"></span> FVG
+                                </button>
+                                <button class="filter-pill active" data-filter="watchlist" data-value="ob" onclick="toggleFilterPill(this)">
+                                    <span class="filter-dot" style="background: #f97316;"></span> OB
+                                </button>
+                                <button class="filter-pill active" data-filter="watchlist" data-value="poi" onclick="toggleFilterPill(this)">
+                                    <span class="filter-dot" style="background: #a855f7;"></span> POI
+                                </button>
+                            </div>
                             <button class="toggle-btn" id="toggle-swingpoints" onclick="toggleOverlay('swingpoints')">
                                 <span class="indicator" style="background: #f59e0b;"></span>
                                 Swing Points

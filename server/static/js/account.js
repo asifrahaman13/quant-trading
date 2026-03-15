@@ -1,6 +1,7 @@
 let totalUnrealizedPnL = 0;
 let tickerPrices = {};
-let tradeHistory = [];
+let positionHistory = [];
+let fullStats = null;
 let pnlBarChart, winLossChart, winLossCountChart, sessionChart;
 let selectedTradeCount = 100;
 let baseEquity = 0;
@@ -11,7 +12,7 @@ Chart.defaults.borderColor = '#374151';
 function setTradeCount(count) {
     document.querySelectorAll('.count-btn').forEach(btn => btn.classList.remove('active'));
     if (count === 'all') {
-        selectedTradeCount = tradeHistory.length;
+        selectedTradeCount = positionHistory.length;
         event.target.classList.add('active');
     } else {
         selectedTradeCount = count;
@@ -34,10 +35,10 @@ function setCustomCount() {
 }
 
 function updateChartsWithCount() {
-    if (tradeHistory.length === 0) return;
-    const count = Math.min(selectedTradeCount, tradeHistory.length);
-    document.getElementById('trade-count-info').textContent = `Showing ${count} of ${tradeHistory.length} trades`;
-    updateTradeStats(tradeHistory.slice(0, count));
+    if (positionHistory.length === 0) return;
+    const count = Math.min(selectedTradeCount, positionHistory.length);
+    document.getElementById('trade-count-info').textContent = `Showing ${count} of ${positionHistory.length} positions`;
+    loadTradeStats(count);
     renderCharts();
 }
 
@@ -85,33 +86,43 @@ async function loadTradeHistory() {
     try {
         const res = await fetch('/api/trades/history');
         if (!res.ok) throw new Error('Failed to fetch');
-        tradeHistory = await res.json() || [];
+        const data = await res.json() || {};
+        
+        positionHistory = data.positions || [];
+        fullStats = data.stats || null;
 
-        const count = Math.min(selectedTradeCount, tradeHistory.length);
-        document.getElementById('trade-count-info').textContent = `Showing ${count} of ${tradeHistory.length} trades`;
+        const count = Math.min(selectedTradeCount, positionHistory.length);
+        document.getElementById('trade-count-info').textContent = `Showing ${count} of ${positionHistory.length} positions`;
 
-        updateTradeStats(tradeHistory.slice(0, count));
+        updateTradeStats();
         renderCharts();
     } catch (err) {
         console.error('Failed to load trade history:', err);
     }
 }
 
-function updateTradeStats(trades) {
-    if (!trades) trades = tradeHistory.slice(0, selectedTradeCount);
-    const wins = trades.filter(t => t.result === 'WIN');
-    const losses = trades.filter(t => t.result === 'LOSS');
-    const total = trades.length;
+async function loadTradeStats(count) {
+    try {
+        const res = await fetch(`/api/trades/history?count=${count}`);
+        if (!res.ok) throw new Error('Failed to fetch');
+        const data = await res.json() || {};
+        
+        fullStats = data.stats || null;
+        updateTradeStats();
+    } catch (err) {
+        console.error('Failed to load trade stats:', err);
+    }
+}
 
-    const winRate = total > 0 ? ((wins.length / total) * 100).toFixed(1) + '%' : '--';
-    const totalPnL = trades.reduce((sum, t) => sum + (t.net_pnl || 0), 0);
+function updateTradeStats() {
+    if (!fullStats) return;
 
-    document.getElementById('win-rate').textContent = winRate;
-    document.getElementById('win-loss-count').textContent = `${wins.length} wins / ${losses.length} losses`;
+    document.getElementById('win-rate').textContent = fullStats.win_rate.toFixed(1) + '%';
+    document.getElementById('win-loss-count').textContent = `${fullStats.wins} wins / ${fullStats.losses} losses`;
 
     const pnlEl = document.getElementById('realized-pnl');
-    pnlEl.textContent = (totalPnL >= 0 ? '+' : '') + totalPnL.toFixed(2);
-    pnlEl.className = 'stat-value ' + (totalPnL >= 0 ? 'positive' : 'negative');
+    pnlEl.textContent = (fullStats.net_pnl >= 0 ? '+' : '') + fullStats.net_pnl.toFixed(2);
+    pnlEl.className = 'stat-value ' + (fullStats.net_pnl >= 0 ? 'positive' : 'negative');
 }
 
 function getSession(timestamp) {
@@ -143,11 +154,11 @@ function renderPnLBarChart() {
     if (pnlBarChart) pnlBarChart.destroy();
     hideLoader('pnlBarChart');
 
-    const count = Math.min(selectedTradeCount, tradeHistory.length);
-    const sortedTrades = [...tradeHistory].sort((a, b) => a.exit_time - b.exit_time).slice(-count);
+    const count = Math.min(selectedTradeCount, positionHistory.length);
+    const sortedPositions = [...positionHistory].sort((a, b) => a.exit_time - b.exit_time).slice(-count);
 
-    const labels = sortedTrades.map((t, i) => `#${i + 1}`);
-    const data = sortedTrades.map(t => t.net_pnl || 0);
+    const labels = sortedPositions.map((p, i) => `#${i + 1}`);
+    const data = sortedPositions.map(p => p.net_pnl || 0);
     const colors = data.map(v => v >= 0 ? 'rgba(34, 197, 94, 0.9)' : 'rgba(239, 68, 68, 0.9)');
 
     pnlBarChart = new Chart(ctx, {
@@ -172,8 +183,28 @@ function renderPnLBarChart() {
                 legend: { display: false },
                 tooltip: {
                     callbacks: {
-                        title: (ctx) => sortedTrades[ctx[0].dataIndex]?.symbol || '',
-                        label: (ctx) => `PnL: ${ctx.raw >= 0 ? '+' : ''}${ctx.raw.toFixed(2)} USDT`
+                        title: (ctx) => {
+                            const pos = sortedPositions[ctx[0].dataIndex];
+                            return pos?.symbol || '';
+                        },
+                        label: (ctx) => {
+                            const pos = sortedPositions[ctx.dataIndex];
+                            const pnl = ctx.raw;
+                            return `Net PnL: ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT`;
+                        },
+                        afterLabel: (ctx) => {
+                            const pos = sortedPositions[ctx.dataIndex];
+                            if (!pos) return '';
+                            const lines = [
+                                `Side: ${pos.side}`,
+                                `Entry: ${pos.entry_price}`,
+                                `Duration: ${pos.duration}`,
+                            ];
+                            if (pos.trade_count > 1) {
+                                lines.push(`Closes: ${pos.trade_count} (includes partials)`);
+                            }
+                            return lines;
+                        }
                     }
                 }
             },
@@ -190,14 +221,14 @@ function renderWinLossChart() {
     if (winLossChart) winLossChart.destroy();
     hideLoader('winLossChart');
 
-    const count = Math.min(selectedTradeCount, tradeHistory.length);
-    const trades = tradeHistory.slice(0, count);
+    const count = Math.min(selectedTradeCount, positionHistory.length);
+    const positions = positionHistory.slice(0, count);
 
-    const wins = trades.filter(t => t.result === 'WIN');
-    const losses = trades.filter(t => t.result === 'LOSS');
+    const wins = positions.filter(p => p.result === 'WIN');
+    const losses = positions.filter(p => p.result === 'LOSS');
 
-    const totalWinPnL = wins.reduce((sum, t) => sum + (t.net_pnl || 0), 0);
-    const totalLossPnL = Math.abs(losses.reduce((sum, t) => sum + (t.net_pnl || 0), 0));
+    const totalWinPnL = wins.reduce((sum, p) => sum + (p.net_pnl || 0), 0);
+    const totalLossPnL = Math.abs(losses.reduce((sum, p) => sum + (p.net_pnl || 0), 0));
 
     winLossChart = new Chart(ctx, {
         type: 'pie',
@@ -235,11 +266,11 @@ function renderWinLossCountChart() {
     if (winLossCountChart) winLossCountChart.destroy();
     hideLoader('winLossCountChart');
 
-    const count = Math.min(selectedTradeCount, tradeHistory.length);
-    const trades = tradeHistory.slice(0, count);
+    const count = Math.min(selectedTradeCount, positionHistory.length);
+    const positions = positionHistory.slice(0, count);
 
-    const winCount = trades.filter(t => t.result === 'WIN').length;
-    const lossCount = trades.filter(t => t.result === 'LOSS').length;
+    const winCount = positions.filter(p => p.result === 'WIN').length;
+    const lossCount = positions.filter(p => p.result === 'LOSS').length;
     const total = winCount + lossCount;
     const winRate = total > 0 ? ((winCount / total) * 100).toFixed(1) : 0;
 
@@ -279,23 +310,25 @@ function renderSessionChart() {
     if (sessionChart) sessionChart.destroy();
     hideLoader('sessionChart');
 
-    const count = Math.min(selectedTradeCount, tradeHistory.length);
-    const trades = tradeHistory.slice(0, count);
+    const count = Math.min(selectedTradeCount, positionHistory.length);
+    const positions = positionHistory.slice(0, count);
 
     const sessions = ['Asia', 'London', 'New York', 'Others'];
     const sessionData = {};
     sessions.forEach(s => { sessionData[s] = { wins: 0, losses: 0, winPnL: 0, lossPnL: 0 }; });
 
-    trades.forEach(trade => {
-        const session = getSession(trade.exit_time);
-        if (trade.result === 'WIN') {
+    // Use pre-aggregated positions from backend
+    for (const pos of positions) {
+        const session = getSession(pos.exit_time * 1000);
+        
+        if (pos.result === 'WIN') {
             sessionData[session].wins++;
-            sessionData[session].winPnL += trade.net_pnl || 0;
+            sessionData[session].winPnL += pos.net_pnl || 0;
         } else {
             sessionData[session].losses++;
-            sessionData[session].lossPnL += Math.abs(trade.net_pnl || 0);
+            sessionData[session].lossPnL += Math.abs(pos.net_pnl || 0);
         }
-    });
+    }
 
     sessionChart = new Chart(ctx, {
         type: 'bar',

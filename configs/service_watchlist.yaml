@@ -76,7 +76,7 @@ strategy:
     # ============================================
     # Fair Value Gap Configuration
     # ============================================
-    fvg_enabled: false
+    fvg_enabled: true
     fvg_entry_level_pct: 0.60
     fvg_min_gap_atr_pct: 0.30
     fvg_mitigation_pct: 0.618  # Required retracement into FVG (0.618 = 61.8% - golden ratio)
@@ -85,7 +85,7 @@ strategy:
     # ============================================
     # Entry Zone Settings
     # ============================================
-    execution_timeframe: "15m"
+    execution_timeframe: "5m"
     sl_buffer_percent: 0.001  # 0.1% buffer for SL calculation
     
     # Watchlist entry expiry (choch_max_age_candles × choch_timeframe)

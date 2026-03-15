@@ -208,6 +208,55 @@
     opacity: 0.3;
 }
 
+.zone-filter-group {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding-left: 0.375rem;
+    margin-left: 0.25rem;
+    border-left: 1px solid var(--border-color);
+}
+
+.filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+    font-family: inherit;
+}
+
+.filter-pill:hover {
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.filter-pill.active {
+    color: var(--text-primary);
+    background: var(--bg-card);
+    border-color: var(--border-color);
+}
+
+.filter-pill:not(.active) .filter-dot {
+    opacity: 0.25;
+}
+
+.filter-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transition: opacity 0.15s ease;
+}
+
 .btn-toolbar {
     padding: 0.375rem 1rem;
     font-size: 0.8125rem;

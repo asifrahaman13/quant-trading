@@ -9,11 +9,33 @@ let showWatchlist = true;
 let showSwingPoints = false;
 let showRawSwings = false;
 let showBOS = false;
+let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
+let showFVG = true;
+let showOB = true;
+let showPOI = true;
+
+function toggleFilterPill(btn) {
+    btn.classList.toggle('active');
+    const group = btn.dataset.filter;
+    if (group === 'zone') {
+        activeZoneFilters = new Set();
+        document.querySelectorAll('#zone-filters .filter-pill.active').forEach(b => activeZoneFilters.add(b.dataset.value));
+    } else if (group === 'watchlist') {
+        document.querySelectorAll('#watchlist-filters .filter-pill').forEach(b => {
+            const on = b.classList.contains('active');
+            if (b.dataset.value === 'fvg') showFVG = on;
+            else if (b.dataset.value === 'ob') showOB = on;
+            else if (b.dataset.value === 'poi') showPOI = on;
+        });
+    }
+    loadChart();
+}
 
 function toggleOverlay(type) {
     if (type === 'zones') {
         showZones = !showZones;
         document.getElementById('toggle-zones').classList.toggle('active', showZones);
+        document.getElementById('zone-filters').style.display = showZones ? 'flex' : 'none';
         document.getElementById('legend-support').style.display = showZones ? 'flex' : 'none';
         document.getElementById('legend-resistance').style.display = showZones ? 'flex' : 'none';
     } else if (type === 'targets') {
@@ -24,6 +46,7 @@ function toggleOverlay(type) {
     } else if (type === 'watchlist') {
         showWatchlist = !showWatchlist;
         document.getElementById('toggle-watchlist').classList.toggle('active', showWatchlist);
+        document.getElementById('watchlist-filters').style.display = showWatchlist ? 'flex' : 'none';
         document.getElementById('legend-fvg').style.display = showWatchlist ? 'flex' : 'none';
         document.getElementById('legend-ob').style.display = showWatchlist ? 'flex' : 'none';
     } else if (type === 'swingpoints') {
@@ -108,9 +131,10 @@ function initChart() {
             const istDate = new Date(date.getTime() + istOffset);
             const hours = istDate.getUTCHours().toString().padStart(2, '0');
             const minutes = istDate.getUTCMinutes().toString().padStart(2, '0');
-            const day = istDate.getUTCDate().toString().padStart(2, '0');
-            const month = (istDate.getUTCMonth() + 1).toString().padStart(2, '0');
-            return `${day}/${month} ${hours}:${minutes}`;
+            const day = istDate.getUTCDate();
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const month = months[istDate.getUTCMonth()];
+            return `${day} ${month} ${hours}:${minutes}`;
         }},
     });
 
@@ -208,6 +232,7 @@ async function loadChart() {
             
             if (isZone && !showZones) return;
             if (isTarget && !showTargets) return;
+            if (isZone && zone.origin && !activeZoneFilters.has(zone.origin)) return;
             
             const lineColor = isBuy ? 'rgba(34, 197, 94, 0.8)' : 'rgba(239, 68, 68, 0.8)';
             const fillColor = isBuy ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)';
@@ -219,7 +244,8 @@ async function loadChart() {
                 for (let t = firstTime; t <= lastTime; t += step) zoneData.push({ time: Math.floor(t), value: zone.high });
                 if (zoneData.length > 0 && zoneData[zoneData.length - 1].time < lastTime) zoneData.push({ time: lastTime, value: zone.high });
                 if (zoneData.length > 1) { zoneSeries.setData(zoneData); zoneSeriesList.push(zoneSeries); }
-                const priceLine = candleSeries.createPriceLine({ price: (zone.low + zone.high) / 2, color: lineColor, lineWidth: 0, axisLabelVisible: true, title: isBuy ? 'Support' : 'Resistance' });
+                const label = zone.origin ? `${isBuy ? 'Support' : 'Resistance'} (${zone.origin})` : (isBuy ? 'Support' : 'Resistance');
+                const priceLine = candleSeries.createPriceLine({ price: (zone.low + zone.high) / 2, color: lineColor, lineWidth: 0, axisLabelVisible: true, title: label });
                 liquidationZones.push({ ...zone, priceLine });
                 zoneCount++;
             } else {
@@ -236,7 +262,7 @@ async function loadChart() {
         updateInfoPanel(watchData, symbol);
         
         if (showWatchlist) {
-            if (watchData.fvgs && watchData.fvgs.length > 0) {
+            if (showFVG && watchData.fvgs && watchData.fvgs.length > 0) {
                 watchData.fvgs.forEach(fvg => {
                     const zoneTop = (fvg.refined_top && fvg.refined_top > 0) ? fvg.refined_top : fvg.gap_top;
                     const zoneBottom = (fvg.refined_bottom && fvg.refined_bottom > 0) ? fvg.refined_bottom : fvg.gap_bottom;
@@ -251,7 +277,7 @@ async function loadChart() {
                 });
             }
             
-            if (watchData.order_blocks && watchData.order_blocks.length > 0) {
+            if (showOB && watchData.order_blocks && watchData.order_blocks.length > 0) {
                 watchData.order_blocks.forEach(ob => {
                     const obSeries = chart.addBaselineSeries({ baseValue: { type: 'price', price: ob.low }, topLineColor: 'rgba(249, 115, 22, 0.8)', topFillColor1: 'rgba(249, 115, 22, 0.2)', topFillColor2: 'rgba(249, 115, 22, 0.2)', bottomLineColor: 'rgba(249, 115, 22, 0.8)', bottomFillColor1: 'rgba(249, 115, 22, 0.2)', bottomFillColor2: 'rgba(249, 115, 22, 0.2)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
                     const obData = [];
@@ -264,7 +290,7 @@ async function loadChart() {
                 });
             }
             
-            if (watchData.choch && watchData.choch.poi_zone) {
+            if (showPOI && watchData.choch && watchData.choch.poi_zone) {
                 const poi = watchData.choch.poi_zone;
                 const poiSeries = chart.addBaselineSeries({ baseValue: { type: 'price', price: poi.low }, topLineColor: 'rgba(147, 51, 234, 0.8)', topFillColor1: 'rgba(147, 51, 234, 0.15)', topFillColor2: 'rgba(147, 51, 234, 0.15)', bottomLineColor: 'rgba(147, 51, 234, 0.8)', bottomFillColor1: 'rgba(147, 51, 234, 0.15)', bottomFillColor2: 'rgba(147, 51, 234, 0.15)', lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
                 const poiData = [];
