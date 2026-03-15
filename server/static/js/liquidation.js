@@ -5,7 +5,7 @@ async function loadData() {
     content.innerHTML = '<div class="loading-spinner"><div class="spinner"></div></div>';
 
     try {
-        const res = await fetch('/api/liquidation/all');
+        const res = await fetchWithExchange('/api/liquidation/all');
         if (!res.ok) throw new Error('Failed to fetch');
         allData = await res.json();
 
@@ -246,7 +246,7 @@ async function showBOSLevels(symbol) {
     modal.classList.add('active');
 
     try {
-        const res = await fetch(`/api/chart/watchlist?symbol=${symbol}`);
+        const res = await fetchWithExchange(`/api/chart/watchlist?symbol=${symbol}`);
         if (!res.ok) throw new Error('Failed to fetch watchlist data');
         const data = await res.json();
 
@@ -334,4 +334,8 @@ document.getElementById('zones-modal').addEventListener('click', (e) => {
 document.getElementById('direction-filter').addEventListener('change', renderCards);
 document.getElementById('search-input').addEventListener('input', renderCards);
 
-document.addEventListener('DOMContentLoaded', loadData);
+document.addEventListener('DOMContentLoaded', async () => {
+    await ExchangeManager.init();
+    ExchangeManager.renderSelector('exchange-selector-container');
+    loadData();
+});

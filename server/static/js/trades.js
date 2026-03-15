@@ -23,8 +23,8 @@ async function loadData() {
 
     try {
         const [historyRes, activeRes] = await Promise.all([
-            fetch('/api/trades/history'),
-            fetch('/api/trades')
+            fetchWithExchange('/api/trades/history'),
+            fetchWithExchange('/api/trades')
         ]);
 
         if (historyRes.ok) {
@@ -233,4 +233,8 @@ function formatQty(qty) {
 document.getElementById('result-filter').addEventListener('change', renderTrades);
 document.getElementById('search-input').addEventListener('input', renderTrades);
 
-document.addEventListener('DOMContentLoaded', loadData);
+document.addEventListener('DOMContentLoaded', async () => {
+    await ExchangeManager.init();
+    ExchangeManager.renderSelector('exchange-selector-container');
+    loadData();
+});

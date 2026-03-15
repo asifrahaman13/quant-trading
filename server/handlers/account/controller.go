@@ -6,28 +6,28 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/server/handlers"
 )
 
 // Controller handles account-related API endpoints.
 type Controller struct {
-	coindcx *exchange.CoinDCXAPI
+	api interfaces.ExchangeAPI
 }
 
 // NewController creates a new account controller.
-func NewController(coindcx *exchange.CoinDCXAPI) *Controller {
+func NewController(api interfaces.ExchangeAPI) *Controller {
 	return &Controller{
-		coindcx: coindcx,
+		api: api,
 	}
 }
 
-// Balance fetches account balance from CoinDCX.
+// Balance fetches account balance.
 func (c *Controller) Balance(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	balance, err := c.coindcx.GetCrossMarginDetails(ctx)
+	balance, err := c.api.GetCrossMarginDetails(ctx)
 	if err != nil {
 		handlers.Error(w, http.StatusInternalServerError, err.Error())
 		return
@@ -41,7 +41,7 @@ func (c *Controller) Positions(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	positions, err := c.coindcx.GetOpenPositions(ctx)
+	positions, err := c.api.GetOpenPositions(ctx)
 	if err != nil {
 		log.Printf("Failed to fetch positions: %v", err)
 		handlers.Empty(w)

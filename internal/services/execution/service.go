@@ -95,7 +95,6 @@ type Service struct {
 	api                 interfaces.ExchangeAPI
 	logger              *logger.Logger
 	candlestickDetector *core.CandlestickDetector
-	mu                  sync.Mutex
 }
 
 // NewServiceForExchange creates a new watcher service for a specific exchange.

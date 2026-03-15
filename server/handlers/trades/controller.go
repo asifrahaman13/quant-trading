@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
 	"github.com/asifr/quant-trading/server/dto"
@@ -20,15 +20,17 @@ import (
 
 // Controller handles trade-related API endpoints.
 type Controller struct {
-	coindcx *exchange.CoinDCXAPI
-	redis   *repository.RedisRepository
+	api          interfaces.ExchangeAPI
+	redis        *repository.RedisRepository
+	exchangeName string
 }
 
 // NewController creates a new trades controller.
-func NewController(coindcx *exchange.CoinDCXAPI, redis *repository.RedisRepository) *Controller {
+func NewController(api interfaces.ExchangeAPI, redis *repository.RedisRepository, exchangeName string) *Controller {
 	return &Controller{
-		coindcx: coindcx,
-		redis:   redis,
+		api:          api,
+		redis:        redis,
+		exchangeName: exchangeName,
 	}
 }
 
@@ -36,7 +38,7 @@ func NewController(coindcx *exchange.CoinDCXAPI, redis *repository.RedisReposito
 func (c *Controller) ActiveTrades(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 
-	pattern := c.redis.BuildKey("coindcx", "trade", "*")
+	pattern := c.redis.BuildKey(c.exchangeName, "trade", "*")
 	keys, err := c.redis.Keys(ctx, pattern)
 	if err != nil {
 		log.Printf("Failed to get trade keys: %v", err)
@@ -103,7 +105,7 @@ func (c *Controller) TradeHistory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		trades = matchOrdersToTrades(allOrders, c.coindcx)
+		trades = matchOrdersToTrades(allOrders, c.api)
 		sortTradesByExitTime(trades)
 		positions = aggregateTradesByPosition(trades)
 
@@ -154,7 +156,7 @@ func (c *Controller) fetchAllOrders(ctx context.Context, maxPages int) []map[str
 	var allOrders []map[string]interface{}
 
 	for page := 1; page <= maxPages; page++ {
-		orders, err := c.coindcx.GetFuturesOrders(ctx, "filled", "", page, 100)
+		orders, err := c.api.GetFuturesOrders(ctx, "filled", "", page, 100)
 		if err != nil {
 			log.Printf("Failed to fetch orders page %d: %v", page, err)
 			break
@@ -165,8 +167,8 @@ func (c *Controller) fetchAllOrders(ctx context.Context, maxPages int) []map[str
 		}
 
 		for _, o := range orders {
-			if o.Raw != nil {
-				allOrders = append(allOrders, o.Raw)
+			if raw := o.GetRaw(); raw != nil {
+				allOrders = append(allOrders, raw)
 			}
 		}
 
@@ -178,7 +180,7 @@ func (c *Controller) fetchAllOrders(ctx context.Context, maxPages int) []map[str
 	return allOrders
 }
 
-func matchOrdersToTrades(orders []map[string]interface{}, api *exchange.CoinDCXAPI) []dto.TradeHistory {
+func matchOrdersToTrades(orders []map[string]interface{}, api interfaces.ExchangeAPI) []dto.TradeHistory {
 	pairOrders := groupOrdersByPair(orders)
 	var trades []dto.TradeHistory
 
@@ -214,7 +216,7 @@ func separateEntryExitOrders(orders []map[string]interface{}) (entries, exits []
 	return
 }
 
-func matchPairOrdersWithPartials(pair string, entries, exits []map[string]interface{}, api *exchange.CoinDCXAPI) []dto.TradeHistory {
+func matchPairOrdersWithPartials(pair string, entries, exits []map[string]interface{}, api interfaces.ExchangeAPI) []dto.TradeHistory {
 	var trades []dto.TradeHistory
 
 	allOrders := make([]map[string]interface{}, 0, len(entries)+len(exits))
@@ -338,7 +340,7 @@ func buildTradeHistoryFromPosition(
 	qty float64,
 	isPartial bool,
 	exit map[string]interface{},
-	api *exchange.CoinDCXAPI,
+	api interfaces.ExchangeAPI,
 ) dto.TradeHistory {
 	var pnl float64
 	var side string

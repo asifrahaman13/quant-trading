@@ -159,7 +159,7 @@ function initChart() {
 
 async function loadSymbols() {
     try {
-        const res = await fetch('/api/config/symbols');
+        const res = await fetchWithExchange('/api/config/symbols');
         const symbols = await res.json();
         document.getElementById('symbol').innerHTML = symbols.map(s => `<option value="${s}">${s}</option>`).join('');
     } catch (err) { console.error('Failed to load symbols:', err); }
@@ -167,7 +167,7 @@ async function loadSymbols() {
 
 async function loadChartConfig() {
     try {
-        const res = await fetch('/api/config/chart');
+        const res = await fetchWithExchange('/api/config/chart');
         const config = await res.json();
         
         const candleSelect = document.getElementById('candles');
@@ -197,8 +197,8 @@ async function loadChart() {
 
     try {
         const [candleRes, precisionRes] = await Promise.all([
-            fetch(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}&limit=${candleCount}`),
-            fetch(`/api/market/precision?symbol=${symbol}`)
+            fetchWithExchange(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}&limit=${candleCount}`),
+            fetchWithExchange(`/api/market/precision?symbol=${symbol}`)
         ]);
         
         if (!candleRes.ok) throw new Error('Failed to fetch candles');
@@ -220,7 +220,7 @@ async function loadChart() {
         const firstTime = candles.length > 0 ? candles[0].time : 0;
         const lastTime = candles.length > 0 ? candles[candles.length - 1].time : 0;
 
-        const liqRes = await fetch(`/api/chart/liquidation?symbol=${symbol}`);
+        const liqRes = await fetchWithExchange(`/api/chart/liquidation?symbol=${symbol}`);
         const allZones = liqRes.ok ? await liqRes.json() : [];
         
         let zoneCount = 0, targetCount = 0;
@@ -257,7 +257,7 @@ async function loadChart() {
 
         let fvgCount = 0, obCount = 0, poiZoneCount = 0, bosCount = 0;
         
-        const watchRes = await fetch(`/api/chart/watchlist?symbol=${symbol}`);
+        const watchRes = await fetchWithExchange(`/api/chart/watchlist?symbol=${symbol}`);
         const watchData = watchRes.ok ? await watchRes.json() : {};
         updateInfoPanel(watchData, symbol);
         
@@ -319,7 +319,7 @@ async function loadChart() {
         }
 
         if (showSwingPoints) {
-            const dirRes = await fetch(`/api/chart/swingpoints?symbol=${symbol}`);
+            const dirRes = await fetchWithExchange(`/api/chart/swingpoints?symbol=${symbol}`);
             const dirData = dirRes.ok ? await dirRes.json() : null;
             
             if (dirData && candles.length > 0) {
@@ -408,6 +408,8 @@ document.getElementById('timeframe').addEventListener('change', loadChart);
 document.getElementById('candles').addEventListener('change', loadChart);
 
 document.addEventListener('DOMContentLoaded', async () => {
+    await ExchangeManager.init();
+    ExchangeManager.renderSelector('exchange-selector-container');
     initChart();
     await loadChartConfig();
     await loadSymbols();

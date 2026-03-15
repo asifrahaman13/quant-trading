@@ -78,13 +78,6 @@ type StructureBreak = models.StructureBreak
 type CandleData = models.CandleData
 type RawPOIZone = models.RawPOIZone
 
-// ZoneManager tracks zone invalidation and regeneration
-type ZoneManager struct {
-	mutex            sync.RWMutex
-	symbolDirections map[string]string                   // symbol -> last direction
-	invalidatedZones map[string][]models.InvalidatedZone // symbol -> invalidated zones
-}
-
 // Service is the Liquidation Zone Service (Service B).
 type Service struct {
 	config        LiquidationConfig
@@ -93,7 +86,6 @@ type Service struct {
 	redis         *repository.RedisRepository
 	api           interfaces.MarketDataProvider // Use centralized interface
 	logger        *logger.Logger
-	zoneManager   *ZoneManager
 	zoneGenerator interfaces.CompositeZoneGenerator // Composite zone generator
 }
 
@@ -271,16 +263,12 @@ func NewServiceWithExchange(
 	}
 
 	return &Service{
-		config:       liqCfg,
-		exchangeName: exchangeName,
-		symbols:      symbols,
-		redis:        redis,
-		api:          api,
-		logger:       log,
-		zoneManager: &ZoneManager{
-			symbolDirections: make(map[string]string),
-			invalidatedZones: make(map[string][]InvalidatedZone),
-		},
+		config:        liqCfg,
+		exchangeName:  exchangeName,
+		symbols:       symbols,
+		redis:         redis,
+		api:           api,
+		logger:        log,
 		zoneGenerator: zoneGen,
 	}, nil
 }

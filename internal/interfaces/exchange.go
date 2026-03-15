@@ -39,6 +39,10 @@ type MarketDataProvider interface {
 	// GetAllTickers fetches all ticker prices in a single API call.
 	// Returns a map of symbol (e.g., "BTCUSDT") to last price.
 	GetAllTickers(ctx context.Context) (map[string]float64, error)
+
+	// GetPricePrecision returns the decimal precision for a symbol's price.
+	// Used for formatting prices in orders and display.
+	GetPricePrecision(symbol string) int
 }
 
 // TradingOperations defines methods for order management.
@@ -103,6 +107,9 @@ type AccountOperations interface {
 
 	// GetAvailableBalance returns the available USDT balance for trading.
 	GetAvailableBalance(ctx context.Context) (float64, error)
+
+	// GetCrossMarginDetails returns cross margin account details including equity and margin.
+	GetCrossMarginDetails(ctx context.Context) (map[string]interface{}, error)
 }
 
 // InstrumentDataProvider defines methods for fetching instrument/market details.
@@ -149,6 +156,7 @@ type FuturesOrder interface {
 	GetOrderType() string
 	GetCreatedAt() interface{}
 	GetUpdatedAt() interface{}
+	GetRaw() map[string]interface{}
 }
 
 // TPSLResult holds the result of creating/updating TP/SL for a position.

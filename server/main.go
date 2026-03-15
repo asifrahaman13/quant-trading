@@ -100,19 +100,34 @@ func main() {
 		srvLog.Warn().Err(err).Msg("Redis connection failed")
 	}
 
-	coindcx := exchange.NewCoinDCXAPI(
-		os.Getenv("COINDCX_API_KEY"),
-		os.Getenv("COINDCX_API_SECRET"),
-		"https://api.coindcx.com",
-		srvLog,
-		true,
-	)
+	// Create exchange registry for multi-exchange support
+	registry := routes.NewExchangeRegistry()
 
+	// Register CoinDCX exchange
 	if os.Getenv("COINDCX_API_KEY") != "" {
-		srvLog.Info().Msg("✓ CoinDCX API credentials loaded")
+		coindcxAPI, err := exchange.NewExchangeAPI(
+			"coindcx",
+			"https://api.coindcx.com",
+			os.Getenv("COINDCX_API_KEY"),
+			os.Getenv("COINDCX_API_SECRET"),
+			srvLog,
+			true, // useFutures
+		)
+		if err != nil {
+			srvLog.Error().Err(err).Msg("Failed to create CoinDCX API")
+		} else {
+			registry.Register("coindcx", coindcxAPI, cfg.Market.Symbols)
+			srvLog.Info().Str("exchange", "coindcx").Msg("✓ Exchange registered")
+		}
 	} else {
-		srvLog.Warn().Msg("⚠ CoinDCX API credentials not found")
+		srvLog.Warn().Str("exchange", "coindcx").Msg("⚠ CoinDCX API credentials not found")
 	}
+
+	// Future: Register Groww exchange when implemented
+	// if os.Getenv("GROWW_API_KEY") != "" {
+	//     growwAPI, err := exchange.NewExchangeAPI("groww", ...)
+	//     registry.Register("groww", growwAPI, growwSymbols)
+	// }
 
 	docsLoader := handlers.NewDocsLoader(*docsDir, *rootDir)
 	if err := docsLoader.Load(); err != nil {
@@ -123,7 +138,7 @@ func main() {
 	srv := &Server{
 		docs:        docsLoader,
 		staticFiles: staticFiles,
-		controllers: routes.NewControllers(coindcx, redis, cfg.Market.Symbols),
+		controllers: routes.NewControllers(registry, redis),
 		tracer:      otel.Tracer(models.ServiceWebServer),
 		log:         srvLog,
 	}
@@ -334,7 +349,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) servePage(filename string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		content, err := s.staticFiles.ReadFile("static/" + filename)
+		content, err := s.staticFiles.ReadFile("static/pages/" + filename)
 		if err != nil {
 			http.NotFound(w, r)
 			return

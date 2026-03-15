@@ -1103,3 +1103,37 @@ func (a *CoinDCXAPIAdapter) ExitPosition(ctx context.Context, positionID string)
 func (a *CoinDCXAPIAdapter) PartialClosePosition(ctx context.Context, positionID, symbol, side string, quantity float64) error {
 	return a.CoinDCXAPI.PartialClosePosition(ctx, positionID, symbol, side, quantity)
 }
+
+// GetPricePrecision implements interfaces.MarketDataProvider.
+func (a *CoinDCXAPIAdapter) GetPricePrecision(symbol string) int {
+	return a.CoinDCXAPI.GetPricePrecision(symbol)
+}
+
+// GetCrossMarginDetails implements interfaces.AccountOperations.
+func (a *CoinDCXAPIAdapter) GetCrossMarginDetails(ctx context.Context) (map[string]interface{}, error) {
+	details, err := a.CoinDCXAPI.GetCrossMarginDetails(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if details == nil {
+		return nil, nil
+	}
+
+	// Convert struct to map for interface compatibility
+	return map[string]interface{}{
+		"pnl":                                   details.PnL,
+		"maintenance_margin":                    details.MaintenanceMargin,
+		"available_wallet_balance":              details.AvailableWalletBalance,
+		"total_wallet_balance":                  details.TotalWalletBalance,
+		"total_initial_margin":                  details.TotalInitialMargin,
+		"total_initial_margin_isolated":         details.TotalInitialMarginIsolated,
+		"total_initial_margin_crossed":          details.TotalInitialMarginCrossed,
+		"total_open_order_initial_margin_cross": details.TotalOpenOrderInitialMarginCross,
+		"available_balance_cross":               details.AvailableBalanceCross,
+		"available_balance_isolated":            details.AvailableBalanceIsolated,
+		"margin_ratio_cross":                    details.MarginRatioCross,
+		"withdrawable_balance":                  details.WithdrawableBalance,
+		"total_account_equity":                  details.TotalAccountEquity,
+		"updated_at":                            details.UpdatedAt,
+	}, nil
+}

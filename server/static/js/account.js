@@ -44,7 +44,7 @@ function updateChartsWithCount() {
 
 async function loadTicker() {
     try {
-        const res = await fetch('/api/ticker');
+        const res = await fetchWithExchange('/api/ticker');
         if (res.ok) {
             tickerPrices = await res.json();
         }
@@ -60,7 +60,7 @@ function pairToSymbol(pair) {
 
 async function loadAccountData() {
     try {
-        const res = await fetch('/api/account/balance');
+        const res = await fetchWithExchange('/api/account/balance');
         if (!res.ok) throw new Error('Failed to fetch');
         const data = await res.json();
 
@@ -84,7 +84,7 @@ async function loadAccountData() {
 
 async function loadTradeHistory() {
     try {
-        const res = await fetch('/api/trades/history');
+        const res = await fetchWithExchange('/api/trades/history');
         if (!res.ok) throw new Error('Failed to fetch');
         const data = await res.json() || {};
         
@@ -367,7 +367,7 @@ async function loadPositions() {
     
     try {
         await loadTicker();
-        const res = await fetch('/api/chart/positions');
+        const res = await fetchWithExchange('/api/chart/positions');
         if (!res.ok) throw new Error('Failed to fetch');
         const allPositions = await res.json();
 
@@ -443,7 +443,9 @@ function formatQty(qty) {
     return qty.toFixed(0);
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    await ExchangeManager.init();
+    ExchangeManager.renderSelector('exchange-selector-container');
     loadAccountData();
     loadPositions();
     loadTradeHistory();

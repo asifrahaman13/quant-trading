@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
 	"github.com/asifr/quant-trading/server/dto"
@@ -18,17 +18,19 @@ import (
 
 // Controller handles market data API endpoints.
 type Controller struct {
-	coindcx *exchange.CoinDCXAPI
-	redis   *repository.RedisRepository
-	symbols []string
+	api          interfaces.ExchangeAPI
+	redis        *repository.RedisRepository
+	symbols      []string
+	exchangeName string
 }
 
 // NewController creates a new market controller.
-func NewController(coindcx *exchange.CoinDCXAPI, redis *repository.RedisRepository, symbols []string) *Controller {
+func NewController(api interfaces.ExchangeAPI, redis *repository.RedisRepository, symbols []string, exchangeName string) *Controller {
 	return &Controller{
-		coindcx: coindcx,
-		redis:   redis,
-		symbols: symbols,
+		api:          api,
+		redis:        redis,
+		symbols:      symbols,
+		exchangeName: exchangeName,
 	}
 }
 
@@ -55,7 +57,7 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	candles, err := c.coindcx.GetKlines(ctx, symbol, timeframe, limit)
+	candles, err := c.api.GetKlines(ctx, symbol, timeframe, limit)
 	if err != nil {
 		log.Printf("Failed to fetch candles for %s %s: %v", symbol, timeframe, err)
 		handlers.Empty(w)
@@ -97,7 +99,7 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pattern := c.redis.BuildKey("coindcx", "liquidation", "*")
+	pattern := c.redis.BuildKey(c.exchangeName, "liquidation", "*")
 	keys, err := c.redis.Keys(ctx, pattern)
 	if err != nil {
 		log.Printf("Failed to get liquidation keys: %v", err)
@@ -105,7 +107,7 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	watchlistPattern := c.redis.BuildKey("coindcx", "watchlist", "*")
+	watchlistPattern := c.redis.BuildKey(c.exchangeName, "watchlist", "*")
 	watchlistKeys, _ := c.redis.Keys(ctx, watchlistPattern)
 	watchlistSymbols := make(map[string]bool)
 	for _, key := range watchlistKeys {
@@ -129,7 +131,7 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 
 		entry := ""
 		if watchlistSymbols[item.Symbol] {
-			wKey := c.redis.BuildKey("coindcx", "watchlist", item.Symbol)
+			wKey := c.redis.BuildKey(c.exchangeName, "watchlist", item.Symbol)
 			if wData, err := c.redis.Get(ctx, wKey); err == nil && wData != "" {
 				var wd models.WatchlistCacheData
 				if json.Unmarshal([]byte(wData), &wd) == nil {
@@ -176,7 +178,7 @@ func (c *Controller) Ticker(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	prices, err := c.coindcx.GetAllTickers(ctx)
+	prices, err := c.api.GetAllTickers(ctx)
 	if err != nil {
 		log.Printf("Failed to fetch ticker: %v", err)
 		handlers.OK(w, map[string]float64{})
@@ -199,7 +201,7 @@ func (c *Controller) MarketPrecision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	precision := c.coindcx.GetPricePrecision(symbol)
+	precision := c.api.GetPricePrecision(symbol)
 
 	handlers.OK(w, dto.PrecisionResponse{
 		Symbol:    symbol,
@@ -261,7 +263,7 @@ func (c *Controller) fetchLiquidationData(symbol string) *models.LiquidationCach
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	key := c.redis.BuildKey("coindcx", "liquidation", symbol)
+	key := c.redis.BuildKey(c.exchangeName, "liquidation", symbol)
 	data, err := c.redis.Get(ctx, key)
 	if err != nil || data == "" {
 		return nil
@@ -279,7 +281,7 @@ func (c *Controller) fetchWatchlistData(symbol string) *models.WatchlistCacheDat
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	key := c.redis.BuildKey("coindcx", "watchlist", symbol)
+	key := c.redis.BuildKey(c.exchangeName, "watchlist", symbol)
 	data, err := c.redis.Get(ctx, key)
 	if err != nil || data == "" {
 		return nil
@@ -297,7 +299,7 @@ func (c *Controller) fetchDirectionData(symbol string) *models.DirectionCacheDat
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	key := c.redis.BuildKey("coindcx", "direction", symbol)
+	key := c.redis.BuildKey(c.exchangeName, "direction", symbol)
 	data, err := c.redis.Get(ctx, key)
 	if err != nil || data == "" {
 		return nil

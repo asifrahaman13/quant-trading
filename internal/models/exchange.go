@@ -101,6 +101,9 @@ func (o FuturesOrder) GetCreatedAt() interface{} { return o.CreatedAt }
 // GetUpdatedAt implements interfaces.FuturesOrder.
 func (o FuturesOrder) GetUpdatedAt() interface{} { return o.UpdatedAt }
 
+// GetRaw implements interfaces.FuturesOrder.
+func (o FuturesOrder) GetRaw() map[string]interface{} { return o.Raw }
+
 // CrossMarginDetails represents the response from the cross margin details API.
 type CrossMarginDetails struct {
 	PnL                              float64 `json:"pnl"`
