@@ -1,6 +1,6 @@
 module github.com/asifr/quant-trading
 
-go 1.24.4
+go 1.25.0
 
 require (
 	github.com/joho/godotenv v1.5.1
@@ -14,7 +14,7 @@ require (
 	go.opentelemetry.io/otel/sdk v1.28.0
 	go.opentelemetry.io/otel/sdk/log v0.4.0
 	go.opentelemetry.io/otel/trace v1.28.0
-	golang.org/x/time v0.14.0
+	golang.org/x/time v0.15.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 	gopkg.in/yaml.v3 v3.0.1
 )
