@@ -83,7 +83,7 @@ func (c *CHOCHExitCalculator) CheckCHOCHExit(
 	}
 
 	// Find entry candle index
-	entryIdx := c.findEntryCandleIndex(candles, entryTime, entryPrice)
+	entryIdx := c.findEntryCandleIndex(candles, entryTime)
 	if entryIdx < 0 {
 		c.log.Debug().
 			Str("symbol", symbol).
@@ -124,7 +124,11 @@ func (c *CHOCHExitCalculator) checkShortCHOCHExit(
 		LastBOSIdx:     -1,
 	}
 
-	currentIdx := len(candles) - 1
+	// Use len-2 to exclude the developing (current) candle - only check completed candles
+	currentIdx := len(candles) - 2
+	if currentIdx < 0 {
+		return result, nil
+	}
 
 	// Build BOS chain starting from entry candle
 	// For SHORT position going in our favor: price makes LOWER LOWS (bearish BOS)
@@ -225,7 +229,11 @@ func (c *CHOCHExitCalculator) checkLongCHOCHExit(
 		LastBOSIdx:     -1,
 	}
 
-	currentIdx := len(candles) - 1
+	// Use len-2 to exclude the developing (current) candle - only check completed candles
+	currentIdx := len(candles) - 2
+	if currentIdx < 0 {
+		return result, nil
+	}
 
 	// Build BOS chain starting from entry candle
 	// For LONG position going in our favor: price makes HIGHER HIGHS (bullish BOS)
@@ -432,7 +440,6 @@ func (c *CHOCHExitCalculator) buildBullishBOSChain(
 func (c *CHOCHExitCalculator) findEntryCandleIndex(
 	candles []models.Candle,
 	entryTime time.Time,
-	entryPrice float64,
 ) int {
 	if len(candles) == 0 {
 		return -1
