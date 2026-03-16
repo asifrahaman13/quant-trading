@@ -116,14 +116,6 @@
     color: var(--success);
 }
 
-.symbols-table tr.has-lftbos td {
-    background: rgba(34, 197, 94, 0.05);
-}
-
-.symbols-table tr.has-lftbos:hover td {
-    background: rgba(34, 197, 94, 0.1);
-}
-
 .btn-table.btn-lftbos {
     background: rgba(34, 197, 94, 0.15);
     color: var(--success);

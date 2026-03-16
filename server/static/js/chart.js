@@ -89,28 +89,36 @@ function formatPrice(price) {
     return price.toFixed(2);
 }
 
-function updateInfoPanel(watchData, symbol) {
+function updateInfoPanel(watchData, symbol, lftbosData) {
     const panel = document.getElementById('chart-info-panel');
-    if (!watchData || !watchData.symbol) { panel.style.display = 'none'; return; }
+    
+    // Show panel if we have watchlist data OR lftbos data
+    const hasWatchData = watchData && watchData.symbol;
+    const hasLftbosData = lftbosData && lftbosData.symbol;
+    
+    if (!hasWatchData && !hasLftbosData) { 
+        panel.style.display = 'none'; 
+        return; 
+    }
     panel.style.display = 'block';
     
     document.getElementById('info-symbol').textContent = symbol;
     
     const htfDir = document.getElementById('info-htf-direction');
-    const marketStructure = watchData.market_structure || '--';
+    const marketStructure = (hasWatchData ? watchData.market_structure : lftbosData?.direction) || '--';
     htfDir.textContent = marketStructure.toUpperCase();
     htfDir.className = 'info-panel-value ' + marketStructure;
     
     const tradeDir = document.getElementById('info-trade-direction');
-    const direction = watchData.direction || '--';
+    const direction = (hasWatchData ? watchData.direction : (lftbosData?.pattern_bias || lftbosData?.direction)) || '--';
     tradeDir.textContent = direction.toUpperCase();
     tradeDir.className = 'info-panel-value ' + direction;
     
-    document.getElementById('info-zone-type').textContent = watchData.zone ? (watchData.zone.type || '--') : '--';
-    document.getElementById('info-zone-range').textContent = watchData.zone ? `${formatPrice(watchData.zone.low)} - ${formatPrice(watchData.zone.high)}` : '--';
+    document.getElementById('info-zone-type').textContent = (hasWatchData && watchData.zone) ? (watchData.zone.type || '--') : '--';
+    document.getElementById('info-zone-range').textContent = (hasWatchData && watchData.zone) ? `${formatPrice(watchData.zone.low)} - ${formatPrice(watchData.zone.high)}` : '--';
     
     const algoBadge = document.getElementById('info-algorithm');
-    if (watchData.choch && watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm) {
+    if (hasWatchData && watchData.choch && watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm) {
         const algo = watchData.choch.poi_zone.algorithm;
         algoBadge.style.display = 'inline-block';
         algoBadge.textContent = algo === 'structure_break' ? 'Structure Break' : algo === 'liquidity_sweep' ? 'Liquidity Sweep' : algo;
@@ -118,20 +126,24 @@ function updateInfoPanel(watchData, symbol) {
     } else { algoBadge.style.display = 'none'; }
     
     const chochRow = document.getElementById('info-choch-row');
-    if (watchData.choch && watchData.choch.has_choch) {
+    if (hasWatchData && watchData.choch && watchData.choch.has_choch) {
         chochRow.style.display = 'flex';
         document.getElementById('info-choch-tf').textContent = (watchData.choch.timeframe || '--').toUpperCase();
     } else { chochRow.style.display = 'none'; }
     
     const bosRow = document.getElementById('info-bos-row');
-    if (watchData.choch && watchData.choch.bos_levels && watchData.choch.bos_levels.length > 0) {
+    // Check watchlist BOS first, then fallback to lftbos
+    const bosLevels = (hasWatchData && watchData.choch?.bos_levels) || lftbosData?.bos_levels;
+    const internalLevel = (hasWatchData && watchData.choch?.internal_level) || lftbosData?.internal_level;
+    const tradeDirection = hasWatchData ? watchData.direction : (lftbosData?.pattern_bias || lftbosData?.direction);
+    
+    if (bosLevels && bosLevels.length > 0) {
         bosRow.style.display = 'flex';
-        document.getElementById('info-bos-count').textContent = watchData.choch.bos_levels.length;
-        // Show internal level if available
-        if (watchData.choch.internal_level && watchData.choch.internal_level > 0) {
-            const isShort = watchData.direction === 'short';
+        document.getElementById('info-bos-count').textContent = bosLevels.length;
+        if (internalLevel && internalLevel > 0) {
+            const isShort = tradeDirection === 'short' || tradeDirection === 'bearish';
             document.getElementById('info-bos-count').textContent = 
-                `${watchData.choch.bos_levels.length} (${isShort ? 'INT-L' : 'INT-H'}: ${watchData.choch.internal_level.toFixed(6)})`;
+                `${bosLevels.length} (${isShort ? 'INT-H' : 'INT-L'}: ${formatPrice(internalLevel)})`;
         }
     } else { bosRow.style.display = 'none'; }
 }
@@ -276,9 +288,14 @@ async function loadChart() {
 
         let fvgCount = 0, obCount = 0, poiZoneCount = 0, bosCount = 0;
         
-        const watchRes = await fetchWithExchange(`/api/chart/watchlist?symbol=${symbol}`);
+        // Fetch watchlist and lftbos data in parallel
+        const [watchRes, lftbosRes] = await Promise.all([
+            fetchWithExchange(`/api/chart/watchlist?symbol=${symbol}`),
+            fetchWithExchange(`/api/liquidation/lftbos?symbol=${symbol}`)
+        ]);
         const watchData = watchRes.ok ? await watchRes.json() : {};
-        updateInfoPanel(watchData, symbol);
+        const lftbosData = lftbosRes.ok ? await lftbosRes.json() : {};
+        updateInfoPanel(watchData, symbol, lftbosData);
         
         if (showWatchlist) {
             if (showFVG && watchData.fvgs && watchData.fvgs.length > 0) {

@@ -150,14 +150,6 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		searchFrom = extendedIdx + 1
 	}
 
-	if len(allBOS) < 2 {
-		debug(cfg, "❌ Need at least 2 BOS for CHOCH", map[string]any{
-			"symbol":    symbol,
-			"bos_count": len(allBOS),
-		})
-		return result
-	}
-
 	// Calculate internal levels between each consecutive BOS pair
 	// For bearish structure (bullish BOS chain), internal level is the LOW between BOS candles
 	var internalLevels []models.InternalLevel
@@ -183,6 +175,22 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 				ToBOS:     i + 1,
 			})
 		}
+	}
+
+	// Always populate BOS levels and internal levels in result, even if we don't have enough for CHOCH
+	result.BOSLevels = bosLevels
+	result.InternalLevels = internalLevels
+	if len(internalLevels) > 0 {
+		result.InternalLevel = internalLevels[len(internalLevels)-1].Price
+	}
+
+	if len(allBOS) < 2 {
+		debug(cfg, "❌ Need at least 2 BOS for CHOCH (but returning BOS/internal levels)", map[string]any{
+			"symbol":         symbol,
+			"bos_count":      len(allBOS),
+			"internal_count": len(internalLevels),
+		})
+		return result
 	}
 
 	// Step 4: Take LAST BOS and PRIOR BOS
@@ -392,16 +400,6 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		searchFrom = extendedIdx + 1
 	}
 
-	if len(allBOS) < 2 {
-		debug(cfg, "❌ Need at least 2 BOS for CHOCH", map[string]any{
-			"symbol":    symbol,
-			"bos_count": len(allBOS),
-		})
-		return result
-	}
-
-	// Calculate internal levels between each consecutive BOS pair
-	// For bullish structure (bearish BOS chain), internal level is the HIGH between BOS candles
 	// Calculate internal levels between each consecutive BOS pair
 	// For bullish structure (bearish BOS chain), internal level is the HIGH between BOS candles
 	var internalLevels []models.InternalLevel
@@ -427,6 +425,22 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 				ToBOS:     i + 1,
 			})
 		}
+	}
+
+	// Always populate BOS levels and internal levels in result, even if we don't have enough for CHOCH
+	result.BOSLevels = bosLevels
+	result.InternalLevels = internalLevels
+	if len(internalLevels) > 0 {
+		result.InternalLevel = internalLevels[len(internalLevels)-1].Price
+	}
+
+	if len(allBOS) < 2 {
+		debug(cfg, "❌ Need at least 2 BOS for CHOCH (but returning BOS/internal levels)", map[string]any{
+			"symbol":         symbol,
+			"bos_count":      len(allBOS),
+			"internal_count": len(internalLevels),
+		})
+		return result
 	}
 
 	// Step 4: Take LAST BOS and PRIOR BOS

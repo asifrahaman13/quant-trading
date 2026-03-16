@@ -173,10 +173,8 @@ function renderRow(data) {
         watchlistBadge = '<span class="table-value positive symbol">✓</span>';
     }
 
-    const rowClass = hasLFTBOS ? 'has-lftbos' : '';
-
     return `
-        <tr class="${rowClass}">
+        <tr>
             <td><span class="symbol-name">${data.symbol}</span></td>
             <td>
                 <span class="direction-badge ${direction}">
@@ -332,7 +330,7 @@ async function showBOSLevels(symbol) {
                         ${bosLevels.map((b, i) => `
                             <button class="btn-table ${i === index ? 'active' : ''}" 
                                     onclick="selectBOS(${i})"
-                                    style="${i === index ? 'background: var(--accent); color: white;' : ''}">
+                                    style="${i === index ? 'background: var(--success); color: white; border-color: var(--success);' : ''}">
                                 ${formatPrice(b.price)}
                             </button>
                         `).join('')}
