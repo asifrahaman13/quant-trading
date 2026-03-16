@@ -74,6 +74,11 @@ strategy:
     # If false: Enter immediately when price touches the zone (no confirmation needed)
     require_confirmation: false
     
+    # Direct entry without any checks
+    # If true: Enter immediately when symbol appears in watchlist, no zone touch or confirmation needed
+    # WARNING: This bypasses all safty checks - use with caution
+    direct_entry_without_checks: true
+    
     # ============================================
     # Order Execution Settings
     # ============================================

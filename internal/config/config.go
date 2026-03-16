@@ -378,8 +378,9 @@ type WatcherConfig struct {
 	OTEWickRejectionMinBodyRatio float64 `yaml:"ote_wick_rejection_min_body_ratio"` // Min body as % of total range (0.5 = 50%)
 
 	// Zone Entry Settings
-	RequireZoneEntry    bool `yaml:"require_zone_entry"`
-	RequireConfirmation bool `yaml:"require_confirmation"` // If false, enter immediately on zone touch without confirmation pattern
+	RequireZoneEntry         bool `yaml:"require_zone_entry"`
+	RequireConfirmation      bool `yaml:"require_confirmation"`        // If false, enter immediately on zone touch without confirmation pattern
+	DirectEntryWithoutChecks bool `yaml:"direct_entry_without_checks"` // If true, enter immediately when symbol in watchlist, no zone/confirmation checks
 
 	// Order Execution
 	OrderType            string  `yaml:"order_type"`

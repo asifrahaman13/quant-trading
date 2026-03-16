@@ -59,8 +59,9 @@ type ExecutionConfig struct {
 	OTEWickRejectionMinBodyRatio float64
 
 	// Zone touch
-	RequireZoneEntry    bool
-	RequireConfirmation bool
+	RequireZoneEntry         bool
+	RequireConfirmation      bool
+	DirectEntryWithoutChecks bool
 
 	// Order execution
 	OrderType            string
@@ -156,6 +157,7 @@ func NewServiceForExchange(
 		OTEWickRejectionMinBodyRatio: watcher.OTEWickRejectionMinBodyRatio,
 		RequireZoneEntry:             watcher.RequireZoneEntry,
 		RequireConfirmation:          watcher.RequireConfirmation,
+		DirectEntryWithoutChecks:     watcher.DirectEntryWithoutChecks,
 		OrderType:                    watcher.OrderType,
 		TradeAmountUSDT:              watcher.TradeAmountUSDT,
 		TradeAmountPercent:           watcher.TradeAmountPercent,
@@ -388,6 +390,15 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 			log.Debug().Msg("Trade cooldown active, skipping")
 			return
 		}
+	}
+
+	// Direct entry without any checks - enter immediately when symbol is in watchlist
+	if s.config.DirectEntryWithoutChecks {
+		log.Info().
+			Str("direction", watchlistData.Direction).
+			Msg("⚡ DIRECT ENTRY MODE - entering immediately without zone/confirmation checks")
+		s.executeDirectEntry(ctx, symbol, watchlistData, log)
+		return
 	}
 
 	// Fetch only last 5 LTF candles for confirmation pattern detection
@@ -1438,6 +1449,184 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlist *mo
 	pair := s.api.ConvertSymbolToPair(symbol)
 	orderID := orderResp.GetOrderID()
 	s.saveTradeToRedis(ctx, pair, symbol, orderID, direction, entry, sl, tp, slDistancePct, quantity, entryZone.Type, confirmation.Type, log)
+
+	// Set trade cooldown
+	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
+		ttl := time.Duration(s.config.TradeCooldownMinutes) * time.Minute
+		_ = s.setTradeCooldown(ctx, symbol, ttl)
+	}
+}
+
+// executeDirectEntry executes a market order immediately without zone/confirmation checks.
+// Uses the first available zone (POI > FVG > OB) for SL calculation.
+func (s *Service) executeDirectEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	direction := watchlistData.Direction
+
+	// Get current price
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to fetch ticker price for direct entry")
+		return
+	}
+	entry := ticker.GetLastPrice()
+
+	// Find the best zone for SL calculation (POI > FVG > OB)
+	var zoneLow, zoneHigh float64
+	var zoneType string
+
+	if watchlistData.CHOCH != nil && watchlistData.CHOCH.POIZone != nil {
+		poi := watchlistData.CHOCH.POIZone
+		zoneLow = poi.Low
+		zoneHigh = poi.High
+		zoneType = "POI"
+	} else if len(watchlistData.FVGs) > 0 {
+		fvg := watchlistData.FVGs[0]
+		if fvg.RefinedBottom > 0 && fvg.RefinedTop > 0 {
+			zoneLow = fvg.RefinedBottom
+			zoneHigh = fvg.RefinedTop
+		} else {
+			zoneLow = fvg.GapBottom
+			zoneHigh = fvg.GapTop
+		}
+		zoneType = "FVG"
+	} else if len(watchlistData.OrderBlocks) > 0 {
+		ob := watchlistData.OrderBlocks[0]
+		zoneLow = ob.Low
+		zoneHigh = ob.High
+		zoneType = "OB"
+	} else {
+		log.Warn().Msg("No zone found for SL calculation in direct entry mode")
+		return
+	}
+
+	// Calculate SL based on direction
+	var sl float64
+	isLong := direction == models.DirectionBullish || direction == models.TradeSideLong
+	if isLong {
+		sl = zoneLow * (1 - s.config.SLBufferPercent)
+	} else {
+		sl = zoneHigh * (1 + s.config.SLBufferPercent)
+	}
+
+	// Calculate SL distance percentage
+	slDistancePct := math.Abs(entry-sl) / entry * 100
+
+	// Validate SL distance
+	if slDistancePct > s.config.MaxSLDistancePct {
+		log.Warn().
+			Float64("sl_distance_pct", slDistancePct).
+			Float64("max_sl_distance_pct", s.config.MaxSLDistancePct).
+			Msg("SL distance exceeds maximum - skipping direct entry")
+		return
+	}
+	if slDistancePct < s.config.MinSLDistancePct {
+		log.Warn().
+			Float64("sl_distance_pct", slDistancePct).
+			Float64("min_sl_distance_pct", s.config.MinSLDistancePct).
+			Msg("SL distance below minimum - skipping direct entry")
+		return
+	}
+
+	// Calculate TP
+	var tp float64
+	tpSource := "default_rr"
+
+	// Try to get TP from liquidity targets
+	// SSL (Sell-Side Liquidity) = swing highs ABOVE price → TP for LONG
+	// BSL (Buy-Side Liquidity) = swing lows BELOW price → TP for SHORT
+	if s.config.UseWatchlistTP && watchlistData.LiquidityTargets != nil {
+		direction := watchlistData.Direction
+		isLong := direction == models.DirectionBullish || direction == models.TradeSideLong
+
+		if isLong && len(watchlistData.LiquidityTargets.SellSideLiquidity) > 0 {
+			// Long TP: target swing highs above (sell-side liquidity)
+			tp = watchlistData.LiquidityTargets.SellSideLiquidity[0].Price
+			tpSource = "watchlist_ssl"
+		} else if !isLong && len(watchlistData.LiquidityTargets.BuySideLiquidity) > 0 {
+			// Short TP: target swing lows below (buy-side liquidity)
+			tp = watchlistData.LiquidityTargets.BuySideLiquidity[0].Price
+			tpSource = "watchlist_bsl"
+		}
+	}
+
+	// Fallback to default R:R if no watchlist TP
+	if tp == 0 {
+		slDistance := math.Abs(entry - sl)
+		if isLong {
+			tp = entry + (slDistance * s.config.DefaultTPRiskRewardMultiple)
+		} else {
+			tp = entry - (slDistance * s.config.DefaultTPRiskRewardMultiple)
+		}
+		tpSource = "default_rr"
+	}
+
+	// Calculate risk/reward
+	slDistance := math.Abs(entry - sl)
+	tpDistance := math.Abs(tp - entry)
+	riskReward := tpDistance / slDistance
+
+	if riskReward < s.config.MinRiskRewardRatio {
+		log.Warn().
+			Float64("risk_reward", riskReward).
+			Float64("min_rr", s.config.MinRiskRewardRatio).
+			Msg("Risk/reward below minimum - skipping direct entry")
+		return
+	}
+
+	// Get trade amount
+	tradeAmountUSDT, err := s.calculateTradeAmount(ctx, log)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to get trade amount for direct entry")
+		return
+	}
+
+	quantity := tradeAmountUSDT / entry
+
+	log.Info().
+		Str("direction", direction).
+		Str("zone_type", zoneType).
+		Float64("entry", entry).
+		Float64("sl", sl).
+		Float64("tp", tp).
+		Str("tp_source", tpSource).
+		Float64("sl_dist_pct", slDistancePct).
+		Float64("rr", riskReward).
+		Float64("trade_amount_usdt", tradeAmountUSDT).
+		Float64("quantity", quantity).
+		Msg("⚡ DIRECT ENTRY - Executing MARKET order")
+
+	// Check if execution is enabled
+	if !s.config.ExecutionEnabled {
+		log.Info().
+			Str("direction", direction).
+			Float64("entry", entry).
+			Float64("sl", sl).
+			Float64("tp", tp).
+			Msg("🔄 DRY RUN: Would place direct entry market order")
+		return
+	}
+
+	// Place market order
+	side := "buy"
+	if direction == models.TradeSideShort || direction == models.DirectionBearish {
+		side = "sell"
+	}
+
+	orderResp, err := s.api.PlaceOrder(ctx, symbol, 0, side, "market", quantity, sl, tp, s.config.Leverage)
+	if err != nil {
+		log.Error().Err(err).Msg("❌ Failed to place direct entry market order")
+		return
+	}
+
+	log.Info().
+		Str("order_id", orderResp.GetOrderID()).
+		Str("status", orderResp.GetStatus()).
+		Msg("✅ Direct entry market order placed")
+
+	// Save trade to Redis
+	pair := s.api.ConvertSymbolToPair(symbol)
+	orderID := orderResp.GetOrderID()
+	s.saveTradeToRedis(ctx, pair, symbol, orderID, direction, entry, sl, tp, slDistancePct, quantity, zoneType, "direct_entry", log)
 
 	// Set trade cooldown
 	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
