@@ -26,41 +26,35 @@ order_manager:
     candle_lookback: 250
     
     # Dynamic SL tiers based on SL distance percentage
-    # Used for: breakeven moves and max TP payout
-    # Note: activation_sl_multiple is no longer used (CHOCH exit replaces swing trailing)
+    # Used for: CHOCH exit activation threshold and max TP payout
     # 
-    # breakeven_sl_multiple: when to move SL to entry (0 = disabled)
+    # activation_sl_multiple: profit multiple before CHOCH exit becomes active
     # max_tp_payout: when to close position to book profit (0 = disabled)
     sl_tiers:
       # Tier 1: Very tight SL (< 0.5%)
       - max_sl_distance_pct: 0.5
-        breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
-        max_tp_payout: 0               # 0 = use existing TP (no early close)
+        activation_sl_multiple: 3.0   # CHOCH exit activates after 2x SL profit
+        max_tp_payout: 0              # 0 = use existing TP (no early close)
 
       # Tier 2: Tight SL (0.5% - 0.8%)
       - max_sl_distance_pct: 0.8
-        breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
-        max_tp_payout: 0               # 0 = use existing TP (no early close)
+        activation_sl_multiple: 2.5   # CHOCH exit activates after 1.5x SL profit
+        max_tp_payout: 0              # 0 = use existing TP (no early close)
       
       # Tier 3: Normal SL (0.8% - 1.0%)
       - max_sl_distance_pct: 1.0
-        breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
-        max_tp_payout: 0               # 0 = use existing TP (no early close)
+        activation_sl_multiple: 1.5   # CHOCH exit activates after 1.5x SL profit
+        max_tp_payout: 0              # 0 = use existing TP (no early close)
       
       # Tier 4: Wide SL (1.0% - 1.5%)
       - max_sl_distance_pct: 1.5
-        breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
-        max_tp_payout: 3.5             # Close position at 3.5x SL distance to book profit
+        activation_sl_multiple: 1.2   # CHOCH exit activates after 1.2x SL profit
+        max_tp_payout: 3.5            # Close position at 3.5x SL distance to book profit
       
       # Tier 5: Very wide SL (> 1.5%) - catch-all
       - max_sl_distance_pct: 100.0
-        breakeven_sl_multiple: 0       # Disabled - no breakeven
-        activation_sl_multiple: 0      # Not used - CHOCH exit handles this
-        max_tp_payout: 3.0             # Close position at 3x SL distance to book profit
+        activation_sl_multiple: 1.0   # CHOCH exit activates after 1x SL profit
+        max_tp_payout: 3.0            # Close position at 3x SL distance to book profit
 
     # ============================================
     # Partial Profit Taking Configuration
@@ -108,11 +102,8 @@ order_manager:
     #    - For LONG: internal level = LOW between BOS
     # 4. If any candle CLOSES beyond internal level → CHOCH → EXIT immediately
     #
-    # Why this is better than swing-based trailing:
-    # - Uses actual market structure instead of arbitrary lookback periods
-    # - Exits only when structure actually changes (CHOCH)
-    # - Same logic as entry detection (consistency)
-    # - No arbitrary swing lookback numbers
+    # Activation threshold is controlled by sl_tiers.activation_sl_multiple
+    # CHOCH exit only activates after profit reaches the tier's activation threshold.
     #
     choch_exit:
       enabled: true
@@ -122,9 +113,3 @@ order_manager:
       
       # Number of candles to fetch for BOS chain analysis
       candle_lookback: 250
-      
-      # Minimum profit multiple before CHOCH exit is active
-      # This prevents exiting too early when position is barely in profit
-      # 0 = always active (exit on any CHOCH)
-      # 1.0 = only active after 1x SL distance profit
-      min_profit_multiple: 0

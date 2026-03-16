@@ -175,7 +175,7 @@ type TrailingStopLossConfig struct {
 }
 
 // CHOCHExitConfig holds configuration for SMC-based CHOCH exit strategy.
-// This replaces arbitrary swing-based trailing with pure SMC logic.
+// Activation threshold is controlled by sl_tiers.activation_sl_multiple.
 type CHOCHExitConfig struct {
 	// Enable/disable CHOCH exit strategy
 	Enabled bool `yaml:"enabled"`
@@ -185,11 +185,6 @@ type CHOCHExitConfig struct {
 
 	// Number of candles to fetch for BOS chain analysis
 	CandleLookback int `yaml:"candle_lookback"`
-
-	// Minimum profit multiple before CHOCH exit is active
-	// This prevents exiting too early when position is barely in profit
-	// 0 = always active, 1.0 = active after 1x SL distance profit
-	MinProfitMultiple float64 `yaml:"min_profit_multiple"`
 }
 
 // PartialProfitConfig holds configuration for partial profit taking.

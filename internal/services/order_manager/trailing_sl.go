@@ -11,8 +11,8 @@ import (
 	"github.com/asifr/quant-trading/internal/repository"
 )
 
-// TrailingSLCalculator handles max TP payout and breakeven logic.
-// Note: Swing-based trailing SL has been replaced by CHOCH exit strategy.
+// TrailingSLCalculator handles max TP payout logic.
+// Note: Breakeven removed. CHOCH exit handles trade management with activation threshold from tiers.
 type TrailingSLCalculator struct {
 	cfg   config.TrailingStopLossConfig
 	api   interfaces.ExchangeAPI
@@ -20,10 +20,9 @@ type TrailingSLCalculator struct {
 	log   *logger.Logger
 }
 
-// MaxTPBreakevenResult contains the result of max TP payout and breakeven check.
-type MaxTPBreakevenResult struct {
+// MaxTPResult contains the result of max TP payout check.
+type MaxTPResult struct {
 	UpdateType string
-	NewSL      float64
 }
 
 // Compile-time interface verification
@@ -44,9 +43,9 @@ func NewTrailingSLCalculator(
 	}
 }
 
-// CheckMaxTPAndBreakeven checks for max TP payout and breakeven conditions.
+// CheckMaxTPPayout checks if position should be closed to book profit.
 // Returns: profitMultiple, result (nil if no action needed)
-func (c *TrailingSLCalculator) CheckMaxTPAndBreakeven(
+func (c *TrailingSLCalculator) CheckMaxTPPayout(
 	ctx context.Context,
 	pair string,
 	symbol string,
@@ -54,7 +53,7 @@ func (c *TrailingSLCalculator) CheckMaxTPAndBreakeven(
 	avgPrice float64,
 	currentPrice float64,
 	currentSL float64,
-) (profitMultiple float64, result *MaxTPBreakevenResult) {
+) (profitMultiple float64, result *MaxTPResult) {
 	// Try to get original SL distance from Redis by pair
 	var slDistancePct float64
 
@@ -95,18 +94,15 @@ func (c *TrailingSLCalculator) CheckMaxTPAndBreakeven(
 	profitDistance := c.calculateProfitDistance(side, avgPrice, currentPrice)
 	profitMultiple = profitDistance / originalSLDistanceRatio
 
-	// Use tier-specific multiples
-	breakevenMultiple := tier.BreakevenSLMultiple
 	maxTPPayout := tier.MaxTPPayout
 
 	c.log.Debug().
 		Str("symbol", symbol).
 		Float64("sl_distance_pct", slDistancePct).
 		Float64("tier_max_sl", tier.MaxSLDistancePct).
-		Float64("breakeven_multiple", breakevenMultiple).
 		Float64("max_tp_payout", maxTPPayout).
 		Float64("profit_multiple", profitMultiple).
-		Msg("Checking max TP and breakeven")
+		Msg("Checking max TP payout")
 
 	// Check if we should close position to book profit (max_tp_payout)
 	if maxTPPayout > 0 && profitMultiple >= maxTPPayout {
@@ -117,40 +113,25 @@ func (c *TrailingSLCalculator) CheckMaxTPAndBreakeven(
 			Float64("entry_price", avgPrice).
 			Float64("current_price", currentPrice).
 			Msg("💰 Max TP payout reached - closing position to book profit")
-		return profitMultiple, &MaxTPBreakevenResult{
+		return profitMultiple, &MaxTPResult{
 			UpdateType: models.TSLUpdateTypeClosePosition,
-			NewSL:      0,
-		}
-	}
-
-	// Check if we should move to break-even
-	if breakevenMultiple > 0 && profitMultiple >= breakevenMultiple {
-		isAlreadyBreakeven := false
-		if side == models.TradeSideLong || side == models.OrderSideBuy {
-			isAlreadyBreakeven = currentSL >= avgPrice
-		} else {
-			isAlreadyBreakeven = currentSL <= avgPrice
-		}
-
-		if !isAlreadyBreakeven {
-			c.log.Info().
-				Str("symbol", symbol).
-				Float64("profit_multiple", profitMultiple).
-				Float64("breakeven_multiple", breakevenMultiple).
-				Float64("entry_price", avgPrice).
-				Float64("current_sl", currentSL).
-				Msg("🔒 Moving SL to break-even")
-			return profitMultiple, &MaxTPBreakevenResult{
-				UpdateType: models.TSLUpdateTypeBreakeven,
-				NewSL:      avgPrice,
-			}
 		}
 	}
 
 	return profitMultiple, nil
 }
 
-// CalculateTrailingSL is kept for interface compatibility but now only handles max TP and breakeven.
+// GetActivationMultiple returns the activation_sl_multiple for the given SL distance.
+// CHOCH exit should only activate after profit reaches this threshold.
+func (c *TrailingSLCalculator) GetActivationMultiple(slDistancePct float64) float64 {
+	tier := c.cfg.GetTierForSLDistance(slDistancePct)
+	if tier == nil {
+		return 0
+	}
+	return tier.ActivationSLMultiple
+}
+
+// CalculateTrailingSL is kept for interface compatibility but now only handles max TP payout.
 // The actual trailing is done by CHOCH exit strategy.
 func (c *TrailingSLCalculator) CalculateTrailingSL(
 	ctx context.Context,
@@ -162,9 +143,9 @@ func (c *TrailingSLCalculator) CalculateTrailingSL(
 	currentSL float64,
 	currentTP float64,
 ) (newSL float64, profitMultiple float64, shouldUpdate bool, updateType string, err error) {
-	profitMultiple, result := c.CheckMaxTPAndBreakeven(ctx, pair, symbol, side, avgPrice, currentPrice, currentSL)
+	profitMultiple, result := c.CheckMaxTPPayout(ctx, pair, symbol, side, avgPrice, currentPrice, currentSL)
 	if result != nil {
-		return result.NewSL, profitMultiple, true, result.UpdateType, nil
+		return 0, profitMultiple, true, result.UpdateType, nil
 	}
 	return 0, profitMultiple, false, "", nil
 }

@@ -497,9 +497,9 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 		}
 	}
 
-	// Check for max TP payout and breakeven (tier-based)
+	// Check for max TP payout (tier-based)
 	calculator := NewTrailingSLCalculator(cfg, s.api, s.redis, s.log)
-	profitMultiple, maxTPResult := calculator.CheckMaxTPAndBreakeven(
+	profitMultiple, maxTPResult := calculator.CheckMaxTPPayout(
 		ctx, job.Pair, symbol, job.Side, job.AvgPrice, currentPrice, job.CurrentSL,
 	)
 
@@ -508,14 +508,10 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 		return s.closePositionForProfit(ctx, symbol, job, profitMultiple, currentPrice)
 	}
 
-	// Handle breakeven
-	if maxTPResult != nil && maxTPResult.UpdateType == models.TSLUpdateTypeBreakeven {
-		return s.updatePositionSL(ctx, symbol, job, maxTPResult.NewSL, profitMultiple, models.TSLUpdateTypeBreakeven, currentPrice)
-	}
-
 	// Check for CHOCH exit (SMC-based) - primary exit strategy
+	// Pass profitMultiple so CHOCH can check activation threshold
 	if cfg.CHOCHExit.Enabled {
-		chochResult := s.checkCHOCHExit(ctx, job, symbol, candles, currentPrice, cfg)
+		chochResult := s.checkCHOCHExit(ctx, job, symbol, candles, currentPrice, cfg, profitMultiple)
 		if chochResult != nil {
 			return chochResult
 		}
@@ -572,34 +568,40 @@ func (s *Service) checkPartialProfit(ctx context.Context, job models.PositionJob
 }
 
 // checkCHOCHExit checks for SMC-based CHOCH exit signal.
-func (s *Service) checkCHOCHExit(ctx context.Context, job models.PositionJob, symbol string, candles []models.Candle, currentPrice float64, cfg config.TrailingStopLossConfig) *models.PositionResult {
+// profitMultiple is passed from the caller (already calculated by CheckMaxTPPayout).
+func (s *Service) checkCHOCHExit(ctx context.Context, job models.PositionJob, symbol string, candles []models.Candle, currentPrice float64, cfg config.TrailingStopLossConfig, profitMultiple float64) *models.PositionResult {
 	chochCfg := cfg.CHOCHExit
 
-	// Check minimum profit multiple before activating CHOCH exit
-	if chochCfg.MinProfitMultiple > 0 {
-		var profitMultiple float64
-		if job.CurrentSL > 0 && job.AvgPrice > 0 {
-			if job.Side == models.TradeSideLong {
-				if job.CurrentSL < job.AvgPrice {
-					slDistance := job.AvgPrice - job.CurrentSL
-					profitMultiple = (currentPrice - job.AvgPrice) / slDistance
-				}
-			} else {
-				if job.CurrentSL > job.AvgPrice {
-					slDistance := job.CurrentSL - job.AvgPrice
-					profitMultiple = (job.AvgPrice - currentPrice) / slDistance
-				}
+	// Get activation threshold from tier based on SL distance
+	var slDistancePct float64
+	if job.CurrentSL > 0 && job.AvgPrice > 0 {
+		if job.Side == models.TradeSideLong {
+			if job.CurrentSL < job.AvgPrice {
+				slDistancePct = ((job.AvgPrice - job.CurrentSL) / job.AvgPrice) * 100
+			}
+		} else {
+			if job.CurrentSL > job.AvgPrice {
+				slDistancePct = ((job.CurrentSL - job.AvgPrice) / job.AvgPrice) * 100
 			}
 		}
+	}
 
-		if profitMultiple < chochCfg.MinProfitMultiple {
-			s.log.Debug().
-				Str("symbol", symbol).
-				Float64("profit_multiple", profitMultiple).
-				Float64("min_required", chochCfg.MinProfitMultiple).
-				Msg("CHOCH exit not active - below minimum profit multiple")
-			return nil
-		}
+	// Get tier-specific activation threshold
+	tier := cfg.GetTierForSLDistance(slDistancePct)
+	activationThreshold := 0.0
+	if tier != nil {
+		activationThreshold = tier.ActivationSLMultiple
+	}
+
+	// Check if profit multiple meets activation threshold
+	if activationThreshold > 0 && profitMultiple < activationThreshold {
+		s.log.Debug().
+			Str("symbol", symbol).
+			Float64("profit_multiple", profitMultiple).
+			Float64("activation_threshold", activationThreshold).
+			Float64("sl_distance_pct", slDistancePct).
+			Msg("CHOCH exit not active - below activation threshold")
+		return nil
 	}
 
 	// Get trade entry info from Redis - REQUIRED for CHOCH exit
@@ -639,6 +641,7 @@ func (s *Service) checkCHOCHExit(ctx context.Context, job models.PositionJob, sy
 		Float64("internal_level", result.InternalLevel).
 		Float64("break_price", result.BreakPrice).
 		Int("bos_count", result.BOSCount).
+		Float64("profit_multiple", profitMultiple).
 		Msg("🚨 CHOCH EXIT: Closing position due to structure change")
 
 	return s.closePositionForCHOCH(ctx, symbol, job, result, currentPrice)
@@ -733,10 +736,9 @@ func (s *Service) logPositionStatus(symbol string, job models.PositionJob, curre
 
 	// Get the appropriate tier for this position's SL distance
 	tier := cfg.GetTierForSLDistance(slDistancePct)
-	var breakevenMultiple, activationMultiple, maxTPPayout float64
+	var activationMultiple, maxTPPayout float64
 	var tierMaxSL float64
 	if tier != nil {
-		breakevenMultiple = tier.BreakevenSLMultiple
 		activationMultiple = tier.ActivationSLMultiple
 		maxTPPayout = tier.MaxTPPayout
 		tierMaxSL = tier.MaxSLDistancePct
@@ -752,7 +754,6 @@ func (s *Service) logPositionStatus(symbol string, job models.PositionJob, curre
 		Float64("sl_pct", slDistancePct).
 		Float64("multiplier", currentMultiple).
 		Float64("tier_max_sl", tierMaxSL).
-		Float64("breakeven", breakevenMultiple).
 		Float64("activation", activationMultiple).
 		Float64("max_tp_payout", maxTPPayout).
 		Msg("Position status")
@@ -805,65 +806,6 @@ func (s *Service) closePositionForProfit(ctx context.Context, symbol string, job
 		},
 		Success: true,
 	}
-}
-
-// updatePositionSL updates the stop loss for a position.
-func (s *Service) updatePositionSL(ctx context.Context, symbol string, job models.PositionJob, newSL, profitMultiple float64, updateType string, currentPrice float64) *models.PositionResult {
-	s.log.Info().
-		Str("symbol", symbol).
-		Str("position_id", job.PositionID).
-		Str("side", job.Side).
-		Str("update_type", updateType).
-		Float64("avg_price", job.AvgPrice).
-		Float64("current_price", currentPrice).
-		Float64("tp_price", job.CurrentTP).
-		Float64("current_sl", job.CurrentSL).
-		Float64("new_sl", newSL).
-		Float64("profit_sl_multiple", profitMultiple).
-		Msg("Updating SL")
-
-	result, err := s.api.CreatePositionTPSL(ctx, job.PositionID, job.Pair, 0, newSL)
-	if err != nil {
-		s.log.Error().
-			Err(err).
-			Str("symbol", symbol).
-			Str("position_id", job.PositionID).
-			Float64("new_sl", newSL).
-			Msg("Failed to update trailing SL")
-		return nil
-	}
-
-	if result.StopLoss != nil && result.StopLoss.Success {
-		s.log.Info().
-			Str("symbol", symbol).
-			Str("side", job.Side).
-			Float64("avg_price", job.AvgPrice).
-			Float64("current_price", currentPrice).
-			Float64("old_sl", job.CurrentSL).
-			Float64("new_sl", newSL).
-			Msg("Trailing SL updated")
-
-		return &models.PositionResult{
-			Update: &models.TrailingSLUpdate{
-				Symbol:         symbol,
-				Side:           job.Side,
-				AvgPrice:       job.AvgPrice,
-				CurrentPrice:   currentPrice,
-				ProfitMultiple: profitMultiple,
-				OldSL:          job.CurrentSL,
-				NewSL:          newSL,
-				UpdateType:     updateType,
-			},
-			Success: true,
-		}
-	} else if result.StopLoss != nil {
-		s.log.Warn().
-			Str("symbol", symbol).
-			Str("error", result.StopLoss.Error).
-			Msg("Failed to set trailing SL")
-	}
-
-	return nil
 }
 
 // printTrailingSLSummary prints a summary table of trailing SL updates.
