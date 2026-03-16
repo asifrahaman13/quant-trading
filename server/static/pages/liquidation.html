@@ -41,6 +41,7 @@
                             <button class="tab-btn active" id="tab-all" onclick="switchTab('all')">All</button>
                             <button class="tab-btn" id="tab-watchlist" onclick="switchTab('watchlist')">Watchlist</button>
                             <button class="tab-btn" id="tab-inzone" onclick="switchTab('inzone')">In Zone</button>
+                            <button class="tab-btn" id="tab-lftbos" onclick="switchTab('lftbos')">LFT BOS</button>
                         </div>
                         <input type="text" class="form-control" id="search-input" placeholder="Search symbol..." style="width: 160px;">
                         <select class="form-control" id="direction-filter">
@@ -73,6 +74,10 @@
                     <div class="stat-pill inzone">
                         <span>In Zone:</span>
                         <span class="count" id="inzone-count">--</span>
+                    </div>
+                    <div class="stat-pill lftbos">
+                        <span>LFT BOS:</span>
+                        <span class="count" id="lftbos-count">--</span>
                     </div>
                     <div class="stat-pill bullish">
                         <span>Bullish:</span>

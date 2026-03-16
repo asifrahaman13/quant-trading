@@ -10,6 +10,7 @@ let showSwingPoints = false;
 let showRawSwings = false;
 let showBOS = false;
 let showOMBOS = false;
+let showLFTBOS = false;
 let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
 let showFVG = true;
 let showOB = true;
@@ -71,6 +72,11 @@ function toggleOverlay(type) {
         document.getElementById('legend-ombos-entry').style.display = showOMBOS ? 'flex' : 'none';
         document.getElementById('legend-ombos-bos').style.display = showOMBOS ? 'flex' : 'none';
         document.getElementById('legend-ombos-internal').style.display = showOMBOS ? 'flex' : 'none';
+    } else if (type === 'lftbos') {
+        showLFTBOS = !showLFTBOS;
+        document.getElementById('toggle-lftbos').classList.toggle('active', showLFTBOS);
+        document.getElementById('legend-lftbos-bos').style.display = showLFTBOS ? 'flex' : 'none';
+        document.getElementById('legend-lftbos-internal').style.display = showLFTBOS ? 'flex' : 'none';
     }
     loadChart();
 }
@@ -419,6 +425,66 @@ async function loadChart() {
             }
         }
 
+        // LFT BOS visualization (from Redis lftbos data)
+        let lftBosCount = 0;
+        let lftInternalCount = 0;
+        if (showLFTBOS) {
+            try {
+                const lftRes = await fetchWithExchange(`/api/liquidation/lftbos?symbol=${symbol}`);
+                const lftData = lftRes.ok ? await lftRes.json() : null;
+                
+                if (lftData && lftData.bos_levels && lftData.bos_levels.length > 0) {
+                    const isBearish = lftData.direction === 'bearish' || lftData.pattern_bias === 'bearish';
+                    
+                    // Draw BOS markers
+                    lftData.bos_levels.forEach((bos, idx) => {
+                        if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
+                            swingMarkers.push({
+                                time: bos.timestamp,
+                                position: isBearish ? 'aboveBar' : 'belowBar',
+                                color: '#10b981',
+                                shape: isBearish ? 'arrowDown' : 'arrowUp',
+                                text: `B${idx + 1}`
+                            });
+                            lftBosCount++;
+                        }
+                    });
+                    
+                    // Draw internal levels
+                    if (lftData.internal_levels && lftData.internal_levels.length > 0) {
+                        lftData.internal_levels.forEach((il, idx) => {
+                            if (il.timestamp >= firstTime && il.timestamp <= lastTime) {
+                                swingMarkers.push({
+                                    time: il.timestamp,
+                                    position: isBearish ? 'belowBar' : 'aboveBar',
+                                    color: '#06b6d4',
+                                    shape: 'square',
+                                    text: `I${idx + 1}`
+                                });
+                                lftInternalCount++;
+                            }
+                        });
+                    }
+                    
+                    // Draw current internal level as price line
+                    if (lftData.internal_level && lftData.internal_level > 0) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: lftData.internal_level,
+                                color: '#06b6d4',
+                                lineWidth: 1,
+                                lineStyle: LightweightCharts.LineStyle.Dotted,
+                                axisLabelVisible: true,
+                                title: 'INT'
+                            })
+                        });
+                    }
+                }
+            } catch (e) {
+                console.error('Failed to fetch LFT BOS:', e);
+            }
+        }
+
         if (showSwingPoints) {
             const dirRes = await fetchWithExchange(`/api/chart/swingpoints?symbol=${symbol}`);
             const dirData = dirRes.ok ? await dirRes.json() : null;
@@ -493,6 +559,9 @@ async function loadChart() {
         }
         if (showOMBOS && (omBosCount > 0 || omInternalCount > 0)) {
             statusParts.push(`OM: ${omBosCount} BOS, ${omInternalCount} IL`);
+        }
+        if (showLFTBOS && (lftBosCount > 0 || lftInternalCount > 0)) {
+            statusParts.push(`LFT: ${lftBosCount} BOS, ${lftInternalCount} IL`);
         }
         if (showSwingPoints && swingPointCount > 0) statusParts.push(`Swing Points (${swingPointCount})`);
         statusMsg.textContent = statusParts.join(' · ');

@@ -36,6 +36,7 @@ function updateStats() {
     const ranged = allData.filter(d => getDirection(d) === 'ranged').length;
     const watchlist = allData.filter(d => d.has_watchlist).length;
     const inzone = allData.filter(d => isPriceInZone(d)).length;
+    const lftbos = allData.filter(d => d.has_lftbos).length;
 
     document.getElementById('total-count').textContent = allData.length;
     document.getElementById('watchlist-count').textContent = watchlist;
@@ -43,6 +44,11 @@ function updateStats() {
     document.getElementById('bullish-count').textContent = bullish;
     document.getElementById('bearish-count').textContent = bearish;
     document.getElementById('ranged-count').textContent = ranged;
+    
+    const lftbosCountEl = document.getElementById('lftbos-count');
+    if (lftbosCountEl) {
+        lftbosCountEl.textContent = lftbos;
+    }
 }
 
 function isPriceInZone(data) {
@@ -62,6 +68,7 @@ function switchTab(tab) {
     document.getElementById('tab-all').classList.toggle('active', tab === 'all');
     document.getElementById('tab-watchlist').classList.toggle('active', tab === 'watchlist');
     document.getElementById('tab-inzone').classList.toggle('active', tab === 'inzone');
+    document.getElementById('tab-lftbos').classList.toggle('active', tab === 'lftbos');
     renderCards();
 }
 
@@ -79,6 +86,7 @@ function renderCards() {
     const search = document.getElementById('search-input').value.toUpperCase().trim();
     const watchlistOnly = document.getElementById('tab-watchlist').classList.contains('active');
     const inzoneOnly = document.getElementById('tab-inzone').classList.contains('active');
+    const lftbosOnly = document.getElementById('tab-lftbos').classList.contains('active');
     const content = document.getElementById('content');
 
     let filtered = allData;
@@ -89,6 +97,10 @@ function renderCards() {
     
     if (inzoneOnly) {
         filtered = filtered.filter(d => isPriceInZone(d));
+    }
+    
+    if (lftbosOnly) {
+        filtered = filtered.filter(d => d.has_lftbos);
     }
     
     if (search) {
@@ -141,6 +153,7 @@ function renderRow(data) {
     const nearestResistance = data.nearest_resistance;
     const hasWatchlist = data.has_watchlist || false;
     const watchlistEntry = data.watchlist_entry || '';
+    const hasLFTBOS = data.has_lftbos || false;
 
     let supportDist = '--';
     let resistanceDist = '--';
@@ -160,8 +173,10 @@ function renderRow(data) {
         watchlistBadge = '<span class="table-value positive symbol">✓</span>';
     }
 
+    const rowClass = hasLFTBOS ? 'has-lftbos' : '';
+
     return `
-        <tr>
+        <tr class="${rowClass}">
             <td><span class="symbol-name">${data.symbol}</span></td>
             <td>
                 <span class="direction-badge ${direction}">
@@ -178,7 +193,7 @@ function renderRow(data) {
                 <div class="table-actions">
                     <button class="btn-table" onclick="openChart('${data.symbol}')">Chart</button>
                     <button class="btn-table" onclick="showZones('${data.symbol}')">Zones</button>
-                    <button class="btn-table" onclick="showBOSLevels('${data.symbol}')" ${hasWatchlist ? '' : 'disabled'}>LTF BOS</button>
+                    <button class="btn-table ${hasLFTBOS ? 'btn-lftbos' : ''}" onclick="showBOSLevels('${data.symbol}')" ${hasLFTBOS ? '' : 'disabled'}>LTF BOS</button>
                 </div>
             </td>
         </tr>
@@ -246,16 +261,27 @@ async function showBOSLevels(symbol) {
     modal.classList.add('active');
 
     try {
-        const res = await fetchWithExchange(`/api/chart/watchlist?symbol=${symbol}`);
-        if (!res.ok) throw new Error('Failed to fetch watchlist data');
+        const res = await fetchWithExchange(`/api/liquidation/lftbos?symbol=${symbol}`);
+        if (!res.ok) throw new Error('Failed to fetch LFT BOS data');
         const data = await res.json();
 
-        if (!data.choch || !data.choch.bos_levels || data.choch.bos_levels.length === 0) {
-            body.innerHTML = '<div class="empty-state">No BOS levels found</div>';
+        const bosLevels = data.bos_levels || [];
+        const internalLevels = data.internal_levels || [];
+
+        if (bosLevels.length === 0) {
+            body.innerHTML = `
+                <div class="empty-state">
+                    <div>No BOS levels found</div>
+                    <p style="margin-top: 0.5rem; font-size: 0.75rem; color: var(--text-muted);">
+                        Direction: ${data.direction || 'unknown'}<br>
+                        Timeframe: ${data.timeframe || 'unknown'}<br>
+                        Candles analyzed: ${data.candles_used || 0}
+                    </p>
+                </div>
+            `;
             return;
         }
 
-        const bosLevels = data.choch.bos_levels;
         let currentIndex = 0;
 
         function renderBOSLevel(index) {
@@ -263,6 +289,16 @@ async function showBOSLevels(symbol) {
             const timestamp = new Date(bos.timestamp * 1000).toLocaleString();
             
             body.innerHTML = `
+                <div style="margin-bottom: 1rem; padding: 0.75rem; background: var(--bg-secondary); border-radius: 0.5rem;">
+                    <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted);">
+                        <span>Direction: <strong style="color: var(--text-primary);">${data.direction}</strong></span>
+                        <span>Timeframe: <strong style="color: var(--text-primary);">${data.timeframe}</strong></span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">
+                        <span>Internal Level: <strong style="color: var(--warning);">${formatPrice(data.internal_level)}</strong></span>
+                        <span>Candles: <strong style="color: var(--text-primary);">${data.candles_used}</strong></span>
+                    </div>
+                </div>
                 <div style="text-align: center; margin-bottom: 1rem;">
                     <span style="font-size: 0.875rem; color: var(--text-muted);">
                         BOS ${index + 1} of ${bosLevels.length}
@@ -302,6 +338,18 @@ async function showBOSLevels(symbol) {
                         `).join('')}
                     </div>
                 </div>
+                ${internalLevels.length > 0 ? `
+                <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 0.5rem;">Internal Levels (${internalLevels.length}):</div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                        ${internalLevels.map(il => `
+                            <span class="entry-badge" style="background: rgba(255, 193, 7, 0.2); color: var(--warning);">
+                                ${formatPrice(il.price)}
+                            </span>
+                        `).join('')}
+                    </div>
+                </div>
+                ` : ''}
             `;
         }
 

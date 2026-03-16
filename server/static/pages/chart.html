@@ -107,6 +107,10 @@
                                 <span class="indicator" style="background: #f472b6;"></span>
                                 LTF BOS
                             </button>
+                            <button class="toggle-btn" id="toggle-lftbos" onclick="toggleOverlay('lftbos')">
+                                <span class="indicator" style="background: #10b981;"></span>
+                                LFT BOS (All)
+                            </button>
                             <button class="toggle-btn" id="toggle-ombos" onclick="toggleOverlay('ombos')">
                                 <span class="indicator" style="background: #22c55e;"></span>
                                 Order Manager
@@ -222,6 +226,14 @@
                         <div class="legend-item" id="legend-ombos-internal" style="display: none;">
                             <div class="legend-color" style="background: #f59e0b; border-radius: 2px; width: 10px; height: 10px;"></div>
                             <span>OM Internal</span>
+                        </div>
+                        <div class="legend-item" id="legend-lftbos-bos" style="display: none;">
+                            <div class="legend-color" style="background: #10b981; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 10px solid #10b981;"></div>
+                            <span>LFT BOS (All)</span>
+                        </div>
+                        <div class="legend-item" id="legend-lftbos-internal" style="display: none;">
+                            <div class="legend-color" style="background: #06b6d4; border-radius: 2px; width: 10px; height: 10px;"></div>
+                            <span>LFT Internal</span>
                         </div>
                     </div>
                 </div>

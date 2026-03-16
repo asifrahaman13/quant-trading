@@ -413,7 +413,98 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	// Extract direction
 	marketStructure := zoneData.GetDirection()
 
-	// Check market direction filter
+	zones := zoneData.LiquidationZones
+	if len(zones) == 0 {
+		log.Debug().Msg("No liquidation zones (skipping)")
+		return nil
+	}
+
+	// Pre-fetch CHOCH candles once per symbol for BOS detection
+	// This happens BEFORE any filtering so ALL symbols get BOS data published
+	pcfg := s.config.PatternConfig
+	chochCandlesToFetch := s.calculateCHOCHCandles(zones, zoneData.Timeframe, pcfg.CHOCHTimeframe, log)
+
+	// Apply rate limiting before API call
+	if s.rateLimiter != nil {
+		if err := s.rateLimiter.Wait(ctx); err != nil {
+			log.Debug().Err(err).Msg("Rate limiter wait failed")
+		}
+	}
+
+	chochCandles, err := s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, chochCandlesToFetch)
+	if err != nil {
+		log.Debug().
+			Err(err).
+			Str("choch_timeframe", pcfg.CHOCHTimeframe).
+			Int("choch_candles", chochCandlesToFetch).
+			Msg("CHOCH API call failed for symbol")
+		return nil
+	}
+
+	// Reuse the same 5m candles for FVG/OB detection (same timeframe as CHOCH)
+	candles := chochCandles
+
+	// Ensure we have sufficient candles
+	if len(candles) < 10 {
+		log.Debug().
+			Int("available", len(candles)).
+			Msg("Insufficient candles")
+		return nil
+	}
+
+	// Publish LFT BOS data for this symbol BEFORE any filtering
+	// This ensures BOS/internal levels are available for ALL symbols with liquidation zones
+	closedCandlesForBOS := chochCandles[:len(chochCandles)-1]
+	bosPatternBias := marketStructure
+	if marketStructure == models.DirectionRanged && len(zones) > 0 {
+		switch zones[0].Type {
+		case models.ZoneTypeSupport, models.ZoneTypeDemand:
+			bosPatternBias = models.DirectionBullish
+		case models.ZoneTypeResistance, models.ZoneTypeSupply:
+			bosPatternBias = models.DirectionBearish
+		}
+	}
+	bosDirection := marketStructure
+	if marketStructure == models.DirectionRanged {
+		bosDirection = bosPatternBias
+	}
+	rawBOSResult := core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
+
+	// Always publish BOS data, even if no BOS levels found (empty arrays)
+	var lastBOSIdx int
+	var lastBOSPrice float64
+	if len(rawBOSResult.BOSLevels) > 0 {
+		lastBOS := rawBOSResult.BOSLevels[len(rawBOSResult.BOSLevels)-1]
+		lastBOSIdx = lastBOS.Index
+		lastBOSPrice = lastBOS.Price
+	}
+
+	bosData := &models.LFTBOSCacheData{
+		Symbol:         symbol,
+		Direction:      marketStructure,
+		PatternBias:    bosPatternBias,
+		Timeframe:      pcfg.CHOCHTimeframe,
+		BOSLevels:      rawBOSResult.BOSLevels,
+		InternalLevels: rawBOSResult.InternalLevels,
+		LastBOSIdx:     lastBOSIdx,
+		LastBOSPrice:   lastBOSPrice,
+		InternalLevel:  rawBOSResult.InternalLevel,
+		Timestamp:      time.Now().Format(time.RFC3339),
+		CandlesUsed:    len(closedCandlesForBOS),
+	}
+
+	key := s.redis.BuildKey("lftbos", symbol)
+	if jsonData, err := json.Marshal(bosData); err == nil {
+		ttl := time.Duration(s.config.WatchlistTTLSeconds) * time.Second
+		if ttl == 0 {
+			ttl = 4 * time.Hour
+		}
+		if err := s.redis.Set(ctx, key, string(jsonData), ttl); err != nil {
+			log.Error().Err(err).Str("key", key).Msg("Failed to publish LFT BOS data")
+		}
+	}
+
+	// Now apply market direction filter for POI pattern detection
 	skipMarket := (marketStructure == models.DirectionBullish && !s.config.TradeBullishMarkets) ||
 		(marketStructure == models.DirectionBearish && !s.config.TradeBearishMarkets) ||
 		(marketStructure == models.DirectionRanged && !s.config.TradeRangedMarkets)
@@ -433,51 +524,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		log.Debug().Msg("✅ Symbol verified (locked=true)")
 	}
 
-	zones := zoneData.LiquidationZones
-	if len(zones) == 0 {
-		log.Debug().Msg("No liquidation zones (skipping)")
-		return nil
-	}
-
 	log.Info().Str("direction", marketStructure).Int("zones", len(zones)).Msg("Analyzing")
-
-	// Pre-fetch CHOCH candles once per symbol
-	// This prevents duplicate API calls for each zone of the same symbol
-	var chochCandles models.CandleSlice
-	var candles models.CandleSlice
-	pcfg := s.config.PatternConfig
-
-	// Calculate CHOCH candles dynamically: htf_candles_ago × htf_hours × 60 / choch_minutes
-	chochCandlesToFetch := s.calculateCHOCHCandles(zones, zoneData.Timeframe, pcfg.CHOCHTimeframe, log)
-
-	// Apply rate limiting before API call
-	if s.rateLimiter != nil {
-		if err := s.rateLimiter.Wait(ctx); err != nil {
-			log.Debug().Err(err).Msg("Rate limiter wait failed")
-		}
-	}
-
-	var err error
-	chochCandles, err = s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, chochCandlesToFetch)
-	if err != nil {
-		log.Debug().
-			Err(err).
-			Str("choch_timeframe", pcfg.CHOCHTimeframe).
-			Int("choch_candles", chochCandlesToFetch).
-			Msg("CHOCH API call failed for symbol")
-		return nil
-	}
-
-	// Reuse the same 5m candles for FVG/OB detection (same timeframe as CHOCH)
-	candles = chochCandles
-
-	// Ensure we have sufficient candles
-	if len(candles) < 10 { // Very minimal requirement - just need some basic data
-		log.Debug().
-			Int("available", len(candles)).
-			Msg("Insufficient candles")
-		return nil
-	}
 
 	// Check each zone for patterns
 	for zoneIdx, zone := range zones {

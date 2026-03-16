@@ -68,6 +68,7 @@ type LiquidationWithWatchlist struct {
 	LiquidationCacheData
 	HasWatchlist   bool   `json:"has_watchlist"`
 	WatchlistEntry string `json:"watchlist_entry,omitempty"`
+	HasLFTBOS      bool   `json:"has_lftbos"`
 }
 
 // LiquidityTargetsCacheData represents HTF swing points as TP targets.
@@ -273,4 +274,20 @@ type WatchlistOrderBlockData struct {
 	StopLoss     float64 `json:"stop_loss"`    // Calculated SL
 	Displacement float64 `json:"displacement"` // Price displacement after OB
 	Timestamp    string  `json:"timestamp"`    // When the OB candle was formed (for dynamic LTF candle calculation)
+}
+
+// LFTBOSCacheData represents LFT BOS (Break of Structure) data stored in cache.
+// This is published for ALL symbols with liquidation zones, regardless of watchlist patterns.
+type LFTBOSCacheData struct {
+	Symbol         string          `json:"symbol"`
+	Direction      string          `json:"direction"`       // Market direction: bullish, bearish, ranged
+	PatternBias    string          `json:"pattern_bias"`    // Derived from zone type for ranged markets
+	Timeframe      string          `json:"timeframe"`       // Timeframe used for BOS detection
+	BOSLevels      []BOSLevel      `json:"bos_levels"`      // All BOS levels found
+	InternalLevels []InternalLevel `json:"internal_levels"` // Internal levels between BOS pairs
+	LastBOSIdx     int             `json:"last_bos_idx"`    // Index of the most recent BOS
+	LastBOSPrice   float64         `json:"last_bos_price"`  // Price of the most recent BOS
+	InternalLevel  float64         `json:"internal_level"`  // Current internal level (between last two BOS)
+	Timestamp      string          `json:"timestamp"`       // When this data was generated
+	CandlesUsed    int             `json:"candles_used"`    // Number of candles analyzed
 }
