@@ -361,20 +361,22 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
 	}
 
-	// Select the most relevant zone based on price context
-	selectedZone := s.selectRelevantZone(zones, direction, currentPrice, symbol)
-	if selectedZone == nil {
-		log.Debug().Msg("No relevant zone found after price-context filtering")
+	// Filter zones based on price context (keep all valid zones, not just one)
+	validZones := s.filterRelevantZones(zones, direction, currentPrice, symbol)
+	if len(validZones) == 0 {
+		log.Debug().Msg("No relevant zones found after price-context filtering")
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
 	}
 
-	// Build cache data for bulk publishing (don't publish yet)
-	cacheData := s.buildLiquidationCacheData(ctx, symbol, directionData, []LiquidationZone{*selectedZone}, currentPrice, liquidityTargets)
+	log.Debug().Int("valid_zones", len(validZones)).Int("total_zones", len(zones)).Msg("Filtered zones by price context")
+
+	// Build cache data for bulk publishing with ALL valid zones
+	cacheData := s.buildLiquidationCacheData(ctx, symbol, directionData, validZones, currentPrice, liquidityTargets)
 
 	return LiquidationResult{
 		Symbol:           symbol,
 		Direction:        direction,
-		Zones:            []LiquidationZone{*selectedZone},
+		Zones:            validZones,
 		Success:          true,
 		CurrentPrice:     currentPrice,
 		LiquidityTargets: liquidityTargetsForResult,
@@ -382,163 +384,97 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 	}
 }
 
-// selectRelevantZone selects the most relevant zone based on price context:
-// - Bearish market: resistance zone where zone.High >= current price (zone above/at current price)
-// - Bullish market: support zone where zone.Low <= current price (zone below/at current price)
-// - Ranged market: both resistance (above) and support (below) zones are valid, select closest
-// Returns the closest valid zone, or nil if no valid zones exist.
-func (s *Service) selectRelevantZone(zones []LiquidationZone, direction string, currentPrice float64, symbol string) *LiquidationZone {
+// filterRelevantZones filters zones based on price context and returns ALL valid zones.
+// - Bearish market: resistance zones where zone.High >= current price (zone above/at current price)
+// - Bullish market: support zones where zone.Low <= current price (zone below/at current price)
+// - Ranged market: both resistance (above) and support (below) zones are valid
+// Returns all valid zones sorted by priority (OB > FVG > EQH/EQL > OTE > SWING).
+func (s *Service) filterRelevantZones(zones []LiquidationZone, direction string, currentPrice float64, symbol string) []LiquidationZone {
 	log := s.logger.WithSymbol(symbol)
 
 	log.Debug().
 		Str("direction", direction).
 		Float64("current_price", currentPrice).
 		Int("total_zones", len(zones)).
-		Msg("🎯 Selecting relevant zone based on price context")
-
-	// First, log all zones for debugging
-	for i, zone := range zones {
-		log.Debug().
-			Int("zone_index", i).
-			Str("zone_type", zone.ZoneType).
-			Float64("zone_low", zone.Low).
-			Float64("zone_high", zone.High).
-			Float64("size_pct", zone.SizePercent).
-			Msg("📊 Available zone")
-	}
+		Msg("🎯 Filtering relevant zones based on price context")
 
 	var validZones []LiquidationZone
 
 	switch direction {
 	case models.DirectionBearish:
 		// For bearish markets: select resistance zones where zone.High >= current price
-		// This ensures the resistance is above or at current price level
 		for _, zone := range zones {
 			if zone.ZoneType == models.ZoneTypeResistance && zone.High >= currentPrice {
 				validZones = append(validZones, zone)
-				log.Debug().
-					Float64("zone_low", zone.Low).
-					Float64("zone_high", zone.High).
-					Float64("distance", zone.High-currentPrice).
-					Msg("✅ Valid resistance zone (above current price)")
-			} else {
-				log.Debug().
-					Float64("zone_low", zone.Low).
-					Float64("zone_high", zone.High).
-					Str("zone_type", zone.ZoneType).
-					Bool("high_ge_current", zone.High >= currentPrice).
-					Msg("❌ Invalid resistance zone (below current price)")
 			}
 		}
 	case models.DirectionBullish:
 		// For bullish markets: select support zones where zone.Low <= current price
-		// This ensures the support is below or at current price level
 		for _, zone := range zones {
 			if zone.ZoneType == models.ZoneTypeSupport && zone.Low <= currentPrice {
 				validZones = append(validZones, zone)
-				log.Debug().
-					Float64("zone_low", zone.Low).
-					Float64("zone_high", zone.High).
-					Float64("distance", currentPrice-zone.Low).
-					Msg("✅ Valid support zone (below current price)")
-			} else {
-				log.Debug().
-					Float64("zone_low", zone.Low).
-					Float64("zone_high", zone.High).
-					Str("zone_type", zone.ZoneType).
-					Bool("low_le_current", zone.Low <= currentPrice).
-					Msg("❌ Invalid support zone (above current price)")
 			}
 		}
 	case models.DirectionRanged:
 		// For ranged markets: accept both valid resistance (above) and support (below) zones
 		for _, zone := range zones {
-			isValid := false
 			if zone.ZoneType == models.ZoneTypeResistance && zone.High >= currentPrice {
-				isValid = true
-				log.Debug().
-					Float64("zone_low", zone.Low).
-					Float64("zone_high", zone.High).
-					Float64("distance", zone.Low-currentPrice).
-					Msg("✅ Valid resistance zone (above current price)")
+				validZones = append(validZones, zone)
 			} else if zone.ZoneType == models.ZoneTypeSupport && zone.Low <= currentPrice {
-				isValid = true
-				log.Debug().
-					Float64("zone_low", zone.Low).
-					Float64("zone_high", zone.High).
-					Float64("distance", currentPrice-zone.High).
-					Msg("✅ Valid support zone (below current price)")
-			} else {
-				log.Debug().
-					Float64("zone_low", zone.Low).
-					Float64("zone_high", zone.High).
-					Str("zone_type", zone.ZoneType).
-					Bool("resistance_valid", zone.ZoneType == models.ZoneTypeResistance && zone.High >= currentPrice).
-					Bool("support_valid", zone.ZoneType == models.ZoneTypeSupport && zone.Low <= currentPrice).
-					Msg("❌ Invalid zone (wrong position relative to current price)")
-			}
-
-			if isValid {
 				validZones = append(validZones, zone)
 			}
 		}
 	}
 
 	if len(validZones) == 0 {
-		log.Warn().Msg("🚨 No valid zones found after price-context filtering")
+		log.Debug().Msg("No valid zones found after price-context filtering")
 		return nil
 	}
 
-	// Priority order: OB > FVG > EQH/EQL > OTE > SWING
+	// Sort by priority: OB > FVG > EQH/EQL > OTE > SWING, then by distance
 	priorityOrder := map[string]int{
-		"OB":    1, // Highest priority
+		"OB":    1,
 		"FVG":   2,
 		"EQH":   3,
-		"EQL":   3, // Same priority as EQH
+		"EQL":   3,
 		"OTE":   4,
 		"SWING": 5,
-		"":      6, // Unknown/default lowest
+		"":      6,
 	}
 
-	// Select zone by priority first, then by distance if same priority
-	var selectedZone *LiquidationZone
-	selectedPriority := 999
-	minDistance := math.MaxFloat64
-
-	for i, zone := range validZones {
-		zonePriority := priorityOrder[zone.Origin]
-		if zonePriority == 0 {
-			zonePriority = 6 // Default for unknown origins
+	sort.Slice(validZones, func(i, j int) bool {
+		pi := priorityOrder[validZones[i].Origin]
+		pj := priorityOrder[validZones[j].Origin]
+		if pi == 0 {
+			pi = 6
 		}
-
-		var distance float64
-		if zone.ZoneType == models.ZoneTypeResistance {
-			distance = zone.Low - currentPrice
+		if pj == 0 {
+			pj = 6
+		}
+		if pi != pj {
+			return pi < pj
+		}
+		// Same priority: sort by distance to current price
+		var di, dj float64
+		if validZones[i].ZoneType == models.ZoneTypeResistance {
+			di = validZones[i].Low - currentPrice
 		} else {
-			distance = currentPrice - zone.High
+			di = currentPrice - validZones[i].High
 		}
-
-		// Select if higher priority, or same priority but closer
-		if zonePriority < selectedPriority || (zonePriority == selectedPriority && distance < minDistance) {
-			selectedPriority = zonePriority
-			minDistance = distance
-			selectedZone = &validZones[i]
+		if validZones[j].ZoneType == models.ZoneTypeResistance {
+			dj = validZones[j].Low - currentPrice
+		} else {
+			dj = currentPrice - validZones[j].High
 		}
-	}
+		return di < dj
+	})
 
-	if selectedZone != nil {
-		log.Info().
-			Str("selected_zone_type", selectedZone.ZoneType).
-			Str("selected_zone_origin", selectedZone.Origin).
-			Float64("selected_zone_low", selectedZone.Low).
-			Float64("selected_zone_high", selectedZone.High).
-			Float64("distance_to_zone", minDistance).
-			Float64("distance_pct", (minDistance/currentPrice)*100).
-			Int("priority", selectedPriority).
-			Msg("🎯 Selected zone by priority (OB > FVG > EQH/EQL > OTE > SWING)")
-	}
+	log.Info().
+		Int("valid_zones", len(validZones)).
+		Int("total_zones", len(zones)).
+		Msg("✅ Filtered zones by price context")
 
-	return selectedZone
+	return validZones
 }
 
 // findLiquidationZones finds all liquidation zones for a symbol with structure awareness.
@@ -641,10 +577,7 @@ func buildFibonacciRetracementPOIZones(
 	var zones []RawPOIZone
 
 	if direction == models.DirectionBullish {
-		// Find the MOST RECENT valid swing low -> swing high pair
-		// Iterate backwards to find the most recent
-		var mostRecentZone *RawPOIZone
-
+		// Find ALL valid swing low -> swing high pairs
 		hi := 0
 		for _, lo := range lows {
 			for hi < len(highs) && highs[hi].Index <= lo.Index {
@@ -671,26 +604,20 @@ func buildFibonacciRetracementPOIZones(
 				poi = &candles[h.Index]
 			}
 
-			// Keep updating - the last valid one will be the most recent
-			mostRecentZone = &RawPOIZone{
+			zones = append(zones, RawPOIZone{
 				ZoneLow:         zoneLow,
 				ZoneHigh:        zoneHigh,
 				ZoneType:        models.ZoneTypeSupport,
 				POICandle:       poi,
 				Origin:          "OTE",
 				OriginCandleIdx: h.Index, // Use swing high index for dynamic CHOCH calculation
-			}
+			})
 		}
 
-		if mostRecentZone != nil {
-			zones = append(zones, *mostRecentZone)
-		}
 		return zones
 	}
 
-	// Bearish - find the MOST RECENT valid swing high -> swing low pair
-	var mostRecentZone *RawPOIZone
-
+	// Bearish - find ALL valid swing high -> swing low pairs
 	li := 0
 	for _, h := range highs {
 		for li < len(lows) && lows[li].Index <= h.Index {
@@ -717,19 +644,14 @@ func buildFibonacciRetracementPOIZones(
 			poi = &candles[lo.Index]
 		}
 
-		// Keep updating - the last valid one will be the most recent
-		mostRecentZone = &RawPOIZone{
+		zones = append(zones, RawPOIZone{
 			ZoneLow:         zoneLow,
 			ZoneHigh:        zoneHigh,
 			ZoneType:        models.ZoneTypeResistance,
 			POICandle:       poi,
 			Origin:          "OTE",
 			OriginCandleIdx: lo.Index, // Use swing low index for dynamic CHOCH calculation
-		}
-	}
-
-	if mostRecentZone != nil {
-		zones = append(zones, *mostRecentZone)
+		})
 	}
 
 	return zones
@@ -1036,7 +958,10 @@ func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
 		}
 
 		successCount++
-		zone := result.Zones[0] // We only publish one zone per symbol
+
+		// For logging, show first zone info but note total count
+		zone := result.Zones[0]
+		zoneCount := len(result.Zones)
 
 		// Direction emoji
 		var dirEmoji, dirShort string
@@ -1062,7 +987,7 @@ func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
 			}
 		}
 
-		// Zone type short form
+		// Zone type short form with count
 		zoneTypeShort := zone.ZoneType
 		if len(zoneTypeShort) > 10 {
 			if strings.Contains(zoneTypeShort, "resistance") {
@@ -1070,6 +995,9 @@ func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
 			} else if strings.Contains(zoneTypeShort, "support") {
 				zoneTypeShort = "support"
 			}
+		}
+		if zoneCount > 1 {
+			zoneTypeShort = fmt.Sprintf("%s (+%d)", zoneTypeShort, zoneCount-1)
 		}
 
 		// Get liquidity target based on direction
@@ -1915,11 +1843,11 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 			Msg("   📦 OB candidate")
 	}
 
-	// Find the first valid (non-invalidated) OB for the zone
+	// Find ALL valid (non-invalidated) OBs for zones
 	// Also check price context: for bearish, OB must be above current price; for bullish, below
 	lastClosedIdx := len(candles) - 2
 	currentPrice := candles[len(candles)-1].Close
-	var selectedOB *models.OrderBlockResult
+	var validOBs []*models.OrderBlockResult
 
 	for i := range allOBs {
 		ob := &allOBs[i]
@@ -1963,11 +1891,10 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 			continue
 		}
 
-		selectedOB = ob
-		break
+		validOBs = append(validOBs, ob)
 	}
 
-	if selectedOB == nil {
+	if len(validOBs) == 0 {
 		s.logger.Debug().
 			Str("direction", direction).
 			Str("symbol", symbol).
@@ -1981,31 +1908,42 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 		zoneType = models.ZoneTypeResistance
 	}
 
-	s.logger.Debug().
-		Int("ob_candle_idx", selectedOB.CandleIdx).
-		Float64("ob_high", selectedOB.High).
-		Float64("ob_low", selectedOB.Low).
-		Float64("displacement_ratio", selectedOB.Strength).
-		Int("impulsive_count", selectedOB.ImpulsiveCount).
-		Int("opposite_in_move", selectedOB.OppositeCount).
-		Str("direction", direction).
-		Str("symbol", symbol).
-		Msg("✅ Order Block found with valid DISPLACEMENT")
+	// Build zones for ALL valid OBs
+	var zones []RawPOIZone
+	for _, ob := range validOBs {
+		s.logger.Debug().
+			Int("ob_candle_idx", ob.CandleIdx).
+			Float64("ob_high", ob.High).
+			Float64("ob_low", ob.Low).
+			Float64("displacement_ratio", ob.Strength).
+			Int("impulsive_count", ob.ImpulsiveCount).
+			Int("opposite_in_move", ob.OppositeCount).
+			Str("direction", direction).
+			Str("symbol", symbol).
+			Msg("✅ Order Block found with valid DISPLACEMENT")
 
-	zone := RawPOIZone{
-		ZoneLow:         selectedOB.Low,
-		ZoneHigh:        selectedOB.High,
-		ZoneType:        zoneType,
-		POICandle:       &selectedOB.Candle,
-		Origin:          "OB",
-		OriginCandleIdx: selectedOB.ImpulsiveStartIdx, // Use impulsive start for dynamic CHOCH calculation
+		zone := RawPOIZone{
+			ZoneLow:         ob.Low,
+			ZoneHigh:        ob.High,
+			ZoneType:        zoneType,
+			POICandle:       &ob.Candle,
+			Origin:          "OB",
+			OriginCandleIdx: ob.ImpulsiveStartIdx, // Use impulsive start for dynamic CHOCH calculation
+		}
+		zones = append(zones, zone)
 	}
 
-	return []RawPOIZone{zone}, allOBs
+	s.logger.Debug().
+		Str("direction", direction).
+		Str("symbol", symbol).
+		Int("valid_ob_zones", len(zones)).
+		Msg("✅ Order Block zones built")
+
+	return zones, allOBs
 }
 
 // buildFVGLiquidityZones identifies Fair Value Gap zones
-// Returns only the MOST RECENT valid FVG zone that is NOT within any OB's impulsive move range.
+// Returns ALL valid FVG zones that are NOT within any OB's impulsive move range.
 func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction string, obResults []models.OrderBlockResult) []RawPOIZone {
 	s.logger.Debug().
 		Str("direction", direction).
@@ -2022,8 +1960,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 
 	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)
 
-	// Find the MOST RECENT valid FVG (highest index) that is NOT invalidated
-	// and NOT within any OB's impulsive move range
+	// Find ALL valid FVGs that are NOT invalidated and NOT within any OB's impulsive move range
 	lastClosedIdx := len(candles) - 2 // Exclude the latest developing candle
 
 	for i := len(fvgZones) - 1; i >= 0; i-- {
@@ -2042,6 +1979,21 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 				Float64("fvg_high", fvg.GapTop).
 				Float64("fvg_low", fvg.GapBottom).
 				Msg("❌ FVG discarded: within OB impulsive move range (OB is superior entry)")
+			continue
+		}
+
+		// BOS validation: FVG must lead to a Break of Structure
+		// For bearish FVG: subsequent candle must close below the swing low
+		// For bullish FVG: subsequent candle must close above the swing high
+		if !core.ValidateBOSAfterZone(direction, fvg.SwingLow, fvg.SwingHigh, candles, fvg.FVGCandleIdx+1) {
+			s.logger.Debug().
+				Int("fvg_candle_idx", fvg.FVGCandleIdx).
+				Float64("fvg_high", fvg.GapTop).
+				Float64("fvg_low", fvg.GapBottom).
+				Float64("swing_low", fvg.SwingLow).
+				Float64("swing_high", fvg.SwingHigh).
+				Str("direction", direction).
+				Msg("❌ FVG discarded: no BOS after FVG (no candle closed beyond swing point)")
 			continue
 		}
 
@@ -2085,12 +2037,14 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 			Float64("gap_size", fvg.GapSize).
 			Str("fvg_type", fvg.FVGType).
 			Int("fvg_candle_idx", fvg.FVGCandleIdx).
-			Msg("✅ MOST RECENT valid FVG zone found")
-
-		return zones // Return the first valid one (most recent)
+			Msg("✅ Valid FVG zone found")
 	}
 
-	s.logger.Debug().Msg("❌ No valid FVG found (all invalidated or within OB impulsive moves)")
+	if len(zones) == 0 {
+		s.logger.Debug().Msg("❌ No valid FVG found (all invalidated or within OB impulsive moves)")
+	} else {
+		s.logger.Debug().Int("valid_fvg_zones", len(zones)).Msg("✅ FVG zones built")
+	}
 	return zones
 }
 

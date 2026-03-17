@@ -6,6 +6,39 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
+// ValidateBOSAfterZone checks if a zone (FVG, OB, OTE) led to a Break of Structure.
+// For bearish direction: at least one candle after the zone must close below the swing low
+// For bullish direction: at least one candle after the zone must close above the swing high
+//
+// Parameters:
+// - direction: models.DirectionBullish or models.DirectionBearish
+// - swingLow: the swing low price (used for bearish BOS validation)
+// - swingHigh: the swing high price (used for bullish BOS validation)
+// - candles: the candle slice to check
+// - startIdx: index to start checking from (typically the candle after the zone formed)
+//
+// Returns true if BOS is validated (a candle closed beyond the swing point).
+func ValidateBOSAfterZone(direction string, swingLow, swingHigh float64, candles CandleSlice, startIdx int) bool {
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	for i := startIdx; i < len(candles); i++ {
+		if direction == models.DirectionBearish && swingLow > 0 {
+			// Bearish: candle must close below the swing low
+			if candles[i].Close < swingLow {
+				return true
+			}
+		} else if direction == models.DirectionBullish && swingHigh > 0 {
+			// Bullish: candle must close above the swing high
+			if candles[i].Close > swingHigh {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // IsZoneInvalidatedByFullMitigation checks if a zone (OB/FVG) has been invalidated by price
 // closing beyond the ENTIRE zone (full mitigation).
 // - For bearish zones (resistance/short): invalidated if candle closes ABOVE zone high

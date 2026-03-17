@@ -44,7 +44,8 @@ func NewTrailingSLCalculator(
 }
 
 // CheckMaxTPPayout checks if position should be closed to book profit.
-// Returns: profitMultiple, result (nil if no action needed)
+// max_tp_payout is now a raw percentage (e.g., 2.5 means close at 2.5% profit)
+// Returns: profitPct, result (nil if no action needed)
 func (c *TrailingSLCalculator) CheckMaxTPPayout(
 	ctx context.Context,
 	pair string,
@@ -53,7 +54,7 @@ func (c *TrailingSLCalculator) CheckMaxTPPayout(
 	avgPrice float64,
 	currentPrice float64,
 	currentSL float64,
-) (profitMultiple float64, result *MaxTPResult) {
+) (profitPct float64, result *MaxTPResult) {
 	// Try to get original SL distance from Redis by pair
 	var slDistancePct float64
 
@@ -73,7 +74,7 @@ func (c *TrailingSLCalculator) CheckMaxTPPayout(
 				Str("symbol", symbol).
 				Float64("avg_price", avgPrice).
 				Float64("current_sl", currentSL).
-				Msg("Invalid SL distance, cannot calculate profit multiple")
+				Msg("Invalid SL distance, cannot calculate profit")
 			return 0, nil
 		}
 		slDistancePct = slDistance * 100
@@ -89,36 +90,35 @@ func (c *TrailingSLCalculator) CheckMaxTPPayout(
 		return 0, nil
 	}
 
-	// Calculate profit multiple
-	originalSLDistanceRatio := slDistancePct / 100
+	// Calculate profit percentage directly
 	profitDistance := c.calculateProfitDistance(side, avgPrice, currentPrice)
-	profitMultiple = profitDistance / originalSLDistanceRatio
+	profitPct = profitDistance * 100 // Convert to percentage
 
-	maxTPPayout := tier.MaxTPPayout
+	maxTPPayout := tier.MaxTPPayout // Now this is raw percentage (e.g., 2.5 = 2.5%)
 
 	c.log.Debug().
 		Str("symbol", symbol).
 		Float64("sl_distance_pct", slDistancePct).
 		Float64("tier_max_sl", tier.MaxSLDistancePct).
-		Float64("max_tp_payout", maxTPPayout).
-		Float64("profit_multiple", profitMultiple).
+		Float64("max_tp_payout_pct", maxTPPayout).
+		Float64("profit_pct", profitPct).
 		Msg("Checking max TP payout")
 
-	// Check if we should close position to book profit (max_tp_payout)
-	if maxTPPayout > 0 && profitMultiple >= maxTPPayout {
+	// Check if we should close position to book profit (max_tp_payout is now raw %)
+	if maxTPPayout > 0 && profitPct >= maxTPPayout {
 		c.log.Info().
 			Str("symbol", symbol).
-			Float64("profit_multiple", profitMultiple).
-			Float64("max_tp_payout", maxTPPayout).
+			Float64("profit_pct", profitPct).
+			Float64("max_tp_payout_pct", maxTPPayout).
 			Float64("entry_price", avgPrice).
 			Float64("current_price", currentPrice).
 			Msg("💰 Max TP payout reached - closing position to book profit")
-		return profitMultiple, &MaxTPResult{
+		return profitPct, &MaxTPResult{
 			UpdateType: models.TSLUpdateTypeClosePosition,
 		}
 	}
 
-	return profitMultiple, nil
+	return profitPct, nil
 }
 
 // GetActivationMultiple returns the activation_sl_multiple for the given SL distance.

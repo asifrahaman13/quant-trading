@@ -218,26 +218,47 @@ function showZones(symbol) {
     const modal = document.getElementById('zones-modal');
     const title = document.getElementById('modal-title');
     const body = document.getElementById('modal-body');
+    const currentPrice = data.current_price || 0;
 
-    title.textContent = `${symbol} Liquidation Zones`;
+    title.textContent = `${symbol} Liquidation Zones (${zones.length})`;
 
     if (zones.length === 0) {
         body.innerHTML = '<div class="empty-state">No zones found</div>';
     } else {
         body.innerHTML = `
             <div class="zones-list">
-                ${zones.map(zone => `
+                ${zones.map((zone, idx) => {
+                    const zoneType = zone.type || 'Zone';
+                    const isSupport = zoneType.includes('support');
+                    const origin = zone.origin || 'SWING';
+                    
+                    // Calculate distance from current price
+                    let distPct = 0;
+                    if (currentPrice > 0) {
+                        if (isSupport) {
+                            distPct = ((currentPrice - zone.high) / currentPrice) * 100;
+                        } else {
+                            distPct = ((zone.low - currentPrice) / currentPrice) * 100;
+                        }
+                    }
+                    
+                    return `
                     <div class="zone-item">
-                        <div>
-                            <span class="zone-type ${zone.type?.includes('support') ? 'support' : 'resistance'}">
-                                ${zone.type || 'Zone'}
+                        <div class="zone-header">
+                            <span class="zone-type ${isSupport ? 'support' : 'resistance'}">
+                                ${zoneType}
+                            </span>
+                            <span class="zone-origin">${origin}</span>
+                            <span class="zone-distance ${distPct >= 0 ? 'positive' : 'negative'}">
+                                ${distPct >= 0 ? '+' : ''}${distPct.toFixed(2)}%
                             </span>
                         </div>
                         <div class="zone-range">
                             ${formatPrice(zone.low)} - ${formatPrice(zone.high)}
                         </div>
+                        ${zone.size_percent ? `<div class="zone-size">Size: ${zone.size_percent.toFixed(2)}%</div>` : ''}
                     </div>
-                `).join('')}
+                `}).join('')}
             </div>
         `;
     }

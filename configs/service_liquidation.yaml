@@ -13,12 +13,12 @@ redis:
   # Swing point detection for liquidation zones
   swing_point_lookback: 5
 
-  ranged_max_resistance_zones: 1
-  ranged_max_support_zones: 1
+  ranged_max_resistance_zones: 5
+  ranged_max_support_zones: 5
   
-  # Trending market zone limits (safety limits - each zone generator returns only the most recent zone)
-  bullish_max_support_zones: 1      # Max support zones in bullish markets
-  bearish_max_resistance_zones: 1   # Max resistance zones in bearish markets
+  # Trending market zone limits - how many zones to keep per direction
+  bullish_max_support_zones: 5      # Max support zones in bullish markets
+  bearish_max_resistance_zones: 5   # Max resistance zones in bearish markets
 
   manipulation_filter_enabled: true
   manipulation_wick_threshold: 0.65
@@ -44,7 +44,7 @@ strategy:
     # Zone Type Toggles - Enable/Disable each zone detection method
     # ============================================
     # OTE (Optimal Trade Entry) - Fib retracement zones (0.618-0.786)
-    ote_zones_enabled: false
+    ote_zones_enabled: false 
 
     # HTF Order Block zones - Last opposing candle before impulse move
     order_block_zones_enabled: true
@@ -60,7 +60,7 @@ strategy:
     order_block_atr_multiplier: 0.786
 
     # HTF Fair Value Gap zones - Price imbalances
-    fvg_zones_enabled: false 
+    fvg_zones_enabled: true 
     fvg_min_gap_atr_pct: 0.30         # Minimum gap size as % of ATR (30%)
 
     # Swing-based zones for ranged markets

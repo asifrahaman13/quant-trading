@@ -9,6 +9,7 @@ import (
 // Compile-time interface verification
 var (
 	_ interfaces.FVGFilter             = (*DirectionFilter)(nil)
+	_ interfaces.FVGFilter             = (*BOSLeadsToFilter)(nil)
 	_ interfaces.FVGEntryCalculator    = (*DefaultEntryCalculator)(nil)
 	_ interfaces.FVGStopLossCalculator = (*SwingBasedStopLossCalculator)(nil)
 )
@@ -87,6 +88,40 @@ func (f *BOSRangeFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	for _, fvg := range zones {
 		// FVG must overlap with the BOS range (not be completely outside)
 		if fvg.GapTop >= lo && fvg.GapBottom <= hi {
+			valid = append(valid, fvg)
+		}
+	}
+	return valid
+}
+
+// BOSLeadsToFilter validates that an FVG led to a BOS (Break of Structure).
+// For bearish FVG: there must be a BOS to the downside AFTER the FVG formed
+// For bullish FVG: there must be a BOS to the upside AFTER the FVG formed
+// This ensures the FVG was part of an impulsive move that broke structure.
+type BOSLeadsToFilter struct {
+	BOSLevels []models.BOSLevel
+	Candles   CandleSlice
+	Direction string
+}
+
+func (f *BOSLeadsToFilter) Filter(zones []models.FVGZone) []models.FVGZone {
+	if len(f.BOSLevels) == 0 {
+		return nil // No BOS levels means no valid FVGs
+	}
+
+	var valid []models.FVGZone
+	for _, fvg := range zones {
+		// Check if any BOS occurred AFTER this FVG
+		hasLeadingBOS := false
+		for _, bos := range f.BOSLevels {
+			// BOS must be after the FVG candle
+			if bos.Index > fvg.FVGCandleIdx {
+				hasLeadingBOS = true
+				break
+			}
+		}
+
+		if hasLeadingBOS {
 			valid = append(valid, fvg)
 		}
 	}
@@ -184,6 +219,16 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swin
 		internalDir = direction
 	}
 	pipeline.Filters = append(pipeline.Filters, &DirectionFilter{Direction: internalDir})
+
+	// Add BOS leads-to filter: FVG must have led to a BOS (impulsive move broke structure)
+	// This is the most important filter - ensures FVG was part of a valid structure break
+	if len(bosLevels) > 0 {
+		pipeline.Filters = append(pipeline.Filters, &BOSLeadsToFilter{
+			BOSLevels: bosLevels,
+			Candles:   candles,
+			Direction: internalDir,
+		})
+	}
 
 	// Add BOS range filter: keep only FVGs formed between the last two BOS levels
 	if len(bosLevels) >= 2 {

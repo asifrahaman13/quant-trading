@@ -265,7 +265,7 @@ func NewFVGZoneGenerator(minGapATRPct float64, log *logger.Logger) *FVGZoneGener
 }
 
 // GenerateZones generates Fair Value Gap zones on the HTF.
-// Returns only the MOST RECENT valid FVG zone.
+// Returns only the MOST RECENT valid FVG zone that leads to BOS.
 func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone {
 	fvgConfig := models.FVGConfig{
 		MinGapATRPct:  g.minGapATRPct,
@@ -277,7 +277,7 @@ func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, directi
 
 	var zones []models.LiquidationZone
 
-	// Find the MOST RECENT valid FVG (highest index)
+	// Find the MOST RECENT valid FVG (highest index) that leads to BOS
 	var mostRecentFVG *models.FVGZone
 	for i := len(fvgZones) - 1; i >= 0; i-- {
 		fvg := &fvgZones[i]
@@ -287,6 +287,22 @@ func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, directi
 		if direction == models.DirectionBearish && fvg.FVGType != models.DirectionBearish {
 			continue
 		}
+
+		// BOS validation: FVG must lead to a Break of Structure
+		if !core.ValidateBOSAfterZone(direction, fvg.SwingLow, fvg.SwingHigh, candles, fvg.FVGCandleIdx+1) {
+			if g.logger != nil {
+				g.logger.Debug().
+					Int("fvg_candle_idx", fvg.FVGCandleIdx).
+					Float64("fvg_high", fvg.GapTop).
+					Float64("fvg_low", fvg.GapBottom).
+					Float64("swing_low", fvg.SwingLow).
+					Float64("swing_high", fvg.SwingHigh).
+					Str("direction", direction).
+					Msg("❌ FVG discarded: no BOS after FVG")
+			}
+			continue
+		}
+
 		mostRecentFVG = fvg
 		break
 	}
