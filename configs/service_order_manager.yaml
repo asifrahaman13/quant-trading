@@ -33,28 +33,28 @@ order_manager:
     sl_tiers:
       # Tier 1: Very tight SL (< 0.5%)
       - max_sl_distance_pct: 0.5
-        activation_sl_multiple: 3.0   # CHOCH exit activates after 2x SL profit
-        max_tp_payout: 0              # 0 = use existing TP (no early close)
+        activation_sl_multiple: 2.0   # CHOCH exit activates after 2x SL profit
+        max_tp_payout: 2.3              # 0 = use existing TP (no early close)
 
       # Tier 2: Tight SL (0.5% - 0.8%)
       - max_sl_distance_pct: 0.8
-        activation_sl_multiple: 2.5   # CHOCH exit activates after 1.5x SL profit
-        max_tp_payout: 0              # 0 = use existing TP (no early close)
+        activation_sl_multiple: 1.6   # CHOCH exit activates after 1.5x SL profit
+        max_tp_payout: 2.3              # 0 = use existing TP (no early close)
       
       # Tier 3: Normal SL (0.8% - 1.0%)
       - max_sl_distance_pct: 1.0
         activation_sl_multiple: 1.5   # CHOCH exit activates after 1.5x SL profit
-        max_tp_payout: 0              # 0 = use existing TP (no early close)
+        max_tp_payout: 2.2              # 0 = use existing TP (no early close)
       
       # Tier 4: Wide SL (1.0% - 1.5%)
       - max_sl_distance_pct: 1.5
         activation_sl_multiple: 1.2   # CHOCH exit activates after 1.2x SL profit
-        max_tp_payout: 3.5            # Close position at 3.5x SL distance to book profit
+        max_tp_payout: 2.5            # Close position at 3.5x SL distance to book profit
       
       # Tier 5: Very wide SL (> 1.5%) - catch-all
       - max_sl_distance_pct: 100.0
         activation_sl_multiple: 1.0   # CHOCH exit activates after 1x SL profit
-        max_tp_payout: 3.0            # Close position at 3x SL distance to book profit
+        max_tp_payout: 2.5            # Close position at 3x SL distance to book profit
 
     # ============================================
     # Partial Profit Taking Configuration

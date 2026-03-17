@@ -20,6 +20,7 @@ import (
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
+	"github.com/asifr/quant-trading/internal/services/common"
 	"golang.org/x/time/rate"
 )
 
@@ -43,17 +44,21 @@ type ExecutionConfig struct {
 
 	// Worker pool configuration
 	MaxWorkers int
+
+	// Position limits
+	MaxOpenPositions int // Max concurrent positions (0 = unlimited)
 }
 
 // Service is the Execution Service (Service C).
 type Service struct {
-	config       ExecutionConfig
-	exchangeName string // Name of the exchange this service is running for
-	symbols      []string
-	redis        *repository.RedisRepository
-	api          interfaces.ExchangeAPI // Use centralized interface
-	logger       *logger.Logger
-	rateLimiter  *rate.Limiter // API rate limiter shared across all goroutines
+	config               ExecutionConfig
+	exchangeName         string // Name of the exchange this service is running for
+	symbols              []string
+	redis                *repository.RedisRepository
+	api                  interfaces.ExchangeAPI // Use centralized interface
+	logger               *logger.Logger
+	rateLimiter          *rate.Limiter // API rate limiter shared across all goroutines
+	positionLimitChecker *common.PositionLimitChecker
 }
 
 // Compile-time interface verification
@@ -154,6 +159,7 @@ func NewServiceForExchange(
 		RequireVerifiedZones:    smc.RequireVerifiedZones,
 		APIRateLimiting:         smc.APIRateLimiting,
 		MaxWorkers:              smc.MaxWorkers,
+		MaxOpenPositions:        cfg.Strategy.Watcher.MaxOpenPositions,
 	}
 
 	bullish := "✅"
@@ -208,13 +214,17 @@ func NewServiceForExchange(
 		log.Info().Msg("API rate limiter disabled")
 	}
 
+	// Create position limit checker
+	positionLimitChecker := common.NewPositionLimitChecker(api, execCfg.MaxOpenPositions, log)
+
 	return &Service{
-		config:      execCfg,
-		symbols:     cfg.Market.Symbols,
-		redis:       redis,
-		api:         api,
-		logger:      log,
-		rateLimiter: rateLimiter,
+		config:               execCfg,
+		symbols:              cfg.Market.Symbols,
+		redis:                redis,
+		api:                  api,
+		logger:               log,
+		rateLimiter:          rateLimiter,
+		positionLimitChecker: positionLimitChecker,
 	}, nil
 }
 
@@ -852,6 +862,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	defer span.End()
 
 	s.logger.Info().Msg("🔄 Starting watchlist analysis cycle")
+
+	// Check max open positions limit early to avoid unnecessary processing
+	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
+		return nil
+	}
 
 	// Fetch ALL ticker prices in a single API call (major optimization)
 	allPrices, err := s.api.GetAllTickers(ctx)

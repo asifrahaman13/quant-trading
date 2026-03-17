@@ -288,18 +288,15 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	result.InternalLevel = internalLow
 	result.InternalLevelIdx = internalLowIdx
 
-	// POI Zone (0.618-1 Fib from last BOS high to CHOCH low)
-	// Use the last BOS extended high as the extreme point for fib calculation
-	extremeHigh := candles[lastBOS.Idx].High
-	fullRangeLow := candles[chochIdx].Low
-	for i := lastBOS.Idx; i <= chochIdx; i++ {
-		if candles[i].Low < fullRangeLow {
-			fullRangeLow = candles[i].Low
-		}
-	}
-	fullRange := extremeHigh - fullRangeLow
-	result.POIZoneLow = fullRangeLow + 0.618*fullRange
-	result.POIZoneHigh = extremeHigh
+	// POI Zone FIB calculation for BEARISH CHOCH:
+	// Point A (100%): Highest point of the latest BOS candle
+	// Point B (0%): Lowest point of the candle that led to CHOCH
+	// POI Zone: 0.618 to 1.0 (OTE zone)
+	fibHigh := candles[lastBOS.Idx].High // Highest point of latest BOS
+	fibLow := candles[chochIdx].Low      // Lowest point of CHOCH candle
+	fullRange := fibHigh - fibLow
+	result.POIZoneLow = fibLow + 0.618*fullRange
+	result.POIZoneHigh = fibHigh
 	result.POIZoneStartIdx = lastBOS.Idx
 	result.POIZoneEndIdx = chochIdx
 	result.BOSLevels = bosLevels
@@ -538,18 +535,15 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	result.InternalLevel = internalHigh
 	result.InternalLevelIdx = internalHighIdx
 
-	// POI Zone (0-0.382 Fib from last BOS low to CHOCH high)
-	// Use the last BOS extended low as the extreme point for fib calculation
-	extremeLow := candles[lastBOS.Idx].Low
-	fullRangeHigh := candles[chochIdx].High
-	for i := lastBOS.Idx; i <= chochIdx; i++ {
-		if candles[i].High > fullRangeHigh {
-			fullRangeHigh = candles[i].High
-		}
-	}
-	fullRange := fullRangeHigh - extremeLow
-	result.POIZoneHigh = fullRangeHigh - 0.618*fullRange
-	result.POIZoneLow = extremeLow
+	// POI Zone FIB calculation for BULLISH CHOCH:
+	// Point A (0%): Lowest point of the latest BOS candle
+	// Point B (100%): Highest point of the candle that led to CHOCH
+	// POI Zone: 0 to 0.382 (OTE zone)
+	fibLow := candles[lastBOS.Idx].Low // Lowest point of latest BOS
+	fibHigh := candles[chochIdx].High  // Highest point of CHOCH candle
+	fullRange := fibHigh - fibLow
+	result.POIZoneLow = fibLow
+	result.POIZoneHigh = fibLow + 0.382*fullRange
 	result.POIZoneStartIdx = lastBOS.Idx
 	result.POIZoneEndIdx = chochIdx
 	result.BOSLevels = bosLevels

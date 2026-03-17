@@ -35,7 +35,7 @@ strategy:
     # All ages are measured in candles (5m timeframe)
     #
     # CHOCH Structure Break: Max candles from present candle to breaking candle
-    choch_max_age_candles: 5
+    choch_max_age_candles: 10
     
     # Liquidity Sweep Age Validation (Range-Bound)
     # ============================================
@@ -50,8 +50,8 @@ strategy:
     # WHY MAXIMUM AGE (10 candles)?
     # - Ensures the sweep is recent and relevant to current price action
     # - Old sweeps may no longer be valid market structure
-    liquidity_sweep_min_age_candles: 3
-    liquidity_sweep_max_age_candles: 10
+    liquidity_sweep_min_age_candles: 2
+    liquidity_sweep_max_age_candles: 5
     
     # FVG Age Validation
     # ==================

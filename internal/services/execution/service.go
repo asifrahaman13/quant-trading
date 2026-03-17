@@ -22,6 +22,7 @@ import (
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
+	"github.com/asifr/quant-trading/internal/services/common"
 )
 
 // ExecutionConfig holds configuration for the execution service.
@@ -69,6 +70,7 @@ type ExecutionConfig struct {
 	TradeAmountPercent   float64
 	TradeCooldownEnabled bool
 	TradeCooldownMinutes int
+	MaxOpenPositions     int
 
 	// SL/TP
 	SLType                      string
@@ -90,12 +92,13 @@ type ExecutionConfig struct {
 
 // Service implements the execution service.
 type Service struct {
-	config              ExecutionConfig
-	exchangeName        string
-	redis               *repository.RedisRepository
-	api                 interfaces.ExchangeAPI
-	logger              *logger.Logger
-	candlestickDetector *core.CandlestickDetector
+	config               ExecutionConfig
+	exchangeName         string
+	redis                *repository.RedisRepository
+	api                  interfaces.ExchangeAPI
+	logger               *logger.Logger
+	candlestickDetector  *core.CandlestickDetector
+	positionLimitChecker *common.PositionLimitChecker
 }
 
 // NewServiceForExchange creates a new watcher service for a specific exchange.
@@ -163,6 +166,7 @@ func NewServiceForExchange(
 		TradeAmountPercent:           watcher.TradeAmountPercent,
 		TradeCooldownEnabled:         watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:         watcher.TradeCooldownMinutes,
+		MaxOpenPositions:             watcher.MaxOpenPositions,
 		SLType:                       watcher.SLType,
 		SLBufferPercent:              watcher.SLBufferPercent,
 		UseWatchlistTP:               watcher.UseWatchlistTP,
@@ -203,13 +207,17 @@ func NewServiceForExchange(
 		ThreeConsecutiveMaxWick: execCfg.ThreeConsecutiveMaxWick,
 	})
 
+	// Create position limit checker
+	positionLimitChecker := common.NewPositionLimitChecker(api, execCfg.MaxOpenPositions, log)
+
 	return &Service{
-		config:              execCfg,
-		exchangeName:        exchangeName,
-		redis:               redis,
-		api:                 api,
-		logger:              log,
-		candlestickDetector: candlestickDetector,
+		config:               execCfg,
+		exchangeName:         exchangeName,
+		redis:                redis,
+		api:                  api,
+		logger:               log,
+		candlestickDetector:  candlestickDetector,
+		positionLimitChecker: positionLimitChecker,
 	}, nil
 }
 
@@ -260,6 +268,11 @@ func (s *Service) runCycle(ctx context.Context) {
 	defer span.End()
 
 	s.logger.Info().Msg("🔍 Execution cycle starting...")
+
+	// Check max open positions limit early to avoid unnecessary processing
+	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
+		return
+	}
 
 	// Get all symbols on watchlist
 	watchlistSymbols, err := s.getWatchlistSymbols(ctx)
@@ -450,26 +463,32 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		return
 	}
 
-	// Check if current price is within the zone - no buffer, must be inside
-	priceInZone := currentPrice >= entryZone.Low && currentPrice <= entryZone.High
+	// Check if the touch candle's range overlaps with the zone
+	// The candle already touched the zone (verified by findZoneTouchedByCandles),
+	// now verify the candle range is within/overlapping the zone
+	touchCandle := candles[entryZone.TouchCandleIdx]
+	candleInZone := touchCandle.High >= entryZone.Low && touchCandle.Low <= entryZone.High
 
-	if !priceInZone {
+	if !candleInZone {
 		log.Debug().
-			Float64("current_price", currentPrice).
+			Float64("candle_high", touchCandle.High).
+			Float64("candle_low", touchCandle.Low).
 			Float64("zone_low", entryZone.Low).
 			Float64("zone_high", entryZone.High).
 			Str("zone_type", entryZone.Type).
-			Msg("Price not within zone - skipping entry")
+			Msg("Candle range not within zone - skipping entry")
 		return
 	}
 
 	log.Info().
-		Float64("price", currentPrice).
+		Float64("candle_high", touchCandle.High).
+		Float64("candle_low", touchCandle.Low).
+		Float64("candle_close", touchCandle.Close).
 		Float64("zone_low", entryZone.Low).
 		Float64("zone_high", entryZone.High).
 		Str("zone_type", entryZone.Type).
 		Str("direction", watchlistData.Direction).
-		Msg("🎯 Price within zone - proceeding with entry")
+		Msg("🎯 Candle within zone - proceeding with entry")
 
 	var confirmation *models.ConfirmationResult
 
@@ -489,7 +508,6 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		// No confirmation required - but candle must be in our direction
 		// For short: need a RED candle (close < open) that touched the zone
 		// For long: need a GREEN candle (close > open) that touched the zone
-		touchCandle := candles[entryZone.TouchCandleIdx]
 
 		isBullishCandle := touchCandle.Close > touchCandle.Open
 		isBearishCandle := touchCandle.Close < touchCandle.Open
@@ -1115,83 +1133,84 @@ func (s *Service) detectOTEWickRejection(candles models.CandleSlice, direction s
 func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData, candles models.CandleSlice, log *logger.Logger) *models.EntryZone {
 	direction := watchlist.Direction
 
-	// We only check the LAST CLOSED candle (exclude developing candle)
+	// Check all closed candles (exclude the last developing candle)
 	if len(candles) < 2 {
 		log.Debug().Msg("Insufficient candles for zone touch check")
 		return nil
 	}
 
-	// Last closed candle is the second-to-last (index len-2), as the last one (len-1) is developing
-	lastClosedIdx := len(candles) - 2
-	lastClosedCandle := candles[lastClosedIdx]
+	// Check all closed candles from most recent to oldest (excluding the developing candle at len-1)
+	for candleIdx := len(candles) - 2; candleIdx >= 0; candleIdx-- {
+		candle := candles[candleIdx]
 
-	// Check Order Blocks first (higher priority)
-	for _, ob := range watchlist.OrderBlocks {
-		if s.didCandleTouchZone(&lastClosedCandle, ob.Low, ob.High, direction) {
-			log.Debug().
-				Int("candle_idx", lastClosedIdx).
-				Float64("candle_high", lastClosedCandle.High).
-				Float64("candle_low", lastClosedCandle.Low).
-				Float64("zone_low", ob.Low).
-				Float64("zone_high", ob.High).
-				Str("zone_type", "order_block").
-				Msg("Candle touched Order Block zone")
-			return &models.EntryZone{
-				Type:           string(models.PatternOrderBlock),
-				High:           ob.High,
-				Low:            ob.Low,
-				EntryPrice:     ob.EntryPrice,
-				StopLoss:       ob.StopLoss,
-				TouchCandleIdx: lastClosedIdx,
+		// Check Order Blocks first (higher priority)
+		for _, ob := range watchlist.OrderBlocks {
+			if s.didCandleTouchZone(&candle, ob.Low, ob.High, direction) {
+				log.Debug().
+					Int("candle_idx", candleIdx).
+					Float64("candle_high", candle.High).
+					Float64("candle_low", candle.Low).
+					Float64("zone_low", ob.Low).
+					Float64("zone_high", ob.High).
+					Str("zone_type", "order_block").
+					Msg("Candle touched Order Block zone")
+				return &models.EntryZone{
+					Type:           string(models.PatternOrderBlock),
+					High:           ob.High,
+					Low:            ob.Low,
+					EntryPrice:     ob.EntryPrice,
+					StopLoss:       ob.StopLoss,
+					TouchCandleIdx: candleIdx,
+				}
 			}
 		}
-	}
 
-	// Check FVGs - always use refined zone
-	for _, fvg := range watchlist.FVGs {
-		if s.didCandleTouchZone(&lastClosedCandle, fvg.RefinedBottom, fvg.RefinedTop, direction) {
-			log.Debug().
-				Int("candle_idx", lastClosedIdx).
-				Float64("candle_high", lastClosedCandle.High).
-				Float64("candle_low", lastClosedCandle.Low).
-				Float64("zone_low", fvg.RefinedBottom).
-				Float64("zone_high", fvg.RefinedTop).
-				Float64("original_low", fvg.GapBottom).
-				Float64("original_high", fvg.GapTop).
-				Str("zone_type", "fvg").
-				Msg("Candle touched FVG refined zone")
-			return &models.EntryZone{
-				Type:           string(models.PatternFVG),
-				High:           fvg.RefinedTop,
-				Low:            fvg.RefinedBottom,
-				EntryPrice:     fvg.EntryPrice,
-				StopLoss:       fvg.StopLoss,
-				TouchCandleIdx: lastClosedIdx,
+		// Check FVGs - always use refined zone
+		for _, fvg := range watchlist.FVGs {
+			if s.didCandleTouchZone(&candle, fvg.RefinedBottom, fvg.RefinedTop, direction) {
+				log.Debug().
+					Int("candle_idx", candleIdx).
+					Float64("candle_high", candle.High).
+					Float64("candle_low", candle.Low).
+					Float64("zone_low", fvg.RefinedBottom).
+					Float64("zone_high", fvg.RefinedTop).
+					Float64("original_low", fvg.GapBottom).
+					Float64("original_high", fvg.GapTop).
+					Str("zone_type", "fvg").
+					Msg("Candle touched FVG refined zone")
+				return &models.EntryZone{
+					Type:           string(models.PatternFVG),
+					High:           fvg.RefinedTop,
+					Low:            fvg.RefinedBottom,
+					EntryPrice:     fvg.EntryPrice,
+					StopLoss:       fvg.StopLoss,
+					TouchCandleIdx: candleIdx,
+				}
 			}
 		}
-	}
 
-	// Check CHOCH POI Zone - entry at the CHOCH swing zone where structure break was detected
-	// The HTF liquidation zone touch was already validated during CHOCH detection
-	if watchlist.CHOCH != nil && watchlist.CHOCH.POIZone != nil {
-		poi := watchlist.CHOCH.POIZone
-		if s.didCandleTouchZone(&lastClosedCandle, poi.Low, poi.High, direction) {
-			log.Debug().
-				Int("candle_idx", lastClosedIdx).
-				Float64("candle_high", lastClosedCandle.High).
-				Float64("candle_low", lastClosedCandle.Low).
-				Float64("zone_low", poi.Low).
-				Float64("zone_high", poi.High).
-				Str("algorithm", poi.Algorithm).
-				Str("zone_type", "choch_poi").
-				Msg("Candle touched CHOCH POI zone")
-			return &models.EntryZone{
-				Type:           "choch_poi",
-				High:           poi.High,
-				Low:            poi.Low,
-				EntryPrice:     (poi.High + poi.Low) / 2,   // Mid-point entry
-				StopLoss:       watchlist.CHOCH.SwingPrice, // Use CHOCH swing as SL
-				TouchCandleIdx: lastClosedIdx,
+		// Check CHOCH POI Zone - entry at the CHOCH swing zone where structure break was detected
+		// The HTF liquidation zone touch was already validated during CHOCH detection
+		if watchlist.CHOCH != nil && watchlist.CHOCH.POIZone != nil {
+			poi := watchlist.CHOCH.POIZone
+			if s.didCandleTouchZone(&candle, poi.Low, poi.High, direction) {
+				log.Debug().
+					Int("candle_idx", candleIdx).
+					Float64("candle_high", candle.High).
+					Float64("candle_low", candle.Low).
+					Float64("zone_low", poi.Low).
+					Float64("zone_high", poi.High).
+					Str("algorithm", poi.Algorithm).
+					Str("zone_type", "choch_poi").
+					Msg("Candle touched CHOCH POI zone")
+				return &models.EntryZone{
+					Type:           "choch_poi",
+					High:           poi.High,
+					Low:            poi.Low,
+					EntryPrice:     (poi.High + poi.Low) / 2,   // Mid-point entry
+					StopLoss:       watchlist.CHOCH.SwingPrice, // Use CHOCH swing as SL
+					TouchCandleIdx: candleIdx,
+				}
 			}
 		}
 	}

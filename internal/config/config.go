@@ -383,6 +383,7 @@ type WatcherConfig struct {
 	TradeAmountPercent   float64 `yaml:"trade_amount_percent"` // Percentage of available balance (0-100)
 	TradeCooldownEnabled bool    `yaml:"trade_cooldown_enabled"`
 	TradeCooldownMinutes int     `yaml:"trade_cooldown_minutes"`
+	MaxOpenPositions     int     `yaml:"max_open_positions"` // Max concurrent positions (0 = unlimited)
 
 	// Stop Loss & Take Profit
 	SLType                      string  `yaml:"sl_type"`
