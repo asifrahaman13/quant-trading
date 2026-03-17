@@ -20,14 +20,14 @@ type SMCZoneValidationResult struct {
 //
 // For Bearish Market (resistance zone - short entry):
 // - Find the highest candle in the analysis range
-// - The highest candle's CLOSE must NOT close above the zone HIGH
-// - If it does close above, the NEXT candle must close back INSIDE the zone
+// - The highest candle must TOUCH the zone (high >= zoneLow) - if not, zone is invalid
+// - If the highest candle's CLOSE is above zoneHigh (closed through), the next candle must close inside the zone
 // - If neither condition is met → zone is invalid
 //
 // For Bullish Market (support zone - long entry):
 // - Find the lowest candle in the analysis range
-// - The lowest candle's CLOSE must NOT close below the zone LOW
-// - If it does close below, the NEXT candle must close back INSIDE the zone
+// - The lowest candle must TOUCH the zone (low <= zoneHigh) - if not, zone is invalid
+// - If the lowest candle's CLOSE is below zoneLow (closed through), the next candle must close inside the zone
 // - If neither condition is met → zone is invalid
 //
 // Parameters:
@@ -70,7 +70,14 @@ func ValidateSMCZoneRespect(candles CandleSlice, direction string, zoneLow, zone
 		result.ExtremeIdx = highestIdx
 		result.ExtremePrice = highestHigh
 
-		// Check if the highest candle's CLOSE is above the zone HIGH
+		// FIRST CHECK: The highest candle must TOUCH the zone (high >= zoneLow)
+		// If the highest point is below the zone, CHOCH is happening outside the zone → invalid
+		if highestHigh < zoneLow {
+			result.InvalidReason = "highest candle doesn't touch zone (CHOCH outside zone)"
+			return result
+		}
+
+		// The highest candle touches the zone. Now check if it closed through.
 		highestClose := candles[highestIdx].Close
 		if highestClose > zoneHigh {
 			result.ClosedBeyondZone = true
@@ -90,7 +97,7 @@ func ValidateSMCZoneRespect(candles CandleSlice, direction string, zoneLow, zone
 			return result
 		}
 
-		// Highest candle didn't close above zone → valid
+		// Highest candle touches zone and didn't close above it → valid
 		result.IsValid = true
 		return result
 	}
@@ -109,7 +116,14 @@ func ValidateSMCZoneRespect(candles CandleSlice, direction string, zoneLow, zone
 	result.ExtremeIdx = lowestIdx
 	result.ExtremePrice = lowestLow
 
-	// Check if the lowest candle's CLOSE is below the zone LOW
+	// FIRST CHECK: The lowest candle must TOUCH the zone (low <= zoneHigh)
+	// If the lowest point is above the zone, CHOCH is happening outside the zone → invalid
+	if lowestLow > zoneHigh {
+		result.InvalidReason = "lowest candle doesn't touch zone (CHOCH outside zone)"
+		return result
+	}
+
+	// The lowest candle touches the zone. Now check if it closed through.
 	lowestClose := candles[lowestIdx].Close
 	if lowestClose < zoneLow {
 		result.ClosedBeyondZone = true
@@ -129,7 +143,7 @@ func ValidateSMCZoneRespect(candles CandleSlice, direction string, zoneLow, zone
 		return result
 	}
 
-	// Lowest candle didn't close below zone → valid
+	// Lowest candle touches zone and didn't close below it → valid
 	result.IsValid = true
 	return result
 }
