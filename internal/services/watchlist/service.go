@@ -596,35 +596,6 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			}
 		}
 
-		// SMC Zone Respect Validation
-		// For bearish: highest candle's close must not close above zone high (or next candle must recover)
-		// For bullish: lowest candle's close must not close below zone low (or next candle must recover)
-		if pcfg.CHOCHRequireLiquidationZoneTouch && len(candles) > 10 {
-			smcValidation := core.ValidateSMCZoneRespect(candles, patternBias, poiLow, poiHigh, 0)
-			if !smcValidation.IsValid {
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Int("extreme_idx", smcValidation.ExtremeIdx).
-					Float64("extreme_price", smcValidation.ExtremePrice).
-					Bool("closed_beyond", smcValidation.ClosedBeyondZone).
-					Bool("recovered", smcValidation.RecoveredIntoZone).
-					Str("reason", smcValidation.InvalidReason).
-					Msg("🚫 SMC Zone Respect FAILED - trying next zone")
-				continue
-			}
-			log.Debug().
-				Int("zone", zoneIdx+1).
-				Str("zone_type", zoneType).
-				Int("extreme_idx", smcValidation.ExtremeIdx).
-				Float64("extreme_price", smcValidation.ExtremePrice).
-				Bool("closed_beyond", smcValidation.ClosedBeyondZone).
-				Bool("recovered", smcValidation.RecoveredIntoZone).
-				Msg("✅ SMC Zone Respect validated")
-		}
-
 		// Zone-scoped debug hook so invalidation logs include zone details.
 		pcfg.DebugLog = func(msg string, fields map[string]any) {
 			// Use symbol from fields if available, otherwise use closure symbol
@@ -668,33 +639,105 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		}
 		rawChochResult := core.DetectCHOCHRaw(closedCandles, chochDirection, pcfg, symbol)
 
-		if rawChochResult.HasCHOCH {
-			// We have a valid CHOCH structure (extreme swing + break)
-			// This gives us the timing window for FVG/OB detection
-			// Now check if we also have full CHOCH confirmation (LH/HL pattern)
-			// For ranged markets, use chochDirection (derived from zone type) instead of marketStructure
-			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, chochDirection, chochCandles, pcfg)
-			if chochPattern != nil {
-				chochConfirmed = true
-				log.Info().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Float64("zone_low", poiLow).
-					Float64("zone_high", poiHigh).
-					Str("direction", string(chochPattern.Direction)).
-					Str("pattern", string(chochPattern.PatternType)).
-					Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
-					Msg("🚀 CHOCH CONFIRMATION detected")
-			} else {
-				// CHOCH structure exists but full confirmation failed (zone touch, LH/HL pattern, etc.)
-				// Skip this zone - no FVG/OB detection without proper CHOCH confirmation
+		// Try to get CHOCH pattern (this includes BOTH structure break AND liquidity sweep algorithms)
+		// For ranged markets, use chochDirection (derived from zone type) instead of marketStructure
+		chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, chochDirection, chochCandles, pcfg)
+
+		if chochPattern != nil && chochPattern.CHOCHSwingPoint != nil {
+			// SMC Zone Respect Validation - check if CHOCH's extreme swing touches the liquidation zone
+			// For bearish: the highest point (SwingPrice) must touch the zone (>= zoneLow)
+			// For bullish: the lowest point (SwingPrice) must touch the zone (<= zoneHigh)
+			if pcfg.CHOCHRequireLiquidationZoneTouch {
+				extremeSwingPrice := chochPattern.CHOCHSwingPoint.SwingPrice
+				extremeIdx := chochPattern.CHOCHSwingPoint.SwingIndex
+				var touchesZone bool
+
+				if patternBias == models.DirectionBearish {
+					// Bearish: extreme swing (highest point) must touch resistance zone
+					touchesZone = extremeSwingPrice >= poiLow
+				} else {
+					// Bullish: extreme swing (lowest point) must touch support zone
+					touchesZone = extremeSwingPrice <= poiHigh
+				}
+
+				if !touchesZone {
+					log.Info().
+						Int("zone", zoneIdx+1).
+						Str("zone_type", zoneType).
+						Float64("zone_low", poiLow).
+						Float64("zone_high", poiHigh).
+						Float64("extreme_swing_price", extremeSwingPrice).
+						Str("pattern_bias", patternBias).
+						Msg("🚫 CHOCH extreme swing doesn't touch zone - trying next zone")
+					continue
+				}
+
+				// Now check if the extreme swing candle closed beyond the zone
+				// If so, the next candle must close back inside
+				if extremeIdx >= 0 && extremeIdx < len(closedCandles)-1 {
+					extremeCandle := closedCandles[extremeIdx]
+					var closedBeyond bool
+
+					if patternBias == models.DirectionBearish {
+						// Bearish: check if closed above zone high
+						closedBeyond = extremeCandle.Close > poiHigh
+					} else {
+						// Bullish: check if closed below zone low
+						closedBeyond = extremeCandle.Close < poiLow
+					}
+
+					if closedBeyond {
+						// Check if next candle recovered into zone
+						nextCandle := closedCandles[extremeIdx+1]
+						var recovered bool
+
+						if patternBias == models.DirectionBearish {
+							recovered = nextCandle.Close <= poiHigh && nextCandle.Close >= poiLow
+						} else {
+							recovered = nextCandle.Close >= poiLow && nextCandle.Close <= poiHigh
+						}
+
+						if !recovered {
+							log.Info().
+								Int("zone", zoneIdx+1).
+								Str("zone_type", zoneType).
+								Float64("zone_low", poiLow).
+								Float64("zone_high", poiHigh).
+								Float64("extreme_close", extremeCandle.Close).
+								Float64("next_close", nextCandle.Close).
+								Msg("🚫 CHOCH closed beyond zone and didn't recover - trying next zone")
+							continue
+						}
+						log.Debug().
+							Int("zone", zoneIdx+1).
+							Msg("✅ CHOCH closed beyond zone but next candle recovered")
+					}
+				}
+
 				log.Debug().
 					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Int("extreme_swing_idx", rawChochResult.SwingIndex).
-					Msg("CHOCH structure found but confirmation failed - skipping zone")
-				continue
+					Float64("extreme_swing_price", extremeSwingPrice).
+					Msg("✅ CHOCH extreme swing touches zone")
 			}
+
+			chochConfirmed = true
+			log.Info().
+				Int("zone", zoneIdx+1).
+				Str("zone_type", zoneType).
+				Float64("zone_low", poiLow).
+				Float64("zone_high", poiHigh).
+				Str("direction", string(chochPattern.Direction)).
+				Str("pattern", string(chochPattern.PatternType)).
+				Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
+				Msg("🚀 CHOCH CONFIRMATION detected")
+		} else if rawChochResult.HasCHOCH {
+			// CHOCH structure exists but full confirmation failed
+			log.Debug().
+				Int("zone", zoneIdx+1).
+				Str("zone_type", zoneType).
+				Int("extreme_swing_idx", rawChochResult.SwingIndex).
+				Msg("CHOCH structure found but confirmation failed - skipping zone")
+			continue
 		} else {
 			log.Debug().
 				Int("zone", zoneIdx+1).
