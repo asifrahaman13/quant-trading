@@ -768,7 +768,7 @@ func detectBearishToBullishCHOCH(candles CandleSlice, _, swingLows []SwingPoint)
 		}
 	}
 
-	// Step 4: Check if ANY candle AFTER the extreme low CLOSES above the external high
+	// Step 4: Check if ANY candle AFTER the extreme low CLOSES above the external high (close required for CHOCH)
 	for i := lowestLow.Index + 1; i < len(candles); i++ {
 		if candles[i].Close > externalHigh {
 			// CHOCH detected! Bearish -> Bullish (external high broken with close)
@@ -845,7 +845,7 @@ func detectBullishToBearishCHOCH(candles CandleSlice, swingHighs, _ []SwingPoint
 		}
 	}
 
-	// Step 4: Check if ANY candle AFTER the extreme high CLOSES below the external low
+	// Step 4: Check if ANY candle AFTER the extreme high CLOSES below the external low (close required for CHOCH)
 	for i := highestHigh.Index + 1; i < len(candles); i++ {
 		if candles[i].Close < externalLow {
 			// CHOCH detected! Bullish -> Bearish (external low broken with close)

@@ -185,6 +185,10 @@ type CHOCHExitConfig struct {
 
 	// Number of candles to fetch for BOS chain analysis
 	CandleLookback int `yaml:"candle_lookback"`
+
+	// Swing lookback for BOS validation (BOS candle must be a valid swing point)
+	// Set to 0 to disable swing validation
+	SwingLookback int `yaml:"swing_lookback"`
 }
 
 // PartialProfitConfig holds configuration for partial profit taking.
@@ -269,7 +273,7 @@ type SmartMoneyExecutionConfig struct {
 	FVGATRPeriod                     int     `yaml:"fvg_atr_period"`     // Used by liquidation service
 	CHOCHTimeframe                   string  `yaml:"choch_timeframe"`
 	CHOCHAnalysisCandles             int     `yaml:"choch_analysis_candles"`
-	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"`
+	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"` // Also used for BOS swing validation
 	CHOCHRequireLiquidationZoneTouch bool    `yaml:"choch_require_liquidation_zone_touch"`
 
 	// ============================================

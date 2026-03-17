@@ -236,7 +236,7 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 			return false
 		}
 
-		// Check if ANY candle in the impulsive move CLOSED below the previous swing low
+		// Check if ANY candle in the impulsive move CLOSES below the previous swing low
 		for i := obIdx; i <= moveEndIdx && i < len(candles); i++ {
 			if candles[i].Close < previousSwingLow {
 				d.log.Debug().
@@ -289,7 +289,7 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 			return false
 		}
 
-		// Check if ANY candle in the impulsive move CLOSED above the previous swing high
+		// Check if ANY candle in the impulsive move CLOSES above the previous swing high
 		for i := obIdx; i <= moveEndIdx && i < len(candles); i++ {
 			if candles[i].Close > previousSwingHigh {
 				d.log.Debug().

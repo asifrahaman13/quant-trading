@@ -35,7 +35,7 @@ strategy:
     # All ages are measured in candles (5m timeframe)
     #
     # CHOCH Structure Break: Max candles from present candle to breaking candle
-    choch_max_age_candles: 10
+    choch_max_age_candles: 100
     
     # Liquidity Sweep Age Validation (Range-Bound)
     # ============================================
@@ -51,7 +51,7 @@ strategy:
     # - Ensures the sweep is recent and relevant to current price action
     # - Old sweeps may no longer be valid market structure
     liquidity_sweep_min_age_candles: 2
-    liquidity_sweep_max_age_candles: 5
+    liquidity_sweep_max_age_candles: 100
     
     # FVG Age Validation
     # ==================
@@ -74,7 +74,7 @@ strategy:
     # after taking out the extreme swing (liquidity grab).
     # - Bearish HTF: Lowest low taken → break above prior swing high → Bullish CHOCH
     # - Bullish HTF: Highest high taken → break below prior swing low → Bearish CHOCH
-    choch_swing_lookback: 10         # Lookback for 5-min swing detection
+    choch_swing_lookback: 10         # Lookback for swing detection (also used for BOS validation)
 
     # --------------------------------------------
     # Algorithm 2: Liquidity Sweep (PRIORITY)

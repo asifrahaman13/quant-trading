@@ -101,7 +101,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	searchFrom := firstSwingIdx + 1
 
 	for {
-		// Find next BOS (candle closes above swing high)
+		// Find next BOS (candle CLOSES above swing high - close required for BOS)
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
 			if candles[i].Close > currentSwingHigh {
@@ -114,17 +114,32 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			break
 		}
 
-		// Extend the BOS: keep going as long as candles CLOSE at higher highs
+		// Extend the BOS: keep going as long as candles make higher highs (wicks count for extension)
 		extendedHigh := candles[bosIdx].High
 		extendedIdx := bosIdx
 		for i := bosIdx + 1; i < len(candles); i++ {
-			if candles[i].Close > candles[extendedIdx].High {
-				// This candle closed above the previous extended high - continuation
+			if candles[i].High > candles[extendedIdx].High {
+				// This candle's high is above the previous extended high - continuation
 				extendedHigh = candles[i].High
 				extendedIdx = i
 			} else {
-				// Stop extending when candle doesn't close above previous high
+				// Stop extending when candle doesn't make higher high
 				break
+			}
+		}
+
+		// BOS Swing Validation: The extended BOS candle must be a valid swing high
+		// This filters noise by ensuring BOS happens at significant price levels
+		if cfg.CHOCHSwingLookback > 0 {
+			if !IsValidSwingHigh(candles, extendedIdx, cfg.CHOCHSwingLookback) {
+				debug(cfg, "📍 BOS rejected - not a valid swing high", map[string]any{
+					"symbol":       symbol,
+					"extended_idx": extendedIdx,
+					"lookback":     cfg.CHOCHSwingLookback,
+				})
+				// Skip this BOS but continue searching from after it
+				searchFrom = extendedIdx + 1
+				continue
 			}
 		}
 
@@ -239,7 +254,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		"highest_high":     highestHigh,
 	})
 
-	// Step 7: Check if any candle AFTER last BOS closes BELOW internal low
+	// Step 7: Check if any candle AFTER last BOS CLOSES below internal low (close required for CHOCH)
 	chochIdx := -1
 	for i := lastBOS.Idx + 1; i < len(candles); i++ {
 		if candles[i].Close < internalLow {
@@ -348,7 +363,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	searchFrom := firstSwingIdx + 1
 
 	for {
-		// Find next BOS (candle closes below swing low)
+		// Find next BOS (candle CLOSES below swing low - close required for BOS)
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
 			if candles[i].Close < currentSwingLow {
@@ -361,17 +376,32 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			break
 		}
 
-		// Extend the BOS: keep going as long as candles CLOSE at lower lows
+		// Extend the BOS: keep going as long as candles make lower lows (wicks count for extension)
 		extendedLow := candles[bosIdx].Low
 		extendedIdx := bosIdx
 		for i := bosIdx + 1; i < len(candles); i++ {
-			if candles[i].Close < candles[extendedIdx].Low {
-				// This candle closed below the previous extended low - continuation
+			if candles[i].Low < candles[extendedIdx].Low {
+				// This candle's low is below the previous extended low - continuation
 				extendedLow = candles[i].Low
 				extendedIdx = i
 			} else {
-				// Stop extending when candle doesn't close below previous low
+				// Stop extending when candle doesn't make lower low
 				break
+			}
+		}
+
+		// BOS Swing Validation: The extended BOS candle must be a valid swing low
+		// This filters noise by ensuring BOS happens at significant price levels
+		if cfg.CHOCHSwingLookback > 0 {
+			if !IsValidSwingLow(candles, extendedIdx, cfg.CHOCHSwingLookback) {
+				debug(cfg, "📍 BOS rejected - not a valid swing low", map[string]any{
+					"symbol":       symbol,
+					"extended_idx": extendedIdx,
+					"lookback":     cfg.CHOCHSwingLookback,
+				})
+				// Skip this BOS but continue searching from after it
+				searchFrom = extendedIdx + 1
+				continue
 			}
 		}
 
@@ -486,7 +516,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		"lowest_low":        lowestLow,
 	})
 
-	// Step 7: Check if any candle AFTER last BOS closes ABOVE internal high
+	// Step 7: Check if any candle AFTER last BOS CLOSES above internal high (close required for CHOCH)
 	chochIdx := -1
 	for i := lastBOS.Idx + 1; i < len(candles); i++ {
 		if candles[i].Close > internalHigh {

@@ -223,6 +223,50 @@ func FindSwingPointsSimple(candles CandleSlice, lookback int) (swingHighs, swing
 	return swingHighs, swingLows
 }
 
+// IsValidSwingHigh checks if a specific candle index is a valid swing high.
+// A swing high must have its high greater than or equal to all candles within lookback on both sides.
+// If equal highs exist, the FIRST one (leftmost) is considered the swing high.
+func IsValidSwingHigh(candles CandleSlice, idx, lookback int) bool {
+	n := len(candles)
+	if idx < lookback || idx >= n-lookback {
+		return false
+	}
+
+	currentHigh := candles[idx].High
+	for j := idx - lookback; j <= idx+lookback; j++ {
+		if j != idx {
+			neighborHigh := candles[j].High
+			// Fail if neighbor is strictly higher, OR if neighbor is equal but comes before (j < idx)
+			if neighborHigh > currentHigh || (neighborHigh == currentHigh && j < idx) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// IsValidSwingLow checks if a specific candle index is a valid swing low.
+// A swing low must have its low less than or equal to all candles within lookback on both sides.
+// If equal lows exist, the FIRST one (leftmost) is considered the swing low.
+func IsValidSwingLow(candles CandleSlice, idx, lookback int) bool {
+	n := len(candles)
+	if idx < lookback || idx >= n-lookback {
+		return false
+	}
+
+	currentLow := candles[idx].Low
+	for j := idx - lookback; j <= idx+lookback; j++ {
+		if j != idx {
+			neighborLow := candles[j].Low
+			// Fail if neighbor is strictly lower, OR if neighbor is equal but comes before (j < idx)
+			if neighborLow < currentLow || (neighborLow == currentLow && j < idx) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // FindSwingPointsInRange finds swing points within a specific index range.
 // startIdx and endIdx define the search range (inclusive start, exclusive end).
 func FindSwingPointsInRange(candles CandleSlice, startIdx, endIdx, lookback int) (swingHighs, swingLows []SwingPoint) {

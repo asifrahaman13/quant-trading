@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -15,9 +16,9 @@ import (
 // CHOCHExitCalculator implements SMC-based CHOCH exit strategy.
 // Instead of trailing SL based on arbitrary swing points, this uses pure SMC logic:
 // - Entry candle = first BOS
-// - Find subsequent BOS (candles that close beyond previous BOS extreme)
+// - Find subsequent BOS (candles whose wick goes beyond previous BOS extreme)
 // - Calculate internal level between last two BOS (excluding BOS candles)
-// - If any candle closes beyond internal level → CHOCH → EXIT immediately
+// - If any candle CLOSES beyond internal level → CHOCH → EXIT immediately
 type CHOCHExitCalculator struct {
 	cfg   config.CHOCHExitConfig
 	api   interfaces.ExchangeAPI
@@ -110,7 +111,7 @@ func (c *CHOCHExitCalculator) CheckCHOCHExit(
 
 // checkShortCHOCHExit checks for CHOCH exit on a SHORT position.
 // For SHORT position going in our favor: price makes LOWER LOWS (bearish BOS chain)
-// BOS = candle that CLOSES below previous BOS low
+// BOS = candle whose LOW goes below previous BOS low (wick counts)
 // Internal level = the HIGH between the last two BOS (the pullback high)
 // CHOCH = candle CLOSES ABOVE internal high → structure changed to bullish → EXIT
 func (c *CHOCHExitCalculator) checkShortCHOCHExit(
@@ -186,7 +187,7 @@ func (c *CHOCHExitCalculator) checkShortCHOCHExit(
 		Int("internal_high_idx", internalHighIdx).
 		Msg("Found internal HIGH between BOS")
 
-	// Check if any candle AFTER last BOS CLOSES ABOVE internal high → CHOCH → EXIT
+	// Check if any candle AFTER last BOS CLOSES above internal high (close required for CHOCH) → EXIT
 	for i := lastBOS.Index + 1; i <= currentIdx; i++ {
 		if candles[i].Close > internalHigh {
 			result.ShouldExit = true
@@ -215,7 +216,7 @@ func (c *CHOCHExitCalculator) checkShortCHOCHExit(
 
 // checkLongCHOCHExit checks for CHOCH exit on a LONG position.
 // For LONG position going in our favor: price makes HIGHER HIGHS (bullish BOS chain)
-// BOS = candle that CLOSES above previous BOS high
+// BOS = candle whose HIGH goes above previous BOS high (wick counts)
 // Internal level = the LOW between the last two BOS (the pullback low)
 // CHOCH = candle CLOSES BELOW internal low → structure changed to bearish → EXIT
 func (c *CHOCHExitCalculator) checkLongCHOCHExit(
@@ -291,7 +292,7 @@ func (c *CHOCHExitCalculator) checkLongCHOCHExit(
 		Int("internal_low_idx", internalLowIdx).
 		Msg("Found internal LOW between BOS")
 
-	// Check if any candle AFTER last BOS CLOSES BELOW internal low → CHOCH → EXIT
+	// Check if any candle AFTER last BOS CLOSES below internal low (close required for CHOCH) → EXIT
 	for i := lastBOS.Index + 1; i <= currentIdx; i++ {
 		if candles[i].Close < internalLow {
 			result.ShouldExit = true
@@ -319,7 +320,7 @@ func (c *CHOCHExitCalculator) checkLongCHOCHExit(
 }
 
 // buildBearishBOSChain builds a chain of BOS for a SHORT position (bearish structure).
-// BOS = candle that CLOSES below the previous BOS low, extending to lower lows.
+// BOS = candle whose LOW goes below the previous BOS low (wick counts), extending to lower lows.
 func (c *CHOCHExitCalculator) buildBearishBOSChain(
 	candles []models.Candle,
 	startIdx int,
@@ -343,20 +344,32 @@ func (c *CHOCHExitCalculator) buildBearishBOSChain(
 
 	currentBOSLow := candles[startIdx].Low
 
-	// Find subsequent BOS - candles that CLOSE below current BOS low
+	// Convert to CandleSlice for swing validation
+	candleSlice := core.CandleSlice(candles)
+
+	// Find subsequent BOS - candles whose LOW goes below current BOS low (wick counts)
 	for i := startIdx + 1; i <= endIdx; i++ {
-		// BOS = candle CLOSES below current BOS low
-		if candles[i].Close < currentBOSLow {
+		// BOS = candle's LOW goes below current BOS low (wick counts)
+		if candles[i].Low < currentBOSLow {
 			// Extend to the lowest low (same logic as watchlist CHOCH)
 			extendedIdx := i
 			extendedLow := candles[i].Low
 
 			for j := i + 1; j <= endIdx; j++ {
-				if candles[j].Close < extendedLow {
+				if candles[j].Low < extendedLow {
 					extendedLow = candles[j].Low
 					extendedIdx = j
 				} else {
 					break
+				}
+			}
+
+			// BOS Swing Validation: The extended BOS candle must be a valid swing low
+			if c.cfg.SwingLookback > 0 {
+				if !core.IsValidSwingLow(candleSlice, extendedIdx, c.cfg.SwingLookback) {
+					// Skip this BOS but continue searching
+					i = extendedIdx
+					continue
 				}
 			}
 
@@ -378,7 +391,7 @@ func (c *CHOCHExitCalculator) buildBearishBOSChain(
 }
 
 // buildBullishBOSChain builds a chain of BOS for a LONG position (bullish structure).
-// BOS = candle that CLOSES above the previous BOS high, extending to higher highs.
+// BOS = candle whose HIGH goes above the previous BOS high (wick counts), extending to higher highs.
 func (c *CHOCHExitCalculator) buildBullishBOSChain(
 	candles []models.Candle,
 	startIdx int,
@@ -402,20 +415,32 @@ func (c *CHOCHExitCalculator) buildBullishBOSChain(
 
 	currentBOSHigh := candles[startIdx].High
 
-	// Find subsequent BOS - candles that CLOSE above current BOS high
+	// Convert to CandleSlice for swing validation
+	candleSlice := core.CandleSlice(candles)
+
+	// Find subsequent BOS - candles whose HIGH goes above current BOS high (wick counts)
 	for i := startIdx + 1; i <= endIdx; i++ {
-		// BOS = candle CLOSES above current BOS high
-		if candles[i].Close > currentBOSHigh {
+		// BOS = candle's HIGH goes above current BOS high (wick counts)
+		if candles[i].High > currentBOSHigh {
 			// Extend to the highest high (same logic as watchlist CHOCH)
 			extendedIdx := i
 			extendedHigh := candles[i].High
 
 			for j := i + 1; j <= endIdx; j++ {
-				if candles[j].Close > extendedHigh {
+				if candles[j].High > extendedHigh {
 					extendedHigh = candles[j].High
 					extendedIdx = j
 				} else {
 					break
+				}
+			}
+
+			// BOS Swing Validation: The extended BOS candle must be a valid swing high
+			if c.cfg.SwingLookback > 0 {
+				if !core.IsValidSwingHigh(candleSlice, extendedIdx, c.cfg.SwingLookback) {
+					// Skip this BOS but continue searching
+					i = extendedIdx
+					continue
 				}
 			}
 

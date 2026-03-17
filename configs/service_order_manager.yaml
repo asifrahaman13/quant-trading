@@ -113,3 +113,8 @@ order_manager:
       
       # Number of candles to fetch for BOS chain analysis
       candle_lookback: 250
+
+      # Swing lookback for BOS validation (BOS candle must be a valid swing point)
+      # This filters noise by ensuring BOS happens at significant price levels
+      # Set to 0 to disable swing validation
+      swing_lookback: 10

@@ -19,7 +19,7 @@ func FindBullishBOSZones(candles CandleSlice, swingHighs []models.SwingPoint) []
 		for i := swingIdx + 1; i < len(candles); i++ {
 			candle := &candles[i]
 
-			// Check if this candle closes above swing high and is bullish
+			// Check if this candle CLOSES above swing high and is bullish
 			if candle.Close > swingHighPrice && candle.Close > candle.Open {
 				// The candle before becomes POI
 				if i > 0 {
@@ -56,7 +56,7 @@ func FindBearishBOSZones(candles CandleSlice, swingLows []models.SwingPoint) []m
 		for i := swingIdx + 1; i < len(candles); i++ {
 			candle := &candles[i]
 
-			// Check if this candle closes below swing low and is bearish
+			// Check if this candle CLOSES below swing low and is bearish
 			if candle.Close < swingLowPrice && candle.Close < candle.Open {
 				// The candle before becomes POI
 				if i > 0 {

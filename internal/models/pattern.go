@@ -86,7 +86,7 @@ type PatternConfig struct {
 	// CHOCH (Change of Character) - MANDATORY
 	CHOCHTimeframe       string
 	CHOCHAnalysisCandles int
-	CHOCHSwingLookback   int
+	CHOCHSwingLookback   int // Also used for BOS swing validation
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
 

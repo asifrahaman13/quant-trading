@@ -36,16 +36,18 @@ type SwingLowPoint struct {
 
 // BOSLevelBearish represents a BOS level for bearish liquidity sweep detection.
 type BOSLevelBearish struct {
-	SwingIdx  int
-	SwingHigh float64
-	BreakIdx  int
-	BreakHigh float64 // The HIGHEST high reached after breaking the swing
+	SwingIdx   int
+	SwingHigh  float64
+	BreakIdx   int
+	BreakHigh  float64 // The HIGHEST high reached after breaking the swing
+	BreakClose float64 // The CLOSE of the BOS candle (for stricter sweep validation)
 }
 
 // BOSLevelBullish represents a BOS level for bullish liquidity sweep detection.
 type BOSLevelBullish struct {
-	SwingIdx int
-	SwingLow float64
-	BreakIdx int
-	BreakLow float64 // The LOWEST low reached after breaking the swing
+	SwingIdx   int
+	SwingLow   float64
+	BreakIdx   int
+	BreakLow   float64 // The LOWEST low reached after breaking the swing
+	BreakClose float64 // The CLOSE of the BOS candle (for stricter sweep validation)
 }

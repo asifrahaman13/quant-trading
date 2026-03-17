@@ -167,12 +167,12 @@ func ValidateBOSAfterZone(direction string, swingLow, swingHigh float64, candles
 
 	for i := startIdx; i < len(candles); i++ {
 		if direction == models.DirectionBearish && swingLow > 0 {
-			// Bearish: candle must close below the swing low
+			// Bearish: candle must CLOSE below the swing low
 			if candles[i].Close < swingLow {
 				return true
 			}
 		} else if direction == models.DirectionBullish && swingHigh > 0 {
-			// Bullish: candle must close above the swing high
+			// Bullish: candle must CLOSE above the swing high
 			if candles[i].Close > swingHigh {
 				return true
 			}
