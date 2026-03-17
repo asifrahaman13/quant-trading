@@ -46,19 +46,17 @@ func DetectCHOCHLiquiditySweep(candles CandleSlice, htfDirection string, cfg mod
 		minWickPct = 0.40
 	}
 
-	requireZoneTouch := cfg.CHOCHRequireLiquidationZoneTouch && poiHigh > poiLow
-
 	switch htfDirection {
 	case models.DirectionBearish:
-		result = detectBearishLiquiditySweep(candles, startIdx, currentCandleIdx, minAge, maxAge, swingLookback, minWickPct, cfg, poiLow, requireZoneTouch)
+		result = detectBearishLiquiditySweep(candles, startIdx, currentCandleIdx, minAge, maxAge, swingLookback, minWickPct, cfg)
 	case models.DirectionBullish:
-		result = detectBullishLiquiditySweep(candles, startIdx, currentCandleIdx, minAge, maxAge, swingLookback, minWickPct, cfg, poiHigh, requireZoneTouch)
+		result = detectBullishLiquiditySweep(candles, startIdx, currentCandleIdx, minAge, maxAge, swingLookback, minWickPct, cfg)
 	}
 
 	return result
 }
 
-func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, minAge, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiLow float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
+func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, minAge, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig) models.CHOCHConfirmationResult {
 	result := models.CHOCHConfirmationResult{
 		HasConfirmation:    false,
 		Direction:          models.DirectionBearish,
@@ -227,12 +225,6 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			continue
 		}
 
-		// Check zone touch
-		touchesZone := candle.High >= poiLow
-		if requireZoneTouch && !touchesZone {
-			continue
-		}
-
 		// Check wick percentage
 		candleRange := candle.High - candle.Low
 		if candleRange <= 0 {
@@ -308,7 +300,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 	return result
 }
 
-func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, minAge, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig, poiHigh float64, requireZoneTouch bool) models.CHOCHConfirmationResult {
+func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx, minAge, maxAge, swingLookback int, minWickPct float64, cfg models.PatternConfig) models.CHOCHConfirmationResult {
 	result := models.CHOCHConfirmationResult{
 		HasConfirmation:    false,
 		Direction:          models.DirectionBullish,
@@ -463,12 +455,6 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 
 		// CLOSE must be ABOVE the sweep level (rejection)
 		if candle.Close <= sweepLevel {
-			continue
-		}
-
-		// Check zone touch
-		touchesZone := candle.Low <= poiHigh
-		if requireZoneTouch && !touchesZone {
 			continue
 		}
 

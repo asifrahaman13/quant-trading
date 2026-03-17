@@ -6,6 +6,134 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
+// SMCZoneValidationResult holds the result of SMC zone validation
+type SMCZoneValidationResult struct {
+	IsValid           bool
+	InvalidReason     string
+	ExtremeIdx        int     // Index of the extreme candle (highest for bearish, lowest for bullish)
+	ExtremePrice      float64 // Price of the extreme point
+	ClosedBeyondZone  bool    // Whether a candle closed beyond the zone
+	RecoveredIntoZone bool    // Whether the next candle recovered back into the zone
+}
+
+// ValidateSMCZoneRespect validates that price respects the liquidation zone according to SMC rules.
+//
+// For Bearish Market (resistance zone - short entry):
+// - Find the highest candle in the analysis range
+// - The highest candle's CLOSE must NOT close above the zone HIGH
+// - If it does close above, the NEXT candle must close back INSIDE the zone
+// - If neither condition is met → zone is invalid
+//
+// For Bullish Market (support zone - long entry):
+// - Find the lowest candle in the analysis range
+// - The lowest candle's CLOSE must NOT close below the zone LOW
+// - If it does close below, the NEXT candle must close back INSIDE the zone
+// - If neither condition is met → zone is invalid
+//
+// Parameters:
+// - candles: the candle slice to analyze
+// - direction: models.DirectionBullish or models.DirectionBearish
+// - zoneLow, zoneHigh: the liquidation zone boundaries
+// - startIdx: index to start analysis from (typically after zone was formed)
+//
+// Returns SMCZoneValidationResult with validation details
+func ValidateSMCZoneRespect(candles CandleSlice, direction string, zoneLow, zoneHigh float64, startIdx int) SMCZoneValidationResult {
+	result := SMCZoneValidationResult{
+		IsValid:      false,
+		ExtremeIdx:   -1,
+		ExtremePrice: 0,
+	}
+
+	if len(candles) == 0 || startIdx >= len(candles)-1 {
+		result.InvalidReason = "insufficient candles"
+		return result
+	}
+
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	// Exclude the developing candle (last candle)
+	endIdx := len(candles) - 2
+
+	if direction == models.DirectionBearish {
+		// Find the highest candle in the range
+		highestIdx := startIdx
+		highestHigh := candles[startIdx].High
+		for i := startIdx + 1; i <= endIdx; i++ {
+			if candles[i].High > highestHigh {
+				highestHigh = candles[i].High
+				highestIdx = i
+			}
+		}
+
+		result.ExtremeIdx = highestIdx
+		result.ExtremePrice = highestHigh
+
+		// Check if the highest candle's CLOSE is above the zone HIGH
+		highestClose := candles[highestIdx].Close
+		if highestClose > zoneHigh {
+			result.ClosedBeyondZone = true
+
+			// Check if the NEXT candle closed back inside the zone
+			if highestIdx+1 <= endIdx {
+				nextClose := candles[highestIdx+1].Close
+				if nextClose <= zoneHigh && nextClose >= zoneLow {
+					result.RecoveredIntoZone = true
+					result.IsValid = true
+					return result
+				}
+			}
+
+			// Closed above zone and didn't recover → invalid
+			result.InvalidReason = "highest candle closed above zone and next candle didn't recover"
+			return result
+		}
+
+		// Highest candle didn't close above zone → valid
+		result.IsValid = true
+		return result
+	}
+
+	// Bullish direction
+	// Find the lowest candle in the range
+	lowestIdx := startIdx
+	lowestLow := candles[startIdx].Low
+	for i := startIdx + 1; i <= endIdx; i++ {
+		if candles[i].Low < lowestLow {
+			lowestLow = candles[i].Low
+			lowestIdx = i
+		}
+	}
+
+	result.ExtremeIdx = lowestIdx
+	result.ExtremePrice = lowestLow
+
+	// Check if the lowest candle's CLOSE is below the zone LOW
+	lowestClose := candles[lowestIdx].Close
+	if lowestClose < zoneLow {
+		result.ClosedBeyondZone = true
+
+		// Check if the NEXT candle closed back inside the zone
+		if lowestIdx+1 <= endIdx {
+			nextClose := candles[lowestIdx+1].Close
+			if nextClose >= zoneLow && nextClose <= zoneHigh {
+				result.RecoveredIntoZone = true
+				result.IsValid = true
+				return result
+			}
+		}
+
+		// Closed below zone and didn't recover → invalid
+		result.InvalidReason = "lowest candle closed below zone and next candle didn't recover"
+		return result
+	}
+
+	// Lowest candle didn't close below zone → valid
+	result.IsValid = true
+	return result
+}
+
 // ValidateBOSAfterZone checks if a zone (FVG, OB, OTE) led to a Break of Structure.
 // For bearish direction: at least one candle after the zone must close below the swing low
 // For bullish direction: at least one candle after the zone must close above the swing high

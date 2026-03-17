@@ -596,6 +596,35 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			}
 		}
 
+		// SMC Zone Respect Validation
+		// For bearish: highest candle's close must not close above zone high (or next candle must recover)
+		// For bullish: lowest candle's close must not close below zone low (or next candle must recover)
+		if pcfg.CHOCHRequireLiquidationZoneTouch && len(candles) > 10 {
+			smcValidation := core.ValidateSMCZoneRespect(candles, patternBias, poiLow, poiHigh, 0)
+			if !smcValidation.IsValid {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Int("extreme_idx", smcValidation.ExtremeIdx).
+					Float64("extreme_price", smcValidation.ExtremePrice).
+					Bool("closed_beyond", smcValidation.ClosedBeyondZone).
+					Bool("recovered", smcValidation.RecoveredIntoZone).
+					Str("reason", smcValidation.InvalidReason).
+					Msg("🚫 SMC Zone Respect FAILED - trying next zone")
+				continue
+			}
+			log.Debug().
+				Int("zone", zoneIdx+1).
+				Str("zone_type", zoneType).
+				Int("extreme_idx", smcValidation.ExtremeIdx).
+				Float64("extreme_price", smcValidation.ExtremePrice).
+				Bool("closed_beyond", smcValidation.ClosedBeyondZone).
+				Bool("recovered", smcValidation.RecoveredIntoZone).
+				Msg("✅ SMC Zone Respect validated")
+		}
+
 		// Zone-scoped debug hook so invalidation logs include zone details.
 		pcfg.DebugLog = func(msg string, fields map[string]any) {
 			// Use symbol from fields if available, otherwise use closure symbol

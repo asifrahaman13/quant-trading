@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"math"
 	"time"
 
@@ -42,38 +41,6 @@ func DetectCHOCHPattern(
 	closedCandles := chochCandles[:len(chochCandles)-1]
 	if len(closedCandles) < minCandlesRequired {
 		return nil
-	}
-
-	// Helper function to validate zone touch for a CHOCH result
-	// For BEARISH: The HIGHEST point must PENETRATE into the HTF liquidation zone (>= poiLow)
-	// For BULLISH: The LOWEST point must PENETRATE into the HTF liquidation zone (<= poiHigh)
-	// Same logic as liquidity sweep - can go through to other side
-	validateZoneTouch := func(result models.CHOCHResult, algorithmName string) bool {
-		if !cfg.CHOCHRequireLiquidationZoneTouch || poiHigh <= poiLow {
-			return true // Zone validation disabled or no valid zone
-		}
-
-		// For bearish CHOCH: highest point must penetrate zone (>= poiLow)
-		// For bullish CHOCH: lowest point must penetrate zone (<= poiHigh)
-		var touchesZone bool
-		if result.NewStructure == models.DirectionBearish {
-			// Bearish: highest point must penetrate into zone (can go through)
-			touchesZone = result.LatestSwingPrice >= poiLow
-		} else {
-			// Bullish: lowest point must penetrate into zone (can go through)
-			touchesZone = result.LatestSwingPrice <= poiHigh
-		}
-
-		if !touchesZone {
-			debug(cfg, fmt.Sprintf("CHOCH %s: extreme point doesn't penetrate zone", algorithmName), map[string]any{
-				"new_structure":      result.NewStructure,
-				"latest_swing_price": result.LatestSwingPrice,
-				"zone_low":           poiLow,
-				"zone_high":          poiHigh,
-			})
-			return false
-		}
-		return true
 	}
 
 	var chochResult models.CHOCHResult
@@ -142,7 +109,7 @@ func DetectCHOCHPattern(
 	// Try Algorithm 1: Original CHOCH (extreme swing break) - only if Algorithm 2 didn't find anything
 	if chochResult.HasCHOCH == false {
 		algo1Result := detectCHOCH(closedCandles, htfDirection, cfg, "")
-		if algo1Result.HasCHOCH && validateZoneTouch(algo1Result, "Algorithm 1") {
+		if algo1Result.HasCHOCH {
 			chochResult = algo1Result
 			usedAlgorithm = "structure_break"
 			debug(cfg, "CHOCH detected via Algorithm 1 (Structure Break)", map[string]any{
