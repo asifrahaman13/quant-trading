@@ -94,13 +94,6 @@ strategy:
     trade_cooldown_minutes: 5
     
     # ============================================
-    # Position Limits
-    # ============================================
-    # Maximum number of open positions allowed at any time
-    # Set to 0 for unlimited positions
-    max_open_positions: 5
-    
-    # ============================================
     # Stop Loss & Take Profit
     # ============================================
     # SL placement relative to zone

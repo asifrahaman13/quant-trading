@@ -70,7 +70,6 @@ type ExecutionConfig struct {
 	TradeAmountPercent   float64
 	TradeCooldownEnabled bool
 	TradeCooldownMinutes int
-	MaxOpenPositions     int
 
 	// SL/TP
 	SLType                      string
@@ -166,7 +165,6 @@ func NewServiceForExchange(
 		TradeAmountPercent:           watcher.TradeAmountPercent,
 		TradeCooldownEnabled:         watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:         watcher.TradeCooldownMinutes,
-		MaxOpenPositions:             watcher.MaxOpenPositions,
 		SLType:                       watcher.SLType,
 		SLBufferPercent:              watcher.SLBufferPercent,
 		UseWatchlistTP:               watcher.UseWatchlistTP,
@@ -207,8 +205,8 @@ func NewServiceForExchange(
 		ThreeConsecutiveMaxWick: execCfg.ThreeConsecutiveMaxWick,
 	})
 
-	// Create position limit checker
-	positionLimitChecker := common.NewPositionLimitChecker(api, execCfg.MaxOpenPositions, log)
+	// Create position limit checker using shared config
+	positionLimitChecker := common.NewPositionLimitChecker(api, cfg.PositionLimits.MaxOpenPositions, log)
 
 	return &Service{
 		config:               execCfg,

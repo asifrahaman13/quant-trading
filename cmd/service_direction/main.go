@@ -141,7 +141,7 @@ func main() {
 		cfg *config.Config,
 	) (multiexchange.Runnable, error) {
 		exLog := log.WithField("exchange", exchangeName)
-		return direction.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+		return direction.NewServiceForExchange(cfg, api, api, symbols, exchangeName, exLog)
 	})
 	if err != nil {
 		log.Fatal().Err(err).Msg("Failed to register direction service")

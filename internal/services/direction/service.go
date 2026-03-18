@@ -21,6 +21,7 @@ import (
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
+	"github.com/asifr/quant-trading/internal/services/common"
 )
 
 // DirectionConfig holds configuration for direction analysis.
@@ -58,13 +59,14 @@ type StructureMonitor struct {
 
 // Service is the Direction Determination Service (Service A).
 type Service struct {
-	config           DirectionConfig
-	exchangeName     string // Name of the exchange this service is running for
-	symbols          []string
-	redis            *repository.RedisRepository
-	api              interfaces.MarketDataProvider // Use centralized interface
-	logger           *logger.Logger
-	structureMonitor *StructureMonitor
+	config               DirectionConfig
+	exchangeName         string // Name of the exchange this service is running for
+	symbols              []string
+	redis                *repository.RedisRepository
+	api                  interfaces.MarketDataProvider // Use centralized interface
+	logger               *logger.Logger
+	structureMonitor     *StructureMonitor
+	positionLimitChecker *common.PositionLimitChecker
 }
 
 // Compile-time interface verification
@@ -75,6 +77,7 @@ var _ interfaces.DirectionService = (*Service)(nil)
 func NewServiceForExchange(
 	cfg *config.Config,
 	api interfaces.MarketDataProvider,
+	accountAPI interfaces.AccountOperations,
 	symbols []string,
 	exchangeName string,
 	log *logger.Logger,
@@ -104,13 +107,14 @@ func NewServiceForExchange(
 		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
 	}
 
-	return NewServiceWithDepsAndSymbols(cfg, api, redis, symbols, exchangeName, log)
+	return NewServiceWithDepsAndSymbols(cfg, api, accountAPI, redis, symbols, exchangeName, log)
 }
 
 // NewServiceWithDepsAndSymbols creates a Direction Service with custom symbols.
 func NewServiceWithDepsAndSymbols(
 	cfg *config.Config,
 	api interfaces.MarketDataProvider,
+	accountAPI interfaces.AccountOperations,
 	redis *repository.RedisRepository,
 	symbols []string,
 	exchangeName string,
@@ -146,12 +150,16 @@ func NewServiceWithDepsAndSymbols(
 		serviceLog = log.WithField("exchange", exchangeName)
 	}
 
+	// Create position limit checker using shared config
+	positionLimitChecker := common.NewPositionLimitChecker(accountAPI, cfg.PositionLimits.MaxOpenPositions, serviceLog)
+
 	return &Service{
-		config:  dirCfg,
-		symbols: symbols,
-		redis:   redis,
-		api:     api,
-		logger:  serviceLog,
+		config:               dirCfg,
+		symbols:              symbols,
+		redis:                redis,
+		api:                  api,
+		logger:               serviceLog,
+		positionLimitChecker: positionLimitChecker,
 		structureMonitor: &StructureMonitor{
 			symbolDirections:  make(map[string]string),
 			symbolTransitions: make(map[string]*models.StructureTransition),
@@ -161,8 +169,8 @@ func NewServiceWithDepsAndSymbols(
 
 // NewServiceWithDeps creates a new Direction Service with injected dependencies.
 // This constructor enables testing and swapping exchange implementations.
-func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, redis *repository.RedisRepository, log *logger.Logger) (*Service, error) {
-	return NewServiceWithDepsAndSymbols(cfg, api, redis, cfg.Market.Symbols, "", log)
+func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, accountAPI interfaces.AccountOperations, redis *repository.RedisRepository, log *logger.Logger) (*Service, error) {
+	return NewServiceWithDepsAndSymbols(cfg, api, accountAPI, redis, cfg.Market.Symbols, "", log)
 }
 
 // Close closes all connections.
@@ -590,6 +598,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		),
 	)
 	defer span.End()
+
+	// Check max open positions limit early to avoid unnecessary processing
+	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
+		return nil
+	}
 
 	s.logger.Info().
 		Int64("cycle_id", cycleID).

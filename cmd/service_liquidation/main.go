@@ -134,7 +134,7 @@ func main() {
 		cfg *config.Config,
 	) (multiexchange.Runnable, error) {
 		exLog := log.WithField("exchange", exchangeName)
-		return liquidation.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+		return liquidation.NewServiceForExchange(cfg, api, api, symbols, exchangeName, exLog)
 	})
 	if err != nil {
 		log.Fatal().Err(err).Msg("Failed to register liquidation service")

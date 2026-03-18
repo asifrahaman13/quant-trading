@@ -21,6 +21,7 @@ import (
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
+	"github.com/asifr/quant-trading/internal/services/common"
 )
 
 // LiquidationConfig holds configuration for liquidation zone analysis.
@@ -80,13 +81,14 @@ type RawPOIZone = models.RawPOIZone
 
 // Service is the Liquidation Zone Service (Service B).
 type Service struct {
-	config        LiquidationConfig
-	exchangeName  string // Name of the exchange this service is running for
-	symbols       []string
-	redis         *repository.RedisRepository
-	api           interfaces.MarketDataProvider // Use centralized interface
-	logger        *logger.Logger
-	zoneGenerator interfaces.CompositeZoneGenerator // Composite zone generator
+	config               LiquidationConfig
+	exchangeName         string // Name of the exchange this service is running for
+	symbols              []string
+	redis                *repository.RedisRepository
+	api                  interfaces.MarketDataProvider // Use centralized interface
+	logger               *logger.Logger
+	zoneGenerator        interfaces.CompositeZoneGenerator // Composite zone generator
+	positionLimitChecker *common.PositionLimitChecker
 }
 
 // Compile-time interface verification
@@ -97,6 +99,7 @@ var _ interfaces.LiquidationService = (*Service)(nil)
 func NewServiceForExchange(
 	cfg *config.Config,
 	api interfaces.MarketDataProvider,
+	accountAPI interfaces.AccountOperations,
 	symbols []string,
 	exchangeName string,
 	log *logger.Logger,
@@ -126,13 +129,13 @@ func NewServiceForExchange(
 		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
 	}
 
-	return NewServiceWithExchange(cfg, api, redis, log, exchangeName, symbols)
+	return NewServiceWithExchange(cfg, api, accountAPI, redis, log, exchangeName, symbols)
 }
 
 // NewServiceWithDeps creates a new Liquidation Service with injected dependencies.
 // This constructor enables testing and swapping exchange implementations.
-func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, redis *repository.RedisRepository, log *logger.Logger) (*Service, error) {
-	return NewServiceWithExchange(cfg, api, redis, log, "", cfg.Market.Symbols)
+func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, accountAPI interfaces.AccountOperations, redis *repository.RedisRepository, log *logger.Logger) (*Service, error) {
+	return NewServiceWithExchange(cfg, api, accountAPI, redis, log, "", cfg.Market.Symbols)
 }
 
 // NewServiceWithExchange creates a new Liquidation Service for a specific exchange.
@@ -140,6 +143,7 @@ func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, r
 func NewServiceWithExchange(
 	cfg *config.Config,
 	api interfaces.MarketDataProvider,
+	accountAPI interfaces.AccountOperations,
 	redis *repository.RedisRepository,
 	log *logger.Logger,
 	exchangeName string,
@@ -262,14 +266,18 @@ func NewServiceWithExchange(
 		zoneGen.AddGenerator(models.PatternNameFVG, fvgGen)
 	}
 
+	// Create position limit checker using shared config
+	positionLimitChecker := common.NewPositionLimitChecker(accountAPI, cfg.PositionLimits.MaxOpenPositions, log)
+
 	return &Service{
-		config:        liqCfg,
-		exchangeName:  exchangeName,
-		symbols:       symbols,
-		redis:         redis,
-		api:           api,
-		logger:        log,
-		zoneGenerator: zoneGen,
+		config:               liqCfg,
+		exchangeName:         exchangeName,
+		symbols:              symbols,
+		redis:                redis,
+		api:                  api,
+		logger:               log,
+		zoneGenerator:        zoneGen,
+		positionLimitChecker: positionLimitChecker,
 	}, nil
 }
 
@@ -887,6 +895,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		),
 	)
 	defer span.End()
+
+	// Check max open positions limit early to avoid unnecessary processing
+	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
+		return nil
+	}
 
 	s.logger.Info().
 		Int("symbols", len(s.symbols)).

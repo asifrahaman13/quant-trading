@@ -30,7 +30,13 @@ func DirectionServiceFactory(log *logger.Logger) multiexchange.ServiceFactory {
 			marketDataAPI = exchangeAPI
 		}
 
-		svc, err := direction.NewServiceForExchange(cfg, marketDataAPI, symbols, exchangeName, log)
+		// ExchangeAPI implements AccountOperations
+		accountAPI, ok := exchangeAPI.(interfaces.AccountOperations)
+		if !ok {
+			accountAPI = exchangeAPI
+		}
+
+		svc, err := direction.NewServiceForExchange(cfg, marketDataAPI, accountAPI, symbols, exchangeName, log)
 		if err != nil {
 			return nil, err
 		}
@@ -53,7 +59,13 @@ func LiquidationServiceFactory(log *logger.Logger) multiexchange.ServiceFactory 
 			marketDataAPI = exchangeAPI
 		}
 
-		svc, err := liquidation.NewServiceForExchange(cfg, marketDataAPI, symbols, exchangeName, log)
+		// ExchangeAPI implements AccountOperations
+		accountAPI, ok := exchangeAPI.(interfaces.AccountOperations)
+		if !ok {
+			accountAPI = exchangeAPI
+		}
+
+		svc, err := liquidation.NewServiceForExchange(cfg, marketDataAPI, accountAPI, symbols, exchangeName, log)
 		if err != nil {
 			return nil, err
 		}

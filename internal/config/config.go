@@ -18,6 +18,7 @@ import (
 type Config struct {
 	Redis          RedisConfig          `yaml:"redis"`
 	HTTP           HTTPConfig           `yaml:"http"`
+	PositionLimits PositionLimitsConfig `yaml:"position_limits"`
 	RiskManagement RiskManagementConfig `yaml:"risk_management"`
 	Strategy       StrategyConfig       `yaml:"strategy"`
 	OrderManager   OrderManagerConfig   `yaml:"order_manager"`
@@ -25,6 +26,11 @@ type Config struct {
 	Logging        LoggingConfig        `yaml:"logging"`
 	TrailingStop   TrailingStopConfig   `yaml:"trailing_stop"`
 	Market         MarketConfig         `yaml:"market"`
+}
+
+// PositionLimitsConfig holds position limit settings shared across all services.
+type PositionLimitsConfig struct {
+	MaxOpenPositions int `yaml:"max_open_positions"` // Max concurrent positions (0 = unlimited)
 }
 
 // RedisConfig holds Redis connection and SMC analysis parameters.
@@ -386,7 +392,6 @@ type WatcherConfig struct {
 	TradeAmountPercent   float64 `yaml:"trade_amount_percent"` // Percentage of available balance (0-100)
 	TradeCooldownEnabled bool    `yaml:"trade_cooldown_enabled"`
 	TradeCooldownMinutes int     `yaml:"trade_cooldown_minutes"`
-	MaxOpenPositions     int     `yaml:"max_open_positions"` // Max concurrent positions (0 = unlimited)
 
 	// Stop Loss & Take Profit
 	SLType                      string  `yaml:"sl_type"`

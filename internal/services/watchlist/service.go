@@ -44,9 +44,6 @@ type ExecutionConfig struct {
 
 	// Worker pool configuration
 	MaxWorkers int
-
-	// Position limits
-	MaxOpenPositions int // Max concurrent positions (0 = unlimited)
 }
 
 // Service is the Execution Service (Service C).
@@ -158,7 +155,6 @@ func NewServiceForExchange(
 		RequireVerifiedZones:    smc.RequireVerifiedZones,
 		APIRateLimiting:         smc.APIRateLimiting,
 		MaxWorkers:              smc.MaxWorkers,
-		MaxOpenPositions:        cfg.Strategy.Watcher.MaxOpenPositions,
 	}
 
 	bullish := "✅"
@@ -213,8 +209,8 @@ func NewServiceForExchange(
 		log.Info().Msg("API rate limiter disabled")
 	}
 
-	// Create position limit checker
-	positionLimitChecker := common.NewPositionLimitChecker(api, execCfg.MaxOpenPositions, log)
+	// Create position limit checker using shared config
+	positionLimitChecker := common.NewPositionLimitChecker(api, cfg.PositionLimits.MaxOpenPositions, log)
 
 	return &Service{
 		config:               execCfg,
