@@ -389,7 +389,7 @@ func (c *Controller) OrderManagerBOS(w http.ResponseWriter, r *http.Request) {
 	var bosChain []map[string]interface{}
 	var internalLevels []map[string]interface{}
 
-	if side == "short" || side == "sell" {
+	if side == models.TradeSideShort || side == models.OrderSideSell {
 		bosChain, internalLevels = buildBearishBOSChainForViz(candles, entryIdx)
 	} else {
 		bosChain, internalLevels = buildBullishBOSChainForViz(candles, entryIdx)
@@ -458,7 +458,7 @@ func buildBullishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[st
 		"index":     startIdx,
 		"price":     candles[startIdx].High,
 		"timestamp": candles[startIdx].Timestamp.Unix(),
-		"type":      "entry",
+		"type":      models.BOSChainTypeEntry,
 	})
 
 	currentBOSHigh := candles[startIdx].High
@@ -504,7 +504,7 @@ func buildBullishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[st
 				"index":     extendedIdx,
 				"price":     extendedHigh,
 				"timestamp": candles[extendedIdx].Timestamp.Unix(),
-				"type":      "bos",
+				"type":      models.BOSChainTypeBOS,
 			})
 
 			prevBOSIdx = extendedIdx
@@ -531,7 +531,7 @@ func buildBearishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[st
 		"index":     startIdx,
 		"price":     candles[startIdx].Low,
 		"timestamp": candles[startIdx].Timestamp.Unix(),
-		"type":      "entry",
+		"type":      models.BOSChainTypeEntry,
 	})
 
 	currentBOSLow := candles[startIdx].Low
@@ -577,7 +577,7 @@ func buildBearishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[st
 				"index":     extendedIdx,
 				"price":     extendedLow,
 				"timestamp": candles[extendedIdx].Timestamp.Unix(),
-				"type":      "bos",
+				"type":      models.BOSChainTypeBOS,
 			})
 
 			prevBOSIdx = extendedIdx

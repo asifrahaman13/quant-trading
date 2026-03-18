@@ -129,6 +129,12 @@ const (
 	BreakTypeLowerLowBreak   = "lower_low_break"
 )
 
+// BOSChainType constants for BOS chain visualization
+const (
+	BOSChainTypeEntry = "entry"
+	BOSChainTypeBOS   = "bos"
+)
+
 // IsValidDirection checks if a direction string is valid
 func IsValidDirection(direction string) bool {
 	return direction == DirectionBullish || direction == DirectionBearish || direction == DirectionRanged
