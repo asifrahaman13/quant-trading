@@ -72,12 +72,12 @@ strategy:
     # Require confirmation pattern before entry
     # If true: Wait for candlestick confirmation pattern (engulfing, star, etc.) before entering
     # If false: Enter immediately when price touches the zone (no confirmation needed)
-    require_confirmation: false
+    require_confirmation: true
     
     # Direct entry without any checks
     # If true: Enter immediately when symbol appears in watchlist, no zone touch or confirmation needed
     # WARNING: This bypasses all safty checks - use with caution
-    direct_entry_without_checks: true
+    direct_entry_without_checks: false
     
     # ============================================
     # Order Execution Settings
@@ -118,7 +118,7 @@ risk_management:
   leverage: 1
   min_risk_reward_ratio: 2.0  # Lower threshold for confirmed entries
   max_sl_distance_pct:   1.5  # There should be cap on the sl distance to avoid big losses. This is the max sl distance as a percentage of the entry price. And one of the most important parameters to avoid big losses.
-  min_sl_distance_pct: 0.1
+  min_sl_distance_pct: 0.02
   max_tp_distance_pct: 15.0
   trading_fee_percent: 0.12
 

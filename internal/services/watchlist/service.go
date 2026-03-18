@@ -362,6 +362,23 @@ func timeframeToHours(tf string) int {
 	}
 }
 
+// getDirectionData gets direction data from Redis (from Direction Service).
+func (s *Service) getDirectionData(ctx context.Context, symbol string) (*models.DirectionCacheData, error) {
+	key := s.redis.BuildKey("direction", symbol)
+	data, err := s.redis.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if data == "" {
+		return nil, nil
+	}
+	var result models.DirectionCacheData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // timeframeToMinutes converts a timeframe string to minutes
 func timeframeToMinutes(tf string) int {
 	switch tf {
@@ -478,7 +495,87 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	if marketStructure == models.DirectionRanged {
 		bosDirection = bosPatternBias
 	}
-	rawBOSResult := core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
+
+	// Get direction data from Redis to find HTF swing point for BOS chain starting point
+	directionData, err := s.getDirectionData(ctx, symbol)
+	var rawBOSResult models.CHOCHResult
+
+	if directionData != nil && len(directionData.RawLows) > 0 && len(directionData.RawHighs) > 0 {
+		// Use HTF swing point as starting point for BOS chain
+		// For bearish market: start from latest raw swing LOW
+		// For bullish market: start from latest raw swing HIGH
+
+		if bosDirection == models.DirectionBearish {
+			// For bearish, use the latest raw swing LOW from HTF
+			latestLow := directionData.RawLows[len(directionData.RawLows)-1]
+			htfSwingPrice := latestLow.Price
+
+			// Find the LTF candle that matches this HTF swing low price
+			// Search from the end backwards to find the candle whose low matches the HTF swing price
+			ltfSwingIdx := -1
+			tolerance := htfSwingPrice * 0.0001 // 0.01% tolerance for price matching
+			for i := len(closedCandlesForBOS) - 1; i >= 0; i-- {
+				if closedCandlesForBOS[i].Low >= htfSwingPrice-tolerance && closedCandlesForBOS[i].Low <= htfSwingPrice+tolerance {
+					ltfSwingIdx = i
+					break
+				}
+			}
+
+			if ltfSwingIdx >= 0 && ltfSwingIdx < len(closedCandlesForBOS)-10 {
+				htfSwingTimestamp := closedCandlesForBOS[ltfSwingIdx].Timestamp.Unix()
+				rawBOSResult = core.DetectCHOCHRawWithHTFSwing(closedCandlesForBOS, bosDirection, pcfg, symbol, htfSwingPrice, htfSwingTimestamp)
+				log.Debug().
+					Float64("htf_swing_price", htfSwingPrice).
+					Int("ltf_swing_idx", ltfSwingIdx).
+					Str("htf_timeframe", directionData.Timeframe).
+					Msg("Using HTF swing LOW for BOS chain start (price matched)")
+			} else {
+				rawBOSResult = core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
+				log.Debug().
+					Float64("htf_swing_price", htfSwingPrice).
+					Int("ltf_swing_idx", ltfSwingIdx).
+					Msg("HTF swing LOW not found in LTF candles, using default BOS detection")
+			}
+		} else if bosDirection == models.DirectionBullish {
+			// For bullish, use the latest raw swing HIGH from HTF
+			latestHigh := directionData.RawHighs[len(directionData.RawHighs)-1]
+			htfSwingPrice := latestHigh.Price
+
+			// Find the LTF candle that matches this HTF swing high price
+			// Search from the end backwards to find the candle whose high matches the HTF swing price
+			ltfSwingIdx := -1
+			tolerance := htfSwingPrice * 0.0001 // 0.01% tolerance for price matching
+			for i := len(closedCandlesForBOS) - 1; i >= 0; i-- {
+				if closedCandlesForBOS[i].High >= htfSwingPrice-tolerance && closedCandlesForBOS[i].High <= htfSwingPrice+tolerance {
+					ltfSwingIdx = i
+					break
+				}
+			}
+
+			if ltfSwingIdx >= 0 && ltfSwingIdx < len(closedCandlesForBOS)-10 {
+				htfSwingTimestamp := closedCandlesForBOS[ltfSwingIdx].Timestamp.Unix()
+				rawBOSResult = core.DetectCHOCHRawWithHTFSwing(closedCandlesForBOS, bosDirection, pcfg, symbol, htfSwingPrice, htfSwingTimestamp)
+				log.Debug().
+					Float64("htf_swing_price", htfSwingPrice).
+					Int("ltf_swing_idx", ltfSwingIdx).
+					Str("htf_timeframe", directionData.Timeframe).
+					Msg("Using HTF swing HIGH for BOS chain start (price matched)")
+			} else {
+				rawBOSResult = core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
+				log.Debug().
+					Float64("htf_swing_price", htfSwingPrice).
+					Int("ltf_swing_idx", ltfSwingIdx).
+					Msg("HTF swing HIGH not found in LTF candles, using default BOS detection")
+			}
+		} else {
+			// Ranged market - use default detection
+			rawBOSResult = core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
+		}
+	} else {
+		// No direction data available, use default detection
+		rawBOSResult = core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
+		log.Debug().Msg("No HTF direction data available, using default BOS detection")
+	}
 
 	// Always publish BOS data, even if no BOS levels found (empty arrays)
 	var lastBOSIdx int
@@ -637,7 +734,10 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		if marketStructure == models.DirectionRanged {
 			chochDirection = patternBias
 		}
-		rawChochResult := core.DetectCHOCHRaw(closedCandles, chochDirection, pcfg, symbol)
+
+		// Use the pre-calculated rawBOSResult (with HTF swing starting point) for BOS-based OB/FVG detection
+		// Only recalculate for CHOCH pattern detection which needs zone-specific validation
+		zoneRawChochResult := rawBOSResult // Use the HTF-swing-based BOS result
 
 		// Try to get CHOCH pattern (this includes BOTH structure break AND liquidity sweep algorithms)
 		// For ranged markets, use chochDirection (derived from zone type) instead of marketStructure
@@ -730,64 +830,202 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 				Str("pattern", string(chochPattern.PatternType)).
 				Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
 				Msg("🚀 CHOCH CONFIRMATION detected")
-		} else if rawChochResult.HasCHOCH {
-			// CHOCH structure exists but full confirmation failed
-			log.Debug().
-				Int("zone", zoneIdx+1).
-				Str("zone_type", zoneType).
-				Int("extreme_swing_idx", rawChochResult.SwingIndex).
-				Msg("CHOCH structure found but confirmation failed - skipping zone")
-			continue
-		} else {
-			log.Debug().
-				Int("zone", zoneIdx+1).
-				Str("zone_type", zoneType).
-				Msg("No CHOCH structure found - skipping zone")
-			continue
 		}
 
-		// Collect ALL patterns (FVGs and Order Blocks) for this zone
+		// Collect ALL patterns for this zone
 		var fvgPatterns []*models.PatternResult
 		var obPatterns []*models.PatternResult
 
-		// Detect ALL FVGs (CHOCH structure already validated above)
-		if pcfg.FVGEnabled {
-			// Use chochCandles for swing/SL detection, candles for FVG detection (same 5m timeframe)
-			// Pass CHOCH break candle index for age validation
-			fvgPatterns = core.DetectAllFVGPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, symbol, chochCandles, rawChochResult.BOSLevels, rawChochResult.BreakCandleIdx)
-			if len(fvgPatterns) > 0 {
+		// BOS-based zone touch validation (required for OB/FVG detection without CHOCH)
+		// The extreme point from the BOS chain must touch the liquidation zone
+		// AND if it closes beyond the zone, the next candle must recover inside
+		bosZoneTouchValid := false
+		if len(zoneRawChochResult.BOSLevels) >= 2 && pcfg.CHOCHRequireLiquidationZoneTouch {
+			// Get the latest BOS candle's extreme price
+			lastBOS := zoneRawChochResult.BOSLevels[len(zoneRawChochResult.BOSLevels)-1]
+			var extremePrice float64
+			var touchesZone bool
+
+			if patternBias == models.DirectionBearish {
+				// Bearish: the highest point (BOS candle high) must touch resistance zone
+				if lastBOS.Index >= 0 && lastBOS.Index < len(closedCandles) {
+					extremePrice = closedCandles[lastBOS.Index].High
+				} else {
+					extremePrice = lastBOS.BOSPrice
+				}
+				touchesZone = extremePrice >= poiLow
+			} else {
+				// Bullish: the lowest point (BOS candle low) must touch support zone
+				if lastBOS.Index >= 0 && lastBOS.Index < len(closedCandles) {
+					extremePrice = closedCandles[lastBOS.Index].Low
+				} else {
+					extremePrice = lastBOS.BOSPrice
+				}
+				touchesZone = extremePrice <= poiHigh
+			}
+
+			if !touchesZone {
 				log.Info().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
-					Int("fvg_count", len(fvgPatterns)).
-					Bool("choch_confirmed", chochConfirmed).
-					Msg("🔥 FAIR VALUE GAPS detected")
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Float64("extreme_price", extremePrice).
+					Str("pattern_bias", patternBias).
+					Msg("🚫 BOS extreme doesn't touch zone - OB/FVG skipped for this zone")
 			} else {
-				log.Debug().
-					Int("zone", zoneIdx+1).
-					Str("zone_type", zoneType).
-					Msg("No FVG patterns")
+				// Zone touch validated, now check close/recovery rule
+				// If the BOS candle closed beyond the zone, the next candle must recover inside
+				bosZoneTouchValid = true
+
+				if lastBOS.Index >= 0 && lastBOS.Index < len(closedCandles)-1 {
+					bosCandle := closedCandles[lastBOS.Index]
+					var closedBeyond bool
+
+					if patternBias == models.DirectionBearish {
+						// Bearish: check if closed above zone high
+						closedBeyond = bosCandle.Close > poiHigh
+					} else {
+						// Bullish: check if closed below zone low
+						closedBeyond = bosCandle.Close < poiLow
+					}
+
+					if closedBeyond {
+						// Check if next candle recovered into zone
+						nextCandle := closedCandles[lastBOS.Index+1]
+						var recovered bool
+
+						if patternBias == models.DirectionBearish {
+							// For bearish, recovery means close is back inside or below zone
+							recovered = nextCandle.Close <= poiHigh
+						} else {
+							// For bullish, recovery means close is back inside or above zone
+							recovered = nextCandle.Close >= poiLow
+						}
+
+						if !recovered {
+							bosZoneTouchValid = false
+							log.Info().
+								Int("zone", zoneIdx+1).
+								Str("zone_type", zoneType).
+								Float64("zone_low", poiLow).
+								Float64("zone_high", poiHigh).
+								Float64("bos_close", bosCandle.Close).
+								Float64("next_close", nextCandle.Close).
+								Str("pattern_bias", patternBias).
+								Msg("🚫 BOS closed beyond zone and didn't recover - OB/FVG skipped")
+						} else {
+							log.Debug().
+								Int("zone", zoneIdx+1).
+								Float64("bos_close", bosCandle.Close).
+								Float64("next_close", nextCandle.Close).
+								Msg("✅ BOS closed beyond zone but next candle recovered")
+						}
+					}
+				}
+
+				if bosZoneTouchValid {
+					log.Debug().
+						Int("zone", zoneIdx+1).
+						Float64("extreme_price", extremePrice).
+						Float64("zone_low", poiLow).
+						Float64("zone_high", poiHigh).
+						Str("pattern_bias", patternBias).
+						Msg("✅ BOS extreme touches liquidation zone (with recovery check passed)")
+				}
 			}
+		} else if len(zoneRawChochResult.BOSLevels) >= 2 {
+			// Zone touch validation disabled, allow OB/FVG detection
+			bosZoneTouchValid = true
 		}
 
-		// Detect ALL Order Blocks (CHOCH structure already validated above)
-		if pcfg.OrderBlockEnabled {
-			// Use chochCandles for swing/SL detection, candles for OB detection (same 5m timeframe)
-			// Pass CHOCH break candle index for age validation
-			obPatterns = core.DetectAllOrderBlockPatterns(candles, convertPatternBiasToTradeDirection(patternBias), poiLow, poiHigh, pcfg, chochCandles, rawChochResult.BreakCandleIdx)
+		// Order Blocks: Detect using BOS-based validation (NO CHOCH required)
+		// OBs are valid if they fall within the price range between internal level and latest BOS
+		if pcfg.OrderBlockEnabled && len(zoneRawChochResult.BOSLevels) >= 2 && bosZoneTouchValid {
+			// Use the new BOS-based Order Block detection
+			obPatterns = core.DetectAllOrderBlockPatternsWithBOS(
+				candles,
+				convertPatternBiasToTradeDirection(patternBias),
+				poiLow, poiHigh,
+				pcfg,
+				chochCandles,
+				zoneRawChochResult.BOSLevels,
+				zoneRawChochResult.InternalLevels,
+			)
 			if len(obPatterns) > 0 {
 				log.Info().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
 					Int("ob_count", len(obPatterns)).
-					Bool("choch_confirmed", chochConfirmed).
-					Msg("📦 ORDER BLOCKS detected")
+					Int("bos_levels", len(zoneRawChochResult.BOSLevels)).
+					Msg("📦 ORDER BLOCKS detected (BOS-based validation)")
 			} else {
 				log.Debug().
 					Int("zone", zoneIdx+1).
 					Str("zone_type", zoneType).
-					Msg("No order block patterns")
+					Int("bos_levels", len(zoneRawChochResult.BOSLevels)).
+					Msg("No order block patterns (BOS-based)")
 			}
+		} else if pcfg.OrderBlockEnabled && len(zoneRawChochResult.BOSLevels) < 2 {
+			log.Debug().
+				Int("zone", zoneIdx+1).
+				Str("zone_type", zoneType).
+				Int("bos_levels", len(zoneRawChochResult.BOSLevels)).
+				Msg("Order Block skipped: need at least 2 BOS levels")
+		}
+
+		// FVGs: Detect using BOS-based validation (NO CHOCH required)
+		// FVGs are valid if they fall within the price range between internal level and latest BOS
+		if pcfg.FVGEnabled && len(zoneRawChochResult.BOSLevels) >= 2 && bosZoneTouchValid {
+			// Use the new BOS-based FVG detection
+			fvgPatterns = core.DetectAllFVGPatternsWithBOS(
+				candles,
+				convertPatternBiasToTradeDirection(patternBias),
+				poiLow, poiHigh,
+				pcfg,
+				symbol,
+				chochCandles,
+				zoneRawChochResult.BOSLevels,
+				zoneRawChochResult.InternalLevels,
+			)
+			if len(fvgPatterns) > 0 {
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Int("fvg_count", len(fvgPatterns)).
+					Int("bos_levels", len(zoneRawChochResult.BOSLevels)).
+					Msg("🔥 FAIR VALUE GAPS detected (BOS-based validation)")
+			} else {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Int("bos_levels", len(zoneRawChochResult.BOSLevels)).
+					Msg("No FVG patterns (BOS-based)")
+			}
+		} else if pcfg.FVGEnabled && len(zoneRawChochResult.BOSLevels) < 2 {
+			log.Debug().
+				Int("zone", zoneIdx+1).
+				Str("zone_type", zoneType).
+				Int("bos_levels", len(zoneRawChochResult.BOSLevels)).
+				Msg("FVG skipped: need at least 2 BOS levels")
+		}
+
+		// CHOCH entries: Still require CHOCH confirmation (optional entry type)
+		if chochConfirmed {
+			// Add the CHOCH pattern itself (with POI zone)
+			potentialTrade := s.createPotentialTrade(
+				symbol,
+				chochPattern,
+				zone,
+				zoneIdx+1,
+				marketStructure,
+				marketPriceValue,
+				zoneData.LiquidityTargets,
+			)
+			log.Info().
+				Str("pattern", string(chochPattern.PatternType)).
+				Msg("📋 CHOCH POI zone collected")
+			limitOrderTrades = append(limitOrderTrades, potentialTrade)
 		}
 
 		// Filter FVGs that fall within Order Block impulsive move ranges
@@ -807,21 +1045,13 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		allPatterns = append(allPatterns, filteredFVGs...)
 		allPatterns = append(allPatterns, obPatterns...)
 
-		// ALWAYS add the CHOCH pattern itself (with POI zone) - independent of FVG/OB
-		if chochConfirmed {
-			potentialTrade := s.createPotentialTrade(
-				symbol,
-				chochPattern,
-				zone,
-				zoneIdx+1,
-				marketStructure,
-				marketPriceValue,
-				zoneData.LiquidityTargets,
-			)
-			log.Info().
-				Str("pattern", string(chochPattern.PatternType)).
-				Msg("📋 CHOCH POI zone collected")
-			limitOrderTrades = append(limitOrderTrades, potentialTrade)
+		// Skip zone if no patterns found at all
+		if len(allPatterns) == 0 && !chochConfirmed {
+			log.Debug().
+				Int("zone", zoneIdx+1).
+				Str("zone_type", zoneType).
+				Msg("No patterns found for zone - skipping")
+			continue
 		}
 
 		// Collect ALL patterns (FVGs and Order Blocks) - no filtering, execution handles risk management

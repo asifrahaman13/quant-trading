@@ -178,6 +178,23 @@ func (c *SwingBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction s
 	}
 }
 
+// ZoneBasedStopLossCalculator calculates SL at the opposite side of the FVG zone.
+// For Long: SL is placed at GapBottom (below entry)
+// For Short: SL is placed at GapTop (above entry)
+// This ensures SL is at the other end of the zone from which we enter.
+type ZoneBasedStopLossCalculator struct{}
+
+func (c *ZoneBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction string, entryPrice float64, buffer float64) float64 {
+	switch direction {
+	case models.DirectionBullish, models.TradeSideLong:
+		// For long: SL at the bottom of the FVG zone (with buffer below)
+		return fvg.GapBottom * (1 - buffer)
+	default:
+		// For short: SL at the top of the FVG zone (with buffer above)
+		return fvg.GapTop * (1 + buffer)
+	}
+}
+
 // --- Pipeline ---
 
 // FVGDetectionPipeline orchestrates FVG detection with filters and validators.
@@ -190,16 +207,13 @@ type FVGDetectionPipeline struct {
 
 // NewFVGDetectionPipeline creates a pipeline with default implementations.
 // candles: timeframe candles for FVG detection (e.g., 15m)
-// swingCandles: timeframe candles for SL swing detection (e.g., 1m)
+// swingCandles: timeframe candles for SL swing detection (e.g., 1m) - not used with zone-based SL
 // bosLevels: BOS levels from CHOCH detection for range filtering (nil to skip)
 func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64, bosLevels []models.BOSLevel) *FVGDetectionPipeline {
 	pipeline := &FVGDetectionPipeline{
 		EntryCalculator: &DefaultEntryCalculator{},
-		SLCalculator: &SwingBasedStopLossCalculator{
-			Candles:      candles,
-			SwingCandles: swingCandles,
-			Lookback:     cfg.CHOCHSwingLookback,
-		},
+		// Use zone-based SL: SL is placed at the opposite side of the FVG zone
+		SLCalculator: &ZoneBasedStopLossCalculator{},
 	}
 
 	// Add direction filter

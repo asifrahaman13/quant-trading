@@ -251,6 +251,14 @@ func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg models.Pattern
 	return detectCHOCH(candles, htfDirection, cfg, symbol)
 }
 
+// DetectCHOCHRawWithHTFSwing detects CHOCH starting from an HTF swing point.
+// htfSwingPrice: The price of the HTF swing point (low for bearish, high for bullish)
+// htfSwingTimestamp: Unix timestamp of the HTF swing point
+// This finds the LTF candle closest to the HTF swing and starts BOS chain building from there.
+func DetectCHOCHRawWithHTFSwing(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, htfSwingPrice float64, htfSwingTimestamp int64) models.CHOCHResult {
+	return detectCHOCHPureSMCWithHTFSwing(candles, htfDirection, cfg, symbol, htfSwingPrice, htfSwingTimestamp)
+}
+
 // detectCHOCH implements the pure SMC CHOCH detection algorithm.
 // This is a wrapper that calls the new pure SMC implementation in choch_smc.go.
 func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string) models.CHOCHResult {
@@ -278,12 +286,6 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 			"candles": len(candles),
 		})
 		return nil
-	}
-
-	// Use swingCandles for SL detection if provided, otherwise use candles
-	slCandles := candles
-	if len(swingCandles) > 0 {
-		slCandles = swingCandles
 	}
 
 	// Convert trade direction to internal direction for order block detection
@@ -395,61 +397,16 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 		// Accept order block
 		entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
 
-		var slPrice float64
+		// Zone-based SL: SL is placed at the opposite side of the Order Block zone
 		buffer := cfg.SLBufferPercent
-
-		// Determine which candles to use for SL swing detection
-		// Try swing candles first, fall back to OB candles if swing candles don't have enough history
-		slDetectionCandles := slCandles
-		slBeforeIdx := -1
-
-		// Get the timestamp of the OB start candle
-		obStartTime := candles[ob.StartIdx].Timestamp
-
-		// Try to find corresponding index in swing candles
-		for i := len(slCandles) - 1; i >= 0; i-- {
-			if slCandles[i].Timestamp.Before(obStartTime) {
-				slBeforeIdx = i
-				break
-			}
-		}
-
-		// If swing candles don't have enough history, use OB candles instead
-		if slBeforeIdx < cfg.CHOCHSwingLookback {
-			slDetectionCandles = candles
-			slBeforeIdx = ob.StartIdx - 1
-			if slBeforeIdx < cfg.CHOCHSwingLookback {
-				debug(cfg, "Order Block REJECTED: not enough candles before OB for swing detection", map[string]any{
-					"direction": direction,
-					"ob_idx":    ob.StartIdx,
-					"ob_time":   obStartTime,
-				})
-				continue
-			}
-		}
+		var slPrice float64
 
 		if internalDirection == models.DirectionBullish {
-			swing, found := FindLatestValidSwingLowForSL(slDetectionCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
-			if !found {
-				debug(cfg, "Order Block REJECTED: no valid swing low found before OB", map[string]any{
-					"direction":   direction,
-					"ob_idx":      ob.StartIdx,
-					"entry_price": entryPrice,
-				})
-				continue
-			}
-			slPrice = swing.Price * (1 - buffer)
+			// For long: SL at the bottom of the OB zone (with buffer below)
+			slPrice = ob.Low * (1 - buffer)
 		} else {
-			swing, found := FindLatestValidSwingHighForSL(slDetectionCandles, slBeforeIdx, cfg.CHOCHSwingLookback, entryPrice)
-			if !found {
-				debug(cfg, "Order Block REJECTED: no valid swing high found before OB", map[string]any{
-					"direction":   direction,
-					"ob_idx":      ob.StartIdx,
-					"entry_price": entryPrice,
-				})
-				continue
-			}
-			slPrice = swing.Price * (1 + buffer)
+			// For short: SL at the top of the OB zone (with buffer above)
+			slPrice = ob.High * (1 + buffer)
 		}
 
 		debug(cfg, "Order Block pattern detected", map[string]any{
@@ -477,6 +434,270 @@ func DetectAllOrderBlockPatterns(candles CandleSlice, direction string, poiLow, 
 
 	if len(results) == 0 {
 		debug(cfg, "Order Block: no aligned patterns found", map[string]any{
+			"direction":    direction,
+			"order_blocks": len(orderBlocks),
+		})
+	}
+
+	return results
+}
+
+// DetectAllOrderBlockPatternsWithBOS detects Order Blocks validated by BOS chain structure.
+// Instead of requiring CHOCH, this validates OBs based on their price position relative to:
+// - For bearish: OB must be in the price range between the internal level (lowest low between last 2 BOS) and the latest BOS high
+// - For bullish: OB must be in the price range between the internal level (highest high between last 2 BOS) and the latest BOS low
+// bosLevels: BOS levels from structure detection
+// internalLevels: Internal levels between consecutive BOS pairs
+func DetectAllOrderBlockPatternsWithBOS(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, swingCandles CandleSlice, bosLevels []models.BOSLevel, internalLevels []models.InternalLevel) []*models.PatternResult {
+	debug(cfg, "Order Block (BOS-based) pattern detection started", map[string]any{
+		"direction":       direction,
+		"candles":         len(candles),
+		"swing_candles":   len(swingCandles),
+		"enabled":         cfg.OrderBlockEnabled,
+		"bos_levels":      len(bosLevels),
+		"internal_levels": len(internalLevels),
+	})
+
+	if !cfg.OrderBlockEnabled || len(candles) < 10 {
+		debug(cfg, "Order Block (BOS-based) skipped: disabled or insufficient candles", map[string]any{
+			"enabled": cfg.OrderBlockEnabled,
+			"candles": len(candles),
+		})
+		return nil
+	}
+
+	// Need at least 2 BOS levels to define the valid price range
+	if len(bosLevels) < 2 {
+		debug(cfg, "Order Block (BOS-based) skipped: need at least 2 BOS levels", map[string]any{
+			"bos_levels": len(bosLevels),
+		})
+		return nil
+	}
+
+	// Get the last two BOS levels
+	priorBOS := bosLevels[len(bosLevels)-2]
+	lastBOS := bosLevels[len(bosLevels)-1]
+
+	// Find the internal level between the last two BOS
+	var internalLevel float64
+	var internalLevelIdx int
+	foundInternal := false
+
+	for _, il := range internalLevels {
+		if il.FromBOS == len(bosLevels)-2 && il.ToBOS == len(bosLevels)-1 {
+			internalLevel = il.Price
+			internalLevelIdx = il.Index
+			foundInternal = true
+			break
+		}
+	}
+
+	if !foundInternal {
+		// Calculate internal level manually if not found in the list
+		// For bearish: find lowest low between the two BOS
+		// For bullish: find highest high between the two BOS
+		startIdx := priorBOS.Index + 1
+		endIdx := lastBOS.Index
+		if startIdx >= endIdx || startIdx >= len(candles) || endIdx >= len(candles) {
+			debug(cfg, "Order Block (BOS-based) skipped: invalid BOS indices for internal level calculation", map[string]any{
+				"prior_bos_idx": priorBOS.Index,
+				"last_bos_idx":  lastBOS.Index,
+			})
+			return nil
+		}
+
+		internalDirection := direction
+		switch direction {
+		case models.TradeSideLong:
+			internalDirection = models.DirectionBullish
+		case models.TradeSideShort:
+			internalDirection = models.DirectionBearish
+		}
+
+		if internalDirection == models.DirectionBearish {
+			// Bearish: internal level is the lowest low between the two BOS
+			internalLevel = candles[startIdx].Low
+			internalLevelIdx = startIdx
+			for j := startIdx; j < endIdx; j++ {
+				if candles[j].Low < internalLevel {
+					internalLevel = candles[j].Low
+					internalLevelIdx = j
+				}
+			}
+		} else {
+			// Bullish: internal level is the highest high between the two BOS
+			internalLevel = candles[startIdx].High
+			internalLevelIdx = startIdx
+			for j := startIdx; j < endIdx; j++ {
+				if candles[j].High > internalLevel {
+					internalLevel = candles[j].High
+					internalLevelIdx = j
+				}
+			}
+		}
+	}
+
+	// Define the valid price range for Order Blocks
+	var validRangeLow, validRangeHigh float64
+	internalDirection := direction
+	switch direction {
+	case models.TradeSideLong:
+		internalDirection = models.DirectionBullish
+	case models.TradeSideShort:
+		internalDirection = models.DirectionBearish
+	}
+
+	if internalDirection == models.DirectionBearish {
+		// Bearish: OB must be between internal level (low) and latest BOS high
+		// The BOS price is the swing high that was broken, so we use the candle's high at lastBOS.Index
+		validRangeLow = internalLevel
+		validRangeHigh = candles[lastBOS.Index].High
+	} else {
+		// Bullish: OB must be between latest BOS low and internal level (high)
+		validRangeLow = candles[lastBOS.Index].Low
+		validRangeHigh = internalLevel
+	}
+
+	debug(cfg, "Order Block (BOS-based) valid price range", map[string]any{
+		"direction":          direction,
+		"internal_level":     internalLevel,
+		"internal_level_idx": internalLevelIdx,
+		"prior_bos_idx":      priorBOS.Index,
+		"last_bos_idx":       lastBOS.Index,
+		"valid_range_low":    validRangeLow,
+		"valid_range_high":   validRangeHigh,
+	})
+
+	// Use the max lookback from the end for Order Block detection
+	startIdx := len(candles) - cfg.OrderBlockMaxLookback
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	// Slice candles from the starting point to detect Order Blocks
+	obCandles := candles[startIdx:]
+
+	// Detect Order Blocks in the sliced candles
+	orderBlocks := DetectOrderBlocks(obCandles, internalDirection, cfg)
+	if len(orderBlocks) == 0 {
+		debug(cfg, "Order Block (BOS-based): no valid order blocks found", map[string]any{
+			"direction": direction,
+		})
+		return nil
+	}
+
+	// Adjust Order Block indices back to original candle array indices
+	for i := range orderBlocks {
+		orderBlocks[i].StartIdx += startIdx
+		orderBlocks[i].EndIdx += startIdx
+		orderBlocks[i].ImpulsiveStartIdx += startIdx
+		orderBlocks[i].ImpulsiveEndIdx += startIdx
+	}
+
+	// Absolute max age from current candle
+	maxAgeFromCurrent := cfg.OrderBlockMaxAgeCandles
+	currentCandleIdx := len(candles) - 1
+
+	// Collect ALL valid order blocks that are within the BOS-defined price range
+	var results []*models.PatternResult
+	for _, ob := range orderBlocks {
+		if ob.Direction != internalDirection || !ob.IsValid {
+			continue
+		}
+
+		// Age validation: Absolute max age from current candle
+		if maxAgeFromCurrent > 0 {
+			candlesAgo := currentCandleIdx - ob.StartIdx
+			if candlesAgo > maxAgeFromCurrent {
+				debug(cfg, "Order Block (BOS-based) filtered by absolute age", map[string]any{
+					"direction":    direction,
+					"ob_start_idx": ob.StartIdx,
+					"candles_ago":  candlesAgo,
+					"max_age":      maxAgeFromCurrent,
+					"ob_high":      ob.High,
+					"ob_low":       ob.Low,
+				})
+				continue
+			}
+		}
+
+		// BOS-based price range validation
+		// OB must be within the valid price range (between internal level and latest BOS)
+		obMidpoint := (ob.High + ob.Low) / 2
+		if obMidpoint < validRangeLow || obMidpoint > validRangeHigh {
+			debug(cfg, "Order Block (BOS-based) REJECTED: outside valid price range", map[string]any{
+				"direction":        direction,
+				"ob_high":          ob.High,
+				"ob_low":           ob.Low,
+				"ob_midpoint":      obMidpoint,
+				"valid_range_low":  validRangeLow,
+				"valid_range_high": validRangeHigh,
+			})
+			continue
+		}
+
+		// Invalidation check using shared function
+		invalidationStartIdx := ob.ImpulsiveEndIdx + 1
+		if invalidationStartIdx <= ob.EndIdx {
+			invalidationStartIdx = ob.EndIdx + 1
+		}
+		lastClosedIdx := len(candles) - 2
+
+		if invalidIdx := IsZoneInvalidatedByMidpoint(ob.Low, ob.High, internalDirection, candles, invalidationStartIdx, lastClosedIdx); invalidIdx >= 0 {
+			debug(cfg, "Order Block (BOS-based) INVALIDATED: candle closed beyond 50% of OB zone", map[string]any{
+				"direction":          direction,
+				"ob_high":            ob.High,
+				"ob_low":             ob.Low,
+				"invalidate_idx":     invalidIdx,
+				"close_price":        candles[invalidIdx].Close,
+				"impulsive_end_idx":  ob.ImpulsiveEndIdx,
+				"invalidation_start": invalidationStartIdx,
+			})
+			continue
+		}
+
+		// Accept order block
+		entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
+
+		// Zone-based SL: SL is placed at the opposite side of the Order Block zone
+		buffer := cfg.SLBufferPercent
+		var slPrice float64
+
+		if internalDirection == models.DirectionBullish {
+			// For long: SL at the bottom of the OB zone (with buffer below)
+			slPrice = ob.Low * (1 - buffer)
+		} else {
+			// For short: SL at the top of the OB zone (with buffer above)
+			slPrice = ob.High * (1 + buffer)
+		}
+
+		debug(cfg, "Order Block (BOS-based) pattern detected", map[string]any{
+			"direction":        direction,
+			"ob_high":          ob.High,
+			"ob_low":           ob.Low,
+			"entry_price":      entryPrice,
+			"sl_price":         slPrice,
+			"valid_range_low":  validRangeLow,
+			"valid_range_high": validRangeHigh,
+		})
+
+		results = append(results, &models.PatternResult{
+			PatternType:       models.PatternOrderBlock,
+			Direction:         models.TradeDirection(direction),
+			PatternSLPrice:    slPrice,
+			PatternCandle:     nil,
+			SwingCandle:       nil,
+			EntryPrice:        entryPrice,
+			StructureHigh:     ob.High,
+			StructureLow:      ob.Low,
+			PatternCandleIdx:  ob.StartIdx,
+			ImpulsiveStartIdx: ob.ImpulsiveStartIdx,
+			ImpulsiveEndIdx:   ob.ImpulsiveEndIdx,
+		})
+	}
+
+	if len(results) == 0 {
+		debug(cfg, "Order Block (BOS-based): no aligned patterns found", map[string]any{
 			"direction":    direction,
 			"order_blocks": len(orderBlocks),
 		})
@@ -618,6 +839,204 @@ func DetectAllFVGPatterns(candles CandleSlice, direction string, poiLow, poiHigh
 			PatternCandleIdx: result.FVG.FVGCandleIdx,
 		})
 	}
+	return patterns
+}
+
+// DetectAllFVGPatternsWithBOS detects FVGs validated by BOS chain structure (NO CHOCH required).
+// Instead of requiring CHOCH, this validates FVGs based on their price position relative to:
+// - For bearish: FVG must be in the price range between the internal level (lowest low between last 2 BOS) and the latest BOS high
+// - For bullish: FVG must be in the price range between the internal level (highest high between last 2 BOS) and the latest BOS low
+func DetectAllFVGPatternsWithBOS(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, symbol string, swingCandles CandleSlice, bosLevels []models.BOSLevel, internalLevels []models.InternalLevel) []*models.PatternResult {
+	debugLog := func(msg string, fields map[string]any) {
+		if cfg.DebugLog != nil {
+			fields["symbol"] = symbol
+			cfg.DebugLog(msg, fields)
+		}
+	}
+
+	if !cfg.FVGEnabled || len(candles) < 10 {
+		debugLog("FVG (BOS-based): disabled or insufficient candles", map[string]any{"enabled": cfg.FVGEnabled, "candles": len(candles)})
+		return nil
+	}
+
+	// Need at least 2 BOS levels to define the valid price range
+	if len(bosLevels) < 2 {
+		debugLog("FVG (BOS-based): need at least 2 BOS levels", map[string]any{"bos_levels": len(bosLevels)})
+		return nil
+	}
+
+	// Get the last two BOS levels
+	priorBOS := bosLevels[len(bosLevels)-2]
+	lastBOS := bosLevels[len(bosLevels)-1]
+
+	// Find the internal level between the last two BOS
+	var internalLevel float64
+	foundInternal := false
+
+	for _, il := range internalLevels {
+		if il.FromBOS == len(bosLevels)-2 && il.ToBOS == len(bosLevels)-1 {
+			internalLevel = il.Price
+			foundInternal = true
+			break
+		}
+	}
+
+	// Convert trade direction to internal direction
+	internalDirection := normalizeDirection(direction)
+
+	if !foundInternal {
+		// Calculate internal level manually if not found in the list
+		startIdx := priorBOS.Index + 1
+		endIdx := lastBOS.Index
+		if startIdx >= endIdx || startIdx >= len(candles) || endIdx >= len(candles) {
+			debugLog("FVG (BOS-based): invalid BOS indices for internal level calculation", map[string]any{
+				"prior_bos_idx": priorBOS.Index,
+				"last_bos_idx":  lastBOS.Index,
+			})
+			return nil
+		}
+
+		if internalDirection == models.DirectionBearish {
+			internalLevel = candles[startIdx].Low
+			for j := startIdx; j < endIdx; j++ {
+				if candles[j].Low < internalLevel {
+					internalLevel = candles[j].Low
+				}
+			}
+		} else {
+			internalLevel = candles[startIdx].High
+			for j := startIdx; j < endIdx; j++ {
+				if candles[j].High > internalLevel {
+					internalLevel = candles[j].High
+				}
+			}
+		}
+	}
+
+	// Define the valid price range for FVGs
+	var validRangeLow, validRangeHigh float64
+
+	if internalDirection == models.DirectionBearish {
+		// Bearish: FVG must be between internal level (low) and latest BOS high
+		validRangeLow = internalLevel
+		validRangeHigh = candles[lastBOS.Index].High
+	} else {
+		// Bullish: FVG must be between latest BOS low and internal level (high)
+		validRangeLow = candles[lastBOS.Index].Low
+		validRangeHigh = internalLevel
+	}
+
+	debugLog("FVG (BOS-based): valid price range", map[string]any{
+		"direction":        direction,
+		"internal_level":   internalLevel,
+		"prior_bos_idx":    priorBOS.Index,
+		"last_bos_idx":     lastBOS.Index,
+		"valid_range_low":  validRangeLow,
+		"valid_range_high": validRangeHigh,
+	})
+
+	// Use swingCandles for SL detection if provided, otherwise use candles
+	slCandles := candles
+	if len(swingCandles) > 0 {
+		slCandles = swingCandles
+	}
+
+	// Build FVG config from pattern config
+	swingLookback := cfg.FVGSwingLookback
+	if swingLookback == 0 {
+		swingLookback = 10
+	}
+	fvgConfig := models.FVGConfig{
+		MinGapATRPct:  cfg.FVGMinGapATRPct,
+		ATRPeriod:     20,
+		SwingLookback: swingLookback,
+	}
+	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
+	if len(fvgZones) == 0 {
+		debugLog("FVG (BOS-based): no raw FVG zones found", map[string]any{"direction": internalDirection})
+		return nil
+	}
+
+	debugLog("FVG (BOS-based): raw zones found", map[string]any{"count": len(fvgZones), "direction": internalDirection})
+
+	// Age filter: FVG must be max N candles from CURRENT candle (absolute limit)
+	maxAgeFromCurrent := cfg.FVGMaxAgeCandles
+	if maxAgeFromCurrent > 0 {
+		currentCandleIdx := len(candles) - 1
+		var ageFilteredZones []models.FVGZone
+		for _, fvg := range fvgZones {
+			candlesAgo := currentCandleIdx - fvg.FVGCandleIdx
+			if candlesAgo <= maxAgeFromCurrent {
+				ageFilteredZones = append(ageFilteredZones, fvg)
+			} else {
+				debugLog("FVG (BOS-based): filtered by absolute age", map[string]any{
+					"fvg_idx":     fvg.FVGCandleIdx,
+					"candles_ago": candlesAgo,
+					"max_age":     maxAgeFromCurrent,
+				})
+			}
+		}
+		fvgZones = ageFilteredZones
+
+		if len(fvgZones) == 0 {
+			debugLog("FVG (BOS-based): all zones filtered by absolute age", map[string]any{"max_age": maxAgeFromCurrent})
+			return nil
+		}
+	}
+
+	// BOS-based price range filter: FVG midpoint must be within valid range
+	var rangeFilteredZones []models.FVGZone
+	for _, fvg := range fvgZones {
+		fvgMidpoint := (fvg.GapTop + fvg.GapBottom) / 2
+		if fvgMidpoint >= validRangeLow && fvgMidpoint <= validRangeHigh {
+			rangeFilteredZones = append(rangeFilteredZones, fvg)
+		} else {
+			debugLog("FVG (BOS-based): filtered by price range", map[string]any{
+				"fvg_idx":          fvg.FVGCandleIdx,
+				"fvg_midpoint":     fvgMidpoint,
+				"valid_range_low":  validRangeLow,
+				"valid_range_high": validRangeHigh,
+			})
+		}
+	}
+	fvgZones = rangeFilteredZones
+
+	if len(fvgZones) == 0 {
+		debugLog("FVG (BOS-based): all zones filtered by price range", map[string]any{
+			"valid_range_low":  validRangeLow,
+			"valid_range_high": validRangeHigh,
+		})
+		return nil
+	}
+
+	debugLog("FVG (BOS-based): after price range filter", map[string]any{"remaining": len(fvgZones)})
+
+	// Create and run the detection pipeline to get ALL valid FVGs
+	pipeline := NewFVGDetectionPipeline(cfg, candles, slCandles, direction, poiLow, poiHigh, bosLevels)
+	pipeline.DebugLog = debugLog
+	results := pipeline.RunAll(fvgZones, direction, poiLow, poiHigh, cfg)
+
+	if len(results) == 0 {
+		debugLog("FVG (BOS-based): all zones filtered out by pipeline", map[string]any{"raw_count": len(fvgZones)})
+		return nil
+	}
+
+	var patterns []*models.PatternResult
+	for _, result := range results {
+		patterns = append(patterns, &models.PatternResult{
+			PatternType:      models.PatternFVG,
+			Direction:        models.TradeDirection(direction),
+			PatternSLPrice:   result.StopLoss,
+			PatternCandle:    result.FVG.POICandle,
+			SwingCandle:      nil,
+			EntryPrice:       result.EntryPrice,
+			StructureHigh:    result.FVG.GapTop,
+			StructureLow:     result.FVG.GapBottom,
+			PatternCandleIdx: result.FVG.FVGCandleIdx,
+		})
+	}
+
+	debugLog("FVG (BOS-based): patterns detected", map[string]any{"count": len(patterns)})
 	return patterns
 }
 
