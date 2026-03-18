@@ -134,7 +134,6 @@ type PatternConfig struct {
 	FVGEnabled       bool    // Enable FVG pattern detection
 	FVGEntryLevelPct float64 // Entry level within FVG (0.5 = 50% from gap edge)
 	FVGMinGapATRPct  float64 // Minimum gap size as % of ATR (0.30 = 30%)
-	FVGMitigationPct float64 // Required retracement into FVG (0.618 = 61.8%)
 	FVGSwingLookback int     // Lookback candles for swing point detection
 
 	// Liquidity Zone Invalidation Settings

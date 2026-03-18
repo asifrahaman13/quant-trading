@@ -241,10 +241,9 @@ strategy:
   smart_money_execution:
     # FVG Configuration
     fvg_enabled: true
-    fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
+    fvg_entry_level_pct: 0.60                    # 60% into FVG for entry price
     fvg_min_gap_atr_pct: 0.20                    # Minimum gap size as % of ATR (20%)
-    fvg_mitigation_pct: 0.618                    # Fib retracement for refined zone (61.8%)
-    fvg_swing_lookback: 10                       # Lookback for swing point detection (SL)
+    fvg_swing_lookback: 10                       # Lookback for swing point detection
     
     # Age Validation
     fvg_max_age_after_choch_candles: 5           # Max candles after CHOCH break for FVG
@@ -253,21 +252,21 @@ strategy:
     choch_max_age_candles: 10                    # Maximum CHOCH age from present
 ```
 
-### FVG Refined Zone (Fib Retracement)
+### FVG Zone and Stop Loss
 
-The FVG refined zone is calculated using the `fvg_mitigation_pct` (default 0.618 = 61.8%):
+The full FVG zone is used for entry detection. Stop Loss is placed at the opposite side of the zone:
 
 ```text
-For Bullish FVG (price retraces DOWN into gap):
-  - refinedBottom = gapBottom
-  - refinedTop = gapBottom + (gapSize × mitigationPct)
+For Bullish FVG (Long entry):
+  - Entry zone: gapBottom to gapTop
+  - Stop Loss: gapBottom × (1 - sl_buffer_percent)
 
-For Bearish FVG (price retraces UP into gap):
-  - refinedTop = gapTop
-  - refinedBottom = gapTop - (gapSize × mitigationPct)
+For Bearish FVG (Short entry):
+  - Entry zone: gapBottom to gapTop
+  - Stop Loss: gapTop × (1 + sl_buffer_percent)
 ```
 
-**Note**: ALL valid FVGs are published to Redis with both raw zone and refined zone. The execution service monitors all zones and enters when price reacts to any of them.
+**Note**: ALL valid FVGs are published to Redis. The execution service monitors all zones and enters when price touches any of them.
 
 ### ATR Configuration in Code
 

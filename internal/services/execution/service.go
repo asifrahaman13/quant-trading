@@ -441,10 +441,10 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	// This checks if any candle in the lookback period touched the zone
 	entryZone := s.findZoneTouchedByCandles(watchlistData, candles, log)
 	if entryZone == nil {
-		// Build zone ranges string for logging (show refined zones for FVGs)
+		// Build zone ranges string for logging
 		var zoneRanges []string
 		for _, fvg := range watchlistData.FVGs {
-			zoneRanges = append(zoneRanges, fmt.Sprintf("FVG:%.4f-%.4f(refined:%.4f-%.4f)", fvg.GapBottom, fvg.GapTop, fvg.RefinedBottom, fvg.RefinedTop))
+			zoneRanges = append(zoneRanges, fmt.Sprintf("FVG:%.4f-%.4f", fvg.GapBottom, fvg.GapTop))
 		}
 		for _, ob := range watchlistData.OrderBlocks {
 			zoneRanges = append(zoneRanges, fmt.Sprintf("OB:%.4f-%.4f", ob.Low, ob.High))
@@ -1165,23 +1165,21 @@ func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData,
 			}
 		}
 
-		// Check FVGs - always use refined zone
+		// Check FVGs - use full zone
 		for _, fvg := range watchlist.FVGs {
-			if s.didCandleTouchZone(&candle, fvg.RefinedBottom, fvg.RefinedTop, direction) {
+			if s.didCandleTouchZone(&candle, fvg.GapBottom, fvg.GapTop, direction) {
 				log.Debug().
 					Int("candle_idx", candleIdx).
 					Float64("candle_high", candle.High).
 					Float64("candle_low", candle.Low).
-					Float64("zone_low", fvg.RefinedBottom).
-					Float64("zone_high", fvg.RefinedTop).
-					Float64("original_low", fvg.GapBottom).
-					Float64("original_high", fvg.GapTop).
+					Float64("zone_low", fvg.GapBottom).
+					Float64("zone_high", fvg.GapTop).
 					Str("zone_type", "fvg").
-					Msg("Candle touched FVG refined zone")
+					Msg("Candle touched FVG zone")
 				return &models.EntryZone{
 					Type:           string(models.PatternFVG),
-					High:           fvg.RefinedTop,
-					Low:            fvg.RefinedBottom,
+					High:           fvg.GapTop,
+					Low:            fvg.GapBottom,
 					EntryPrice:     fvg.EntryPrice,
 					StopLoss:       fvg.StopLoss,
 					TouchCandleIdx: candleIdx,
@@ -1500,13 +1498,8 @@ func (s *Service) executeDirectEntry(ctx context.Context, symbol string, watchli
 		zoneType = "POI"
 	} else if len(watchlistData.FVGs) > 0 {
 		fvg := watchlistData.FVGs[0]
-		if fvg.RefinedBottom > 0 && fvg.RefinedTop > 0 {
-			zoneLow = fvg.RefinedBottom
-			zoneHigh = fvg.RefinedTop
-		} else {
-			zoneLow = fvg.GapBottom
-			zoneHigh = fvg.GapTop
-		}
+		zoneLow = fvg.GapBottom
+		zoneHigh = fvg.GapTop
 		zoneType = "FVG"
 	} else if len(watchlistData.OrderBlocks) > 0 {
 		ob := watchlistData.OrderBlocks[0]

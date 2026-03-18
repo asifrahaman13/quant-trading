@@ -317,7 +317,6 @@ type SmartMoneyExecutionConfig struct {
 	FVGEnabled       bool    `yaml:"fvg_enabled"`
 	FVGEntryLevelPct float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
 	FVGMinGapATRPct  float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR (0.30 = 30%)
-	FVGMitigationPct float64 `yaml:"fvg_mitigation_pct"`  // Required retracement into FVG (0.618 = 61.8%)
 	FVGSwingLookback int     `yaml:"fvg_swing_lookback"`  // Lookback candles for swing point detection
 
 	// Liquidity Zone Invalidation Settings

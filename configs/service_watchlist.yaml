@@ -116,8 +116,7 @@ strategy:
     fvg_enabled: true
     fvg_entry_level_pct: 0.60
     fvg_min_gap_atr_pct: 0.20
-    fvg_mitigation_pct: 0.618  # Required retracement into FVG (0.618 = 61.8% - golden ratio)
-    fvg_swing_lookback: 50     # Lookback candles for swing point detection (stop loss)
+    fvg_swing_lookback: 50     # Lookback candles for swing point detection
 
     # ============================================
     # Entry Zone Settings
