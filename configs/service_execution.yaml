@@ -111,12 +111,12 @@ strategy:
     use_watchlist_tp: true
     
     # Fallback TP if watchlist doesn't have one
-    default_tp_risk_reward_multiple: 3.0
+    default_tp_risk_reward_multiple: 5.0
 
 # Risk management (same structure as execution service)
 risk_management:
   leverage: 1
-  min_risk_reward_ratio: 2.0  # Lower threshold for confirmed entries
+  min_risk_reward_ratio: 3.0  # Lower threshold for confirmed entries
   max_sl_distance_pct:   1.5  # There should be cap on the sl distance to avoid big losses. This is the max sl distance as a percentage of the entry price. And one of the most important parameters to avoid big losses.
   min_sl_distance_pct: 0.02
   max_tp_distance_pct: 15.0

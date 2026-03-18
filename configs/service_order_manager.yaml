@@ -77,17 +77,17 @@ order_manager:
     #   R:R = profit_pct / original_sl_distance_pct
     #
     partial_profit:
-      enabled: false 
+      enabled: true 
       tiers:
         # Tier 1: First partial at 1.5R AND 2% profit
-        - min_rr_multiple: 1.5           # Minimum 1.5x risk-reward
-          min_profit_pct: 2.5            # Minimum 2% price move from entry
-          close_percent: 0.4             # Close 40% of position
+        - min_rr_multiple: 3.0           # Minimum 1.5x risk-reward
+          min_profit_pct: 3.0            # Minimum 2% price move from entry
+          close_percent: 0.3             # Close 40% of position
         
         # Tier 2: Second partial at 2.5R AND 2.5% profit  
-        - min_rr_multiple: 2.5           # Minimum 2.5x risk-reward
-          min_profit_pct: 3.5            # Minimum 2.5% price move from entry
-          close_percent: 0.5             # Close 50% of remaining position
+        - min_rr_multiple: 4.0           # Minimum 2.5x risk-reward
+          min_profit_pct: 4.0            # Minimum 2.5% price move from entry
+          close_percent: 0.3             # Close 50% of remaining position
 
     # ============================================
     # CHOCH Exit Strategy (SMC-based)
