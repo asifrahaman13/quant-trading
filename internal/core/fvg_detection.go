@@ -94,10 +94,9 @@ func (f *BOSRangeFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	return valid
 }
 
-// BOSLeadsToFilter validates that an FVG led to a BOS (Break of Structure).
-// For bearish FVG: there must be a BOS to the downside AFTER the FVG formed
-// For bullish FVG: there must be a BOS to the upside AFTER the FVG formed
-// This ensures the FVG was part of an impulsive move that broke structure.
+// BOSLeadsToFilter validates that an FVG is part of valid market structure.
+// FVGs that form AFTER the last BOS are valid (retracement opportunities after structure break).
+// The age limit is handled separately by the age filter.
 type BOSLeadsToFilter struct {
 	BOSLevels []models.BOSLevel
 	Candles   CandleSlice
@@ -109,19 +108,14 @@ func (f *BOSLeadsToFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 		return nil // No BOS levels means no valid FVGs
 	}
 
+	// Find the last BOS index
+	lastBOSIdx := f.BOSLevels[len(f.BOSLevels)-1].Index
+
 	var valid []models.FVGZone
 	for _, fvg := range zones {
-		// Check if any BOS occurred AFTER this FVG
-		hasLeadingBOS := false
-		for _, bos := range f.BOSLevels {
-			// BOS must be after the FVG candle
-			if bos.Index > fvg.FVGCandleIdx {
-				hasLeadingBOS = true
-				break
-			}
-		}
-
-		if hasLeadingBOS {
+		// FVGs AFTER the last BOS are valid (retracement FVGs after structure change)
+		// Age limit is handled by the separate age filter
+		if fvg.FVGCandleIdx >= lastBOSIdx {
 			valid = append(valid, fvg)
 		}
 	}
