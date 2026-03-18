@@ -74,7 +74,7 @@ strategy:
     # after taking out the extreme swing (liquidity grab).
     # - Bearish HTF: Lowest low taken → break above prior swing high → Bullish CHOCH
     # - Bullish HTF: Highest high taken → break below prior swing low → Bearish CHOCH
-    choch_swing_lookback: 3         # Lookback for swing detection (also used for BOS validation)
+    choch_swing_lookback: 5         # Lookback for swing detection (also used for BOS validation)
 
     # --------------------------------------------
     # Algorithm 2: Liquidity Sweep (PRIORITY)
@@ -94,7 +94,7 @@ strategy:
     #      - Is the HIGHEST point from BOS to current
     #
     # For Bullish HTF: Mirror logic (start from highest, find swing lows)
-    choch_exhaustion_enabled: true
+    choch_exhaustion_enabled: false
     choch_liquidity_sweep_min_wick_pct: 0.20  # Minimum wick % for liquidity sweep (0.40 = 20%)
 
     # ============================================
