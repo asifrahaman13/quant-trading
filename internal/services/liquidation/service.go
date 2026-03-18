@@ -254,12 +254,12 @@ func NewServiceWithExchange(
 			liqCfg.OrderBlockATRMultiplier,
 			log,
 		)
-		zoneGen.AddGenerator("order_block", obGen)
+		zoneGen.AddGenerator(models.PatternNameOrderBlock, obGen)
 	}
 
 	if liqCfg.HTFFVGZonesEnabled {
 		fvgGen := NewFVGZoneGenerator(liqCfg.HTFFVGMinGapATRPct, log)
-		zoneGen.AddGenerator("fvg", fvgGen)
+		zoneGen.AddGenerator(models.PatternNameFVG, fvgGen)
 	}
 
 	return &Service{
@@ -304,11 +304,11 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 	directionData, err := s.getDirectionData(ctx, symbol)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to get direction data from Redis")
-		return LiquidationResult{Symbol: symbol, Direction: "unknown", Success: false}
+		return LiquidationResult{Symbol: symbol, Direction: models.DirectionUnknown, Success: false}
 	}
 	if directionData == nil {
 		log.Debug().Msg("No direction data available (Service A may not have processed this symbol yet)")
-		return LiquidationResult{Symbol: symbol, Direction: "unknown", Success: false}
+		return LiquidationResult{Symbol: symbol, Direction: models.DirectionUnknown, Success: false}
 	}
 
 	direction := directionData.Direction
@@ -433,13 +433,13 @@ func (s *Service) filterRelevantZones(zones []LiquidationZone, direction string,
 
 	// Sort by priority: OB > FVG > EQH/EQL > OTE > SWING, then by distance
 	priorityOrder := map[string]int{
-		"OB":    1,
-		"FVG":   2,
-		"EQH":   3,
-		"EQL":   3,
-		"OTE":   4,
-		"SWING": 5,
-		"":      6,
+		models.ZoneOriginOB:    1,
+		models.ZoneOriginFVG:   2,
+		models.ZoneOriginEQH:   3,
+		models.ZoneOriginEQL:   3,
+		models.ZoneOriginOTE:   4,
+		models.ZoneOriginSwing: 5,
+		"":                     6,
 	}
 
 	sort.Slice(validZones, func(i, j int) bool {
@@ -679,7 +679,7 @@ func (s *Service) buildLiquidationZone(
 	// Apply tolerance - but NOT for Order Block zones (OB should be exact candle body)
 	tolerance := s.config.ZoneTolerance
 	var zoneLowTolerated, zoneHighTolerated float64
-	if raw.Origin == "OB" {
+	if raw.Origin == models.ZoneOriginOB {
 		// No tolerance for Order Blocks - use exact candle body
 		zoneLowTolerated = zoneLow
 		zoneHighTolerated = zoneHigh
@@ -712,7 +712,7 @@ func (s *Service) buildLiquidationZone(
 
 	origin := raw.Origin
 	if origin == "" {
-		origin = "unknown"
+		origin = models.ZoneOriginUnknown
 	}
 
 	return &models.LiquidationZone{
@@ -1024,26 +1024,8 @@ func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
 			}
 		}
 
-		// Zone source/origin - map to short display names
-		zoneSource := zone.Origin
-		switch zoneSource {
-		case "htf_fvg":
-			zoneSource = "FVG"
-		case "htf_order_block":
-			zoneSource = "OB"
-		case "OB":
-			zoneSource = "OB"
-		case "OTE", "ote_fib":
-			zoneSource = "OTE"
-		case "SWING":
-			zoneSource = "SWING"
-		case "EQH":
-			zoneSource = "EQH"
-		case "EQL":
-			zoneSource = "EQL"
-		case "":
-			zoneSource = "unknown"
-		}
+		// Zone source/origin - normalize to short display names
+		zoneSource := models.NormalizeZoneOrigin(zone.Origin)
 
 		s.logger.Info().Msgf("%-18s | %s %-4s | %-10s | %-12.8g | %-12.8g | %-12.8g | %+6.2f%% | %-8s | %-12s",
 			result.Symbol, dirEmoji, dirShort, zoneTypeShort, zone.Low, zone.High, result.CurrentPrice, distPct, zoneSource, liqTarget)
@@ -1236,7 +1218,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 
 		origin := raw.Origin
 		if origin == "" {
-			origin = "unknown"
+			origin = models.ZoneOriginUnknown
 		}
 
 		// Build origin candle data if available
@@ -1291,13 +1273,13 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 
 	// Priority order: OB > FVG > EQH/EQL > OTE
 	priorityOrder := map[string]int{
-		"OB":    1, // Highest priority
-		"FVG":   2,
-		"EQH":   3,
-		"EQL":   3, // Same priority as EQH
-		"OTE":   4,
-		"SWING": 5,
-		"":      6, // Unknown/default lowest
+		models.ZoneOriginOB:    1, // Highest priority
+		models.ZoneOriginFVG:   2,
+		models.ZoneOriginEQH:   3,
+		models.ZoneOriginEQL:   3, // Same priority as EQH
+		models.ZoneOriginOTE:   4,
+		models.ZoneOriginSwing: 5,
+		"":                     6, // Unknown/default lowest
 	}
 
 	// Separate zones by type (support/resistance)
@@ -1927,7 +1909,7 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 			ZoneHigh:        ob.High,
 			ZoneType:        zoneType,
 			POICandle:       &ob.Candle,
-			Origin:          "OB",
+			Origin:          models.ZoneOriginOB,
 			OriginCandleIdx: ob.ImpulsiveStartIdx, // Use impulsive start for dynamic CHOCH calculation
 		}
 		zones = append(zones, zone)
@@ -2026,7 +2008,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 			ZoneHigh:        fvg.GapTop,
 			ZoneType:        zoneType,
 			POICandle:       poiCandle,
-			Origin:          "FVG",
+			Origin:          models.ZoneOriginFVG,
 			OriginCandleIdx: fvg.FVGCandleIdx + 1, // Candle after FVG for dynamic CHOCH calculation
 		}
 		zones = append(zones, zone)

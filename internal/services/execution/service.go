@@ -1152,7 +1152,7 @@ func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData,
 					Float64("candle_low", candle.Low).
 					Float64("zone_low", ob.Low).
 					Float64("zone_high", ob.High).
-					Str("zone_type", "order_block").
+					Str("zone_type", models.PatternNameOrderBlock).
 					Msg("Candle touched Order Block zone")
 				return &models.EntryZone{
 					Type:           string(models.PatternOrderBlock),
@@ -1174,7 +1174,7 @@ func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData,
 					Float64("candle_low", candle.Low).
 					Float64("zone_low", fvg.GapBottom).
 					Float64("zone_high", fvg.GapTop).
-					Str("zone_type", "fvg").
+					Str("zone_type", models.PatternNameFVG).
 					Msg("Candle touched FVG zone")
 				return &models.EntryZone{
 					Type:           string(models.PatternFVG),
@@ -1199,10 +1199,10 @@ func (s *Service) findZoneTouchedByCandles(watchlist *models.WatchlistCacheData,
 					Float64("zone_low", poi.Low).
 					Float64("zone_high", poi.High).
 					Str("algorithm", poi.Algorithm).
-					Str("zone_type", "choch_poi").
+					Str("zone_type", models.EntryZoneTypeCHOCHPOI).
 					Msg("Candle touched CHOCH POI zone")
 				return &models.EntryZone{
-					Type:           "choch_poi",
+					Type:           models.EntryZoneTypeCHOCHPOI,
 					High:           poi.High,
 					Low:            poi.Low,
 					EntryPrice:     (poi.High + poi.Low) / 2,   // Mid-point entry
@@ -1500,12 +1500,12 @@ func (s *Service) executeDirectEntry(ctx context.Context, symbol string, watchli
 		fvg := watchlistData.FVGs[0]
 		zoneLow = fvg.GapBottom
 		zoneHigh = fvg.GapTop
-		zoneType = "FVG"
+		zoneType = models.EntryZoneTypeFVG
 	} else if len(watchlistData.OrderBlocks) > 0 {
 		ob := watchlistData.OrderBlocks[0]
 		zoneLow = ob.Low
 		zoneHigh = ob.High
-		zoneType = "OB"
+		zoneType = models.EntryZoneTypeOB
 	} else {
 		log.Warn().Msg("No zone found for SL calculation in direct entry mode")
 		return

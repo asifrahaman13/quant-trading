@@ -283,7 +283,7 @@ func (s *Service) calculateCHOCHCandles(zones []models.LiquidationZoneCacheData,
 	var zoneOrigin string
 
 	for _, zone := range zones {
-		if zone.Origin != "" && zone.Origin != "unknown" {
+		if zone.Origin != "" && zone.Origin != models.ZoneOriginUnknown {
 			if zone.OriginCandleIdx > htfCandlesAgo {
 				htfCandlesAgo = zone.OriginCandleIdx
 				zoneOrigin = zone.Origin
@@ -1355,7 +1355,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				OrderType:   watchlistData.Direction,
 				ZoneLow:     fvg.GapBottom,
 				ZoneHigh:    fvg.GapTop,
-				ZoneType:    "FVG",
+				ZoneType:    models.EntryZoneTypeFVG,
 				Algorithm:   algorithm,
 				BrokenLevel: brokenLevel,
 				CandleCount: candleCount,
@@ -1379,7 +1379,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				OrderType:   watchlistData.Direction,
 				ZoneLow:     ob.Low,
 				ZoneHigh:    ob.High,
-				ZoneType:    "OB",
+				ZoneType:    models.EntryZoneTypeOB,
 				Algorithm:   algorithm,
 				BrokenLevel: brokenLevel,
 				CandleCount: candleCount,
@@ -1402,7 +1402,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				OrderType:   watchlistData.Direction,
 				ZoneLow:     zoneLow,
 				ZoneHigh:    zoneHigh,
-				ZoneType:    "CHOCH",
+				ZoneType:    models.EntryZoneTypeCHOCH,
 				Algorithm:   algorithm,
 				BrokenLevel: watchlistData.CHOCH.SwingPrice,
 				CandleCount: watchlistData.CHOCH.CandleCount,

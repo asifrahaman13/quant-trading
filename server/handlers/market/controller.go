@@ -248,11 +248,11 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		entry := ""
 		if wd, ok := watchlistData[item.Symbol]; ok {
 			if len(wd.FVGs) > 0 {
-				entry = "FVG"
+				entry = models.EntryZoneTypeFVG
 			} else if len(wd.OrderBlocks) > 0 {
-				entry = "OB"
+				entry = models.EntryZoneTypeOB
 			} else if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
-				entry = "CHOCH"
+				entry = models.EntryZoneTypeCHOCH
 			}
 		}
 
@@ -754,20 +754,11 @@ func convertToChartZones(data *models.LiquidationCacheData) []dto.LiquidationZon
 					low := handlers.GetFloat(zoneMap, "low")
 					high := handlers.GetFloat(zoneMap, "high")
 					zoneType := handlers.GetString(zoneMap, "type")
-					origin := handlers.GetString(zoneMap, "origin")
+					origin := models.NormalizeZoneOrigin(handlers.GetString(zoneMap, "origin"))
 
-					switch origin {
-					case "htf_fvg":
-						origin = "FVG"
-					case "htf_order_block":
-						origin = "OB"
-					case "ote_fib":
-						origin = "OTE"
-					}
-
-					side := "sell"
-					if strings.Contains(strings.ToLower(zoneType), "support") {
-						side = "buy"
+					side := models.OrderSideSell
+					if strings.Contains(strings.ToLower(zoneType), models.ZoneTypeSupport) {
+						side = models.OrderSideBuy
 					}
 
 					zones = append(zones, dto.LiquidationZone{
@@ -787,15 +778,15 @@ func convertToChartZones(data *models.LiquidationCacheData) []dto.LiquidationZon
 		for _, t := range data.LiquidityTargets.SellSideLiquidity {
 			zones = append(zones, dto.LiquidationZone{
 				Price: t.Price,
-				Side:  "sell",
-				Type:  "liquidity_target",
+				Side:  models.OrderSideSell,
+				Type:  models.LiquidityTypeLiquidityTarget,
 			})
 		}
 		for _, t := range data.LiquidityTargets.BuySideLiquidity {
 			zones = append(zones, dto.LiquidationZone{
 				Price: t.Price,
-				Side:  "buy",
-				Type:  "liquidity_target",
+				Side:  models.OrderSideBuy,
+				Type:  models.LiquidityTypeLiquidityTarget,
 			})
 		}
 	}

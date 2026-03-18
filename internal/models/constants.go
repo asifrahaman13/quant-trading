@@ -54,6 +54,69 @@ const (
 	ZoneTypeSupply     = "supply"
 )
 
+// EntryZoneType constants for entry zone types (FVG, OB, CHOCH, etc.)
+const (
+	EntryZoneTypeFVG      = "FVG"
+	EntryZoneTypeOB       = "OB"
+	EntryZoneTypeCHOCH    = "CHOCH"
+	EntryZoneTypeCHOCHPOI = "choch_poi"
+)
+
+// PatternName constants for pattern names (lowercase for internal use)
+const (
+	PatternNameFVG        = "fvg"
+	PatternNameOrderBlock = "order_block"
+)
+
+// ZoneOrigin constants for zone origin/source
+const (
+	ZoneOriginOB      = "OB"
+	ZoneOriginFVG     = "FVG"
+	ZoneOriginOTE     = "OTE"
+	ZoneOriginEQH     = "EQH"
+	ZoneOriginEQL     = "EQL"
+	ZoneOriginSwing   = "SWING"
+	ZoneOriginUnknown = "unknown"
+)
+
+// ZoneOriginHTF constants for HTF zone origins (used in liquidation service)
+const (
+	ZoneOriginHTFFVG        = "htf_fvg"
+	ZoneOriginHTFOrderBlock = "htf_order_block"
+	ZoneOriginOTEFib        = "ote_fib"
+)
+
+// LiquidityType constants for liquidity zone types
+const (
+	LiquidityTypeLiquidityTarget = "liquidity_target"
+)
+
+// ZoneOriginPriority maps zone origins to their priority (lower = higher priority)
+var ZoneOriginPriority = map[string]int{
+	ZoneOriginOB:    1, // Highest priority
+	ZoneOriginFVG:   2,
+	ZoneOriginOTE:   3,
+	ZoneOriginEQH:   4,
+	ZoneOriginEQL:   5,
+	ZoneOriginSwing: 6,
+}
+
+// NormalizeZoneOrigin converts HTF zone origins to standard display names
+func NormalizeZoneOrigin(origin string) string {
+	switch origin {
+	case ZoneOriginHTFFVG:
+		return ZoneOriginFVG
+	case ZoneOriginHTFOrderBlock:
+		return ZoneOriginOB
+	case ZoneOriginOTEFib:
+		return ZoneOriginOTE
+	case "":
+		return ZoneOriginUnknown
+	default:
+		return origin
+	}
+}
+
 // FVGType constants for Fair Value Gap types
 const (
 	FVGTypeBullish = "bullish"
@@ -85,4 +148,16 @@ func IsBullishZone(zoneType string) bool {
 // IsBearishZone checks if a zone type is bearish (resistance/supply)
 func IsBearishZone(zoneType string) bool {
 	return zoneType == ZoneTypeResistance || zoneType == ZoneTypeSupply
+}
+
+// IsValidEntryZoneType checks if an entry zone type is valid
+func IsValidEntryZoneType(zoneType string) bool {
+	return zoneType == EntryZoneTypeFVG || zoneType == EntryZoneTypeOB ||
+		zoneType == EntryZoneTypeCHOCH || zoneType == EntryZoneTypeCHOCHPOI
+}
+
+// IsValidZoneOrigin checks if a zone origin is valid
+func IsValidZoneOrigin(origin string) bool {
+	_, ok := ZoneOriginPriority[origin]
+	return ok
 }

@@ -817,7 +817,7 @@ func (s *Service) printDirectionReasonTable(results map[string][]string, detaile
 		prevSwing := "-"
 		extLevel := "-"
 		if result.HasCHOCH {
-			reason = "CHOCH"
+			reason = models.EntryZoneTypeCHOCH
 			details = fmt.Sprintf("%s→bull", result.CHOCHFrom)
 			extreme = fmt.Sprintf("%.6g", result.CHOCHExtreme)
 			prevSwing = fmt.Sprintf("%.6g", result.CHOCHPrevSwing)
@@ -843,7 +843,7 @@ func (s *Service) printDirectionReasonTable(results map[string][]string, detaile
 		prevSwing := "-"
 		extLevel := "-"
 		if result.HasCHOCH {
-			reason = "CHOCH"
+			reason = models.EntryZoneTypeCHOCH
 			details = fmt.Sprintf("%s→bear", result.CHOCHFrom)
 			extreme = fmt.Sprintf("%.6g", result.CHOCHExtreme)
 			prevSwing = fmt.Sprintf("%.6g", result.CHOCHPrevSwing)

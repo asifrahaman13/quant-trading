@@ -112,7 +112,7 @@ func (g *OTEZoneGeneratorImpl) generateBullishOTEZones(swingHighs, swingLows []m
 			High:        zoneHigh,
 			ZoneType:    models.ZoneTypeSupport,
 			SizePercent: zoneSizePercent,
-			Origin:      "ote_fib",
+			Origin:      models.ZoneOriginOTEFib,
 			CreatedAt:   time.Now(),
 		})
 	}
@@ -164,7 +164,7 @@ func (g *OTEZoneGeneratorImpl) generateBearishOTEZones(swingHighs, swingLows []m
 			High:        zoneHigh,
 			ZoneType:    models.ZoneTypeResistance,
 			SizePercent: zoneSizePercent,
-			Origin:      "ote_fib",
+			Origin:      models.ZoneOriginOTEFib,
 			CreatedAt:   time.Now(),
 		})
 	}
@@ -238,7 +238,7 @@ func (g *OrderBlockZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, 
 			High:        ob.High,
 			ZoneType:    zoneType,
 			SizePercent: zoneSizePercent,
-			Origin:      "htf_order_block",
+			Origin:      models.ZoneOriginHTFOrderBlock,
 			CreatedAt:   time.Now(),
 		})
 	}
@@ -333,7 +333,7 @@ func (g *FVGZoneGeneratorImpl) GenerateZones(candles models.CandleSlice, directi
 		High:        mostRecentFVG.GapTop,
 		ZoneType:    zoneType,
 		SizePercent: zoneSizePercent,
-		Origin:      "htf_fvg",
+		Origin:      models.ZoneOriginHTFFVG,
 		CreatedAt:   time.Now(),
 	})
 
