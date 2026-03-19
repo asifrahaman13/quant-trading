@@ -28,7 +28,7 @@ func JSON(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if data != nil {
-		json.NewEncoder(w).Encode(data)
+		_ = json.NewEncoder(w).Encode(data)
 	}
 }
 
@@ -40,7 +40,7 @@ func OK(w http.ResponseWriter, data interface{}) {
 // Empty writes an empty JSON array response.
 func Empty(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte("[]"))
+	_, _ = w.Write([]byte("[]"))
 }
 
 // Error writes a JSON error response.
@@ -51,7 +51,7 @@ func Error(w http.ResponseWriter, status int, message string) {
 // HTML writes an HTML response.
 func HTML(w http.ResponseWriter, content []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(content)
+	_, _ = w.Write(content)
 }
 
 // FormatDuration formats milliseconds into a human-readable duration.

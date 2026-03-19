@@ -222,6 +222,71 @@ make parity-check
 make insert-signals
 ```
 
+### Performance Profiling
+
+The system includes built-in pprof support for CPU, memory, and goroutine profiling:
+
+```bash
+# Collect all profiles (CPU, heap, goroutine, allocs)
+make profile
+
+# Individual profile types
+make profile-cpu DURATION=30      # CPU profile (default 30s)
+make profile-heap                 # Memory/heap profile
+make profile-goroutine            # Goroutine profile
+make profile-allocs               # Allocation profile
+make profile-trace DURATION=5     # Execution trace
+
+# View profiles
+make profile-view TYPE=cpu        # Open in browser (starts :8080)
+make profile-view TYPE=heap       # View heap profile
+make profile-top TYPE=cpu         # Show top CPU consumers
+make profile-top TYPE=heap        # Show top memory allocators
+
+# Clean profile files
+make profile-clean
+```
+
+**Profiling specific services:**
+
+Each service exposes pprof on a dedicated port:
+
+| Service | pprof Port | Example |
+|---------|------------|---------|
+| Web Server | 3000/6060 | `make profile-cpu PORT=3000` |
+| Execution | 6061 | `make profile-heap PORT=6061` |
+| Watchlist | 6062 | `make profile-goroutine PORT=6062` |
+| Liquidation | 6063 | `make profile-cpu PORT=6063` |
+| Direction | 6064 | `make profile-heap PORT=6064` |
+| Order Manager | 6065 | `make profile-allocs PORT=6065` |
+
+**Manual profiling:**
+
+```bash
+# Collect CPU profile directly
+curl "http://localhost:3000/debug/pprof/profile?seconds=30" > cpu.prof
+
+# Collect heap profile
+curl "http://localhost:3000/debug/pprof/heap" > heap.prof
+
+# View with go tool
+go tool pprof -http=:8080 cpu.prof
+go tool pprof -top heap.prof
+```
+
+**pprof endpoints available:**
+
+- `/debug/pprof/` - Index
+- `/debug/pprof/profile` - CPU profile
+- `/debug/pprof/heap` - Heap/memory profile
+- `/debug/pprof/goroutine` - Goroutine profile
+- `/debug/pprof/allocs` - Allocation profile
+- `/debug/pprof/block` - Block profile
+- `/debug/pprof/mutex` - Mutex profile
+- `/debug/pprof/trace` - Execution trace
+
+See [Performance Profiling Guide](docs/guides/profiling.md) for detailed documentation.
+
 ### Process Management
 
 ```bash

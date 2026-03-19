@@ -218,9 +218,9 @@ func main() {
 		defer cancel()
 
 		if tp != nil {
-			tp.Shutdown(ctx)
+			_ = tp.Shutdown(ctx)
 		}
-		server.Shutdown(ctx)
+		_ = server.Shutdown(ctx)
 	}()
 
 	if err := server.ListenAndServe(); err != http.ErrServerClosed {
@@ -374,7 +374,7 @@ func servePage(staticFS embed.FS, filename string) gin.HandlerFunc {
 			return
 		}
 		c.Header("Content-Type", "text/html; charset=utf-8")
-		c.Writer.Write(content)
+		_, _ = c.Writer.Write(content)
 	}
 }
 

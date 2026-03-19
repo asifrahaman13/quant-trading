@@ -116,7 +116,7 @@ func (c *Controller) TradeHistory(w http.ResponseWriter, r *http.Request) {
 			Positions: positions,
 		}
 		if cacheBytes, err := json.Marshal(fullResponse); err == nil {
-			c.redis.Set(ctx, cacheKey, string(cacheBytes), 60*time.Second)
+			_ = c.redis.Set(ctx, cacheKey, string(cacheBytes), 60*time.Second)
 		}
 	}
 

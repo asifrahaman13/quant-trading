@@ -196,6 +196,7 @@ func detectBearishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			})
 		}
 	}
+	_ = internalLevels // TODO: use for future internal level analysis
 
 	// Step 4: Take the LAST BOS
 	lastBOS := allBOS[len(allBOS)-1]
@@ -471,6 +472,7 @@ func detectBullishLiquiditySweep(candles CandleSlice, startIdx, currentCandleIdx
 			})
 		}
 	}
+	_ = internalLevels // TODO: use for future internal level analysis
 
 	// Step 4: Take the LAST BOS
 	lastBOS := allBOS[len(allBOS)-1]

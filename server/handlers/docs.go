@@ -82,8 +82,10 @@ var docOrder = map[string]int{
 	"overview":           0,
 	"architecture":       1,
 	"configuration":      2,
-	"multi-exchange":     3,
-	"redis-data-samples": 4,
+	"trading-profiles":   3,
+	"profiling":          4,
+	"multi-exchange":     5,
+	"redis-data-samples": 6,
 	// Services
 	"direction":     0,
 	"liquidation":   1,

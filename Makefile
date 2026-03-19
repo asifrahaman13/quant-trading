@@ -96,6 +96,75 @@ clean: ## 🧹 Clean build artifacts
 	go clean
 
 # ============================================================================
+# 📊 PROFILING & PERFORMANCE
+# ============================================================================
+
+profile: ## 📊 Collect CPU, heap, goroutine profiles from web server
+	@echo "📊 Running profiler..."
+	@./scripts/profile.sh $(DURATION)
+
+profile-cpu: ## 📊 Collect CPU profile (DURATION=30 PORT=3000)
+	@DURATION=$${DURATION:-30}; PORT=$${PORT:-3000}; \
+	echo "📊 Collecting CPU profile for $${DURATION}s from port $${PORT}..."; \
+	mkdir -p profiles; \
+	curl -s "http://localhost:$${PORT}/debug/pprof/profile?seconds=$${DURATION}" > profiles/cpu_$$(date +%Y%m%d_%H%M%S).prof; \
+	echo "✅ Saved to profiles/"
+
+profile-heap: ## 📊 Collect heap/memory profile (PORT=3000)
+	@PORT=$${PORT:-3000}; \
+	echo "📊 Collecting heap profile from port $${PORT}..."; \
+	mkdir -p profiles; \
+	curl -s "http://localhost:$${PORT}/debug/pprof/heap" > profiles/heap_$$(date +%Y%m%d_%H%M%S).prof; \
+	echo "✅ Saved to profiles/"
+
+profile-goroutine: ## 📊 Collect goroutine profile (PORT=3000)
+	@PORT=$${PORT:-3000}; \
+	echo "📊 Collecting goroutine profile from port $${PORT}..."; \
+	mkdir -p profiles; \
+	curl -s "http://localhost:$${PORT}/debug/pprof/goroutine" > profiles/goroutine_$$(date +%Y%m%d_%H%M%S).prof; \
+	echo "✅ Saved to profiles/"
+
+profile-allocs: ## 📊 Collect allocations profile (PORT=3000)
+	@PORT=$${PORT:-3000}; \
+	echo "📊 Collecting allocations profile from port $${PORT}..."; \
+	mkdir -p profiles; \
+	curl -s "http://localhost:$${PORT}/debug/pprof/allocs" > profiles/allocs_$$(date +%Y%m%d_%H%M%S).prof; \
+	echo "✅ Saved to profiles/"
+
+profile-trace: ## 📊 Collect execution trace (DURATION=5 PORT=3000)
+	@DURATION=$${DURATION:-5}; PORT=$${PORT:-3000}; \
+	echo "📊 Collecting execution trace for $${DURATION}s from port $${PORT}..."; \
+	mkdir -p profiles; \
+	curl -s "http://localhost:$${PORT}/debug/pprof/trace?seconds=$${DURATION}" > profiles/trace_$$(date +%Y%m%d_%H%M%S).trace; \
+	echo "✅ Saved to profiles/"; \
+	echo "   View with: go tool trace profiles/trace_*.trace"
+
+profile-view: ## 📊 View latest profile in browser (TYPE=cpu|heap|goroutine|allocs)
+	@TYPE=$${TYPE:-cpu}; \
+	LATEST=$$(ls -t profiles/$${TYPE}_*.prof 2>/dev/null | head -1); \
+	if [ -z "$$LATEST" ]; then \
+		echo "❌ No $${TYPE} profile found. Run 'make profile-$${TYPE}' first."; \
+		exit 1; \
+	fi; \
+	echo "📊 Opening $$LATEST in browser..."; \
+	go tool pprof -http=:8080 $$LATEST
+
+profile-top: ## 📊 Show top consumers from latest profile (TYPE=cpu|heap)
+	@TYPE=$${TYPE:-cpu}; \
+	LATEST=$$(ls -t profiles/$${TYPE}_*.prof 2>/dev/null | head -1); \
+	if [ -z "$$LATEST" ]; then \
+		echo "❌ No $${TYPE} profile found. Run 'make profile-$${TYPE}' first."; \
+		exit 1; \
+	fi; \
+	echo "📊 Top consumers from $$LATEST:"; \
+	go tool pprof -top $$LATEST
+
+profile-clean: ## 🧹 Clean profile files
+	@echo "🧹 Cleaning profile files..."
+	rm -rf profiles/
+	@echo "✅ Profiles cleaned"
+
+# ============================================================================
 # 🔧 UTILITIES & TOOLS
 # ============================================================================
 

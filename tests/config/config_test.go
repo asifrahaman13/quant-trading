@@ -70,7 +70,7 @@ redis:
 		}
 	}()
 
-	config.Load(configPath)
+	_, _ = config.Load(configPath)
 }
 
 func TestLoad_MissingRequiredValues(t *testing.T) {
@@ -97,7 +97,7 @@ logging:
 		}
 	}()
 
-	config.Load(configPath)
+	_, _ = config.Load(configPath)
 }
 
 func TestConfig_GetEnabledExchanges(t *testing.T) {

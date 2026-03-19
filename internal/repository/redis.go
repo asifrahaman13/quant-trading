@@ -122,7 +122,7 @@ func (r *RedisRepository) Get(ctx context.Context, key string) (string, error) {
 // Set stores a value with optional TTL.
 func (r *RedisRepository) Set(ctx context.Context, key string, value string, ttl time.Duration) error {
 	if ttl > 0 {
-		return r.client.SetEx(ctx, key, value, ttl).Err()
+		return r.client.Set(ctx, key, value, ttl).Err()
 	}
 	return r.client.Set(ctx, key, value, 0).Err()
 }

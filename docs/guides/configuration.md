@@ -1,5 +1,18 @@
 # Configuration Reference
 
+## Trading Profiles
+
+The system supports three trading profiles. See [Trading Profiles](./trading-profiles.md) for detailed documentation.
+
+```bash
+# Set profile via environment variable
+export TRADING_PROFILE=scalping   # Quick trades (1m-5m)
+export TRADING_PROFILE=intraday   # Day trades (5m-30m)  
+export TRADING_PROFILE=swing      # Swing trades (15m-4h) [DEFAULT]
+```
+
+---
+
 ## Complete CHOCH Configuration
 
 ```yaml
@@ -69,31 +82,28 @@ order_block_max_opposite_in_move: 1  # Allow 1 opposite candle within impulsive 
 
 ## Direction Service Configuration
 
+The direction service uses pure SMC market structure analysis to determine market direction.
+
 ```yaml
-# configs/shared.yaml
+# configs/{profile}/service_direction.yaml
 redis:
-  # Cascade detection configuration
-  direction_detection_cascade:
-    - [186, 5]   # Level 1: 186 candles, lookback 5
-    - [120, 5]   # Level 2: 120 candles, lookback 5
-    - [70, 5]    # Level 3: 70 candles, lookback 5
+  # Timeframe for direction analysis
+  analysis_timeframe: "4h"           # HTF timeframe (4h for swing, 30m for intraday, 5m for scalping)
+  direction_ttl: 28800               # Cache TTL in seconds
+  analysis_interval_seconds: 600     # How often to run analysis
+  max_candles: 186                   # Maximum candles to fetch
+  swing_point_lookback: 5            # Lookback for swing point detection
+  max_workers: 400                   # Concurrent workers
 
   # Swing point requirements
-  min_swings_required: 3              # Minimum swings for analysis
-  subsequence_threshold_pct: 50.0     # % of swings needed for LIS/LDS
-  tiebreaker_delta_threshold_pct: 3.0 # Delta threshold for tiebreaker
+  min_swings_required: 2             # Minimum swings for analysis
+  subsequence_threshold_pct: 50.0    # % of swings needed for direction
+  tiebreaker_delta_threshold_pct: 1.5 # Delta threshold for tiebreaker
 
   # Manipulation filtering
   manipulation_filter_enabled: true
-  manipulation_wick_threshold: 0.65   # 65% wick ratio
-  manipulation_atr_multiplier: 3.0    # 3x ATR for wick size
-
-  # Structure change detection
-  structure_change_detection:
-    enabled: true
-    htf_choch_enabled: true
-    htf_choch_swing_lookback: 5       # Lookback for CHOCH swing detection
-    htf_choch_min_swings: 3           # Minimum swings for CHOCH
+  manipulation_wick_threshold: 0.65  # 65% wick ratio
+  manipulation_atr_multiplier: 3.0   # 3x ATR for wick size
 ```
 
 ---
@@ -223,30 +233,39 @@ strategy:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `direction_detection_cascade` | `[[186,5], [120,5], [70,5]]` | Cascade levels [candles, lookback] |
-| `min_swings_required` | `3` | Minimum swing points needed |
-| `subsequence_threshold_pct` | `50.0` | % of swings for LIS/LDS threshold |
-| `tiebreaker_delta_threshold_pct` | `3.0` | Delta % for tiebreaker |
+| `analysis_timeframe` | `4h` | HTF timeframe for direction analysis |
+| `direction_ttl` | `28800` | Cache TTL in seconds |
+| `analysis_interval_seconds` | `600` | Analysis interval |
+| `max_candles` | `186` | Maximum candles to fetch |
+| `swing_point_lookback` | `5` | Lookback for swing detection |
+| `min_swings_required` | `2` | Minimum swing points needed |
 | `manipulation_filter_enabled` | `true` | Enable manipulation wick filtering |
 | `manipulation_wick_threshold` | `0.65` | Wick ratio threshold (65%) |
 | `manipulation_atr_multiplier` | `3.0` | ATR multiplier for wick size |
-| `htf_choch_enabled` | `true` | Enable HTF CHOCH detection |
-| `htf_choch_swing_lookback` | `5` | Lookback for CHOCH swing points |
-| `htf_choch_min_swings` | `3` | Minimum swings for CHOCH |
+
+### Watchlist Service Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `choch_timeframe` | `15m` | LTF timeframe for CHOCH detection |
+| `choch_max_age_candles` | `64` | Max age of CHOCH break |
+| `choch_swing_lookback` | `7` | Swing validation lookback |
+| `fvg_enabled` | `false` | Enable FVG detection |
+| `fvg_entry_level_pct` | `0.60` | FVG entry level (60%) |
+| `order_block_enabled` | `false` | Enable Order Block detection |
+| `order_block_entry_level_pct` | `0.50` | OB entry level (50%) |
+| `watchlist_ttl_seconds` | `57600` | Watchlist entry TTL |
 
 ### Execution Service Parameters
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `choch_enabled` | `true` | Enable CHOCH algorithm |
-| `choch_analysis_candles` | `480` | Candles to analyze |
-| `choch_max_age_candles` | `150` | Max age of first break |
-| `choch_swing_lookback` | `5` | Swing validation lookback |
-| `fvg_entry_level_pct` | `0.60` | FVG entry level (60%) |
-| `orderblock_entry_level_pct` | `0.50` | OB entry level (50%) |
-| `sl_buffer_percent` | `0.002` | SL buffer (0.2%) |
+| `ltf_timeframe` | `15m` | LTF timeframe for execution |
+| `require_confirmation` | `true` | Require candlestick confirmation |
+| `require_zone_entry` | `true` | Require price in zone |
+| `sl_buffer_percent` | `0.001` | SL buffer (0.1%) |
 
-> **Note**: `choch_candles` is now calculated dynamically based on zone creation timestamp.
+> **Note**: Parameters vary by trading profile. See [Trading Profiles](./trading-profiles.md).
 
 ### Risk Management Parameters
 

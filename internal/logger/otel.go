@@ -4,7 +4,6 @@ package logger
 import (
 	"bytes"
 	"context"
-	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
@@ -25,20 +24,12 @@ type OTelConfig struct {
 }
 
 // OTelWriter implements io.Writer for sending logs via OpenTelemetry to Loki.
+// Batching is handled by the OpenTelemetry SDK's BatchProcessor.
 type OTelWriter struct {
 	config      OTelConfig
 	provider    *sdklog.LoggerProvider
 	logger      log.Logger
-	buffer      []logEntry
-	mu          sync.Mutex
-	stopChan    chan struct{}
-	wg          sync.WaitGroup
 	extraLabels map[string]string
-}
-
-type logEntry struct {
-	timestamp time.Time
-	body      string
 }
 
 // NewOTelWriter creates a new OpenTelemetry log writer for Grafana Loki.
@@ -90,8 +81,6 @@ func NewOTelWriter(config OTelConfig, extraLabels map[string]string) (*OTelWrite
 		config:      config,
 		provider:    provider,
 		logger:      provider.Logger(config.ServiceName),
-		buffer:      make([]logEntry, 0, config.BatchSize),
-		stopChan:    make(chan struct{}),
 		extraLabels: extraLabels,
 	}
 

@@ -144,11 +144,7 @@ func (d *CandlestickDetector) IsMorningStar(first, star, third *models.Candle) b
 
 	// Star should be below first candle's close
 	starMidpoint := (star.Open + star.Close) / 2
-	if starMidpoint > first.Close {
-		return false
-	}
-
-	return true
+	return starMidpoint <= first.Close
 }
 
 // IsEveningStar checks if three candles form an Evening Star pattern.
@@ -192,11 +188,7 @@ func (d *CandlestickDetector) IsEveningStar(first, star, third *models.Candle) b
 
 	// Star should be above first candle's close
 	starMidpoint := (star.Open + star.Close) / 2
-	if starMidpoint < first.Close {
-		return false
-	}
-
-	return true
+	return starMidpoint >= first.Close
 }
 
 // IsTweezerBottom checks if two candles form a Tweezer Bottom pattern.
@@ -215,11 +207,7 @@ func (d *CandlestickDetector) IsTweezerBottom(first, second *models.Candle) bool
 	// Lows should match within tolerance
 	avgLow := (first.Low + second.Low) / 2
 	tolerance := avgLow * d.config.TweezerTolerancePct / 100
-	if math.Abs(first.Low-second.Low) > tolerance {
-		return false
-	}
-
-	return true
+	return math.Abs(first.Low-second.Low) <= tolerance
 }
 
 // IsTweezerTop checks if two candles form a Tweezer Top pattern.
@@ -238,11 +226,7 @@ func (d *CandlestickDetector) IsTweezerTop(first, second *models.Candle) bool {
 	// Highs should match within tolerance
 	avgHigh := (first.High + second.High) / 2
 	tolerance := avgHigh * d.config.TweezerTolerancePct / 100
-	if math.Abs(first.High-second.High) > tolerance {
-		return false
-	}
-
-	return true
+	return math.Abs(first.High-second.High) <= tolerance
 }
 
 // IsThreeWhiteSoldiers checks if three candles form Three White Soldiers pattern.

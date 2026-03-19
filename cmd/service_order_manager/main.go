@@ -51,7 +51,7 @@ func main() {
 	if err != nil {
 		panic("Failed to initialize telemetry: " + err.Error())
 	}
-	defer tp.Shutdown(context.Background())
+	defer func() { _ = tp.Shutdown(context.Background()) }()
 
 	// Load multi-exchange credentials
 	exchangeNames := cfg.GetEnabledExchangeNames()

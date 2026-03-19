@@ -492,7 +492,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	}
 
 	// Get direction data from Redis to find HTF swing point for BOS chain starting point
-	directionData, err := s.getDirectionData(ctx, symbol)
+	directionData, _ := s.getDirectionData(ctx, symbol)
 	var rawBOSResult models.CHOCHResult
 
 	// Extract swing points from market structure if available

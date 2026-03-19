@@ -633,7 +633,7 @@ func (c *Controller) Ticker(w http.ResponseWriter, r *http.Request) {
 
 	// Cache for 5 seconds
 	if cacheBytes, err := json.Marshal(prices); err == nil {
-		c.redis.Set(ctx, cacheKey, string(cacheBytes), 5*time.Second)
+		_ = c.redis.Set(ctx, cacheKey, string(cacheBytes), 5*time.Second)
 	}
 
 	handlers.OK(w, prices)

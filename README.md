@@ -28,6 +28,28 @@ Direction Service (4H) → Liquidation Service (4H) → Execution Service (5M)
 
 ---
 
+## Trading Profiles
+
+The system supports three trading profiles optimized for different trading styles:
+
+| Profile | HTF | LTF | Hold Time | Use Case |
+|---------|-----|-----|-----------|----------|
+| **scalping** | 5m | 1m | Minutes | Quick trades, tight stops |
+| **intraday** | 30m | 5m | Hours | Day trading |
+| **swing** | 4h | 15m | Days | Position trading (default) |
+
+```bash
+# Set profile via environment variable
+export TRADING_PROFILE=scalping   # or intraday, swing
+
+# Or in .env file
+TRADING_PROFILE=swing
+```
+
+See [Trading Profiles Documentation](docs/guides/trading-profiles.md) for detailed configuration.
+
+---
+
 ## Quick Start
 
 ### Option 1: Docker (Recommended)
@@ -241,6 +263,12 @@ make test           # Run tests
 make fmt            # Format code
 make deps           # Install dependencies
 
+# Profiling
+make profile        # Collect CPU, heap, goroutine profiles
+make profile-cpu    # CPU profile (DURATION=30)
+make profile-heap   # Memory/heap profile
+make profile-view   # View profile in browser (TYPE=cpu|heap)
+
 # Docker
 make docker-up       # Start production services
 make docker-dev      # Start development services (hot-reload)
@@ -342,6 +370,8 @@ BINANCE_API_SECRET=your_binance_secret
 - **📖 [Algorithm Documentation](docs/algorithm.md)**: Detailed SMC implementation with HTF liquidity TP
 - **🏗️ [Architecture Overview](docs/architecture.md)**: System architecture and components
 - **⚙️ [Configuration Reference](configs/)**: All configuration options
+- **📊 [Performance Profiling](docs/guides/profiling.md)**: CPU, memory, and goroutine profiling
+- **🎯 [Trading Profiles](docs/guides/trading-profiles.md)**: Scalping, intraday, and swing configurations
 
 ---
 

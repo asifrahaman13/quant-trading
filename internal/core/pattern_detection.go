@@ -107,7 +107,7 @@ func DetectCHOCHPattern(
 	}
 
 	// Try Algorithm 1: Original CHOCH (extreme swing break) - only if Algorithm 2 didn't find anything
-	if chochResult.HasCHOCH == false {
+	if !chochResult.HasCHOCH {
 		algo1Result := detectCHOCH(closedCandles, htfDirection, cfg, "")
 		if algo1Result.HasCHOCH {
 			chochResult = algo1Result
