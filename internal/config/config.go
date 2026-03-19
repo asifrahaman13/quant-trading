@@ -622,6 +622,18 @@ func (c *Config) setDefaults() {
 	if c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles > 0 {
 		fmt.Printf("DEBUG: CHOCHMaxAgeCandles loaded from config: %d\n", c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles)
 	}
+
+	// Trade amount overrides from environment
+	if envAmt := os.Getenv("TRADE_AMOUNT_USDT"); envAmt != "" {
+		if v, err := strconv.ParseFloat(envAmt, 64); err == nil {
+			c.Strategy.Watcher.TradeAmountUSDT = v
+		}
+	}
+	if envPct := os.Getenv("TRADE_AMOUNT_PERCENT"); envPct != "" {
+		if v, err := strconv.ParseFloat(envPct, 64); err == nil {
+			c.Strategy.Watcher.TradeAmountPercent = v
+		}
+	}
 }
 
 // expandEnvVar expands ${VAR} or $VAR patterns in a string.

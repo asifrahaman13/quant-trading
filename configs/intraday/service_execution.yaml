@@ -47,8 +47,7 @@ strategy:
     direct_entry_without_checks: false
     
     order_type: "market"
-    trade_amount_usdt: 50
-    trade_amount_percent: 98
+    # trade_amount_usdt and trade_amount_percent are set via env vars
     
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 5

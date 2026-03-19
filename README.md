@@ -274,10 +274,10 @@ strategy:
     execution_timeframe: "5m"              # SMC pattern timeframe
     order_type: "limit"                    # "limit" (precise) or "market" (fast)
   
-    # Risk Management  
+    # Risk Management
     sl_type: "behind_candle"               # "behind_candle" or "liquidity_zone"
     sl_buffer_percent: 0.002               # 0.2% buffer beyond swing point
-    trade_amount_usdt: 90.0                # Position size in USDT
+    # trade_amount_usdt & trade_amount_percent are set via env vars (TRADE_AMOUNT_USDT, TRADE_AMOUNT_PERCENT)
 ```
 
 ### Risk Management (`configs/shared.yaml`)
@@ -323,6 +323,10 @@ Create a `.env` file in the project root:
 # Required
 COINDCX_API_KEY=your_api_key
 COINDCX_API_SECRET=your_api_secret
+
+# Trade Amounts
+TRADE_AMOUNT_USDT=90         # Fixed USDT amount (0 = use percentage)
+TRADE_AMOUNT_PERCENT=98      # Percentage of available balance (0-100)
 
 # Optional: Additional exchanges
 BINANCE_API_KEY=your_binance_key

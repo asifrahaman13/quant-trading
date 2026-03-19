@@ -439,7 +439,7 @@ strategy:
     # Risk Management
     sl_type: "behind_candle"        # SL behind protected swing
     sl_buffer_percent: 0.002        # 0.2% buffer
-    trade_amount_usdt: 90.0
+    # trade_amount_usdt & trade_amount_percent are set via env vars (TRADE_AMOUNT_USDT, TRADE_AMOUNT_PERCENT)
 ```
 
 ### Redis Trade Data Storage

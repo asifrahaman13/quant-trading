@@ -31,7 +31,7 @@ redis:
 # Maximum number of open positions allowed at any time across all services.
 # Set to 0 for unlimited positions.
 position_limits:
-  max_open_positions: 1
+  max_open_positions: 2
 
 # =========================
 # HTTP Client Configuration

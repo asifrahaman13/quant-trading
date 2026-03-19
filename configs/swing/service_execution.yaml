@@ -47,8 +47,7 @@ strategy:
     direct_entry_without_checks: false
     
     order_type: "market"
-    trade_amount_usdt: 100
-    trade_amount_percent: 98
+    # trade_amount_usdt and trade_amount_percent are set via env vars
     
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15  # Longer cooldown for swing
@@ -61,7 +60,7 @@ strategy:
 risk_management:
   leverage: 1
   min_risk_reward_ratio: 3.0
-  max_sl_distance_pct: 1.5
+  max_sl_distance_pct: 3.5
   min_sl_distance_pct: 0.02
   max_tp_distance_pct: 15.0
   trading_fee_percent: 0.12
