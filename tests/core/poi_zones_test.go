@@ -62,9 +62,10 @@ func TestCreatePOIZonesFromSwings(t *testing.T) {
 			resistanceCount := 0
 			supportCount := 0
 			for _, zone := range result {
-				if zone.ZoneType == models.ZoneTypeResistance {
+				switch zone.ZoneType {
+				case models.ZoneTypeResistance:
 					resistanceCount++
-				} else if zone.ZoneType == models.ZoneTypeSupport {
+				case models.ZoneTypeSupport:
 					supportCount++
 				}
 			}
@@ -126,9 +127,10 @@ func TestCreatePOIZonesFromSwings_InvalidIndex(t *testing.T) {
 	resistanceCount := 0
 	supportCount := 0
 	for _, zone := range result {
-		if zone.ZoneType == models.ZoneTypeResistance {
+		switch zone.ZoneType {
+		case models.ZoneTypeResistance:
 			resistanceCount++
-		} else if zone.ZoneType == models.ZoneTypeSupport {
+		case models.ZoneTypeSupport:
 			supportCount++
 		}
 	}

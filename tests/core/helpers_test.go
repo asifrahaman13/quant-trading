@@ -23,42 +23,6 @@ func createTestCandles(count int) models.CandleSlice {
 	return candles
 }
 
-// Create candles with a clear uptrend pattern (higher highs, higher lows)
-func createUptrendCandles(count int) models.CandleSlice {
-	candles := make(models.CandleSlice, count)
-	baseTime := time.Now()
-	for i := 0; i < count; i++ {
-		base := 100.0 + float64(i)*2
-		candles[i] = models.Candle{
-			Timestamp: baseTime.Add(time.Duration(i) * time.Minute),
-			Open:      base,
-			High:      base + 5.0,
-			Low:       base - 2.0,
-			Close:     base + 3.0,
-			Volume:    1000.0,
-		}
-	}
-	return candles
-}
-
-// Create candles with a clear downtrend pattern (lower highs, lower lows)
-func createDowntrendCandles(count int) models.CandleSlice {
-	candles := make(models.CandleSlice, count)
-	baseTime := time.Now()
-	for i := 0; i < count; i++ {
-		base := 200.0 - float64(i)*2
-		candles[i] = models.Candle{
-			Timestamp: baseTime.Add(time.Duration(i) * time.Minute),
-			Open:      base,
-			High:      base + 2.0,
-			Low:       base - 5.0,
-			Close:     base - 3.0,
-			Volume:    1000.0,
-		}
-	}
-	return candles
-}
-
 // Create candles with swing points for testing
 func createSwingCandles() models.CandleSlice {
 	baseTime := time.Now()
