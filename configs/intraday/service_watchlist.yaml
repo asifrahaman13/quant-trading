@@ -34,12 +34,12 @@ strategy:
     order_block_max_age_after_choch_candles: 36
     order_block_max_age_candles: 48
 
-    choch_swing_lookback: 5
+    choch_swing_lookback: 10
     choch_exhaustion_enabled: false
     choch_liquidity_sweep_min_wick_pct: 0.20
 
     # Order Block Configuration
-    order_block_enabled: true 
+    order_block_enabled: false 
     order_block_entry_level_pct: 0.50
     order_block_min_impulsive: 2
     order_block_max_lookback: 48
@@ -49,7 +49,7 @@ strategy:
     order_block_atr_multiplier: 0.786
 
     # Fair Value Gap Configuration
-    fvg_enabled: true
+    fvg_enabled: false
     fvg_entry_level_pct: 0.60
     fvg_min_gap_atr_pct: 0.20
     fvg_swing_lookback: 48
