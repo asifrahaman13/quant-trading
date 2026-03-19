@@ -6,8 +6,7 @@ let zoneSeriesList = [];
 let showZones = false;
 let showTargets = false;
 let showWatchlist = true;
-let showSwingPoints = false;
-let showRawSwings = false;
+let showMarketStructure = false;
 let showBOS = false;
 let showOMBOS = false;
 let showLFTBOS = false;
@@ -51,17 +50,12 @@ function toggleOverlay(type) {
         document.getElementById('watchlist-filters').style.display = showWatchlist ? 'flex' : 'none';
         document.getElementById('legend-fvg').style.display = showWatchlist ? 'flex' : 'none';
         document.getElementById('legend-ob').style.display = showWatchlist ? 'flex' : 'none';
-    } else if (type === 'swingpoints') {
-        showSwingPoints = !showSwingPoints;
-        document.getElementById('toggle-swingpoints').classList.toggle('active', showSwingPoints);
-        document.getElementById('legend-swingpoints-high').style.display = showSwingPoints ? 'flex' : 'none';
-        document.getElementById('legend-swingpoints-low').style.display = showSwingPoints ? 'flex' : 'none';
-        document.getElementById('legend-swingpoints-break').style.display = showSwingPoints ? 'flex' : 'none';
-    } else if (type === 'rawswings') {
-        showRawSwings = !showRawSwings;
-        document.getElementById('toggle-rawswings').classList.toggle('active', showRawSwings);
-        document.getElementById('legend-rawswings-high').style.display = showRawSwings ? 'flex' : 'none';
-        document.getElementById('legend-rawswings-low').style.display = showRawSwings ? 'flex' : 'none';
+    } else if (type === 'marketstructure') {
+        showMarketStructure = !showMarketStructure;
+        document.getElementById('toggle-marketstructure').classList.toggle('active', showMarketStructure);
+        document.getElementById('legend-ms-swing').style.display = showMarketStructure ? 'flex' : 'none';
+        document.getElementById('legend-ms-bos').style.display = showMarketStructure ? 'flex' : 'none';
+        document.getElementById('legend-ms-choch').style.display = showMarketStructure ? 'flex' : 'none';
     } else if (type === 'bos') {
         showBOS = !showBOS;
         document.getElementById('toggle-bos').classList.toggle('active', showBOS);
@@ -341,7 +335,6 @@ async function loadChart() {
         }
         
         let swingMarkers = [];
-        let swingPointCount = 0;
         
         if (showBOS && watchData.choch && watchData.choch.bos_levels && watchData.choch.bos_levels.length > 0) {
             const direction = watchData.direction;
@@ -502,60 +495,78 @@ async function loadChart() {
             }
         }
 
-        if (showSwingPoints) {
+        // Market Structure visualization (swing points with labels, BOS, CHOCH)
+        let msSwingCount = 0, msBosCount = 0, msChochCount = 0;
+        if (showMarketStructure) {
             const dirRes = await fetchWithExchange(`/api/chart/swingpoints?symbol=${symbol}`);
             const dirData = dirRes.ok ? await dirRes.json() : null;
             
-            if (dirData && candles.length > 0) {
+            if (dirData && dirData.market_structure && candles.length > 0) {
+                const ms = dirData.market_structure;
                 const dirTimeframe = dirData.timeframe || '4h';
                 const chartTimeframe = document.getElementById('timeframe').value;
                 
                 if (dirTimeframe.toLowerCase() === chartTimeframe.toLowerCase()) {
                     const chartCandleCount = candles.length;
                     
-                    if (dirData.filtered_highs) {
-                        dirData.filtered_highs.forEach((sh) => {
-                            const chartIdx = chartCandleCount - 1 - sh.index;
-                            if (sh.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
-                                swingMarkers.push({ time: candles[chartIdx].time, position: 'aboveBar', color: '#f59e0b', shape: 'arrowDown', text: 'SH' });
-                                swingPointCount++;
+                    // Draw swing points with HH/HL/LH/LL labels
+                    if (ms.swing_points) {
+                        ms.swing_points.forEach((sp) => {
+                            const chartIdx = chartCandleCount - 1 - sp.index;
+                            if (sp.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
+                                const isHigh = sp.type === 'high';
+                                const color = isHigh ? '#f59e0b' : '#06b6d4';
+                                swingMarkers.push({
+                                    time: candles[chartIdx].time,
+                                    position: isHigh ? 'aboveBar' : 'belowBar',
+                                    color: color,
+                                    shape: isHigh ? 'arrowDown' : 'arrowUp',
+                                    text: sp.label || (isHigh ? 'H' : 'L')
+                                });
+                                msSwingCount++;
                             }
                         });
                     }
                     
-                    if (dirData.filtered_lows) {
-                        dirData.filtered_lows.forEach((sl) => {
-                            const chartIdx = chartCandleCount - 1 - sl.index;
-                            if (sl.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
-                                swingMarkers.push({ time: candles[chartIdx].time, position: 'belowBar', color: '#06b6d4', shape: 'arrowUp', text: 'SL' });
-                                swingPointCount++;
+                    // Draw BOS events
+                    if (ms.structure_events) {
+                        ms.structure_events.forEach((event, idx) => {
+                            const chartIdx = chartCandleCount - 1 - event.break_index;
+                            if (chartIdx >= 0 && chartIdx < chartCandleCount) {
+                                if (event.type === 'BOS') {
+                                    const isBearish = event.direction === 'bearish';
+                                    swingMarkers.push({
+                                        time: candles[chartIdx].time,
+                                        position: isBearish ? 'belowBar' : 'aboveBar',
+                                        color: '#3b82f6',
+                                        shape: 'circle',
+                                        text: 'BOS'
+                                    });
+                                    msBosCount++;
+                                } else if (event.type === 'CHOCH') {
+                                    const isBearish = event.direction === 'bearish';
+                                    swingMarkers.push({
+                                        time: candles[chartIdx].time,
+                                        position: isBearish ? 'belowBar' : 'aboveBar',
+                                        color: '#ef4444',
+                                        shape: 'square',
+                                        text: 'CHOCH'
+                                    });
+                                    // Draw CHOCH price line
+                                    liquidationZones.push({
+                                        priceLine: candleSeries.createPriceLine({
+                                            price: event.swing_price,
+                                            color: '#ef4444',
+                                            lineWidth: 2,
+                                            lineStyle: LightweightCharts.LineStyle.Dashed,
+                                            axisLabelVisible: true,
+                                            title: `CHOCH→${event.direction}`
+                                        })
+                                    });
+                                    msChochCount++;
+                                }
                             }
                         });
-                    }
-                    
-                    if (showRawSwings && dirData.raw_highs) {
-                        dirData.raw_highs.forEach((rh) => {
-                            const chartIdx = chartCandleCount - 1 - rh.index;
-                            if (rh.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
-                                swingMarkers.push({ time: candles[chartIdx].time, position: 'aboveBar', color: '#a855f7', shape: 'arrowDown', text: 'RH' });
-                            }
-                        });
-                    }
-                    
-                    if (showRawSwings && dirData.raw_lows) {
-                        dirData.raw_lows.forEach((rl) => {
-                            const chartIdx = chartCandleCount - 1 - rl.index;
-                            if (rl.price > 0 && chartIdx >= 0 && chartIdx < chartCandleCount) {
-                                swingMarkers.push({ time: candles[chartIdx].time, position: 'belowBar', color: '#ec4899', shape: 'arrowUp', text: 'RL' });
-                            }
-                        });
-                    }
-                }
-                
-                if (dirData.htf_choch_result && dirData.htf_choch_result.has_choch) {
-                    const choch = dirData.htf_choch_result;
-                    if (choch.broken_swing_point && choch.broken_swing_point.price > 0) {
-                        liquidationZones.push({ priceLine: candleSeries.createPriceLine({ price: choch.broken_swing_point.price, color: '#ef4444', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: `CHOCH (${choch.previous_direction}→${choch.new_direction})` }) });
                     }
                 }
             }
@@ -580,7 +591,9 @@ async function loadChart() {
         if (showLFTBOS && (lftBosCount > 0 || lftInternalCount > 0)) {
             statusParts.push(`LFT: ${lftBosCount} BOS, ${lftInternalCount} IL`);
         }
-        if (showSwingPoints && swingPointCount > 0) statusParts.push(`Swing Points (${swingPointCount})`);
+        if (showMarketStructure && (msSwingCount > 0 || msBosCount > 0 || msChochCount > 0)) {
+            statusParts.push(`MS: ${msSwingCount} swings, ${msBosCount} BOS, ${msChochCount} CHOCH`);
+        }
         statusMsg.textContent = statusParts.join(' · ');
 
         chart.timeScale().fitContent();

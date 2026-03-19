@@ -506,17 +506,18 @@ func (s *Service) findLiquidationZones(
 	candlesToUse := candles
 	var extremeIdx int
 
-	if directionData.HTFCHOCHResult != nil && directionData.HTFCHOCHResult.HasCHOCH {
-		extremeIdx = directionData.HTFCHOCHResult.ExtremeSwingPoint.Index
-		extremePrice := directionData.HTFCHOCHResult.ExtremeSwingPoint.Price
+	// Check for CHOCH in market structure
+	if directionData.MarketStructure != nil && directionData.MarketStructure.LastCHOCH != nil {
+		choch := directionData.MarketStructure.LastCHOCH
+		extremeIdx = choch.SwingIndex
+		extremePrice := choch.SwingPrice
 
 		s.logger.Info().
 			Str("symbol", symbol).
-			Str("prev_direction", directionData.HTFCHOCHResult.PreviousDirection).
-			Str("new_direction", directionData.HTFCHOCHResult.NewDirection).
+			Str("new_direction", choch.Direction).
 			Float64("extreme_price", extremePrice).
 			Int("extreme_idx", extremeIdx).
-			Float64("choch_break_price", directionData.HTFCHOCHResult.LiquidationOrigin).
+			Float64("choch_break_price", choch.BreakPrice).
 			Msg("🔄 HTF CHOCH detected - using ONLY candles from extreme point onwards")
 
 		// CRITICAL: Only use candles from extreme point onwards for ALL zone generation
@@ -824,8 +825,9 @@ func (s *Service) buildLiquidationCacheData(
 		"timestamp":        directionData.Timestamp,
 		"timeframe":        directionData.Timeframe,
 		"candles_analyzed": directionData.CandlesAnalyzed,
-		"filtered_highs":   directionData.FilteredHighs,
-		"filtered_lows":    directionData.FilteredLows,
+	}
+	if directionData.MarketStructure != nil {
+		directionDataMap["market_structure"] = directionData.MarketStructure
 	}
 	if directionData.LastCandle != nil {
 		directionDataMap["last_candle"] = directionData.LastCandle
@@ -1392,14 +1394,17 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 // generateNormalLiquidationZonesFromDirectionData uses existing logic with direction data
 func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *models.DirectionCacheData, symbol string) []LiquidationZone {
 	s.logger.Info().Str("symbol", symbol).Msg("DIRECTIONDATA: generateNormalLiquidationZonesFromDirectionData called")
-	// Convert filtered swings from direction data
-	swingHighs := make([]models.SwingPoint, len(directionData.FilteredHighs))
-	for i, h := range directionData.FilteredHighs {
-		swingHighs[i] = models.SwingPoint{Index: h.Index, Price: h.Price}
-	}
-	swingLows := make([]models.SwingPoint, len(directionData.FilteredLows))
-	for i, l := range directionData.FilteredLows {
-		swingLows[i] = models.SwingPoint{Index: l.Index, Price: l.Price}
+
+	// Extract swing points from market structure
+	var swingHighs, swingLows []models.SwingPoint
+	if directionData.MarketStructure != nil {
+		for _, sp := range directionData.MarketStructure.SwingPoints {
+			if sp.Type == models.SwingTypeHigh {
+				swingHighs = append(swingHighs, models.SwingPoint{Index: sp.Index, Price: sp.Price})
+			} else {
+				swingLows = append(swingLows, models.SwingPoint{Index: sp.Index, Price: sp.Price})
+			}
+		}
 	}
 
 	if len(swingHighs) == 0 || len(swingLows) == 0 {
@@ -2287,16 +2292,21 @@ func (s *Service) generateLiquidityTargets(directionData *models.DirectionCacheD
 		BuySideLiquidity:  []models.LiquidityTargetData{},
 	}
 
+	// Extract swing points from market structure
+	if directionData.MarketStructure == nil {
+		return targets
+	}
+
 	// Generate sell-side liquidity targets (swing highs above current price)
 	// Used as TP for bullish/long trades
-	for _, high := range directionData.FilteredHighs {
-		if high.Price > currentPrice {
-			distance := high.Price - currentPrice
+	for _, sp := range directionData.MarketStructure.SwingPoints {
+		if sp.Type == models.SwingTypeHigh && sp.Price > currentPrice {
+			distance := sp.Price - currentPrice
 			distancePct := (distance / currentPrice) * 100
 			targets.SellSideLiquidity = append(targets.SellSideLiquidity, models.LiquidityTargetData{
-				Price:       high.Price,
-				Index:       high.Index,
-				Type:        "swing_high",
+				Price:       sp.Price,
+				Index:       sp.Index,
+				Type:        models.LiquidityTargetSwingHigh,
 				Distance:    distance,
 				DistancePct: distancePct,
 			})
@@ -2305,14 +2315,14 @@ func (s *Service) generateLiquidityTargets(directionData *models.DirectionCacheD
 
 	// Generate buy-side liquidity targets (swing lows below current price)
 	// Used as TP for bearish/short trades
-	for _, low := range directionData.FilteredLows {
-		if low.Price < currentPrice {
-			distance := currentPrice - low.Price
+	for _, sp := range directionData.MarketStructure.SwingPoints {
+		if sp.Type == models.SwingTypeLow && sp.Price < currentPrice {
+			distance := currentPrice - sp.Price
 			distancePct := (distance / currentPrice) * 100
 			targets.BuySideLiquidity = append(targets.BuySideLiquidity, models.LiquidityTargetData{
-				Price:       low.Price,
-				Index:       low.Index,
-				Type:        "swing_low",
+				Price:       sp.Price,
+				Index:       sp.Index,
+				Type:        models.LiquidityTargetSwingLow,
 				Distance:    distance,
 				DistancePct: distancePct,
 			})

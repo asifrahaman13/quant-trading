@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -26,36 +25,18 @@ import (
 
 // DirectionConfig holds configuration for direction analysis.
 type DirectionConfig struct {
-	Timeframe                   string
-	DirectionTTL                int
-	AnalysisIntervalSeconds     int
-	DirectionCascade            [][]int
-	MinSwingsRequired           int
-	SubsequenceThresholdPct     float64
-	TiebreakerDeltaThresholdPct float64
-	ManipulationFilterEnabled   bool
-	ManipulationWickThreshold   float64
-	ManipulationATRMultiplier   float64
-	ATRSwingValidation          bool
-	ATRSwingMultiplier          float64
-	ATRSwingPeriod              int
-	MaxWorkers                  int
-	StructureChangeDetection    config.StructureChangeConfig
+	Timeframe               string
+	DirectionTTL            int
+	AnalysisIntervalSeconds int
+	MaxCandles              int // Maximum candles to fetch for analysis
+	// Pure SMC configuration
+	SwingLookback int // Lookback for swing point detection
+	MaxWorkers    int
 }
 
 // Type aliases for backward compatibility - data structs are now in models package
-type StructureBreakEvent = models.StructureBreakEvent
-type StructureTransition = models.StructureTransition
 type DirectionResult = models.DirectionResult
-type CascadeResult = models.CascadeResult
 type AnalysisResult = models.AnalysisResult
-
-// StructureMonitor tracks structure changes for symbols
-type StructureMonitor struct {
-	mutex             sync.RWMutex
-	symbolDirections  map[string]string                      // symbol -> last direction
-	symbolTransitions map[string]*models.StructureTransition // symbol -> active transition
-}
 
 // Service is the Direction Determination Service (Service A).
 type Service struct {
@@ -65,7 +46,6 @@ type Service struct {
 	redis                *repository.RedisRepository
 	api                  interfaces.MarketDataProvider // Use centralized interface
 	logger               *logger.Logger
-	structureMonitor     *StructureMonitor
 	positionLimitChecker *common.PositionLimitChecker
 }
 
@@ -120,23 +100,24 @@ func NewServiceWithDepsAndSymbols(
 	exchangeName string,
 	log *logger.Logger,
 ) (*Service, error) {
-	// Parse direction config
+	// Parse direction config - simplified for pure SMC
 	dirCfg := DirectionConfig{
-		Timeframe:                   cfg.Redis.AnalysisTimeframe,
-		DirectionTTL:                cfg.Redis.DirectionTTL,
-		AnalysisIntervalSeconds:     cfg.Redis.AnalysisIntervalSeconds,
-		DirectionCascade:            cfg.Redis.DirectionDetectionCascade,
-		MinSwingsRequired:           cfg.Redis.MinSwingsRequired,
-		SubsequenceThresholdPct:     cfg.Redis.SubsequenceThresholdPct,
-		TiebreakerDeltaThresholdPct: cfg.Redis.TiebreakerDeltaThresholdPct,
-		ManipulationFilterEnabled:   cfg.Redis.ManipulationFilterEnabled,
-		ManipulationWickThreshold:   cfg.Redis.ManipulationWickThreshold,
-		ManipulationATRMultiplier:   cfg.Redis.ManipulationATRMultiplier,
-		ATRSwingValidation:          cfg.Redis.ATRSwingValidation,
-		ATRSwingMultiplier:          cfg.Redis.ATRSwingMultiplier,
-		ATRSwingPeriod:              cfg.Redis.ATRSwingPeriod,
-		MaxWorkers:                  cfg.Redis.MaxWorkers,
-		StructureChangeDetection:    cfg.Redis.StructureChangeDetection,
+		Timeframe:               cfg.Redis.AnalysisTimeframe,
+		DirectionTTL:            cfg.Redis.DirectionTTL,
+		AnalysisIntervalSeconds: cfg.Redis.AnalysisIntervalSeconds,
+		MaxCandles:              cfg.Redis.MaxCandles,
+		SwingLookback:           cfg.Redis.StructureChangeDetection.HTFCHOCHSwingLookback,
+		MaxWorkers:              cfg.Redis.MaxWorkers,
+	}
+
+	// Default swing lookback if not configured
+	if dirCfg.SwingLookback <= 0 {
+		dirCfg.SwingLookback = 5
+	}
+
+	// Default max candles if not configured
+	if dirCfg.MaxCandles <= 0 {
+		dirCfg.MaxCandles = 120
 	}
 
 	// Use provided symbols or fall back to config
@@ -160,10 +141,6 @@ func NewServiceWithDepsAndSymbols(
 		api:                  api,
 		logger:               serviceLog,
 		positionLimitChecker: positionLimitChecker,
-		structureMonitor: &StructureMonitor{
-			symbolDirections:  make(map[string]string),
-			symbolTransitions: make(map[string]*models.StructureTransition),
-		},
 	}, nil
 }
 
@@ -178,7 +155,7 @@ func (s *Service) Close() error {
 	return s.redis.Close()
 }
 
-// AnalyzeSymbol analyzes market direction for a single symbol.
+// AnalyzeSymbol analyzes market direction for a single symbol using pure SMC structure.
 // Returns (symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, error)
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, float64, float64, *models.DirectionCacheData, error) {
 	log := s.logger.WithSymbol(symbol)
@@ -194,18 +171,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 	)
 	defer span.End()
 
-	// Calculate required candles
-	maxCandles := s.getMaxCandlesRequired()
-	minCandles := s.getMinCandlesRequired()
-
 	// Fetch candle data with tracing
 	_, apiSpan := tracer.Start(ctx, "api.get_klines",
 		trace.WithAttributes(
 			attribute.String("symbol", symbol),
-			attribute.Int("max_candles", maxCandles),
+			attribute.Int("max_candles", s.config.MaxCandles),
 		),
 	)
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, maxCandles)
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles)
 	apiSpan.End()
 
 	if err != nil {
@@ -217,6 +190,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 
 	span.SetAttributes(attribute.Int("candles.fetched", len(candles)))
 
+	minCandles := 30
 	if len(candles) < minCandles {
 		log.Warn().
 			Int("got", len(candles)).
@@ -226,312 +200,97 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 		return symbol, "error", false, "", 0, 0, 0, nil, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
 	}
 
-	// Run cascade detection
-	cascadeResult := s.runCascadeDetectionWithStructureAwareness(candles, symbol)
+	// Run pure SMC direction analysis
+	smcCfg := core.SMCDirectionConfig{
+		SwingLookback: s.config.SwingLookback,
+		MinSwings:     2,
+		MaxAgeCandles: 0, // No age limit for direction
+	}
+	smcResult := core.AnalyzePureSMCDirection(candles, smcCfg)
 
-	// Check if CHOCH was detected
-	hasCHOCH := false
-	chochFrom := ""
+	// Extract CHOCH info if detected
+	hasCHOCH := smcResult.HasCHOCH
+	chochFrom := smcResult.CHOCHFrom
 	chochBrokenLevel := 0.0
 	chochExtreme := 0.0
 	chochPrevSwing := 0.0
-	if cascadeResult.HTFCHOCHResult != nil && cascadeResult.HTFCHOCHResult.HasCHOCH {
-		hasCHOCH = true
-		chochFrom = cascadeResult.HTFCHOCHResult.PreviousDirection
-		chochBrokenLevel = cascadeResult.HTFCHOCHResult.BrokenSwingPoint.Price
-		chochExtreme = cascadeResult.HTFCHOCHResult.ExtremeSwingPoint.Price
-		chochPrevSwing = cascadeResult.HTFCHOCHResult.PreviousSwingPoint.Price
+
+	if hasCHOCH && smcResult.LatestEvent != nil {
+		chochBrokenLevel = smcResult.LatestEvent.SwingPrice
+		chochExtreme = smcResult.LatestEvent.BreakPrice
+		// Find the previous swing of the same type for chochPrevSwing
+		if smcResult.LatestEvent.SwingType == models.SwingTypeHigh && len(smcResult.SwingHighs) > 1 {
+			chochPrevSwing = smcResult.SwingHighs[len(smcResult.SwingHighs)-2].Price
+		} else if smcResult.LatestEvent.SwingType == models.SwingTypeLow && len(smcResult.SwingLows) > 1 {
+			chochPrevSwing = smcResult.SwingLows[len(smcResult.SwingLows)-2].Price
+		}
 	}
 
 	// Add analysis results to span
 	span.SetAttributes(
-		attribute.String("direction", cascadeResult.Direction),
+		attribute.String("direction", smcResult.Direction),
 		attribute.Bool("has_choch", hasCHOCH),
 		attribute.String("choch_from", chochFrom),
+		attribute.Int("bos_count", len(smcResult.BOSLevels)),
+		attribute.Int("structure_events", len(smcResult.StructureEvents)),
 	)
 
-	// Build direction cache data (but don't publish yet - will be bulk published)
-	directionData := s.buildDirectionCacheData(symbol, cascadeResult)
+	// Log the result
+	log.Info().
+		Str("direction", smcResult.Direction).
+		Bool("has_choch", hasCHOCH).
+		Str("choch_from", chochFrom).
+		Int("bos_count", len(smcResult.BOSLevels)).
+		Int("swing_highs", len(smcResult.SwingHighs)).
+		Int("swing_lows", len(smcResult.SwingLows)).
+		Msg("Pure SMC direction analysis complete")
 
-	return symbol, cascadeResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, nil
+	// Build direction cache data
+	directionData := s.buildDirectionCacheData(symbol, candles, smcResult)
+
+	return symbol, smcResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, nil
 }
 
-// getMaxCandlesRequired returns the maximum candles required from cascade config.
-func (s *Service) getMaxCandlesRequired() int {
-	if len(s.config.DirectionCascade) == 0 {
-		return 120
-	}
+// buildDirectionCacheData builds the cache data structure from SMC result.
+func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSlice, result core.SMCDirectionResult) *models.DirectionCacheData {
+	candleCount := len(candles)
 
-	maxCandles := 0
-	for _, cfg := range s.config.DirectionCascade {
-		if len(cfg) > 0 && cfg[0] > maxCandles {
-			maxCandles = cfg[0]
-		}
-	}
-	return maxCandles
-}
+	// Build swing points with labels (HH, HL, LH, LL)
+	swingPoints := s.buildSwingPointsWithLabels(candles, result)
 
-// getMinCandlesRequired returns the minimum candles required from cascade config.
-func (s *Service) getMinCandlesRequired() int {
-	if len(s.config.DirectionCascade) == 0 {
-		return 30
-	}
-
-	minCandles := s.config.DirectionCascade[0][0]
-	for _, cfg := range s.config.DirectionCascade {
-		if len(cfg) > 0 && cfg[0] < minCandles {
-			minCandles = cfg[0]
-		}
-	}
-	return minCandles
-}
-
-// runCascadeDetection runs cascading direction detection with multiple configurations.
-func (s *Service) runCascadeDetection(candles models.CandleSlice, symbol string) CascadeResult {
-	log := s.logger.WithSymbol(symbol)
-
-	finalResult := CascadeResult{
-		Direction:    models.DirectionRanged,
-		CascadeLevel: 0,
-		// Always carry candles so published payload doesn't end up with
-		// candles_analyzed=0 / last_candle=null if cascade configs are empty or all skipped.
-		Candles: candles,
-	}
-
-	const minCandlesRequired = 70 // Minimum candles needed for analysis
-
-	for idx, cascadeConfig := range s.config.DirectionCascade {
-		if len(cascadeConfig) < 2 {
-			continue
-		}
-
-		candlesRequired := cascadeConfig[0]
-		lookback := cascadeConfig[1]
-
-		// Check data availability - use available candles if less than required but >= minimum
-		actualCandles := candlesRequired
-		if len(candles) < candlesRequired {
-			if len(candles) >= minCandlesRequired {
-				// Use available candles instead of skipping
-				actualCandles = len(candles)
-				log.Info().
-					Int("cascade", idx+1).
-					Int("have", len(candles)).
-					Int("requested", candlesRequired).
-					Int("using", actualCandles).
-					Msg("Using available candles (less than requested)")
-			} else {
-				log.Warn().
-					Int("cascade", idx+1).
-					Int("have", len(candles)).
-					Int("min_required", minCandlesRequired).
-					Msg("Insufficient data for cascade (below minimum)")
-				continue
-			}
-		}
-
-		// Get subset of data for this cascade level
-		cascadeCandles := candles.Tail(actualCandles)
-
-		// Check swing point availability
-		swingCfg := models.SwingConfig{
-			Lookback:                  lookback,
-			FilterManipulation:        s.config.ManipulationFilterEnabled,
-			ManipulationWickThreshold: s.config.ManipulationWickThreshold,
-			ManipulationATRMultiplier: s.config.ManipulationATRMultiplier,
-			ATRSwingValidation:        s.config.ATRSwingValidation,
-			ATRSwingMultiplier:        s.config.ATRSwingMultiplier,
-			ATRSwingPeriod:            s.config.ATRSwingPeriod,
-		}
-		swingHighs, swingLows := core.FindSwingPoints(cascadeCandles, swingCfg)
-
-		if len(swingHighs) < 2 || len(swingLows) < 2 {
-			log.Info().
-				Int("cascade", idx+1).
-				Int("highs", len(swingHighs)).
-				Int("lows", len(swingLows)).
-				Msg("Insufficient swings")
-			continue
-		}
-
-		// Analyze direction
-		msCfg := models.MarketStructureConfig{
-			Lookback:                    lookback,
-			SubsequenceThresholdPct:     s.config.SubsequenceThresholdPct,
-			MinSwingsRequired:           s.config.MinSwingsRequired,
-			TiebreakerDeltaThresholdPct: s.config.TiebreakerDeltaThresholdPct,
-			FilterManipulation:          s.config.ManipulationFilterEnabled,
-			ManipulationWickThreshold:   s.config.ManipulationWickThreshold,
-			ManipulationATRMultiplier:   s.config.ManipulationATRMultiplier,
-		}
-		result := core.AnalyzeMarketStructure(cascadeCandles, msCfg)
-
-		// Log cascade result
-		log.Info().
-			Int("cascade", idx+1).
-			Int("candles", actualCandles).
-			Int("lookback", lookback).
-			Str("direction", result.Direction).
-			Msg("Cascade result")
-		log.Info().Msgf("[%s] CASCADE #%d [%d, %d]: %s",
-			symbol,
-			idx+1,
-			actualCandles,
-			lookback,
-			strings.ToUpper(result.Direction),
-		)
-
-		// Check if tiebreaker was inconclusive
-		if result.TiebreakerInconclusive {
-			log.Info().
-				Int("cascade", idx+1).
-				Msg("Tiebreaker inconclusive, trying next")
-			continue
-		}
-
-		// Use raw swing points (no filtering) - CHOCH detection handles structure breaks
-		rawHighs := result.SwingHighs
-		rawLows := result.SwingLows
-
-		// Check if we found a clear direction
-		if result.Direction == models.DirectionBullish || result.Direction == models.DirectionBearish {
-			// Apply direction-based filtering to get external highs/lows
-			filteredHighs, filteredLows := core.FilterSwingsByDirection(cascadeCandles, rawHighs, rawLows, result.Direction)
-
-			cascadeResult := CascadeResult{
-				Direction:     result.Direction,
-				RawHighs:      rawHighs,      // Store raw swing points
-				RawLows:       rawLows,       // Store raw swing points
-				FilteredHighs: filteredHighs, // Direction-filtered swing points (external highs/lows)
-				FilteredLows:  filteredLows,  // Direction-filtered swing points (external highs/lows)
-				CascadeLevel:  idx + 1,
-				ConfigUsed:    cascadeConfig,
-				Candles:       cascadeCandles,
-			}
-
-			// Detect HTF CHOCH using raw swing points (if enabled in config)
-			if s.config.StructureChangeDetection.HTFCHOCHEnabled {
-				htfCHOCHCfg := models.HTFCHOCHConfig{
-					SwingLookback: s.config.StructureChangeDetection.HTFCHOCHSwingLookback,
-					MinSwings:     s.config.StructureChangeDetection.HTFCHOCHMinSwings,
-					MaxAgeCandles: s.config.StructureChangeDetection.HTFCHOCHMaxAgeCandles,
-				}
-
-				htfCHOCH := core.DetectHTFCHOCH(cascadeCandles, result.Direction, htfCHOCHCfg)
-				if htfCHOCH != nil && htfCHOCH.HasCHOCH {
-					cascadeResult.HTFCHOCHResult = htfCHOCH
-					// CHOCH detected - override the direction with the new direction
-					cascadeResult.Direction = htfCHOCH.NewDirection
-
-					// CRITICAL: Filter swing points to only include those AFTER the extreme point
-					// The extreme point marks where the new trend started, so only swings
-					// after that point are relevant for the current market structure
-					extremeIdx := htfCHOCH.ExtremeSwingPoint.Index
-					var rawHighsAfterExtreme []models.SwingPoint
-					var rawLowsAfterExtreme []models.SwingPoint
-
-					for _, high := range rawHighs {
-						if high.Index >= extremeIdx {
-							rawHighsAfterExtreme = append(rawHighsAfterExtreme, high)
-						}
-					}
-					for _, low := range rawLows {
-						if low.Index >= extremeIdx {
-							rawLowsAfterExtreme = append(rawLowsAfterExtreme, low)
-						}
-					}
-
-					// Apply direction-based filtering with the NEW direction
-					filteredHighsAfterExtreme, filteredLowsAfterExtreme := core.FilterSwingsByDirection(
-						cascadeCandles, rawHighsAfterExtreme, rawLowsAfterExtreme, htfCHOCH.NewDirection)
-
-					// Update cascade result with filtered swings (raw stays the same)
-					cascadeResult.FilteredHighs = filteredHighsAfterExtreme
-					cascadeResult.FilteredLows = filteredLowsAfterExtreme
-
-					log.Info().
-						Str("prev_direction", htfCHOCH.PreviousDirection).
-						Str("new_direction", htfCHOCH.NewDirection).
-						Float64("liquidation_origin", htfCHOCH.LiquidationOrigin).
-						Float64("extreme_swing", htfCHOCH.ExtremeSwingPoint.Price).
-						Int("extreme_idx", extremeIdx).
-						Float64("broken_swing", htfCHOCH.BrokenSwingPoint.Price).
-						Int("original_highs", len(rawHighs)).
-						Int("filtered_highs", len(filteredHighsAfterExtreme)).
-						Int("original_lows", len(rawLows)).
-						Int("filtered_lows", len(filteredLowsAfterExtreme)).
-						Msg("HTF CHOCH detected - direction overridden, swings filtered to post-extreme only")
-				}
-			}
-
-			return cascadeResult
-		}
-
-		// Store ranged result - keep updating with each cascade that has valid swings
-		// This ensures we always have swing points even if direction is ranged
-		finalResult = CascadeResult{
-			Direction:     models.DirectionRanged,
-			RawHighs:      rawHighs,
-			RawLows:       rawLows,
-			FilteredHighs: rawHighs,
-			FilteredLows:  rawLows,
-			CascadeLevel:  idx + 1,
-			ConfigUsed:    cascadeConfig,
-			Candles:       cascadeCandles,
+	// Convert structure events to cache format
+	structureEvents := make([]models.SMCStructureEventData, len(result.StructureEvents))
+	for i, event := range result.StructureEvents {
+		structureEvents[i] = models.SMCStructureEventData{
+			Type:           event.Type,
+			Direction:      event.Direction,
+			SwingType:      event.SwingType,
+			SwingPrice:     event.SwingPrice,
+			SwingIndex:     candleCount - 1 - event.SwingIndex,
+			BreakPrice:     event.BreakPrice,
+			BreakIndex:     candleCount - 1 - event.BreakIndex,
+			BreakTimestamp: event.BreakTimestamp,
 		}
 	}
 
-	return finalResult
-}
-
-// buildDirectionCacheData builds the cache data structure from cascade result.
-func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *models.DirectionCacheData {
-	candleCount := len(result.Candles)
-
-	// Convert raw swing points to cache format
-	// Index is relative from latest candle (0 = most recent, higher = older)
-	rawHighs := make([]models.SwingPointData, len(result.RawHighs))
-	for i, sp := range result.RawHighs {
-		rawHighs[i] = models.SwingPointData{
-			Index: candleCount - 1 - sp.Index,
-			Price: sp.Price,
+	// Find last BOS and CHOCH
+	var lastBOS, lastCHOCH *models.SMCStructureEventData
+	for i := len(structureEvents) - 1; i >= 0; i-- {
+		if structureEvents[i].Type == models.StructureEventBOS && lastBOS == nil {
+			lastBOS = &structureEvents[i]
+		}
+		if structureEvents[i].Type == models.StructureEventCHOCH && lastCHOCH == nil {
+			lastCHOCH = &structureEvents[i]
+		}
+		if lastBOS != nil && lastCHOCH != nil {
+			break
 		}
 	}
-
-	rawLows := make([]models.SwingPointData, len(result.RawLows))
-	for i, sp := range result.RawLows {
-		rawLows[i] = models.SwingPointData{
-			Index: candleCount - 1 - sp.Index,
-			Price: sp.Price,
-		}
-	}
-
-	// Convert filtered swing points to cache format
-	filteredHighs := make([]models.SwingPointData, len(result.FilteredHighs))
-	for i, sp := range result.FilteredHighs {
-		filteredHighs[i] = models.SwingPointData{
-			Index: candleCount - 1 - sp.Index, // Convert to relative from latest
-			Price: sp.Price,
-		}
-	}
-
-	filteredLows := make([]models.SwingPointData, len(result.FilteredLows))
-	for i, sp := range result.FilteredLows {
-		filteredLows[i] = models.SwingPointData{
-			Index: candleCount - 1 - sp.Index, // Convert to relative from latest
-			Price: sp.Price,
-		}
-	}
-
-	// NOTE: external_highs and external_lows are no longer calculated separately
-	// The filtered_highs/filtered_lows now contain the proper SMC structure:
-	// - Bearish: filtered_highs = LH sequence, filtered_lows = LL (lowest between consecutive LHs)
-	// - Bullish: filtered_lows = HL sequence, filtered_highs = HH (highest between consecutive HLs)
 
 	// Build candle data for last candle
 	var lastCandle *models.CandleCacheData
-	if len(result.Candles) > 0 {
-		last := result.Candles.Last()
+	if len(candles) > 0 {
+		last := candles.Last()
 		if last != nil {
 			lastCandle = &models.CandleCacheData{
 				Timestamp: last.Timestamp.Format(time.RFC3339),
@@ -544,44 +303,97 @@ func (s *Service) buildDirectionCacheData(symbol string, result CascadeResult) *
 		}
 	}
 
+	// Build market structure
+	marketStructure := &models.MarketStructureCacheData{
+		SwingPoints:     swingPoints,
+		StructureEvents: structureEvents,
+		CurrentTrend:    result.Direction,
+		LastBOS:         lastBOS,
+		LastCHOCH:       lastCHOCH,
+	}
+
 	data := &models.DirectionCacheData{
 		Symbol:          symbol,
 		Direction:       result.Direction,
 		Timestamp:       time.Now().Format(time.RFC3339),
 		Timeframe:       s.config.Timeframe,
 		CandlesAnalyzed: candleCount,
-		RawHighs:        rawHighs,
-		RawLows:         rawLows,
-		FilteredHighs:   filteredHighs,
-		FilteredLows:    filteredLows,
 		LastCandle:      lastCandle,
-	}
-
-	// Add HTF CHOCH result if detected
-	if result.HTFCHOCHResult != nil && result.HTFCHOCHResult.HasCHOCH {
-		data.HTFCHOCHResult = &models.HTFCHOCHCacheData{
-			HasCHOCH:          result.HTFCHOCHResult.HasCHOCH,
-			PreviousDirection: result.HTFCHOCHResult.PreviousDirection,
-			NewDirection:      result.HTFCHOCHResult.NewDirection,
-			ExtremeSwingPoint: models.SwingPointData{
-				Index: candleCount - 1 - result.HTFCHOCHResult.ExtremeSwingPoint.Index,
-				Price: result.HTFCHOCHResult.ExtremeSwingPoint.Price,
-			},
-			PreviousSwingPoint: models.SwingPointData{
-				Index: candleCount - 1 - result.HTFCHOCHResult.PreviousSwingPoint.Index,
-				Price: result.HTFCHOCHResult.PreviousSwingPoint.Price,
-			},
-			BrokenSwingPoint: models.SwingPointData{
-				Index: candleCount - 1 - result.HTFCHOCHResult.BrokenSwingPoint.Index,
-				Price: result.HTFCHOCHResult.BrokenSwingPoint.Price,
-			},
-			BreakCandleIdx:    candleCount - 1 - result.HTFCHOCHResult.BreakCandleIdx,
-			BreakPrice:        result.HTFCHOCHResult.BreakPrice,
-			LiquidationOrigin: result.HTFCHOCHResult.LiquidationOrigin,
-		}
+		MarketStructure: marketStructure,
 	}
 
 	return data
+}
+
+// buildSwingPointsWithLabels creates swing points with HH/HL/LH/LL labels based on structure.
+func (s *Service) buildSwingPointsWithLabels(candles models.CandleSlice, result core.SMCDirectionResult) []models.SwingPointCacheData {
+	candleCount := len(candles)
+
+	// Merge all swings and sort by index
+	type swingWithType struct {
+		index     int
+		price     float64
+		swingType string
+	}
+
+	var allSwings []swingWithType
+	for _, sh := range result.SwingHighs {
+		allSwings = append(allSwings, swingWithType{index: sh.Index, price: sh.Price, swingType: models.SwingTypeHigh})
+	}
+	for _, sl := range result.SwingLows {
+		allSwings = append(allSwings, swingWithType{index: sl.Index, price: sl.Price, swingType: models.SwingTypeLow})
+	}
+
+	// Sort by index (chronological)
+	for i := 0; i < len(allSwings)-1; i++ {
+		for j := i + 1; j < len(allSwings); j++ {
+			if allSwings[j].index < allSwings[i].index {
+				allSwings[i], allSwings[j] = allSwings[j], allSwings[i]
+			}
+		}
+	}
+
+	// Track previous highs and lows for labeling
+	var prevHigh, prevLow float64
+	swingPoints := make([]models.SwingPointCacheData, 0, len(allSwings))
+
+	for _, sw := range allSwings {
+		var label string
+		if sw.swingType == models.SwingTypeHigh {
+			if prevHigh == 0 {
+				label = models.SwingLabelH
+			} else if sw.price > prevHigh {
+				label = models.SwingLabelHH
+			} else {
+				label = models.SwingLabelLH
+			}
+			prevHigh = sw.price
+		} else {
+			if prevLow == 0 {
+				label = models.SwingLabelL
+			} else if sw.price > prevLow {
+				label = models.SwingLabelHL
+			} else {
+				label = models.SwingLabelLL
+			}
+			prevLow = sw.price
+		}
+
+		var timestamp int64
+		if sw.index >= 0 && sw.index < len(candles) {
+			timestamp = candles[sw.index].Timestamp.Unix()
+		}
+
+		swingPoints = append(swingPoints, models.SwingPointCacheData{
+			Index:     candleCount - 1 - sw.index, // Convert to relative from latest
+			Price:     sw.price,
+			Type:      sw.swingType,
+			Label:     label,
+			Timestamp: timestamp,
+		})
+	}
+
+	return swingPoints
 }
 
 // RunAnalysisCycle runs one complete analysis cycle for all symbols.
@@ -901,472 +713,6 @@ func joinStrings(strs []string, sep string) string {
 		result += sep + strs[i]
 	}
 	return result
-}
-
-// detectStructureBreakRealTime detects real-time structure breaks
-func (s *Service) detectStructureBreakRealTime(candles models.CandleSlice, symbol string) *StructureBreakEvent {
-	if !s.config.StructureChangeDetection.Enabled || len(candles) < s.config.StructureChangeDetection.SignificantSwingLookback {
-		return nil
-	}
-
-	s.logger.Debug().Str("symbol", symbol).Msg("Analyzing historical data for structure breaks...")
-
-	// Analyze the historical candle data directly - no Redis dependency
-	currentCandle := candles[len(candles)-1]
-	currentPrice := currentCandle.Close
-
-	// Get the last N candles for swing analysis
-	analysisCandles := candles.Tail(s.config.StructureChangeDetection.SignificantSwingLookback)
-
-	// Find significant swing points in historical data
-	swingCfg := models.SwingConfig{
-		Lookback:                  s.config.StructureChangeDetection.HTFCHOCHSwingLookback,
-		FilterManipulation:        s.config.ManipulationFilterEnabled,
-		ManipulationWickThreshold: s.config.ManipulationWickThreshold,
-		ManipulationATRMultiplier: s.config.ManipulationATRMultiplier,
-		ATRSwingValidation:        s.config.ATRSwingValidation,
-		ATRSwingMultiplier:        s.config.ATRSwingMultiplier,
-		ATRSwingPeriod:            s.config.ATRSwingPeriod,
-	}
-
-	swingHighs, swingLows := core.FindSwingPoints(analysisCandles, swingCfg)
-	if len(swingHighs) < 2 || len(swingLows) < 2 {
-		return nil // Need at least 2 of each to determine structure
-	}
-
-	// Determine previous structure from swing analysis
-	previousStructure := s.analyzeHistoricalStructure(swingHighs, swingLows)
-	if previousStructure == models.DirectionRanged {
-		return nil // No clear previous structure to break from
-	}
-
-	// Check for bearish to bullish structure break
-	if previousStructure == models.DirectionBearish {
-		return s.checkBearishStructureBreak(currentPrice, currentCandle, swingHighs)
-	}
-
-	// Check for bullish to bearish structure break
-	if previousStructure == models.DirectionBullish {
-		return s.checkBullishStructureBreak(currentPrice, currentCandle, swingLows)
-	}
-
-	return nil
-}
-
-// analyzeHistoricalStructure determines the market structure from swing point analysis
-func (s *Service) analyzeHistoricalStructure(swingHighs, swingLows []models.SwingPoint) string {
-	if len(swingHighs) < 2 || len(swingLows) < 2 {
-		return models.DirectionRanged
-	}
-
-	// Sort by time (index)
-	sort.Slice(swingHighs, func(i, j int) bool { return swingHighs[i].Index < swingHighs[j].Index })
-	sort.Slice(swingLows, func(i, j int) bool { return swingLows[i].Index < swingLows[j].Index })
-
-	// Analyze recent structure trend - use last 3 swings if available
-	recentHighs := swingHighs
-	if len(swingHighs) > 3 {
-		recentHighs = swingHighs[len(swingHighs)-3:] // Last 3 highs
-	}
-
-	recentLows := swingLows
-	if len(swingLows) > 3 {
-		recentLows = swingLows[len(swingLows)-3:] // Last 3 lows
-	}
-
-	// Check for higher highs and higher lows (bullish structure)
-	bullishStructure := true
-	if len(recentHighs) > 1 {
-		for i := 1; i < len(recentHighs); i++ {
-			if recentHighs[i].Price <= recentHighs[i-1].Price {
-				bullishStructure = false
-				break
-			}
-		}
-	}
-	if len(recentLows) > 1 && bullishStructure {
-		for i := 1; i < len(recentLows); i++ {
-			if recentLows[i].Price <= recentLows[i-1].Price {
-				bullishStructure = false
-				break
-			}
-		}
-	}
-
-	if bullishStructure && len(recentHighs) > 1 && len(recentLows) > 1 {
-		return models.DirectionBullish
-	}
-
-	// Check for lower highs and lower lows (bearish structure)
-	bearishStructure := true
-	if len(recentHighs) > 1 {
-		for i := 1; i < len(recentHighs); i++ {
-			if recentHighs[i].Price >= recentHighs[i-1].Price {
-				bearishStructure = false
-				break
-			}
-		}
-	}
-	if len(recentLows) > 1 && bearishStructure {
-		for i := 1; i < len(recentLows); i++ {
-			if recentLows[i].Price >= recentLows[i-1].Price {
-				bearishStructure = false
-				break
-			}
-		}
-	}
-
-	if bearishStructure && len(recentHighs) > 1 && len(recentLows) > 1 {
-		return models.DirectionBearish
-	}
-
-	return models.DirectionRanged
-}
-
-// checkBearishStructureBreak checks for higher high breaks in bearish markets
-func (s *Service) checkBearishStructureBreak(currentPrice float64, currentCandle models.Candle, swingHighs []models.SwingPoint) *StructureBreakEvent {
-	if len(swingHighs) == 0 {
-		return nil
-	}
-
-	// Find the most recent significant high (non-manipulated)
-	var mostRecentHigh *models.SwingPoint
-	for i := len(swingHighs) - 1; i >= 0; i-- {
-		high := &swingHighs[i]
-		// Additional validation: ensure this swing high represents genuine price action
-		if s.isValidStructureLevel(high, currentCandle, len(swingHighs)) {
-			mostRecentHigh = high
-			break
-		}
-	}
-
-	if mostRecentHigh == nil {
-		return nil
-	}
-
-	breakThreshold := mostRecentHigh.Price * (1 + s.config.StructureChangeDetection.BreakSignificancePct/100)
-
-	if currentPrice > breakThreshold {
-		significance := (currentPrice - mostRecentHigh.Price) / mostRecentHigh.Price * 100
-
-		// Additional validation: ensure the current candle also represents genuine break
-		if !s.isValidBreakCandle(currentCandle) {
-			s.logger.Debug().
-				Float64("break_level", mostRecentHigh.Price).
-				Float64("current_price", currentPrice).
-				Msg("Structure break detected but current candle appears manipulated - ignoring")
-			return nil
-		}
-
-		s.logger.Warn().
-			Float64("break_level", mostRecentHigh.Price).
-			Float64("current_price", currentPrice).
-			Float64("threshold", breakThreshold).
-			Float64("significance_pct", significance).
-			Msg("🚨 BEARISH STRUCTURE BREAK DETECTED - Higher High Break")
-
-		return &StructureBreakEvent{
-			BreakType:             models.BreakTypeHigherHighBreak,
-			PreviousDirection:     models.DirectionBearish,
-			PotentialNewDirection: models.DirectionBullish,
-			KeyLevel:              mostRecentHigh.Price,
-			BreakPrice:            currentPrice,
-			Significance:          significance,
-			BreakCandle:           currentCandle,
-			RequiresConfirmation:  true,
-			DetectedAt:            time.Now(),
-		}
-	}
-
-	return nil
-}
-
-// checkBullishStructureBreak checks for lower low breaks in bullish markets
-func (s *Service) checkBullishStructureBreak(currentPrice float64, currentCandle models.Candle, swingLows []models.SwingPoint) *StructureBreakEvent {
-	if len(swingLows) == 0 {
-		return nil
-	}
-
-	// Find the most recent significant low (non-manipulated)
-	var mostRecentLow *models.SwingPoint
-	for i := len(swingLows) - 1; i >= 0; i-- {
-		low := &swingLows[i]
-		// Additional validation: ensure this swing low represents genuine price action
-		if s.isValidStructureLevel(low, currentCandle, len(swingLows)) {
-			mostRecentLow = low
-			break
-		}
-	}
-
-	if mostRecentLow == nil {
-		return nil
-	}
-
-	breakThreshold := mostRecentLow.Price * (1 - s.config.StructureChangeDetection.BreakSignificancePct/100)
-
-	if currentPrice < breakThreshold {
-		significance := (mostRecentLow.Price - currentPrice) / mostRecentLow.Price * 100
-
-		// Additional validation: ensure the current candle also represents genuine break
-		if !s.isValidBreakCandle(currentCandle) {
-			s.logger.Debug().
-				Float64("break_level", mostRecentLow.Price).
-				Float64("current_price", currentPrice).
-				Msg("Structure break detected but current candle appears manipulated - ignoring")
-			return nil
-		}
-
-		s.logger.Warn().
-			Float64("break_level", mostRecentLow.Price).
-			Float64("current_price", currentPrice).
-			Float64("threshold", breakThreshold).
-			Float64("significance_pct", significance).
-			Msg("🚨 BULLISH STRUCTURE BREAK DETECTED - Lower Low Break")
-
-		return &StructureBreakEvent{
-			BreakType:             models.BreakTypeLowerLowBreak,
-			PreviousDirection:     models.DirectionBullish,
-			PotentialNewDirection: models.DirectionBearish,
-			KeyLevel:              mostRecentLow.Price,
-			BreakPrice:            currentPrice,
-			Significance:          significance,
-			BreakCandle:           currentCandle,
-			RequiresConfirmation:  true,
-			DetectedAt:            time.Now(),
-		}
-	}
-
-	return nil
-}
-
-// isValidStructureLevel validates that a swing point represents genuine price action for structure analysis
-func (s *Service) isValidStructureLevel(swingPoint *models.SwingPoint, currentCandle models.Candle, totalSwings int) bool {
-	// 1. Index-based validation: Don't use very recent swings (could be developing)
-	// Ensure swing is not from the very latest candles
-	if swingPoint.Index >= (totalSwings - 2) {
-		return false
-	}
-
-	// 2. Significance validation: Swing should be meaningful in price terms
-	minSignificanceDistance := 0.005 // At least 0.5% from current price for significance
-	priceDistance := math.Abs(swingPoint.Price-currentCandle.Close) / currentCandle.Close
-	if priceDistance < minSignificanceDistance {
-		return false
-	}
-
-	// 3. Price level validation: Avoid swing points that are too close to current price
-	// This helps filter out noise and ensures we're looking at meaningful structure levels
-	return true
-}
-
-// isValidBreakCandle validates that the current breaking candle represents genuine price movement
-func (s *Service) isValidBreakCandle(candle models.Candle) bool {
-	// 1. Body size validation: Break should have substantial body, not just wick
-	bodySize := math.Abs(candle.Close - candle.Open)
-	totalRange := candle.High - candle.Low
-
-	if totalRange <= 0 {
-		return false
-	}
-
-	bodyRatio := bodySize / totalRange
-	minBodyRatio := 0.3 // At least 30% body (not just wick manipulation)
-
-	if bodyRatio < minBodyRatio {
-		s.logger.Debug().
-			Float64("body_ratio", bodyRatio).
-			Float64("min_required", minBodyRatio).
-			Msg("Break candle has insufficient body ratio - likely manipulation")
-		return false
-	}
-
-	// 2. Wick validation: Excessive wicks suggest manipulation
-	wickRatio := candle.WickRatio()
-	maxWickRatio := s.config.ManipulationWickThreshold // Use configured threshold
-
-	if wickRatio > maxWickRatio {
-		s.logger.Debug().
-			Float64("wick_ratio", wickRatio).
-			Float64("max_allowed", maxWickRatio).
-			Msg("Break candle has excessive wick ratio - likely manipulation")
-		return false
-	}
-
-	// 3. Close validation: Close should be in direction of break (not reversal wick)
-	breakDirection := models.DirectionUnknown
-	if candle.Close > candle.Open {
-		breakDirection = models.DirectionBullish
-	} else if candle.Close < candle.Open {
-		breakDirection = models.DirectionBearish
-	}
-
-	// For structure breaks, we want the close to confirm the break direction
-	if breakDirection == models.DirectionUnknown {
-		return false // Doji candles are ambiguous for structure breaks
-	}
-
-	return true
-}
-
-// enterStructureTransition starts a structure transition period
-func (s *Service) enterStructureTransition(symbol string, breakEvent *StructureBreakEvent) {
-	s.structureMonitor.mutex.Lock()
-	defer s.structureMonitor.mutex.Unlock()
-
-	transition := &StructureTransition{
-		Symbol:              symbol,
-		BreakEvent:          *breakEvent,
-		TransitionStartTime: time.Now(),
-		CandlesSinceBreak:   0,
-		ConfirmationPending: true,
-		Confirmed:           false,
-	}
-
-	s.structureMonitor.symbolTransitions[symbol] = transition
-
-	s.logger.Info().
-		Str("symbol", symbol).
-		Str("previous_direction", breakEvent.PreviousDirection).
-		Str("potential_direction", breakEvent.PotentialNewDirection).
-		Msg("🔄 ENTERED STRUCTURE TRANSITION")
-}
-
-// isInTransition checks if symbol is in structure transition
-func (s *Service) isInTransition(symbol string) bool {
-	s.structureMonitor.mutex.RLock()
-	defer s.structureMonitor.mutex.RUnlock()
-
-	transition, exists := s.structureMonitor.symbolTransitions[symbol]
-	return exists && !transition.Confirmed
-}
-
-// getTransitionContext returns the current transition context
-func (s *Service) getTransitionContext(symbol string) *StructureTransition {
-	s.structureMonitor.mutex.RLock()
-	defer s.structureMonitor.mutex.RUnlock()
-
-	return s.structureMonitor.symbolTransitions[symbol]
-}
-
-// updateTransitionProgress updates transition progress
-func (s *Service) updateTransitionProgress(symbol string) {
-	s.structureMonitor.mutex.Lock()
-	defer s.structureMonitor.mutex.Unlock()
-
-	if transition, exists := s.structureMonitor.symbolTransitions[symbol]; exists {
-		transition.CandlesSinceBreak++
-	}
-}
-
-// exitTransitionMode confirms structure change and exits transition
-func (s *Service) exitTransitionMode(symbol string, confirmedDirection string) {
-	s.structureMonitor.mutex.Lock()
-	defer s.structureMonitor.mutex.Unlock()
-
-	if transition, exists := s.structureMonitor.symbolTransitions[symbol]; exists {
-		transition.Confirmed = true
-		transition.ConfirmationPending = false
-
-		// Update the stored direction
-		s.structureMonitor.symbolDirections[symbol] = confirmedDirection
-
-		s.logger.Info().
-			Str("symbol", symbol).
-			Str("confirmed_direction", confirmedDirection).
-			Int("confirmation_candles", transition.CandlesSinceBreak).
-			Msg("✅ STRUCTURE CHANGE CONFIRMED")
-
-		// Clean up after some time (keep for reference)
-		go func() {
-			time.Sleep(time.Hour) // Keep transition record for 1 hour
-			s.structureMonitor.mutex.Lock()
-			delete(s.structureMonitor.symbolTransitions, symbol)
-			s.structureMonitor.mutex.Unlock()
-		}()
-	}
-}
-
-// runCascadeDetectionWithStructureAwareness enhanced cascade with structure detection
-func (s *Service) runCascadeDetectionWithStructureAwareness(candles models.CandleSlice, symbol string) CascadeResult {
-	// Step 1: Check for real-time structure breaks using historical data
-	structureBreak := s.detectStructureBreakRealTime(candles, symbol)
-
-	if structureBreak != nil {
-		s.logger.Warn().
-			Str("symbol", symbol).
-			Str("break_type", structureBreak.BreakType).
-			Str("previous_direction", structureBreak.PreviousDirection).
-			Str("potential_direction", structureBreak.PotentialNewDirection).
-			Float64("key_level", structureBreak.KeyLevel).
-			Float64("break_price", structureBreak.BreakPrice).
-			Float64("significance_pct", structureBreak.Significance).
-			Msg("⚡ ENTERING STRUCTURE TRANSITION MODE")
-
-		s.enterStructureTransition(symbol, structureBreak)
-
-		return CascadeResult{
-			Direction:                "transitioning",
-			PreviousDirection:        structureBreak.PreviousDirection,
-			PendingDirection:         structureBreak.PotentialNewDirection,
-			TransitionMode:           true,
-			StructureChangeConfirmed: false,
-			CascadeLevel:             0,
-			Candles:                  candles,
-		}
-	}
-
-	// Step 2: Check if we're in transition mode
-	if s.isInTransition(symbol) {
-		s.updateTransitionProgress(symbol)
-		return s.handleTransitionMode(candles, symbol)
-	}
-
-	// Step 3: Run normal cascade detection
-	result := s.runCascadeDetection(candles, symbol)
-
-	// Store successful direction (but no Redis dependency)
-	if result.Direction != models.DirectionRanged {
-		s.structureMonitor.mutex.Lock()
-		s.structureMonitor.symbolDirections[symbol] = result.Direction
-		s.structureMonitor.mutex.Unlock()
-	}
-
-	return result
-}
-
-// handleTransitionMode handles cascade during transition periods
-func (s *Service) handleTransitionMode(candles models.CandleSlice, symbol string) CascadeResult {
-	transition := s.getTransitionContext(symbol)
-	if transition == nil {
-		return CascadeResult{Direction: models.DirectionRanged, Candles: candles}
-	}
-
-	// Require confirmation after specified candles
-	if transition.CandlesSinceBreak >= s.config.StructureChangeDetection.ConfirmationCandles {
-		// Run cascade with stricter requirements for confirmation
-		result := s.runCascadeDetection(candles, symbol)
-
-		if s.config.StructureChangeDetection.TransitionMode.RequireDoubleConfirmation && result.CascadeLevel < 2 {
-			// Require at least 2 cascade levels during transition
-			result.Direction = "transitioning"
-			result.TransitionMode = true
-		}
-
-		if result.Direction == transition.BreakEvent.PotentialNewDirection {
-			// Confirmation achieved!
-			s.exitTransitionMode(symbol, result.Direction)
-			result.StructureChangeConfirmed = true
-			return result
-		}
-	}
-
-	// Still in transition
-	return CascadeResult{
-		Direction:      "transitioning",
-		TransitionMode: true,
-		CascadeLevel:   0,
-		Candles:        candles,
-	}
 }
 
 // Run runs the direction service continuously.

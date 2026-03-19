@@ -495,14 +495,26 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	directionData, err := s.getDirectionData(ctx, symbol)
 	var rawBOSResult models.CHOCHResult
 
-	if directionData != nil && len(directionData.RawLows) > 0 && len(directionData.RawHighs) > 0 {
+	// Extract swing points from market structure if available
+	var htfSwingHighs, htfSwingLows []models.SwingPointCacheData
+	if directionData != nil && directionData.MarketStructure != nil {
+		for _, sp := range directionData.MarketStructure.SwingPoints {
+			if sp.Type == models.SwingTypeHigh {
+				htfSwingHighs = append(htfSwingHighs, sp)
+			} else {
+				htfSwingLows = append(htfSwingLows, sp)
+			}
+		}
+	}
+
+	if len(htfSwingLows) > 0 && len(htfSwingHighs) > 0 {
 		// Use HTF swing point as starting point for BOS chain
 		// For bearish market: start from latest raw swing LOW
 		// For bullish market: start from latest raw swing HIGH
 
 		if bosDirection == models.DirectionBearish {
-			// For bearish, use the latest raw swing LOW from HTF
-			latestLow := directionData.RawLows[len(directionData.RawLows)-1]
+			// For bearish, use the latest swing LOW from HTF
+			latestLow := htfSwingLows[len(htfSwingLows)-1]
 			htfSwingPrice := latestLow.Price
 
 			// Find the LTF candle that matches this HTF swing low price
@@ -532,8 +544,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 					Msg("HTF swing LOW not found in LTF candles, using default BOS detection")
 			}
 		} else if bosDirection == models.DirectionBullish {
-			// For bullish, use the latest raw swing HIGH from HTF
-			latestHigh := directionData.RawHighs[len(directionData.RawHighs)-1]
+			// For bullish, use the latest swing HIGH from HTF
+			latestHigh := htfSwingHighs[len(htfSwingHighs)-1]
 			htfSwingPrice := latestHigh.Price
 
 			// Find the LTF candle that matches this HTF swing high price

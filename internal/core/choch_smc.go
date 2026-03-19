@@ -732,7 +732,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	result.NewStructure = models.DirectionBearish
 	result.PrevStructure = models.DirectionBullish
 	result.SwingIndex = lastBOS.Idx // Use last BOS extended index as the extreme point
-	result.SwingType = "swing_high"
+	result.SwingType = models.CHOCHSwingTypeSwingHigh
 	result.ProtectedSwing = candles[lastBOS.Idx].High // Use last BOS extended high
 	result.BreakPrice = candles[chochIdx].Close
 	result.BreakCandleIdx = chochIdx
@@ -994,7 +994,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	result.NewStructure = models.DirectionBullish
 	result.PrevStructure = models.DirectionBearish
 	result.SwingIndex = lastBOS.Idx // Use last BOS extended index as the extreme point
-	result.SwingType = "swing_low"
+	result.SwingType = models.CHOCHSwingTypeSwingLow
 	result.ProtectedSwing = candles[lastBOS.Idx].Low // Use last BOS extended low
 	result.BreakPrice = candles[chochIdx].Close
 	result.BreakCandleIdx = chochIdx

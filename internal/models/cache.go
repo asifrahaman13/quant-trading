@@ -4,36 +4,52 @@ import "time"
 
 // DirectionCacheData represents the direction analysis result stored in cache.
 type DirectionCacheData struct {
-	Symbol          string             `json:"symbol"`
-	Direction       string             `json:"direction"`
-	Timestamp       string             `json:"timestamp"`
-	Timeframe       string             `json:"timeframe"`
-	CandlesAnalyzed int                `json:"candles_analyzed"`
-	RawHighs        []SwingPointData   `json:"raw_highs,omitempty"` // All detected swing highs (unfiltered)
-	RawLows         []SwingPointData   `json:"raw_lows,omitempty"`  // All detected swing lows (unfiltered)
-	FilteredHighs   []SwingPointData   `json:"filtered_highs"`      // SMC structure highs (Bearish: LH sequence, Bullish: HH between HLs)
-	FilteredLows    []SwingPointData   `json:"filtered_lows"`       // SMC structure lows (Bearish: LL between LHs, Bullish: HL sequence)
-	LastCandle      *CandleCacheData   `json:"last_candle,omitempty"`
-	HTFCHOCHResult  *HTFCHOCHCacheData `json:"htf_choch_result,omitempty"`
+	Symbol          string           `json:"symbol"`
+	Direction       string           `json:"direction"`
+	Timestamp       string           `json:"timestamp"`
+	Timeframe       string           `json:"timeframe"`
+	CandlesAnalyzed int              `json:"candles_analyzed"`
+	LastCandle      *CandleCacheData `json:"last_candle,omitempty"`
+	// Pure SMC market structure
+	MarketStructure *MarketStructureCacheData `json:"market_structure,omitempty"`
 }
 
-// HTFCHOCHCacheData represents HTF CHOCH detection result for cache.
-type HTFCHOCHCacheData struct {
-	HasCHOCH           bool           `json:"has_choch"`
-	PreviousDirection  string         `json:"previous_direction"`
-	NewDirection       string         `json:"new_direction"`
-	ExtremeSwingPoint  SwingPointData `json:"extreme_swing_point"`
-	PreviousSwingPoint SwingPointData `json:"previous_swing_point"`
-	BrokenSwingPoint   SwingPointData `json:"broken_swing_point"` // External level that was broken
-	BreakCandleIdx     int            `json:"break_candle_idx"`
-	BreakPrice         float64        `json:"break_price"`
-	LiquidationOrigin  float64        `json:"liquidation_origin"`
+// MarketStructureCacheData represents the complete market structure for visualization.
+type MarketStructureCacheData struct {
+	SwingPoints     []SwingPointCacheData   `json:"swing_points"`     // All significant swing points
+	StructureEvents []SMCStructureEventData `json:"structure_events"` // BOS/CHOCH events
+	CurrentTrend    string                  `json:"current_trend"`    // bullish/bearish/unknown
+	LastBOS         *SMCStructureEventData  `json:"last_bos,omitempty"`
+	LastCHOCH       *SMCStructureEventData  `json:"last_choch,omitempty"`
 }
 
-// SwingPointData represents a swing point for cache storage.
-type SwingPointData struct {
-	Index int     `json:"index"`
-	Price float64 `json:"price"`
+// SwingPointCacheData represents a swing point with its type for visualization.
+type SwingPointCacheData struct {
+	Index     int     `json:"index"`
+	Price     float64 `json:"price"`
+	Type      string  `json:"type"`  // "high" or "low"
+	Label     string  `json:"label"` // "HH", "HL", "LH", "LL" based on structure
+	Timestamp int64   `json:"timestamp"`
+}
+
+// SMCStructureEventData represents a BOS or CHOCH event for cache storage.
+type SMCStructureEventData struct {
+	Type           string  `json:"type"`            // "BOS" or "CHOCH"
+	Direction      string  `json:"direction"`       // Direction AFTER this event
+	SwingType      string  `json:"swing_type"`      // "high" or "low"
+	SwingPrice     float64 `json:"swing_price"`     // Price of the broken swing
+	SwingIndex     int     `json:"swing_index"`     // Index of the broken swing
+	BreakPrice     float64 `json:"break_price"`     // Price at which break occurred
+	BreakIndex     int     `json:"break_index"`     // Index of the break candle
+	BreakTimestamp int64   `json:"break_timestamp"` // Unix timestamp
+}
+
+// BOSLevelData represents a BOS level for cache storage.
+type BOSLevelData struct {
+	Index     int     `json:"index"`
+	Price     float64 `json:"price"`
+	BOSPrice  float64 `json:"bos_price"`
+	Timestamp int64   `json:"timestamp"`
 }
 
 // CandleCacheData represents OHLCV candle data for cache storage.

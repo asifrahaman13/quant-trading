@@ -135,6 +135,42 @@ const (
 	BOSChainTypeBOS   = "bos"
 )
 
+// SwingType constants for swing point types
+const (
+	SwingTypeHigh = "high"
+	SwingTypeLow  = "low"
+)
+
+// SwingLabel constants for swing point labels (HH/HL/LH/LL)
+const (
+	SwingLabelH  = "H"  // First high
+	SwingLabelL  = "L"  // First low
+	SwingLabelHH = "HH" // Higher High
+	SwingLabelHL = "HL" // Higher Low
+	SwingLabelLH = "LH" // Lower High
+	SwingLabelLL = "LL" // Lower Low
+)
+
+// CHOCHSwingType constants for CHOCH swing point types (used in CHOCH detection)
+const (
+	CHOCHSwingTypeHigherLow = "higher_low" // Bullish CHOCH - broke above a higher low
+	CHOCHSwingTypeLowerHigh = "lower_high" // Bearish CHOCH - broke below a lower high
+	CHOCHSwingTypeSwingHigh = "swing_high" // Generic swing high reference
+	CHOCHSwingTypeSwingLow  = "swing_low"  // Generic swing low reference
+)
+
+// StructureEventType constants for market structure events
+const (
+	StructureEventBOS   = "BOS"   // Break of Structure (continuation)
+	StructureEventCHOCH = "CHOCH" // Change of Character (reversal)
+)
+
+// LiquidityTargetType constants for liquidity target types
+const (
+	LiquidityTargetSwingHigh = "swing_high"
+	LiquidityTargetSwingLow  = "swing_low"
+)
+
 // IsValidDirection checks if a direction string is valid
 func IsValidDirection(direction string) bool {
 	return direction == DirectionBullish || direction == DirectionBearish || direction == DirectionRanged
