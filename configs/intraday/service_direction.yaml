@@ -44,6 +44,7 @@ redis:
 
   # Cascade for intraday
   direction_detection_cascade:
+    - [150, 5]   # 70 x 30m = 35 hours
     - [70, 5]   # 70 x 30m = 35 hours
 
   liquidity_mode: "permissive"

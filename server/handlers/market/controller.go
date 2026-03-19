@@ -747,7 +747,7 @@ func (c *Controller) ChartConfig(w http.ResponseWriter, r *http.Request) {
 			"default_timeframe": dirTF,
 			"default_candles":   dirCandles,
 			"candle_options":    []int{100, 186, 200, 300, 400, 500, 1000, 1500, 2000, 3000, 5000},
-			"timeframe_options": []string{"1m", "5m", "15m", "1h", "4h", "1d"},
+			"timeframe_options": []string{"1m", "5m", "15m", "30m", "1h", "4h", "1d"},
 		},
 	}
 

@@ -34,7 +34,7 @@ strategy:
     order_block_max_age_after_choch_candles: 36
     order_block_max_age_candles: 48
 
-    choch_swing_lookback: 10
+    choch_swing_lookback: 5
     choch_exhaustion_enabled: false
     choch_liquidity_sweep_min_wick_pct: 0.20
 
