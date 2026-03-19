@@ -386,10 +386,7 @@ func buildProfileConfig(profile string, dirCfg, liqCfg, watchCfg, execCfg *confi
 
 	if dirCfg != nil {
 		pc.DirectionTimeframe = dirCfg.Redis.AnalysisTimeframe
-		// Get max candles from cascade config
-		if len(dirCfg.Redis.DirectionDetectionCascade) > 0 {
-			pc.DirectionMaxCandles = dirCfg.Redis.DirectionDetectionCascade[0][0]
-		}
+		pc.DirectionMaxCandles = dirCfg.Redis.MaxCandles
 	}
 
 	if liqCfg != nil {

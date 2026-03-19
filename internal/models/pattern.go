@@ -158,13 +158,6 @@ type MarketStructure struct {
 	SwingIndex     int     // Index of the protected swing candle
 }
 
-// HTFCHOCHConfig holds configuration for Higher Timeframe CHOCH detection.
-type HTFCHOCHConfig struct {
-	SwingLookback int // Lookback for swing point detection (default: 5 for 4H)
-	MinSwings     int // Minimum swings required (default: 3)
-	MaxAgeCandles int // Max candles since CHOCH break (0 = no limit)
-}
-
 // BOSLevel represents a Break of Structure level
 type BOSLevel struct {
 	Index     int     `json:"index"`     // Candle index where BOS occurred

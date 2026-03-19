@@ -53,23 +53,21 @@ type RedisConfig struct {
 	SwingPointLookback       int     `yaml:"swing_point_lookback"` // Swing point lookback for liquidation zones
 	MaxWorkers               int     `yaml:"max_workers"`
 
-	// Structure change detection configuration
-	StructureChangeDetection    StructureChangeConfig `yaml:"structure_change_detection"`
-	DirectionDetectionCascade   [][]int               `yaml:"direction_detection_cascade"`
-	MinSwingsRequired           int                   `yaml:"min_swings_required"`
-	SubsequenceThresholdPct     float64               `yaml:"subsequence_threshold_pct"`
-	TiebreakerDeltaThresholdPct float64               `yaml:"tiebreaker_delta_threshold_pct"`
-	ManipulationFilterEnabled   bool                  `yaml:"manipulation_filter_enabled"`
-	ManipulationWickThreshold   float64               `yaml:"manipulation_wick_threshold"`
-	ManipulationATRMultiplier   float64               `yaml:"manipulation_atr_multiplier"`
-	ATRSwingValidation          bool                  `yaml:"atr_swing_validation"`
-	ATRSwingMultiplier          float64               `yaml:"atr_swing_multiplier"`
-	ATRSwingPeriod              int                   `yaml:"atr_swing_period"`
-	LiquidityMode               string                `yaml:"liquidity_mode"`
-	RangedMaxResistanceZones    int                   `yaml:"ranged_max_resistance_zones"`
-	RangedMaxSupportZones       int                   `yaml:"ranged_max_support_zones"`
-	BullishMaxSupportZones      int                   `yaml:"bullish_max_support_zones"`
-	BearishMaxResistanceZones   int                   `yaml:"bearish_max_resistance_zones"`
+	// Legacy config fields (kept for backward compatibility with YAML files)
+	MinSwingsRequired           int     `yaml:"min_swings_required"`
+	SubsequenceThresholdPct     float64 `yaml:"subsequence_threshold_pct"`
+	TiebreakerDeltaThresholdPct float64 `yaml:"tiebreaker_delta_threshold_pct"`
+	ManipulationFilterEnabled   bool    `yaml:"manipulation_filter_enabled"`
+	ManipulationWickThreshold   float64 `yaml:"manipulation_wick_threshold"`
+	ManipulationATRMultiplier   float64 `yaml:"manipulation_atr_multiplier"`
+	ATRSwingValidation          bool    `yaml:"atr_swing_validation"`
+	ATRSwingMultiplier          float64 `yaml:"atr_swing_multiplier"`
+	ATRSwingPeriod              int     `yaml:"atr_swing_period"`
+	LiquidityMode               string  `yaml:"liquidity_mode"`
+	RangedMaxResistanceZones    int     `yaml:"ranged_max_resistance_zones"`
+	RangedMaxSupportZones       int     `yaml:"ranged_max_support_zones"`
+	BullishMaxSupportZones      int     `yaml:"bullish_max_support_zones"`
+	BearishMaxResistanceZones   int     `yaml:"bearish_max_resistance_zones"`
 }
 
 // HTTPConfig holds HTTP client connection pool settings.
@@ -100,26 +98,6 @@ func (c *Config) GetHTTPConfigWithDefaults() HTTPConfig {
 		cfg.RequestTimeoutSecs = 90
 	}
 	return cfg
-}
-
-// StructureChangeConfig holds structure change detection settings
-type StructureChangeConfig struct {
-	Enabled                  bool                 `yaml:"enabled"`
-	SignificantSwingLookback int                  `yaml:"significant_swing_lookback"`
-	BreakSignificancePct     float64              `yaml:"break_significance_pct"`
-	ConfirmationCandles      int                  `yaml:"confirmation_candles"`
-	TransitionMode           TransitionModeConfig `yaml:"transition_mode"`
-	// HTF CHOCH detection settings
-	HTFCHOCHEnabled       bool `yaml:"htf_choch_enabled"`
-	HTFCHOCHSwingLookback int  `yaml:"htf_choch_swing_lookback"`
-	HTFCHOCHMinSwings     int  `yaml:"htf_choch_min_swings"`
-	HTFCHOCHMaxAgeCandles int  `yaml:"htf_choch_max_age_candles"` // Max candles since CHOCH break (0 = no limit)
-}
-
-// TransitionModeConfig holds transition mode settings
-type TransitionModeConfig struct {
-	Enabled                   bool `yaml:"enabled"`
-	RequireDoubleConfirmation bool `yaml:"require_double_confirmation"`
 }
 
 // RiskManagementConfig holds risk management parameters.

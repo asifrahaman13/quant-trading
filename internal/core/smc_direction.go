@@ -5,54 +5,9 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// SMCDirectionConfig holds configuration for SMC direction analysis.
-type SMCDirectionConfig struct {
-	SwingLookback int // Lookback for swing point detection (default: 5)
-	MinSwings     int // Minimum swings required to establish direction (default: 2)
-	MaxAgeCandles int // Maximum age of structure events to consider (0 = no limit)
-	DebugEnabled  bool
-}
-
-// DefaultSMCDirectionConfig returns default configuration.
-func DefaultSMCDirectionConfig() SMCDirectionConfig {
-	return SMCDirectionConfig{
-		SwingLookback: 5,
-		MinSwings:     2,
-		MaxAgeCandles: 0,
-		DebugEnabled:  false,
-	}
-}
-
-// SMCStructureEvent represents a BOS or CHOCH event in the market structure.
-type SMCStructureEvent struct {
-	Type           string  // models.StructureEventBOS or models.StructureEventCHOCH
-	Direction      string  // Direction AFTER this event (bullish/bearish)
-	SwingType      string  // models.SwingTypeHigh or models.SwingTypeLow - which swing was broken
-	SwingPrice     float64 // Price of the broken swing
-	SwingIndex     int     // Index of the broken swing candle
-	BreakPrice     float64 // Price at which the break occurred
-	BreakIndex     int     // Index of the break candle
-	BreakTimestamp int64   // Timestamp of the break
-}
-
-// SMCDirectionResult contains the result of pure SMC direction analysis.
-type SMCDirectionResult struct {
-	Direction         string                 // Current market direction (bullish/bearish/unknown)
-	PreviousDirection string                 // Direction before the latest event
-	StructureEvents   []SMCStructureEvent    // All BOS/CHOCH events detected
-	LatestEvent       *SMCStructureEvent     // Most recent structure event
-	SwingHighs        []models.SwingPoint    // All swing highs detected
-	SwingLows         []models.SwingPoint    // All swing lows detected
-	BOSLevels         []models.BOSLevel      // BOS levels for downstream use
-	InternalLevels    []models.InternalLevel // Internal levels between BOS
-	HasCHOCH          bool                   // Whether a CHOCH was detected
-	CHOCHFrom         string                 // Direction before CHOCH
-	CHOCHTo           string                 // Direction after CHOCH
-}
-
 // isSwingAlreadyBroken checks if a specific swing point has already been broken (BOS recorded for it)
 // by checking if any existing BOS references this swing's index
-func isSwingAlreadyBroken(structureEvents []SMCStructureEvent, swingIndex int) bool {
+func isSwingAlreadyBroken(structureEvents []models.SMCStructureEvent, swingIndex int) bool {
 	for _, event := range structureEvents {
 		if event.Type == models.StructureEventBOS && event.SwingIndex == swingIndex {
 			return true
@@ -69,11 +24,11 @@ func isSwingAlreadyBroken(structureEvents []SMCStructureEvent, swingIndex int) b
 // 4. BOS breaking swing LOW = bearish (continuation in downtrend)
 // 5. BOS breaking swing HIGH = bullish (continuation in uptrend)
 // 6. CHOCH = direction flip (break of internal structure)
-func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDirectionResult {
-	result := SMCDirectionResult{
+func AnalyzePureSMCDirection(candles CandleSlice, cfg models.SMCDirectionConfig) models.SMCDirectionResult {
+	result := models.SMCDirectionResult{
 		Direction:         models.DirectionUnknown,
 		PreviousDirection: models.DirectionUnknown,
-		StructureEvents:   []SMCStructureEvent{},
+		StructureEvents:   []models.SMCStructureEvent{},
 		SwingHighs:        []models.SwingPoint{},
 		SwingLows:         []models.SwingPoint{},
 		BOSLevels:         []models.BOSLevel{},
@@ -216,7 +171,7 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 			// BOS: Price closes below the latest swing low -> bearish continuation
 			// Only trigger if we haven't already broken this swing low
 			if latestSwingLow != nil && candle.Close < latestSwingLow.price && !isSwingAlreadyBroken(result.StructureEvents, latestSwingLow.index) {
-				event := SMCStructureEvent{
+				event := models.SMCStructureEvent{
 					Type:           models.StructureEventBOS,
 					Direction:      models.DirectionBearish,
 					SwingType:      models.SwingTypeLow,
@@ -245,7 +200,7 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 				previousDir := currentDirection
 				currentDirection = models.DirectionBullish
 
-				event := SMCStructureEvent{
+				event := models.SMCStructureEvent{
 					Type:           models.StructureEventCHOCH,
 					Direction:      models.DirectionBullish,
 					SwingType:      models.SwingTypeHigh,
@@ -271,7 +226,7 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 			// BOS: Price closes above the latest swing high -> bullish continuation
 			// Only trigger if we haven't already broken this swing high
 			if latestSwingHigh != nil && candle.Close > latestSwingHigh.price && !isSwingAlreadyBroken(result.StructureEvents, latestSwingHigh.index) {
-				event := SMCStructureEvent{
+				event := models.SMCStructureEvent{
 					Type:           models.StructureEventBOS,
 					Direction:      models.DirectionBullish,
 					SwingType:      models.SwingTypeHigh,
@@ -300,7 +255,7 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 				previousDir := currentDirection
 				currentDirection = models.DirectionBearish
 
-				event := SMCStructureEvent{
+				event := models.SMCStructureEvent{
 					Type:           models.StructureEventCHOCH,
 					Direction:      models.DirectionBearish,
 					SwingType:      models.SwingTypeLow,

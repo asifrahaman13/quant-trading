@@ -34,10 +34,6 @@ type DirectionConfig struct {
 	MaxWorkers    int
 }
 
-// Type aliases for backward compatibility - data structs are now in models package
-type DirectionResult = models.DirectionResult
-type AnalysisResult = models.AnalysisResult
-
 // Service is the Direction Determination Service (Service A).
 type Service struct {
 	config               DirectionConfig
@@ -106,7 +102,7 @@ func NewServiceWithDepsAndSymbols(
 		DirectionTTL:            cfg.Redis.DirectionTTL,
 		AnalysisIntervalSeconds: cfg.Redis.AnalysisIntervalSeconds,
 		MaxCandles:              cfg.Redis.MaxCandles,
-		SwingLookback:           cfg.Redis.StructureChangeDetection.HTFCHOCHSwingLookback,
+		SwingLookback:           cfg.Redis.SwingPointLookback,
 		MaxWorkers:              cfg.Redis.MaxWorkers,
 	}
 
@@ -201,7 +197,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 	}
 
 	// Run pure SMC direction analysis
-	smcCfg := core.SMCDirectionConfig{
+	smcCfg := models.SMCDirectionConfig{
 		SwingLookback: s.config.SwingLookback,
 		MinSwings:     2,
 		MaxAgeCandles: 0, // No age limit for direction
@@ -252,7 +248,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 }
 
 // buildDirectionCacheData builds the cache data structure from SMC result.
-func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSlice, result core.SMCDirectionResult) *models.DirectionCacheData {
+func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSlice, result models.SMCDirectionResult) *models.DirectionCacheData {
 	candleCount := len(candles)
 
 	// Build swing points with labels (HH, HL, LH, LL)
@@ -326,7 +322,7 @@ func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSl
 }
 
 // buildSwingPointsWithLabels creates swing points with HH/HL/LH/LL labels based on structure.
-func (s *Service) buildSwingPointsWithLabels(candles models.CandleSlice, result core.SMCDirectionResult) []models.SwingPointCacheData {
+func (s *Service) buildSwingPointsWithLabels(candles models.CandleSlice, result models.SMCDirectionResult) []models.SwingPointCacheData {
 	candleCount := len(candles)
 
 	// Merge all swings and sort by index
@@ -445,7 +441,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 // analyzeAllSymbols analyzes all symbols concurrently using a worker pool.
 // Results are collected first, then bulk-written to Redis at the end.
-func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, map[string]AnalysisResult) {
+func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, map[string]models.AnalysisResult) {
 	results := map[string][]string{
 		models.DirectionBullish: {},
 		models.DirectionBearish: {},
@@ -454,14 +450,14 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 	}
 
 	// Track detailed results for summary table
-	detailedResults := make(map[string]AnalysisResult)
+	detailedResults := make(map[string]models.AnalysisResult)
 
 	// Use worker pool with configurable concurrency
 	maxWorkers := s.config.MaxWorkers // Concurrent API requests
 
 	// Create channels
 	jobs := make(chan string, len(s.symbols))
-	resultsChan := make(chan AnalysisResult, len(s.symbols))
+	resultsChan := make(chan models.AnalysisResult, len(s.symbols))
 
 	// Start workers
 	var wg sync.WaitGroup
@@ -471,7 +467,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 			defer wg.Done()
 			for symbol := range jobs {
 				_, direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, err := s.AnalyzeSymbol(ctx, symbol)
-				resultsChan <- AnalysisResult{
+				resultsChan <- models.AnalysisResult{
 					Symbol:           symbol,
 					Direction:        direction,
 					Error:            err,
@@ -552,7 +548,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 }
 
 // printCycleSummary prints a formatted summary of the analysis cycle.
-func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, results map[string][]string, detailedResults map[string]AnalysisResult) {
+func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, results map[string][]string, detailedResults map[string]models.AnalysisResult) {
 	s.logger.Info().Msg("")
 	s.logger.Info().Msg("======================================================================")
 
@@ -610,7 +606,7 @@ func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, resu
 }
 
 // printDirectionReasonTable prints a table showing what led to each direction (CHOCH vs Normal)
-func (s *Service) printDirectionReasonTable(results map[string][]string, detailedResults map[string]AnalysisResult) {
+func (s *Service) printDirectionReasonTable(results map[string][]string, detailedResults map[string]models.AnalysisResult) {
 	s.logger.Info().Msg("")
 	s.logger.Info().Msg("📋 DIRECTION REASON TABLE")
 	s.logger.Info().Msg("================================================================================================================================")
