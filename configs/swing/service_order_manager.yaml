@@ -1,28 +1,15 @@
 order_manager:
-  # Service D (Order Manager): cancel stale open orders + trailing SL
+  # Service D (Order Manager): cancel stale open orders + trailing SL - SWING PROFILE
   enabled: true
-  # How often to check (minutes)
-  interval_minutes: 5
-  # Cancel orders older than this (minutes)
-  cancel_after_minutes: 360 # 6 hours
-  # Pagination when fetching open orders
+  interval_minutes: 5  # Check every 5 minutes for swing
+  cancel_after_minutes: 360  # 6 hours for swing
   max_pages: 5
   page_size: 100
-  # Worker pool size for parallel processing (uses shared max_workers if not set)
   max_workers: 400
 
-  # Trade Management Configuration
-  # ================================
-  # Uses SMC-based CHOCH exit strategy instead of swing-based trailing.
-  # Partial profit and max TP payout are still available.
   trailing_sl:
-    # Enable/disable trade management features
     enabled: true
-    
-    # Timeframe for candle analysis
-    timeframe: "5m"
-    
-    # Number of candles to fetch for analysis
+    timeframe: "15m"  # 15m for swing
     candle_lookback: 250
     
     # Dynamic SL tiers based on SL distance percentage

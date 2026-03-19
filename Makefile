@@ -1,11 +1,22 @@
 # Go Scalping Trading System Makefile
 # Makes development and running services much easier!
+#
+# TRADING_PROFILE: Set to 'scalping', 'intraday', or 'swing' to use profile-specific configs
+# Example: TRADING_PROFILE=scalping make direction
 
 .PHONY: help build test clean run-* stop kill logs server
+
+# Export TRADING_PROFILE if set
+ifdef TRADING_PROFILE
+export TRADING_PROFILE
+endif
 
 # Default target
 help: ## Show this help message
 	@echo "🚀 Go Scalping Trading System"
+	@echo ""
+	@echo "Trading Profile: $${TRADING_PROFILE:-default (configs/)}"
+	@echo "  Set TRADING_PROFILE=scalping|intraday|swing to use profile configs"
 	@echo ""
 	@echo "Available commands:"
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ { printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)

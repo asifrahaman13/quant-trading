@@ -6,8 +6,34 @@ function toggleSidebar() {
     }
 }
 
+// Load and display trading profile
+async function loadTradingProfile() {
+    try {
+        const response = await fetch('/api/profile');
+        const data = await response.json();
+        const profileBadge = document.getElementById('trading-profile-badge');
+        if (profileBadge) {
+            const profile = data.profile || 'default';
+            const colors = {
+                'scalping': '#ef4444',
+                'intraday': '#f59e0b', 
+                'swing': '#22c55e',
+                'default': '#6b7280'
+            };
+            profileBadge.textContent = profile.toUpperCase();
+            profileBadge.style.backgroundColor = colors[profile] || colors['default'];
+            profileBadge.style.display = 'inline-block';
+        }
+    } catch (err) {
+        console.error('Failed to load trading profile:', err);
+    }
+}
+
 // Search functionality
 document.addEventListener('DOMContentLoaded', function() {
+    // Load trading profile
+    loadTradingProfile();
+    
     const searchInput = document.getElementById('search');
     const searchResults = document.getElementById('search-results');
     

@@ -471,6 +471,7 @@ type MultiExchangeCredentials struct {
 }
 
 // Load loads configuration from a YAML file.
+// It checks for TRADING_PROFILE env var (scalping, intraday, swing) to load from profile-specific folders.
 func Load(configPath string) (*Config, error) {
 	// Load .env file first so environment variables are available for expansion
 	for _, path := range []string{".env", "../.env", "../../.env"} {
@@ -478,6 +479,37 @@ func Load(configPath string) (*Config, error) {
 			_ = godotenv.Load(path)
 			break
 		}
+	}
+
+	// Check for TRADING_PROFILE env var to determine config folder
+	// Default to "swing" if not set
+	profile := os.Getenv("TRADING_PROFILE")
+	if profile == "" {
+		profile = "swing"
+	}
+	p := filepath.Clean(configPath)
+
+	// Validate and redirect to profile-specific folder
+	validProfiles := map[string]bool{"scalping": true, "intraday": true, "swing": true}
+	if !validProfiles[profile] {
+		return nil, fmt.Errorf("invalid TRADING_PROFILE: %s (must be scalping, intraday, or swing)", profile)
+	}
+
+	// Replace configs/ with configs/{profile}/
+	dir := filepath.Dir(p)
+	base := filepath.Base(p)
+	if strings.HasSuffix(dir, "configs") {
+		p = filepath.Join(dir, profile, base)
+	} else if strings.Contains(dir, "configs") {
+		// Already in a profile folder, replace it
+		parts := strings.Split(dir, string(filepath.Separator))
+		for i, part := range parts {
+			if part == "configs" && i+1 < len(parts) {
+				parts[i+1] = profile
+				break
+			}
+		}
+		p = filepath.Join(append(parts, base)...)
 	}
 
 	// Support split config: if a sibling shared.yaml exists, merge it with the service config.
@@ -488,7 +520,6 @@ func Load(configPath string) (*Config, error) {
 	//
 	// service file overrides shared.
 	var merged map[string]any
-	p := filepath.Clean(configPath)
 	sharedPath := filepath.Join(filepath.Dir(p), "shared.yaml")
 	if filepath.Base(p) != "shared.yaml" {
 		if _, err := os.Stat(sharedPath); err == nil {

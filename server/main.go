@@ -27,6 +27,7 @@ import (
 	"github.com/asifr/quant-trading/internal/repository"
 	"github.com/asifr/quant-trading/internal/telemetry"
 	"github.com/asifr/quant-trading/server/handlers"
+	"github.com/asifr/quant-trading/server/handlers/market"
 	"github.com/asifr/quant-trading/server/routes"
 )
 
@@ -43,14 +44,44 @@ func main() {
 	rootDir := flag.String("root", ".", "Root directory for README, etc.")
 	flag.Parse()
 
-	cfg, err := config.Load("configs/shared.yaml")
+	// Get current trading profile
+	tradingProfile := os.Getenv("TRADING_PROFILE")
+	if tradingProfile == "" {
+		tradingProfile = "swing"
+	}
+
+	// Load all service configs to get timeframe settings
+	directionCfg, err := config.Load("configs/service_direction.yaml")
 	if err != nil {
-		fmt.Printf("Warning: failed to load config: %v\n", err)
+		fmt.Printf("Warning: failed to load direction config: %v\n", err)
+	}
+
+	watchlistCfg, err := config.Load("configs/service_watchlist.yaml")
+	if err != nil {
+		fmt.Printf("Warning: failed to load watchlist config: %v\n", err)
+	}
+
+	executionCfg, err := config.Load("configs/service_execution.yaml")
+	if err != nil {
+		fmt.Printf("Warning: failed to load execution config: %v\n", err)
+	}
+
+	liquidationCfg, err := config.Load("configs/service_liquidation.yaml")
+	if err != nil {
+		fmt.Printf("Warning: failed to load liquidation config: %v\n", err)
+	}
+
+	// Use shared config for Redis/logging settings
+	cfg := directionCfg
+	if cfg == nil {
 		cfg = &config.Config{
 			Market: config.MarketConfig{Symbols: []string{"BTCUSDT", "ETHUSDT"}},
 			Redis:  config.RedisConfig{Host: "localhost", Port: 6379, KeyPrefix: "smc_go"},
 		}
 	}
+
+	// Build profile config from loaded configs
+	profileConfig := buildProfileConfig(tradingProfile, directionCfg, liquidationCfg, watchlistCfg, executionCfg)
 
 	// Initialize OpenTelemetry tracing
 	tp, err := telemetry.Init(telemetry.Config{
@@ -135,10 +166,19 @@ func main() {
 
 	// Create controllers
 	controllers := routes.NewControllers(registry, redis)
+	controllers.SetProfileConfig(profileConfig)
 
 	// Register routes
-	registerPageRoutes(router, docsLoader, staticFiles)
+	registerPageRoutes(router, docsLoader, staticFiles, tradingProfile)
 	routes.RegisterAPIRoutes(router, controllers)
+
+	// Add profile endpoint
+	router.GET("/api/profile", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"profile":        tradingProfile,
+			"valid_profiles": []string{"scalping", "intraday", "swing"},
+		})
+	})
 
 	// pprof endpoints
 	pprofGroup := router.Group("/debug/pprof")
@@ -265,7 +305,7 @@ func loadEnv() {
 	}
 }
 
-func registerPageRoutes(router *gin.Engine, docs *handlers.DocsLoader, staticFS embed.FS) {
+func registerPageRoutes(router *gin.Engine, docs *handlers.DocsLoader, staticFS embed.FS, tradingProfile string) {
 	// Serve static files
 	staticSubFS, _ := fs.Sub(staticFS, "static")
 	router.StaticFS("/static", http.FS(staticSubFS))
@@ -336,4 +376,37 @@ func servePage(staticFS embed.FS, filename string) gin.HandlerFunc {
 		c.Header("Content-Type", "text/html; charset=utf-8")
 		c.Writer.Write(content)
 	}
+}
+
+// buildProfileConfig creates a ProfileConfig from loaded service configs.
+func buildProfileConfig(profile string, dirCfg, liqCfg, watchCfg, execCfg *config.Config) *market.ProfileConfig {
+	pc := &market.ProfileConfig{
+		Profile: profile,
+	}
+
+	if dirCfg != nil {
+		pc.DirectionTimeframe = dirCfg.Redis.AnalysisTimeframe
+		// Get max candles from cascade config
+		if len(dirCfg.Redis.DirectionDetectionCascade) > 0 {
+			pc.DirectionMaxCandles = dirCfg.Redis.DirectionDetectionCascade[0][0]
+		}
+	}
+
+	if liqCfg != nil {
+		pc.LiquidationTimeframe = liqCfg.Redis.AnalysisTimeframe
+		pc.LiquidationMaxCandles = liqCfg.Redis.MaxCandles
+	}
+
+	if watchCfg != nil {
+		pc.CHOCHTimeframe = watchCfg.Strategy.SmartMoneyExecution.CHOCHTimeframe
+		pc.CHOCHMaxAgeCandles = watchCfg.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles
+		pc.ExecutionTimeframe = watchCfg.Strategy.SmartMoneyExecution.ExecutionTimeframe
+	}
+
+	if execCfg != nil {
+		pc.LTFTimeframe = execCfg.Strategy.Watcher.LTFTimeframe
+		pc.LTFCandles = execCfg.Strategy.Watcher.LTFCandles
+	}
+
+	return pc
 }

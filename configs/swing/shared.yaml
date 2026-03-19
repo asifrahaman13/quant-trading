@@ -1,0 +1,542 @@
+#
+# Shared config for Go services (deep-merged with `configs/service_*.yaml`).
+#
+# The Go loader merges:
+#   configs/shared.yaml  +  configs/service_a.yaml|service_b.yaml|service_c.yaml
+# where service-specific values override shared values.
+#
+
+redis:
+  # =========================
+  # Redis (shared)
+  # =========================
+  # Used for inter-service communication:
+  # - Service A publishes direction -> Redis
+  # - Service B consumes direction and publishes liquidation zones -> Redis
+  # - Service C consumes liquidation zones (and may publish execution/trade state)
+  # 
+  # For local Redis: REDIS_HOST=localhost, REDIS_PORT=6379, no username/password
+  # For cloud Redis: set REDIS_HOST, REDIS_PORT, REDIS_USERNAME, REDIS_PASSWORD
+  host: "${REDIS_HOST}"
+  port: "${REDIS_PORT}"
+  db: 0
+  username: "${REDIS_USERNAME}"
+  password: "${REDIS_PASSWORD}"
+  key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
+  tls: false  # Set to true only if Redis Cloud requires TLS
+
+# =========================
+# Position Limits (shared)
+# =========================
+# Maximum number of open positions allowed at any time across all services.
+# Set to 0 for unlimited positions.
+position_limits:
+  max_open_positions: 1
+
+# =========================
+# HTTP Client Configuration
+# =========================
+# Connection pool settings for exchange API calls.
+# Higher values allow more parallel requests (useful for many symbols).
+http:
+  max_idle_conns: 100             # Total max idle connections across all hosts
+  max_idle_conns_per_host: 10     # Max idle connections per exchange host
+  max_conns_per_host: 0           # Max total connections per exchange host (0 = unlimited)
+  idle_conn_timeout_secs: 90      # Close idle connections after this many seconds
+  request_timeout_secs: 90        # Request timeout in seconds
+
+# =========================
+# Multi-Exchange Configuration
+# =========================
+# Configure multiple exchanges to run in parallel.
+# Each exchange runs its own instance of all services with isolated Redis keys.
+# Environment variables: {EXCHANGE}_API_KEY and {EXCHANGE}_API_SECRET
+# Example: COINDCX_API_KEY, BINANCE_API_KEY, BYBIT_API_KEY
+exchanges:
+  exchanges:
+    - name: coindcx
+      enabled: true
+      base_url: "https://api.coindcx.com"
+      use_futures: true
+      symbols: []  # Empty = use global market.symbols below
+    
+    # Uncomment and configure when you implement Binance support:
+    # - name: binance
+    #   enabled: true
+    #   base_url: "https://fapi.binance.com"
+    #   use_futures: true
+    #   symbols: []  # Empty = use global market.symbols
+    
+    # Uncomment and configure when you implement Bybit support:
+    # - name: bybit
+    #   enabled: true
+    #   base_url: "https://api.bybit.com"
+    #   use_futures: true
+    #   symbols: []
+
+logging:
+  # =========================
+  # Logging (shared)
+  # =========================
+  # `level`: DEBUG/INFO/WARN/ERROR
+  level: "DEBUG"
+  file: "logs/bot.log"
+  max_bytes: 104857600
+  backup_count: 5
+  
+  # OpenTelemetry/Loki configuration for centralized logging
+  # Credentials are loaded from environment variables
+  loki_enabled: true
+  loki_endpoint: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
+  loki_auth_header: "${OTEL_EXPORTER_OTLP_AUTH}"
+  loki_batch_size: 5000
+  loki_flush_period_seconds: 20
+
+market:
+  # =========================
+  # Market (shared)
+  # =========================
+  # The universe of symbols the services will iterate over.
+  # Keep this list aligned with what your exchange account supports.
+  symbols:
+    - BTCUSDT
+    - ETHUSDT
+    - BCHUSDT
+    - XRPUSDT
+    - LTCUSDT
+    - SUNUSDT
+    - ETCUSDT
+    - LINKUSDT
+    - DOGSUSDT
+    - XLMUSDT
+    - FLUXUSDT
+    - RPLUSDT
+    - ADAUSDT
+    - GMTUSDT
+    - XMRUSDT
+    - 1MBABYDOGEUSDT
+    - DASHUSDT
+    - BNBUSDT
+    - ATOMUSDT
+    - FIDAUSDT
+    - SAGAUSDT
+    - ONTUSDT
+    - BATUSDT
+    - CATIUSDT
+    - VETUSDT
+    - NEOUSDT
+    - HMSTRUSDT
+    - QTUMUSDT
+    - HEMIUSDT
+    - EIGENUSDT
+    - THETAUSDT
+    - KNCUSDT
+    - COMPUSDT
+    - DIAUSDT
+    - SCRUSDT
+    - BANDUSDT
+    - RLCUSDT
+    - SNXUSDT
+    - CRVUSDT
+    - SUSHIUSDT
+    - STORJUSDT
+    - AVAXUSDT
+    - OPENUSDT
+    - ENJUSDT
+    - SAHARAUSDT
+    - DRIFTUSDT
+    - RIVERUSDT
+    - KOMAUSDT
+    - PNUTUSDT
+    - TRXUSDT
+    - 1000PEPEUSDT
+    - BANUSDT
+    - AKTUSDT
+    - HIGHUSDT
+    - XTZUSDT
+    - THEUSDT
+    - HOLOUSDT
+    - 1000FLOKIUSDT
+    - CHILLGUYUSDT
+    - KAIAUSDT
+    - BIOUSDT
+    - AEROUSDT
+    - ACXUSDT
+    - ZILUSDT
+    - GPSUSDT
+    - GUSDT
+    - ZRXUSDT
+    - NEARUSDT
+    - AAVEUSDT
+    - KAVAUSDT
+    - ORCAUSDT
+    - MOVEUSDT
+    - STXUSDT
+    - DOTUSDT
+    - YFIUSDT
+    - NMRUSDT
+    - VIRTUALUSDT
+    - SPXUSDT
+    - MEUSDT
+    - AVAUSDT
+    - BARDUSDT
+    - YGGUSDT
+    - PROVEUSDT
+    - KSMUSDT
+    - CKBUSDT
+    - VELODROMEUSDT
+    - ASTERUSDT
+    - WLFIUSDT
+    - MOCAUSDT
+    - VANAUSDT
+    - FFUSDT
+    - NOMUSDT
+    - FILUSDT
+    - SOMIUSDT
+    - PENGUUSDT
+    - TRUUSDT
+    - LUMIAUSDT
+    - USUALUSDT
+    - AIXBTUSDT
+    - FARTCOINUSDT
+    - WCTUSDT
+    - KMNOUSDT
+    - TREEUSDT
+    - RSRUSDT
+    - CGPTUSDT
+    - HIVEUSDT
+    - EDUUSDT
+    - ZEREBROUSDT
+    - COOKIEUSDT
+    - ALCHUSDT
+    - ZENUSDT
+    - SWARMSUSDT
+    - PROMUSDT
+    - SUSDT
+    - HOMEUSDT
+    - OXTUSDT
+    - SEIUSDT
+    - CYBERUSDT
+    - SOLVUSDT
+    - ARCUSDT
+    - AVAAIUSDT
+    - SKLUSDT
+    - BIGTIMEUSDT
+    - WALUSDT
+    - SOPHUSDT
+    - LINEAUSDT
+    - TRUMPUSDT
+    - MELANIAUSDT
+    - VTHOUSDT
+    - POLYXUSDT
+    - ANIMEUSDT
+    - PIPPINUSDT
+    - VVVUSDT
+    - LAYERUSDT
+    - HEIUSDT
+    - B3USDT
+    - TWTUSDT
+    - ATHUSDT
+    - SHELLUSDT
+    - STEEMUSDT
+    - 1INCHUSDT
+    - REDUSDT
+    - CHRUSDT
+    - ILVUSDT
+    - VICUSDT
+    - EPICUSDT
+    - NTRNUSDT
+    - MUBARAKUSDT
+    - LAUSDT
+    - TUTUSDT
+    - MANAUSDT
+    - BROCCOLI714USDT
+    - BANANAS31USDT
+    - PLUMEUSDT
+    - 1000BONKUSDT
+    - PARTIUSDT
+    - ALICEUSDT
+    - MAVIAUSDT
+    - SUPERUSDT
+    - MMTUSDT
+    - PAXGUSDT
+    - CHZUSDT
+    - MLNUSDT
+    - SANDUSDT
+    - RVNUSDT
+    - BABYUSDT
+    - HYPERUSDT
+    - SFPUSDT
+    - SXTUSDT
+    - BICOUSDT
+    - ASRUSDT
+    - ONEUSDT
+    - DENTUSDT
+    - ALPINEUSDT
+    - SYRUPUSDT
+    - IOTXUSDT
+    - FORMUSDT
+    - WAXPUSDT
+    - AWEUSDT
+    - DYDXUSDT
+    - HUMAUSDT
+    - AUSDT
+    - NKNUSDT
+    - 1000SHIBUSDT
+    - BSVUSDT
+    - HYPEUSDT
+    - RIFUSDT
+    - MASKUSDT
+    - RESOLVUSDT
+    - WIFUSDT
+    - SPKUSDT
+    - FUSDT
+    - NEWTUSDT
+    - PUMPUSDT
+    - CUSDT
+    - ERAUSDT
+    - TRBUSDT
+    - A2ZUSDT
+    - TOWNSUSDT
+    - XPLUSDT
+    - MITOUSDT
+    - ATAUSDT
+    - SKYUSDT
+    - AVNTUSDT
+    - 0GUSDT
+    - EDENUSDT
+    - 2ZUSDT
+    - CTSIUSDT
+    - YBUSDT
+    - BELUSDT
+    - TURTLEUSDT
+    - CCUSDT
+    - WETUSDT
+    - KERNELUSDT
+    - PIXELUSDT
+    - NIGHTUSDT
+    - POWRUSDT
+    - SOLUSDT
+    - DOLOUSDT
+    - ICXUSDT
+    - HAEDALUSDT
+    - TIAUSDT
+    - UNIUSDT
+    - VANRYUSDT
+    - ETHFIUSDT
+    - GRTUSDT
+    - REZUSDT
+    - COTIUSDT
+    - ENSUSDT
+    - LRCUSDT
+    - OGNUSDT
+    - ZKUSDT
+    - ROSEUSDT
+    - KASUSDT
+    - AXSUSDT
+    - LPTUSDT
+    - ARUSDT
+    - DUSKUSDT
+    - RENDERUSDT
+    - IMXUSDT
+    - RAREUSDT
+    - API3USDT
+    - APEUSDT
+    - SYSUSDT
+    - WOOUSDT
+    - JASMYUSDT
+    - POPCATUSDT
+    - STGUSDT
+    - MBOXUSDT
+    - SPELLUSDT
+    - 1000LUNCUSDT
+    - LUNA2USDT
+    - LDOUSDT
+    - MTLUSDT
+    - ICPUSDT
+    - FIOUSDT
+    - APTUSDT
+    - USTCUSDT
+    - QNTUSDT
+    - FETUSDT
+    # - FXSUSDT
+    - HOOKUSDT
+    - COSUSDT
+    - HBARUSDT
+    - ONGUSDT
+    - MAGICUSDT
+    - CFXUSDT
+    - MINAUSDT
+    - ETHWUSDT
+    - GUNUSDT
+    - ASTRUSDT
+    - PHBUSDT
+    - GMXUSDT
+    - 1000CATUSDT
+    - GOATUSDT
+    - LQTYUSDT
+    - INITUSDT
+    - JOEUSDT
+    - RDNTUSDT
+    - 1000SATSUSDT
+    - GALAUSDT
+    - MOODENGUSDT
+    - XVSUSDT
+    - SANTOSUSDT
+    - ACEUSDT
+    - BERAUSDT
+    - SSVUSDT
+    - ARPAUSDT
+    - NFPUSDT
+    - AIUSDT
+    - MANTAUSDT
+    - OGUSDT
+    - PEOPLEUSDT
+    - ONDOUSDT
+    - IPUSDT
+    - CETUSUSDT
+    - TLMUSDT
+    - 1000000MOGUSDT
+    - ACTUSDT
+    - HIPPOUSDT
+    - DEGENUSDT
+    - STOUSDT
+    - SCRTUSDT
+    - MORPHOUSDT
+    - TUSDT
+    - ALTUSDT
+    - ARKMUSDT
+    - JUPUSDT
+    - ACHUSDT
+    - ARKUSDT
+    - STRKUSDT
+    - GLMUSDT
+    - IDUSDT
+    - POLUSDT
+    - ARBUSDT
+    - HFTUSDT
+    - GASUSDT
+    - PORTALUSDT
+    - CAKEUSDT
+    - ORDIUSDT
+    - BLURUSDT
+    - SAFEUSDT
+    - SUIUSDT
+    - TONUSDT
+    - AXLUSDT
+    - COWUSDT
+    - UMAUSDT
+    - GRASSUSDT
+    - MAVUSDT
+    - JSTUSDT
+    - WLDUSDT
+    - METISUSDT
+    - PENDLEUSDT
+    - AEVOUSDT
+    - AGLDUSDT
+    - DEXEUSDT
+    - BNTUSDT
+    - PUNDIXUSDT
+    - ENAUSDT
+    - WUSDT
+    - TAOUSDT
+    - PYTHUSDT
+    - BBUSDT
+    - HOTUSDT
+    - NOTUSDT
+    - IOUSDT
+    - PHAUSDT
+    - MEWUSDT
+    - LISTAUSDT
+    - JTOUSDT
+    - GRIFFAINUSDT
+    - NXPCUSDT
+    - AUCTIONUSDT
+    - ZROUSDT
+    - 1000RATSUSDT
+    - BANANAUSDT
+    - MOVRUSDT
+    - SYNUSDT
+    - BRETTUSDT
+    - XAIUSDT
+    - ZETAUSDT
+    - OMUSDT
+    - TNSRUSDT
+    - LSKUSDT
+    - ZKCUSDT
+    - DYMUSDT
+    - IOSTUSDT
+    - DOGEUSDT
+    - RUNEUSDT
+    - EGLDUSDT
+    - BMTUSDT
+    - KITEUSDT
+    - ALLOUSDT
+    - ENSOUSDT
+    - MONUSDT
+    - NILUSDT
+    - SIGNUSDT
+    - MIRAUSDT
+    - ZBTUSDT
+    - GIGGLEUSDT
+    - FLOWUSDT
+    - EULUSDT
+    - INJUSDT
+    - MEMEUSDT
+    - BOMEUSDT
+    - VINEUSDT
+    - KAITOUSDT
+    - ZECUSDT
+    - OPUSDT
+    - CHESSUSDT
+    - SONICUSDT
+    - CLANKERUSDT
+    - IRYSUSDT
+    - ACUUSDT
+    - ALGOUSDT
+    - ATUSDT
+    - BANKUSDT
+    - BDXNUSDT
+    - BIRBUSDT
+    - BREVUSDT
+    - C98USDT
+    - CARVUSDT
+    - CELOUSDT
+    - DEEPUSDT
+    - ESPUSDT
+    - FHEUSDT
+    - FIGHTUSDT
+    - FLOCKUSDT
+    - FLUIDUSDT
+    - FOGOUSDT
+    - FRAXUSDT
+    - GTCUSDT
+    - HUSDT
+    - ICNTUSDT
+    - INXUSDT
+    - IOTAUSDT
+    - MAGMAUSDT
+    - MEGAUSDT
+    - MERLUSDT
+    - METUSDT
+    - POWERUSDT
+    - PUFFERUSDT
+    - RAVEUSDT
+    - RECALLUSDT
+    - RONINUSDT
+    - SAPIENUSDT
+    - SENTUSDT
+    - SKRUSDT
+    - SQDUSDT
+    - STABLEUSDT
+    - TACUSDT
+    - TAIKOUSDT
+    - TAUSDT
+    - TRIAUSDT
+    - USDCUSDT
+    - XAGUSDT
+    - XANUSDT
+    - XAUUSDT
+    - ZKPUSDT
+  # Global safety minimum for trade sizing (in USDT).
+  min_trade_size: 6.0

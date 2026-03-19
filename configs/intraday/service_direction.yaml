@@ -1,0 +1,49 @@
+# =============================================================================
+# INTRADAY PROFILE - Direction Service
+# =============================================================================
+# HTF: 30m for direction analysis
+# Designed for day trades held for hours
+# =============================================================================
+
+redis:
+  direction_ttl: 14400           # 4 hours TTL (2x 2h)
+  analysis_interval_seconds: 300  # Run every 5 minutes
+  max_workers: 400
+  
+  # Timeframe for direction analysis - 30m for intraday
+  analysis_timeframe: "30m"
+
+  min_swings_required: 2
+  subsequence_threshold_pct: 50.0
+  tiebreaker_delta_threshold_pct: 1.5
+
+  manipulation_filter_enabled: true
+  manipulation_wick_threshold: 0.65
+  manipulation_atr_multiplier: 3.0
+
+  # ATR-based swing point validation
+  atr_swing_validation: true
+  atr_swing_multiplier: 1.0
+  atr_swing_period: 14
+
+  # Structure change detection
+  structure_change_detection:
+    enabled: true
+    significant_swing_lookback: 40
+    break_significance_pct: 0.25
+    confirmation_candles: 1
+    
+    htf_choch_enabled: true
+    htf_choch_swing_lookback: 5
+    htf_choch_min_swings: 2
+    htf_choch_max_age_candles: 18
+    
+    transition_mode:
+      enabled: true
+      require_double_confirmation: true
+
+  # Cascade for intraday
+  direction_detection_cascade:
+    - [70, 5]   # 70 x 30m = 35 hours
+
+  liquidity_mode: "permissive"

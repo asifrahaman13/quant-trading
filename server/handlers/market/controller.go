@@ -19,10 +19,25 @@ import (
 
 // Controller handles market data API endpoints.
 type Controller struct {
-	api          interfaces.ExchangeAPI
-	redis        *repository.RedisRepository
-	symbols      []string
-	exchangeName string
+	api           interfaces.ExchangeAPI
+	redis         *repository.RedisRepository
+	symbols       []string
+	exchangeName  string
+	profileConfig *ProfileConfig
+}
+
+// ProfileConfig holds timeframe settings from the trading profile.
+type ProfileConfig struct {
+	Profile               string
+	DirectionTimeframe    string
+	DirectionMaxCandles   int
+	LiquidationTimeframe  string
+	LiquidationMaxCandles int
+	CHOCHTimeframe        string
+	CHOCHMaxAgeCandles    int
+	ExecutionTimeframe    string
+	LTFTimeframe          string
+	LTFCandles            int
 }
 
 // NewController creates a new market controller.
@@ -33,6 +48,11 @@ func NewController(api interfaces.ExchangeAPI, redis *repository.RedisRepository
 		symbols:      symbols,
 		exchangeName: exchangeName,
 	}
+}
+
+// SetProfileConfig sets the profile configuration for timeframes.
+func (c *Controller) SetProfileConfig(cfg *ProfileConfig) {
+	c.profileConfig = cfg
 }
 
 // Candles fetches candlestick data for charts.
@@ -659,29 +679,73 @@ func (c *Controller) SwingPoints(w http.ResponseWriter, r *http.Request) {
 
 // ChartConfig returns configuration values for the chart UI.
 func (c *Controller) ChartConfig(w http.ResponseWriter, r *http.Request) {
+	// Use profile config if available, otherwise use defaults
+	dirTF := "4h"
+	dirCandles := 186
+	liqTF := "4h"
+	liqCandles := 400
+	chochTF := "5m"
+	chochMaxAge := 180
+	execTF := "15m"
+	ltfTF := "5m"
+	ltfCandles := 5
+	profile := "swing"
+
+	if c.profileConfig != nil {
+		profile = c.profileConfig.Profile
+		if c.profileConfig.DirectionTimeframe != "" {
+			dirTF = c.profileConfig.DirectionTimeframe
+		}
+		if c.profileConfig.DirectionMaxCandles > 0 {
+			dirCandles = c.profileConfig.DirectionMaxCandles
+		}
+		if c.profileConfig.LiquidationTimeframe != "" {
+			liqTF = c.profileConfig.LiquidationTimeframe
+		}
+		if c.profileConfig.LiquidationMaxCandles > 0 {
+			liqCandles = c.profileConfig.LiquidationMaxCandles
+		}
+		if c.profileConfig.CHOCHTimeframe != "" {
+			chochTF = c.profileConfig.CHOCHTimeframe
+		}
+		if c.profileConfig.CHOCHMaxAgeCandles > 0 {
+			chochMaxAge = c.profileConfig.CHOCHMaxAgeCandles
+		}
+		if c.profileConfig.ExecutionTimeframe != "" {
+			execTF = c.profileConfig.ExecutionTimeframe
+		}
+		if c.profileConfig.LTFTimeframe != "" {
+			ltfTF = c.profileConfig.LTFTimeframe
+		}
+		if c.profileConfig.LTFCandles > 0 {
+			ltfCandles = c.profileConfig.LTFCandles
+		}
+	}
+
 	config := map[string]interface{}{
+		"profile": profile,
 		"direction": map[string]interface{}{
-			"timeframe":      "4h",
-			"max_candles":    186,
+			"timeframe":      dirTF,
+			"max_candles":    dirCandles,
 			"swing_lookback": 5,
 		},
 		"liquidation": map[string]interface{}{
-			"timeframe":      "4h",
-			"max_candles":    400,
+			"timeframe":      liqTF,
+			"max_candles":    liqCandles,
 			"swing_lookback": 5,
 		},
 		"watchlist": map[string]interface{}{
-			"choch_timeframe":       "5m",
-			"choch_max_age_candles": 180,
-			"execution_timeframe":   "15m",
+			"choch_timeframe":       chochTF,
+			"choch_max_age_candles": chochMaxAge,
+			"execution_timeframe":   execTF,
 		},
 		"execution": map[string]interface{}{
-			"ltf_timeframe": "5m",
-			"ltf_candles":   5,
+			"ltf_timeframe": ltfTF,
+			"ltf_candles":   ltfCandles,
 		},
 		"chart": map[string]interface{}{
-			"default_timeframe": "4h",
-			"default_candles":   186,
+			"default_timeframe": dirTF,
+			"default_candles":   dirCandles,
 			"candle_options":    []int{100, 186, 200, 300, 400, 500, 1000, 1500, 2000, 3000, 5000},
 			"timeframe_options": []string{"1m", "5m", "15m", "1h", "4h", "1d"},
 		},

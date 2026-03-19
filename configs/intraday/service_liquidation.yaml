@@ -1,14 +1,14 @@
 redis:
-  # Service B (Liquidation) overrides
-  # TTL = 2x analysis_timeframe (4h = 14400s, so 2x = 28800s = 8 hours)
-  liquidation_ttl: 28800
-  analysis_interval_seconds: 600
+  # Service B (Liquidation) overrides - INTRADAY PROFILE
+  # TTL = 2x analysis_timeframe (30m = 1800s, so 2x = 3600s = 1 hour)
+  liquidation_ttl: 7200
+  analysis_interval_seconds: 300
   
-  # Timeframe for liquidation zone analysis
-  analysis_timeframe: "4h"
+  # Timeframe for liquidation zone analysis - 30m for intraday
+  analysis_timeframe: "30m"
   
   # Maximum candles to fetch for analysis (must be >= order_block_max_lookback)
-  max_candles: 186 
+  max_candles: 70 
 
   # Swing point detection for liquidation zones
   swing_point_lookback: 5
@@ -72,4 +72,3 @@ strategy:
     eqhl_tolerance: 0.001         # Price tolerance for "equal" (0.1%)
     eqhl_zone_buffer: 0.02        # Buffer above/below equal level (2%)
     eqhl_lookback_window: 3       # How many candles to look back for matching highs/lows
-

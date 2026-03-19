@@ -1,0 +1,107 @@
+order_manager:
+  # Service D (Order Manager): cancel stale open orders + trailing SL - SCALPING PROFILE
+  enabled: true
+  interval_minutes: 1  # Check every minute for scalping
+  cancel_after_minutes: 30  # 30 minutes for scalping
+  max_pages: 5
+  page_size: 100
+  max_workers: 400
+
+  trailing_sl:
+    enabled: true
+    timeframe: "1m"  # 1m for scalping
+    candle_lookback: 100
+    
+    # Dynamic SL tiers based on SL distance percentage
+    # Used for: CHOCH exit activation threshold and max TP payout
+    # 
+    # activation_sl_multiple: profit multiple (of SL distance) before CHOCH exit becomes active
+    # max_tp_payout: raw profit % to close position (e.g., 2.5 = close at 2.5% profit, 0 = disabled)
+    sl_tiers:
+      # Tier 1: Very tight SL (< 0.5%)
+      - max_sl_distance_pct: 0.5
+        activation_sl_multiple: 2.0   # CHOCH exit activates after 2x SL profit
+        max_tp_payout: 4.0            # Close at 2.3% profit (0 = disabled)
+
+      # Tier 2: Tight SL (0.5% - 0.8%)
+      - max_sl_distance_pct: 0.8
+        activation_sl_multiple: 1.6   # CHOCH exit activates after 1.6x SL profit
+        max_tp_payout: 4.0            # Close at 2.3% profit
+      
+      # Tier 3: Normal SL (0.8% - 1.0%)
+      - max_sl_distance_pct: 1.0
+        activation_sl_multiple: 1.5   # CHOCH exit activates after 1.5x SL profit
+        max_tp_payout: 4.0            # Close at 2.2% profit
+      
+      # Tier 4: Wide SL (1.0% - 1.5%)
+      - max_sl_distance_pct: 1.5
+        activation_sl_multiple: 1.2   # CHOCH exit activates after 1.2x SL profit
+        max_tp_payout: 4.0            # Close at 2.5% profit
+      
+      # Tier 5: Very wide SL (> 1.5%) - catch-all
+      - max_sl_distance_pct: 100.0
+        activation_sl_multiple: 1.0   # CHOCH exit activates after 1x SL profit
+        max_tp_payout: 4.0            # Close at 2.5% profit
+
+    # ============================================
+    # Partial Profit Taking Configuration
+    # ============================================
+    # Automatically close portions of profitable positions at different levels.
+    # 
+    # How it works:
+    # - Each tier defines conditions (min R:R AND min profit %) that must BOTH be met
+    # - When conditions are met, the specified percentage of remaining position is closed
+    # - Each tier can only trigger ONCE per position (tracked in Redis)
+    # - Tiers are evaluated in order - lower tiers trigger first
+    #
+    # Example with 100 units position:
+    #   Tier 1 (1.5R, 2%): Closes 40% → 40 units closed, 60 remaining
+    #   Tier 2 (2.5R, 2.5%): Closes 50% of remaining → 30 units closed, 30 remaining
+    #   Final: 70 units closed via partial profit, 30 units ride to TP/SL
+    #
+    # R:R Calculation:
+    #   Uses ORIGINAL SL distance from Redis (not current SL which may have trailed)
+    #   R:R = profit_pct / original_sl_distance_pct
+    #
+    partial_profit:
+      enabled: true 
+      tiers:
+        # Tier 1: First partial at 1.5R AND 2% profit
+        - min_rr_multiple: 3.0           # Minimum 1.5x risk-reward
+          min_profit_pct: 3.0            # Minimum 2% price move from entry
+          close_percent: 0.3             # Close 40% of position
+        
+        # Tier 2: Second partial at 2.5R AND 2.5% profit  
+        - min_rr_multiple: 4.0           # Minimum 2.5x risk-reward
+          min_profit_pct: 4.0            # Minimum 2.5% price move from entry
+          close_percent: 0.3             # Close 50% of remaining position
+
+    # ============================================
+    # CHOCH Exit Strategy (SMC-based)
+    # ============================================
+    # Pure SMC approach to trade management - exit on Change of Character.
+    # 
+    # How it works:
+    # 1. Entry candle = first BOS (Break of Structure)
+    # 2. Find subsequent BOS (candles that close beyond previous BOS extreme)
+    # 3. Calculate internal level between last two BOS (excluding BOS candles)
+    #    - For SHORT: internal level = HIGH between BOS
+    #    - For LONG: internal level = LOW between BOS
+    # 4. If any candle CLOSES beyond internal level → CHOCH → EXIT immediately
+    #
+    # Activation threshold is controlled by sl_tiers.activation_sl_multiple
+    # CHOCH exit only activates after profit reaches the tier's activation threshold.
+    #
+    choch_exit:
+      enabled: true
+      
+      # Timeframe for candle analysis (should match trailing_sl timeframe)
+      timeframe: "5m"
+      
+      # Number of candles to fetch for BOS chain analysis
+      candle_lookback: 250
+
+      # Swing lookback for BOS validation (BOS candle must be a valid swing point)
+      # This filters noise by ensuring BOS happens at significant price levels
+      # Set to 0 to disable swing validation
+      swing_lookback: 10

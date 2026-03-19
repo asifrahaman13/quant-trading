@@ -1,0 +1,49 @@
+# =============================================================================
+# SWING PROFILE - Direction Service
+# =============================================================================
+# HTF: 4h for direction analysis
+# Designed for multi-day swing trades
+# =============================================================================
+
+redis:
+  direction_ttl: 28800           # 8 hours TTL (2x 4h)
+  analysis_interval_seconds: 600  # Run every 10 minutes
+  max_workers: 400
+  
+  # Timeframe for direction analysis - 4h for swing
+  analysis_timeframe: "4h"
+
+  min_swings_required: 2
+  subsequence_threshold_pct: 50.0
+  tiebreaker_delta_threshold_pct: 1.5
+
+  manipulation_filter_enabled: true
+  manipulation_wick_threshold: 0.65
+  manipulation_atr_multiplier: 3.0
+
+  # ATR-based swing point validation
+  atr_swing_validation: true
+  atr_swing_multiplier: 1.0
+  atr_swing_period: 14
+
+  # Structure change detection
+  structure_change_detection:
+    enabled: true
+    significant_swing_lookback: 50
+    break_significance_pct: 0.3
+    confirmation_candles: 1
+    
+    htf_choch_enabled: true
+    htf_choch_swing_lookback: 5
+    htf_choch_min_swings: 2
+    htf_choch_max_age_candles: 20
+    
+    transition_mode:
+      enabled: true
+      require_double_confirmation: true
+
+  # Cascade for swing trading
+  direction_detection_cascade:
+    - [186, 5]   # 186 x 4h = 31 days
+
+  liquidity_mode: "permissive"

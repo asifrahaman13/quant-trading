@@ -313,6 +313,7 @@ var DocsTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
             <a href="/trades">Trades</a>
         </nav>
         <div class="header-right">
+            <span id="trading-profile-badge" style="display:none; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; color: white; margin-right: 12px;"></span>
             <div class="header-status">
                 <span class="status-dot"></span>
                 <span>Online</span>
