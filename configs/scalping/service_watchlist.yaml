@@ -49,7 +49,7 @@ strategy:
     order_block_atr_multiplier: 0.786
 
     # Fair Value Gap Configuration
-    fvg_enabled: false
+    fvg_enabled: true
     fvg_entry_level_pct: 0.60
     fvg_min_gap_atr_pct: 0.20
     fvg_swing_lookback: 30

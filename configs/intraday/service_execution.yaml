@@ -47,7 +47,7 @@ strategy:
     direct_entry_without_checks: false
     
     order_type: "market"
-    trade_amount_usdt: 100
+    trade_amount_usdt: 50
     trade_amount_percent: 98
     
     trade_cooldown_enabled: true
