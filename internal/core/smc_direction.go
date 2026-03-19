@@ -50,6 +50,17 @@ type SMCDirectionResult struct {
 	CHOCHTo           string                 // Direction after CHOCH
 }
 
+// isSwingAlreadyBroken checks if a specific swing point has already been broken (BOS recorded for it)
+// by checking if any existing BOS references this swing's index
+func isSwingAlreadyBroken(structureEvents []SMCStructureEvent, swingIndex int) bool {
+	for _, event := range structureEvents {
+		if event.Type == models.StructureEventBOS && event.SwingIndex == swingIndex {
+			return true
+		}
+	}
+	return false
+}
+
 // AnalyzePureSMCDirection implements the pure SMC market structure algorithm.
 // Algorithm:
 // 1. Start with "unknown" direction
@@ -185,12 +196,26 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 	for i := startIdx; i < len(candles); i++ {
 		candle := candles[i]
 
+		// First, update latest swings as we encounter new ones (BEFORE checking for breaks)
+		// This ensures we only use swing points that have actually formed
+		for idx := range allSwings {
+			if allSwings[idx].index == i {
+				if allSwings[idx].swingType == models.SwingTypeHigh {
+					latestSwingHigh = &allSwings[idx]
+				} else {
+					latestSwingLow = &allSwings[idx]
+				}
+			}
+		}
+
 		// Check for structure breaks based on current direction
-		if currentDirection == models.DirectionBearish {
+		switch currentDirection {
+		case models.DirectionBearish:
 			// In bearish: look for BOS (break of swing low) or CHOCH (break of swing high)
 
 			// BOS: Price closes below the latest swing low -> bearish continuation
-			if latestSwingLow != nil && candle.Close < latestSwingLow.price {
+			// Only trigger if we haven't already broken this swing low
+			if latestSwingLow != nil && candle.Close < latestSwingLow.price && !isSwingAlreadyBroken(result.StructureEvents, latestSwingLow.index) {
 				event := SMCStructureEvent{
 					Type:           models.StructureEventBOS,
 					Direction:      models.DirectionBearish,
@@ -212,14 +237,6 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 				// Update protected high to the swing high before this BOS
 				if latestSwingHigh != nil {
 					protectedHigh = latestSwingHigh
-				}
-
-				// Find new swing low after this BOS
-				for j := i + 1; j < len(allSwings); j++ {
-					if allSwings[j].swingType == models.SwingTypeLow && allSwings[j].index > i {
-						latestSwingLow = &allSwings[j]
-						break
-					}
 				}
 			}
 
@@ -246,21 +263,14 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 				// After CHOCH, update protected levels for new direction
 				protectedLow = latestSwingLow
 				protectedHigh = nil
-
-				// Find new swing high after CHOCH
-				for j := 0; j < len(allSwings); j++ {
-					if allSwings[j].swingType == models.SwingTypeHigh && allSwings[j].index > i {
-						latestSwingHigh = &allSwings[j]
-						break
-					}
-				}
 			}
 
-		} else if currentDirection == models.DirectionBullish {
+		case models.DirectionBullish:
 			// In bullish: look for BOS (break of swing high) or CHOCH (break of swing low)
 
 			// BOS: Price closes above the latest swing high -> bullish continuation
-			if latestSwingHigh != nil && candle.Close > latestSwingHigh.price {
+			// Only trigger if we haven't already broken this swing high
+			if latestSwingHigh != nil && candle.Close > latestSwingHigh.price && !isSwingAlreadyBroken(result.StructureEvents, latestSwingHigh.index) {
 				event := SMCStructureEvent{
 					Type:           models.StructureEventBOS,
 					Direction:      models.DirectionBullish,
@@ -282,14 +292,6 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 				// Update protected low to the swing low before this BOS
 				if latestSwingLow != nil {
 					protectedLow = latestSwingLow
-				}
-
-				// Find new swing high after this BOS
-				for j := 0; j < len(allSwings); j++ {
-					if allSwings[j].swingType == models.SwingTypeHigh && allSwings[j].index > i {
-						latestSwingHigh = &allSwings[j]
-						break
-					}
 				}
 			}
 
@@ -316,25 +318,6 @@ func AnalyzePureSMCDirection(candles CandleSlice, cfg SMCDirectionConfig) SMCDir
 				// After CHOCH, update protected levels for new direction
 				protectedHigh = latestSwingHigh
 				protectedLow = nil
-
-				// Find new swing low after CHOCH
-				for j := 0; j < len(allSwings); j++ {
-					if allSwings[j].swingType == models.SwingTypeLow && allSwings[j].index > i {
-						latestSwingLow = &allSwings[j]
-						break
-					}
-				}
-			}
-		}
-
-		// Update latest swings as we encounter new ones
-		for _, sw := range allSwings {
-			if sw.index == i {
-				if sw.swingType == models.SwingTypeHigh {
-					latestSwingHigh = &sw
-				} else {
-					latestSwingLow = &sw
-				}
 			}
 		}
 	}
