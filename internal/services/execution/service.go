@@ -440,6 +440,46 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		return
 	}
 
+	// Validate: Last BOS candle must have its range overlap with the watchlist POI zone
+	// This ensures we're entering in the correct area
+	if len(chochResult.BOSLevels) > 0 {
+		lastBOS := chochResult.BOSLevels[len(chochResult.BOSLevels)-1]
+		poiZone := watchlistData.CHOCH.POIZone
+
+		// Get the last BOS candle to check its full range (high/low)
+		// lastBOS.Index is relative to the sliced candles, we need to find it in our candles array
+		var lastBOSCandle *models.Candle
+		for i := range candles {
+			if candles[i].Timestamp.Unix() == lastBOS.Timestamp {
+				lastBOSCandle = &candles[i]
+				break
+			}
+		}
+
+		if lastBOSCandle != nil {
+			// Check if the candle's range overlaps with POI zone
+			// Overlap exists if: candle.Low <= poiZone.High AND candle.High >= poiZone.Low
+			candleOverlapsPOI := lastBOSCandle.Low <= poiZone.High && lastBOSCandle.High >= poiZone.Low
+
+			if !candleOverlapsPOI {
+				log.Debug().
+					Float64("candle_high", lastBOSCandle.High).
+					Float64("candle_low", lastBOSCandle.Low).
+					Float64("poi_low", poiZone.Low).
+					Float64("poi_high", poiZone.High).
+					Msg("Last BOS candle range not within POI zone, skipping entry")
+				return
+			}
+
+			log.Debug().
+				Float64("candle_high", lastBOSCandle.High).
+				Float64("candle_low", lastBOSCandle.Low).
+				Float64("poi_low", poiZone.Low).
+				Float64("poi_high", poiZone.High).
+				Msg("✅ Last BOS candle range overlaps POI zone")
+		}
+	}
+
 	log.Info().
 		Str("htf_direction", htfDirection).
 		Str("new_structure", chochResult.NewStructure).
