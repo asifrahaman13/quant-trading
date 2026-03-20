@@ -220,10 +220,19 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 
 	// Check for CHOCH: candle CLOSES above internal high
 	for i := lastBOS.idx + 1; i < len(candles); i++ {
-		if maxAge > 0 && currentCandleIdx-i > maxAge {
-			continue
-		}
 		if candles[i].Close > internalHigh {
+			// Found CHOCH - now check if it's within maxAge
+			if maxAge > 0 && currentCandleIdx-i > maxAge {
+				debug(cfg, "⏰ CHOCH too old, rejecting", map[string]any{
+					"symbol":      symbol,
+					"choch_idx":   i,
+					"current_idx": currentCandleIdx,
+					"age":         currentCandleIdx - i,
+					"max_age":     maxAge,
+				})
+				// CHOCH is too old, don't accept it
+				break
+			}
 			result.HasCHOCH = true
 			result.NewStructure = models.DirectionBullish
 			result.SwingIndex = lastBOS.idx
@@ -391,10 +400,19 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 
 	// Check for CHOCH: candle CLOSES below internal low
 	for i := lastBOS.idx + 1; i < len(candles); i++ {
-		if maxAge > 0 && currentCandleIdx-i > maxAge {
-			continue
-		}
 		if candles[i].Close < internalLow {
+			// Found CHOCH - now check if it's within maxAge
+			if maxAge > 0 && currentCandleIdx-i > maxAge {
+				debug(cfg, "⏰ CHOCH too old, rejecting", map[string]any{
+					"symbol":      symbol,
+					"choch_idx":   i,
+					"current_idx": currentCandleIdx,
+					"age":         currentCandleIdx - i,
+					"max_age":     maxAge,
+				})
+				// CHOCH is too old, don't accept it
+				break
+			}
 			result.HasCHOCH = true
 			result.NewStructure = models.DirectionBearish
 			result.SwingIndex = lastBOS.idx
