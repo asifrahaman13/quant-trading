@@ -20,8 +20,8 @@ func detectCHOCHPureSMC(candles CandleSlice, htfDirection string, cfg models.Pat
 		BreakCandleIdx: -1,
 	}
 
-	minCandlesRequired := 30
-	if len(candles) < minCandlesRequired {
+	// Need at least a few candles
+	if len(candles) < 5 {
 		return result
 	}
 
@@ -72,8 +72,8 @@ func detectCHOCHPureSMCWithHTFSwing(candles CandleSlice, htfDirection string, cf
 		BreakCandleIdx: -1,
 	}
 
-	minCandlesRequired := 30
-	if len(candles) < minCandlesRequired {
+	// Need at least a few candles
+	if len(candles) < 5 {
 		return result
 	}
 
@@ -132,7 +132,7 @@ func detectCHOCHPureSMCWithHTFSwing(candles CandleSlice, htfDirection string, cf
 }
 
 // detectBearishCHOCHFromSwingLow - BOS chain starting from HTF swing low
-// For bearish market: start from the swing LOW, mark it as B1, find swing highs after it, build BOS chain of higher highs
+// For bearish market: start from the swing LOW, mark it as B1, find candles closing above to build BOS chain
 func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string, htfSwingPrice float64) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
@@ -165,33 +165,16 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 		Timestamp: candles[swingLowIdx].Timestamp.Unix(),
 	})
 
-	// Step 3: Find first swing high AFTER B1 (HTF swing low candle)
-	firstSwingIdx := -1
-	for i := swingLowIdx + 1; i < len(candles)-swingLookback; i++ {
-		if i < swingLookback {
-			continue
-		}
-		if isSwingHighWithLookback(candles, i, swingLookback) {
-			firstSwingIdx = i
-			break
-		}
-	}
-
-	if firstSwingIdx == -1 {
-		debug(cfg, "❌ No swing high found after B1 (HTF swing low)", map[string]any{"symbol": symbol})
-		result.BOSLevels = bosLevels
-		return result
-	}
-
-	// Step 4: Find ALL subsequent BOS by extending higher highs
-	currentSwingHigh := candles[firstSwingIdx].High
-	searchFrom := firstSwingIdx + 1
+	// Step 3: Find ALL subsequent BOS - candles that CLOSE above the current swing level
+	// Start with B1's LOW as the level to break (we're building higher highs)
+	currentSwingLevel := candles[swingLowIdx].Low
+	searchFrom := swingLowIdx + 1
 
 	for {
-		// Find next BOS (candle CLOSES above swing high - close required for BOS)
+		// Find next BOS (candle CLOSES above current swing level)
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
-			if candles[i].Close > currentSwingHigh {
+			if candles[i].Close > currentSwingLevel {
 				bosIdx = i
 				break
 			}
@@ -201,7 +184,7 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 			break
 		}
 
-		// Extend the BOS: keep going as long as candles make higher highs (wicks count for extension)
+		// Extend the BOS: keep going as long as candles make higher highs
 		extendedHigh := candles[bosIdx].High
 		extendedIdx := bosIdx
 		for i := bosIdx + 1; i < len(candles); i++ {
@@ -213,18 +196,10 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 			}
 		}
 
-		// BOS Swing Validation
-		if cfg.CHOCHSwingLookback > 0 {
-			if !IsValidSwingHigh(candles, extendedIdx, cfg.CHOCHSwingLookback) {
-				searchFrom = extendedIdx + 1
-				continue
-			}
-		}
-
-		allBOS = append(allBOS, models.BOSInfoHigh{Idx: extendedIdx, SwingHigh: currentSwingHigh})
+		allBOS = append(allBOS, models.BOSInfoHigh{Idx: extendedIdx, SwingHigh: currentSwingLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
-			Price:     currentSwingHigh,
+			Price:     currentSwingLevel,
 			BOSPrice:  candles[extendedIdx].Close,
 			Timestamp: candles[extendedIdx].Timestamp.Unix(),
 		})
@@ -234,11 +209,12 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 			"bos_idx":       bosIdx,
 			"extended_idx":  extendedIdx,
 			"bos_num":       len(allBOS),
-			"swing_high":    currentSwingHigh,
+			"swing_level":   currentSwingLevel,
 			"extended_high": extendedHigh,
 		})
 
-		currentSwingHigh = extendedHigh
+		// The new level to break is the extended high
+		currentSwingLevel = extendedHigh
 		searchFrom = extendedIdx + 1
 	}
 
@@ -284,6 +260,10 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 	priorBOS := allBOS[len(allBOS)-2]
 
 	// Find internal LOW between prior and last BOS
+	if lastBOS.Idx-priorBOS.Idx < 2 {
+		return result
+	}
+
 	internalLow := candles[priorBOS.Idx+1].Low
 	internalLowIdx := priorBOS.Idx + 1
 	for j := priorBOS.Idx + 1; j < lastBOS.Idx; j++ {
@@ -325,7 +305,7 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 }
 
 // detectBullishCHOCHFromSwingHigh - BOS chain starting from HTF swing high
-// For bullish market: start from the swing HIGH, mark it as B1, find swing lows after it, build BOS chain of lower lows
+// For bullish market: start from the swing HIGH, mark it as B1, find candles closing below to build BOS chain
 func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string, htfSwingPrice float64) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
@@ -358,33 +338,16 @@ func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandl
 		Timestamp: candles[swingHighIdx].Timestamp.Unix(),
 	})
 
-	// Step 3: Find first swing low AFTER B1 (HTF swing high candle)
-	firstSwingIdx := -1
-	for i := swingHighIdx + 1; i < len(candles)-swingLookback; i++ {
-		if i < swingLookback {
-			continue
-		}
-		if isSwingLowWithLookback(candles, i, swingLookback) {
-			firstSwingIdx = i
-			break
-		}
-	}
-
-	if firstSwingIdx == -1 {
-		debug(cfg, "❌ No swing low found after B1 (HTF swing high)", map[string]any{"symbol": symbol})
-		result.BOSLevels = bosLevels
-		return result
-	}
-
-	// Step 4: Find ALL subsequent BOS by extending lower lows
-	currentSwingLow := candles[firstSwingIdx].Low
-	searchFrom := firstSwingIdx + 1
+	// Step 3: Find ALL subsequent BOS - candles that CLOSE below the current swing level
+	// Start with B1's HIGH as the level to break (we're building lower lows)
+	currentSwingLevel := candles[swingHighIdx].High
+	searchFrom := swingHighIdx + 1
 
 	for {
-		// Find next BOS (candle CLOSES below swing low - close required for BOS)
+		// Find next BOS (candle CLOSES below current swing level)
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
-			if candles[i].Close < currentSwingLow {
+			if candles[i].Close < currentSwingLevel {
 				bosIdx = i
 				break
 			}
@@ -394,7 +357,7 @@ func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandl
 			break
 		}
 
-		// Extend the BOS: keep going as long as candles make lower lows (wicks count for extension)
+		// Extend the BOS: keep going as long as candles make lower lows
 		extendedLow := candles[bosIdx].Low
 		extendedIdx := bosIdx
 		for i := bosIdx + 1; i < len(candles); i++ {
@@ -406,18 +369,10 @@ func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandl
 			}
 		}
 
-		// BOS Swing Validation
-		if cfg.CHOCHSwingLookback > 0 {
-			if !IsValidSwingLow(candles, extendedIdx, cfg.CHOCHSwingLookback) {
-				searchFrom = extendedIdx + 1
-				continue
-			}
-		}
-
-		allBOS = append(allBOS, models.BOSInfoLow{Idx: extendedIdx, SwingLow: currentSwingLow})
+		allBOS = append(allBOS, models.BOSInfoLow{Idx: extendedIdx, SwingLow: currentSwingLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
-			Price:     currentSwingLow,
+			Price:     currentSwingLevel,
 			BOSPrice:  candles[extendedIdx].Close,
 			Timestamp: candles[extendedIdx].Timestamp.Unix(),
 		})
@@ -427,11 +382,12 @@ func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandl
 			"bos_idx":      bosIdx,
 			"extended_idx": extendedIdx,
 			"bos_num":      len(allBOS),
-			"swing_low":    currentSwingLow,
+			"swing_level":  currentSwingLevel,
 			"extended_low": extendedLow,
 		})
 
-		currentSwingLow = extendedLow
+		// The new level to break is the extended low
+		currentSwingLevel = extendedLow
 		searchFrom = extendedIdx + 1
 	}
 
@@ -477,6 +433,10 @@ func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandl
 	priorBOS := allBOS[len(allBOS)-2]
 
 	// Find internal HIGH between prior and last BOS
+	if lastBOS.Idx-priorBOS.Idx < 2 {
+		return result
+	}
+
 	internalHigh := candles[priorBOS.Idx+1].High
 	internalHighIdx := priorBOS.Idx + 1
 	for j := priorBOS.Idx + 1; j < lastBOS.Idx; j++ {
@@ -554,33 +514,16 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		Timestamp: candles[lowestIdx].Timestamp.Unix(),
 	})
 
-	// Step 3: Find first swing high after B1 (lowest point)
-	firstSwingIdx := -1
-	for i := lowestIdx + 1; i < len(candles)-swingLookback; i++ {
-		if i < swingLookback {
-			continue
-		}
-		if isSwingHighWithLookback(candles, i, swingLookback) {
-			firstSwingIdx = i
-			break
-		}
-	}
-
-	if firstSwingIdx == -1 {
-		debug(cfg, "❌ No swing high found after B1", map[string]any{"symbol": symbol})
-		result.BOSLevels = bosLevels
-		return result
-	}
-
-	// Step 4: Find ALL subsequent BOS by extending higher highs
-	currentSwingHigh := candles[firstSwingIdx].High
-	searchFrom := firstSwingIdx + 1
+	// Step 3: Find ALL subsequent BOS - candles that CLOSE above the current swing level
+	// Start with B1's LOW as the level to break (we're building higher highs)
+	currentSwingLevel := candles[lowestIdx].Low
+	searchFrom := lowestIdx + 1
 
 	for {
-		// Find next BOS (candle CLOSES above swing high - close required for BOS)
+		// Find next BOS (candle CLOSES above current swing level)
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
-			if candles[i].Close > currentSwingHigh {
+			if candles[i].Close > currentSwingLevel {
 				bosIdx = i
 				break
 			}
@@ -595,34 +538,17 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		extendedIdx := bosIdx
 		for i := bosIdx + 1; i < len(candles); i++ {
 			if candles[i].High > candles[extendedIdx].High {
-				// This candle's high is above the previous extended high - continuation
 				extendedHigh = candles[i].High
 				extendedIdx = i
 			} else {
-				// Stop extending when candle doesn't make higher high
 				break
 			}
 		}
 
-		// BOS Swing Validation: The extended BOS candle must be a valid swing high
-		// This filters noise by ensuring BOS happens at significant price levels
-		if cfg.CHOCHSwingLookback > 0 {
-			if !IsValidSwingHigh(candles, extendedIdx, cfg.CHOCHSwingLookback) {
-				debug(cfg, "📍 BOS rejected - not a valid swing high", map[string]any{
-					"symbol":       symbol,
-					"extended_idx": extendedIdx,
-					"lookback":     cfg.CHOCHSwingLookback,
-				})
-				// Skip this BOS but continue searching from after it
-				searchFrom = extendedIdx + 1
-				continue
-			}
-		}
-
-		allBOS = append(allBOS, models.BOSInfoHigh{Idx: extendedIdx, SwingHigh: currentSwingHigh})
+		allBOS = append(allBOS, models.BOSInfoHigh{Idx: extendedIdx, SwingHigh: currentSwingLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
-			Price:     currentSwingHigh,
+			Price:     currentSwingLevel,
 			BOSPrice:  candles[extendedIdx].Close,
 			Timestamp: candles[extendedIdx].Timestamp.Unix(),
 		})
@@ -632,12 +558,12 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			"bos_idx":       bosIdx,
 			"extended_idx":  extendedIdx,
 			"bos_num":       len(allBOS),
-			"swing_high":    currentSwingHigh,
+			"swing_level":   currentSwingLevel,
 			"extended_high": extendedHigh,
 		})
 
-		// The new swing high to break is the extended high
-		currentSwingHigh = extendedHigh
+		// The new level to break is the extended high
+		currentSwingLevel = extendedHigh
 		searchFrom = extendedIdx + 1
 	}
 
@@ -668,7 +594,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		}
 	}
 
-	// Always populate BOS levels and internal levels in result, even if we don't have enough for CHOCH
+	// Always populate BOS levels and internal levels in result
 	result.BOSLevels = bosLevels
 	result.InternalLevels = internalLevels
 	if len(internalLevels) > 0 {
@@ -694,7 +620,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		"last_bos_idx":  lastBOS.Idx,
 	})
 
-	// Check if there are candles between the two BOS (excluding both BOS candles)
+	// Check if there are candles between the two BOS
 	if lastBOS.Idx-priorBOS.Idx < 2 {
 		debug(cfg, "❌ No candles between BOS - cannot find internal structure", map[string]any{
 			"symbol":        symbol,
@@ -704,9 +630,8 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		return result
 	}
 
-	// Step 5: Find internal LOW between prior BOS and last BOS (EXCLUDING the BOS candles themselves)
-	// This is the level to break for CHOCH
-	internalLow := candles[priorBOS.Idx+1].Low // Start with first candle AFTER prior BOS
+	// Step 5: Find internal LOW between prior BOS and last BOS
+	internalLow := candles[priorBOS.Idx+1].Low
 	internalLowIdx := priorBOS.Idx + 1
 	for i := priorBOS.Idx + 1; i < lastBOS.Idx; i++ {
 		if candles[i].Low < internalLow {
@@ -715,7 +640,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		}
 	}
 
-	// Step 6: Find highest HIGH between prior BOS and last BOS (EXCLUDING the BOS candles) for SL
+	// Step 6: Find highest HIGH between prior BOS and last BOS for SL
 	highestHigh := candles[priorBOS.Idx+1].High
 	for i := priorBOS.Idx + 1; i < lastBOS.Idx; i++ {
 		if candles[i].High > highestHigh {
@@ -730,7 +655,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		"highest_high":     highestHigh,
 	})
 
-	// Step 7: Check if any candle AFTER last BOS CLOSES below internal low (close required for CHOCH)
+	// Step 7: Check if any candle AFTER last BOS CLOSES below internal low
 	chochIdx := -1
 	for i := lastBOS.Idx + 1; i < len(candles); i++ {
 		if candles[i].Close < internalLow {
@@ -768,9 +693,9 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	result.HasCHOCH = true
 	result.NewStructure = models.DirectionBearish
 	result.PrevStructure = models.DirectionBullish
-	result.SwingIndex = lastBOS.Idx // Use last BOS extended index as the extreme point
+	result.SwingIndex = lastBOS.Idx
 	result.SwingType = models.CHOCHSwingTypeSwingHigh
-	result.ProtectedSwing = candles[lastBOS.Idx].High // Use last BOS extended high
+	result.ProtectedSwing = candles[lastBOS.Idx].High
 	result.BreakPrice = candles[chochIdx].Close
 	result.BreakCandleIdx = chochIdx
 	result.BreakCandleIdxs = []int{chochIdx}
@@ -779,12 +704,9 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	result.InternalLevel = internalLow
 	result.InternalLevelIdx = internalLowIdx
 
-	// POI Zone FIB calculation for BEARISH CHOCH:
-	// Point A (100%): Highest point of the latest BOS candle
-	// Point B (0%): Lowest point of the candle that led to CHOCH
-	// POI Zone: 0.618 to 1.0 (OTE zone)
-	fibHigh := candles[lastBOS.Idx].High // Highest point of latest BOS
-	fibLow := candles[chochIdx].Low      // Lowest point of CHOCH candle
+	// POI Zone FIB calculation
+	fibHigh := candles[lastBOS.Idx].High
+	fibLow := candles[chochIdx].Low
 	fullRange := fibHigh - fibLow
 	result.POIZoneLow = fibLow + 0.618*fullRange
 	result.POIZoneHigh = fibHigh
@@ -833,33 +755,16 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		Timestamp: candles[highestIdx].Timestamp.Unix(),
 	})
 
-	// Step 3: Find first swing low after B1 (highest point)
-	firstSwingIdx := -1
-	for i := highestIdx + 1; i < len(candles)-swingLookback; i++ {
-		if i < swingLookback {
-			continue
-		}
-		if isSwingLowWithLookback(candles, i, swingLookback) {
-			firstSwingIdx = i
-			break
-		}
-	}
-
-	if firstSwingIdx == -1 {
-		debug(cfg, "❌ No swing low found after B1", map[string]any{"symbol": symbol})
-		result.BOSLevels = bosLevels
-		return result
-	}
-
-	// Step 4: Find ALL subsequent BOS by extending lower lows
-	currentSwingLow := candles[firstSwingIdx].Low
-	searchFrom := firstSwingIdx + 1
+	// Step 3: Find ALL subsequent BOS - candles that CLOSE below the current swing level
+	// Start with B1's HIGH as the level to break (we're building lower lows)
+	currentSwingLevel := candles[highestIdx].High
+	searchFrom := highestIdx + 1
 
 	for {
-		// Find next BOS (candle CLOSES below swing low - close required for BOS)
+		// Find next BOS (candle CLOSES below current swing level)
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
-			if candles[i].Close < currentSwingLow {
+			if candles[i].Close < currentSwingLevel {
 				bosIdx = i
 				break
 			}
@@ -874,34 +779,17 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		extendedIdx := bosIdx
 		for i := bosIdx + 1; i < len(candles); i++ {
 			if candles[i].Low < candles[extendedIdx].Low {
-				// This candle's low is below the previous extended low - continuation
 				extendedLow = candles[i].Low
 				extendedIdx = i
 			} else {
-				// Stop extending when candle doesn't make lower low
 				break
 			}
 		}
 
-		// BOS Swing Validation: The extended BOS candle must be a valid swing low
-		// This filters noise by ensuring BOS happens at significant price levels
-		if cfg.CHOCHSwingLookback > 0 {
-			if !IsValidSwingLow(candles, extendedIdx, cfg.CHOCHSwingLookback) {
-				debug(cfg, "📍 BOS rejected - not a valid swing low", map[string]any{
-					"symbol":       symbol,
-					"extended_idx": extendedIdx,
-					"lookback":     cfg.CHOCHSwingLookback,
-				})
-				// Skip this BOS but continue searching from after it
-				searchFrom = extendedIdx + 1
-				continue
-			}
-		}
-
-		allBOS = append(allBOS, models.BOSInfoLow{Idx: extendedIdx, SwingLow: currentSwingLow})
+		allBOS = append(allBOS, models.BOSInfoLow{Idx: extendedIdx, SwingLow: currentSwingLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
-			Price:     currentSwingLow,
+			Price:     currentSwingLevel,
 			BOSPrice:  candles[extendedIdx].Close,
 			Timestamp: candles[extendedIdx].Timestamp.Unix(),
 		})
@@ -911,12 +799,12 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			"bos_idx":      bosIdx,
 			"extended_idx": extendedIdx,
 			"bos_num":      len(allBOS),
-			"swing_low":    currentSwingLow,
+			"swing_level":  currentSwingLevel,
 			"extended_low": extendedLow,
 		})
 
-		// The new swing low to break is the extended low
-		currentSwingLow = extendedLow
+		// The new level to break is the extended low
+		currentSwingLevel = extendedLow
 		searchFrom = extendedIdx + 1
 	}
 
@@ -947,7 +835,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		}
 	}
 
-	// Always populate BOS levels and internal levels in result, even if we don't have enough for CHOCH
+	// Always populate BOS levels and internal levels in result
 	result.BOSLevels = bosLevels
 	result.InternalLevels = internalLevels
 	if len(internalLevels) > 0 {
@@ -984,8 +872,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	}
 
 	// Step 5: Find internal HIGH between prior BOS and last BOS (EXCLUDING the BOS candles themselves)
-	// This is the level to break for CHOCH
-	internalHigh := candles[priorBOS.Idx+1].High // Start with first candle AFTER prior BOS
+	internalHigh := candles[priorBOS.Idx+1].High
 	internalHighIdx := priorBOS.Idx + 1
 	for i := priorBOS.Idx + 1; i < lastBOS.Idx; i++ {
 		if candles[i].High > internalHigh {
@@ -994,7 +881,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		}
 	}
 
-	// Step 6: Find lowest LOW between prior BOS and last BOS (EXCLUDING the BOS candles) for SL
+	// Step 6: Find lowest LOW between prior BOS and last BOS for SL
 	lowestLow := candles[priorBOS.Idx+1].Low
 	for i := priorBOS.Idx + 1; i < lastBOS.Idx; i++ {
 		if candles[i].Low < lowestLow {
@@ -1009,7 +896,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		"lowest_low":        lowestLow,
 	})
 
-	// Step 7: Check if any candle AFTER last BOS CLOSES above internal high (close required for CHOCH)
+	// Step 7: Check if any candle AFTER last BOS CLOSES above internal high
 	chochIdx := -1
 	for i := lastBOS.Idx + 1; i < len(candles); i++ {
 		if candles[i].Close > internalHigh {
@@ -1047,9 +934,9 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	result.HasCHOCH = true
 	result.NewStructure = models.DirectionBullish
 	result.PrevStructure = models.DirectionBearish
-	result.SwingIndex = lastBOS.Idx // Use last BOS extended index as the extreme point
+	result.SwingIndex = lastBOS.Idx
 	result.SwingType = models.CHOCHSwingTypeSwingLow
-	result.ProtectedSwing = candles[lastBOS.Idx].Low // Use last BOS extended low
+	result.ProtectedSwing = candles[lastBOS.Idx].Low
 	result.BreakPrice = candles[chochIdx].Close
 	result.BreakCandleIdx = chochIdx
 	result.BreakCandleIdxs = []int{chochIdx}
@@ -1058,12 +945,9 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	result.InternalLevel = internalHigh
 	result.InternalLevelIdx = internalHighIdx
 
-	// POI Zone FIB calculation for BULLISH CHOCH:
-	// Point A (0%): Lowest point of the latest BOS candle
-	// Point B (100%): Highest point of the candle that led to CHOCH
-	// POI Zone: 0 to 0.382 (OTE zone)
-	fibLow := candles[lastBOS.Idx].Low // Lowest point of latest BOS
-	fibHigh := candles[chochIdx].High  // Highest point of CHOCH candle
+	// POI Zone FIB calculation
+	fibLow := candles[lastBOS.Idx].Low
+	fibHigh := candles[chochIdx].High
 	fullRange := fibHigh - fibLow
 	result.POIZoneLow = fibLow
 	result.POIZoneHigh = fibLow + 0.382*fullRange

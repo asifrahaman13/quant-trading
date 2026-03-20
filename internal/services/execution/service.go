@@ -713,8 +713,19 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 		return
 	}
 
-	// Execute market order (pass symbol, not pair - PlaceOrder converts internally)
-	orderResp, err := s.api.PlaceOrder(ctx, symbol, entry, direction, s.config.OrderType, quantity, sl, tp, s.config.Leverage)
+	// Convert direction to side for API
+	side := "buy"
+	if direction == models.TradeSideShort || direction == models.DirectionBearish {
+		side = "sell"
+	}
+
+	// Execute order (pass symbol, not pair - PlaceOrder converts internally)
+	// For market orders, price is 0
+	price := 0.0
+	if s.config.OrderType != "market" {
+		price = entry
+	}
+	orderResp, err := s.api.PlaceOrder(ctx, symbol, price, side, s.config.OrderType, quantity, sl, tp, s.config.Leverage)
 	if err != nil {
 		log.Error().Err(err).Msg("❌ Failed to place order")
 		return
