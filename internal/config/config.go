@@ -607,6 +607,13 @@ func (c *Config) setDefaults() {
 			c.Strategy.Watcher.TradeAmountPercent = v
 		}
 	}
+
+	// Position limits override from environment
+	if envMaxPos := os.Getenv("MAX_OPEN_POSITIONS"); envMaxPos != "" {
+		if v, err := strconv.Atoi(envMaxPos); err == nil {
+			c.PositionLimits.MaxOpenPositions = v
+		}
+	}
 }
 
 // expandEnvVar expands ${VAR} or $VAR patterns in a string.
