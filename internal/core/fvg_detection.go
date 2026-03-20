@@ -11,7 +11,7 @@ var (
 	_ interfaces.FVGFilter             = (*DirectionFilter)(nil)
 	_ interfaces.FVGFilter             = (*BOSLeadsToFilter)(nil)
 	_ interfaces.FVGEntryCalculator    = (*DefaultEntryCalculator)(nil)
-	_ interfaces.FVGStopLossCalculator = (*SwingBasedStopLossCalculator)(nil)
+	_ interfaces.FVGStopLossCalculator = (*ZoneBasedStopLossCalculator)(nil)
 )
 
 // --- Filter Implementations ---
@@ -132,51 +132,6 @@ func (c *DefaultEntryCalculator) Calculate(fvg models.FVGZone, entryLevelPct flo
 }
 
 // --- Stop Loss Implementations ---
-
-// SwingBasedStopLossCalculator calculates SL based on the latest valid swing point before the FVG candle.
-// For Long: finds latest swing LOW that is BELOW entry price
-// For Short: finds latest swing HIGH that is ABOVE entry price
-// No fallbacks - if no valid swing point exists, returns 0 (pattern should be rejected).
-type SwingBasedStopLossCalculator struct {
-	Candles      CandleSlice // FVG detection candles (for timing reference)
-	SwingCandles CandleSlice // Swing detection candles (for SL calculation)
-	Lookback     int
-}
-
-func (c *SwingBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction string, entryPrice float64, buffer float64) float64 {
-	// Get the timestamp of the FVG candle to find corresponding swing in SwingCandles
-	fvgTime := c.Candles[fvg.FVGCandleIdx].Timestamp
-
-	// Find the index in SwingCandles that corresponds to the FVG time
-	beforeIdx := -1
-	for i := len(c.SwingCandles) - 1; i >= 0; i-- {
-		if c.SwingCandles[i].Timestamp.Before(fvgTime) {
-			beforeIdx = i
-			break
-		}
-	}
-
-	if beforeIdx < c.Lookback {
-		return 0 // Not enough candles before FVG
-	}
-
-	switch direction {
-	case models.DirectionBullish, models.TradeSideLong:
-		// For long: find latest swing LOW that is BELOW entry price
-		swing, found := FindLatestValidSwingLowForSL(c.SwingCandles, beforeIdx, c.Lookback, entryPrice)
-		if !found {
-			return 0 // No valid swing found - reject pattern
-		}
-		return swing.Price * (1 - buffer)
-	default:
-		// For short: find latest swing HIGH that is ABOVE entry price
-		swing, found := FindLatestValidSwingHighForSL(c.SwingCandles, beforeIdx, c.Lookback, entryPrice)
-		if !found {
-			return 0 // No valid swing found - reject pattern
-		}
-		return swing.Price * (1 + buffer)
-	}
-}
 
 // ZoneBasedStopLossCalculator calculates SL at the opposite side of the FVG zone.
 // For Long: SL is placed at GapBottom (below entry)

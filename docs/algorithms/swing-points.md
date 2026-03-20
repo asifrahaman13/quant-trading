@@ -94,24 +94,10 @@ For a Swing Low to be valid:
 | Function | Description |
 |----------|-------------|
 | `FindSwingPoints` | Full swing detection with ATR filtering |
-| `FindSwingPointsSimple` | Basic detection without filtering |
-| `FindHighestSwingHigh` | Find highest swing in range |
-| `FindLowestSwingLow` | Find lowest swing in range |
-| `FindLatestSwingHighBeforeOrAt` | Most recent swing high before index |
-| `FindLatestSwingLowBeforeOrAt` | Most recent swing low before index |
-| `IsSwingHigh` / `IsSwingLow` | Check if specific index is swing |
-
-## Market Structure Filtering
-
-Swings can be filtered based on market direction:
-
-**Bullish Market:**
-- Higher Highs: Each swing high must be higher than all previous
-- Higher Lows: Swing lows must not be broken by subsequent candles
-
-**Bearish Market:**
-- Lower Highs: Swing highs must not be broken by subsequent candles
-- Lower Lows: Each swing low must be lower than all previous
+| `IsValidSwingHigh` | Check if specific index is a valid swing high |
+| `IsValidSwingLow` | Check if specific index is a valid swing low |
+| `FindSwingHighInRange` | Find highest high in a range |
+| `FindSwingLowInRange` | Find lowest low in a range |
 
 ## Usage Example
 

@@ -112,6 +112,7 @@ func NewServiceForExchange(
 		CHOCHAnalysisCandles:              smc.CHOCHAnalysisCandles,
 		CHOCHSwingLookback:                smc.CHOCHSwingLookback,
 		CHOCHRequireLiquidationZoneTouch:  smc.CHOCHRequireLiquidationZoneTouch,
+		CHOCHPOIZoneFibLevel:              smc.CHOCHPOIZoneFibLevel,
 		CHOCHMaxAgeCandles:                smc.CHOCHMaxAgeCandles,
 		LiquiditySweepMinAgeCandles:       smc.LiquiditySweepMinAgeCandles,
 		LiquiditySweepMaxAgeCandles:       smc.LiquiditySweepMaxAgeCandles,

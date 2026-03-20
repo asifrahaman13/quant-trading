@@ -35,8 +35,9 @@ type ExecutionConfig struct {
 	LTFCandles   int // Number of candles to fetch for CHOCH detection
 
 	// CHOCH detection settings
-	CHOCHSwingLookback int // Swing lookback for BOS validation
-	CHOCHMaxAgeCandles int // Max age of CHOCH to be valid
+	CHOCHSwingLookback   int     // Swing lookback for BOS validation
+	CHOCHMaxAgeCandles   int     // Max age of CHOCH to be valid
+	CHOCHPOIZoneFibLevel float64 // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// Order execution
 	OrderType            string
@@ -114,6 +115,7 @@ func NewServiceForExchange(
 		LTFCandles:                  watcher.LTFCandles,
 		CHOCHSwingLookback:          watcher.CHOCHSwingLookback,
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
+		CHOCHPOIZoneFibLevel:        watcher.CHOCHPOIZoneFibLevel,
 		OrderType:                   watcher.OrderType,
 		TradeAmountUSDT:             watcher.TradeAmountUSDT,
 		TradeAmountPercent:          watcher.TradeAmountPercent,
@@ -129,26 +131,6 @@ func NewServiceForExchange(
 		MaxTPDistancePct:            cfg.RiskManagement.MaxTPDistancePct,
 		TradingFeePercent:           cfg.RiskManagement.TradingFeePercent,
 		MaxWorkers:                  watcher.MaxWorkers,
-	}
-
-	// Set defaults
-	if execCfg.LTFTimeframe == "" {
-		execCfg.LTFTimeframe = "5m"
-	}
-	if execCfg.LTFCandles == 0 {
-		execCfg.LTFCandles = 100
-	}
-	if execCfg.CHOCHSwingLookback == 0 {
-		execCfg.CHOCHSwingLookback = 3
-	}
-	if execCfg.CHOCHMaxAgeCandles == 0 {
-		execCfg.CHOCHMaxAgeCandles = 50
-	}
-	if execCfg.DefaultTPRiskRewardMultiple == 0 {
-		execCfg.DefaultTPRiskRewardMultiple = 3.0
-	}
-	if execCfg.MaxWorkers == 0 {
-		execCfg.MaxWorkers = 100 // Default worker pool size
 	}
 
 	// Create position limit checker using shared config
@@ -169,10 +151,6 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	if !s.config.Enabled {
 		s.logger.Debug().Msg("Watcher service disabled")
 		return nil
-	}
-
-	if intervalSeconds <= 0 {
-		intervalSeconds = 60 // Default to 1 minute
 	}
 
 	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
@@ -319,16 +297,13 @@ func (s *Service) calculateTradeAmount(ctx context.Context, log *logger.Logger) 
 
 // getLTFCandlesCount returns the number of LTF candles to fetch for CHOCH detection.
 func (s *Service) getLTFCandlesCount() int {
-	if s.config.LTFCandles > 0 {
-		return s.config.LTFCandles
-	}
-	return 100 // Default for CHOCH detection
+	return s.config.LTFCandles
 }
 
 // parseTimeframeDuration converts a timeframe string (e.g., "5m", "1h") to a time.Duration.
 func (s *Service) parseTimeframeDuration(tf string) time.Duration {
 	if len(tf) < 2 {
-		return 5 * time.Minute // Default
+		return 0
 	}
 
 	unit := tf[len(tf)-1]
@@ -346,7 +321,7 @@ func (s *Service) parseTimeframeDuration(tf string) time.Duration {
 	case 'd':
 		return time.Duration(value) * 24 * time.Hour
 	default:
-		return 5 * time.Minute
+		return 0
 	}
 }
 
@@ -560,18 +535,11 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 		Msg("Sliced candles from watchlist POI start (B1 location)")
 
 	// Build pattern config for CHOCH detection
-	swingLookback := s.config.CHOCHSwingLookback
-	if swingLookback <= 0 {
-		swingLookback = 3
-	}
-	maxAge := s.config.CHOCHMaxAgeCandles
-	if maxAge <= 0 {
-		maxAge = 50
-	}
 	cfg := models.PatternConfig{
 		CHOCHAnalysisCandles: len(slicedCandles),
-		CHOCHSwingLookback:   swingLookback,
-		CHOCHMaxAgeCandles:   maxAge,
+		CHOCHSwingLookback:   s.config.CHOCHSwingLookback,
+		CHOCHMaxAgeCandles:   s.config.CHOCHMaxAgeCandles,
+		CHOCHPOIZoneFibLevel: s.config.CHOCHPOIZoneFibLevel,
 	}
 
 	// For CHOCH detection direction:

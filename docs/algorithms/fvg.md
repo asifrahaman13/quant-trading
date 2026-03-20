@@ -268,16 +268,14 @@ For Bearish FVG (Short entry):
 
 **Note**: ALL valid FVGs are published to Redis. The execution service monitors all zones and enters when price touches any of them.
 
-### ATR Configuration in Code
+### ATR Configuration
 
-```go
-// fvg_analysis.go
-DefaultFVGConfig() FVGConfig {
-    return FVGConfig{
-        MinGapATRPct: 0.30, // 30% of ATR - overridden by fvg_min_gap_atr_pct in config
-        ATRPeriod:    20,   // 20-period ATR calculation
-    }
-}
+ATR settings are configured via YAML:
+
+```yaml
+strategy:
+  smart_money_execution:
+    fvg_min_gap_atr_pct: 0.20    # Minimum gap size as % of ATR (20%)
 ```
 
 ---
@@ -328,7 +326,7 @@ DefaultFVGConfig() FVGConfig {
 
 ## Related Documentation
 
-- [SMC Overview](./smc-overview.md)
-- [CHOCH Algorithm](./smc-choch-algorithm.md)
-- [Entry, SL, TP](./smc-entry-sl-tp.md)
-- [Execution Service](./smc-execution-service.md)
+- [CHOCH Algorithm](./choch.md)
+- [Order Block Algorithm](./orderblock.md)
+- [Entry, SL, TP](../trading/entry-sl-tp.md)
+- [Watchlist Service](../services/watchlist.md)

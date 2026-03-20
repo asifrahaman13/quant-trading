@@ -4,15 +4,6 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// DefaultFVGConfig returns the default FVG configuration.
-func DefaultFVGConfig() models.FVGConfig {
-	return models.FVGConfig{
-		MinGapATRPct:  0.30, // 30% of ATR - stricter FVG detection
-		ATRPeriod:     20,
-		SwingLookback: 10,
-	}
-}
-
 // FindFairValueGaps finds Fair Value Gap (FVG) events that create POI zones.
 //
 // Algorithm:
@@ -160,17 +151,4 @@ func CalculateATRSingle(candles CandleSlice, period int) float64 {
 		return 0.01
 	}
 	return atrValues[len(atrValues)-1]
-}
-
-// FilterFVGByDirection filters FVG zones based on market direction.
-func FilterFVGByDirection(fvgZones []models.FVGZone, direction string) []models.FVGZone {
-	var relevant []models.FVGZone
-	for _, fvg := range fvgZones {
-		if direction == models.DirectionBullish && fvg.ZoneType == models.ZoneTypeSupport {
-			relevant = append(relevant, fvg)
-		} else if direction == models.DirectionBearish && fvg.ZoneType == models.ZoneTypeResistance {
-			relevant = append(relevant, fvg)
-		}
-	}
-	return relevant
 }

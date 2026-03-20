@@ -70,9 +70,6 @@ func DetectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 	currentCandleIdx := len(candles) - 1
 	maxAge := cfg.CHOCHMaxAgeCandles
 	swingLookback := cfg.CHOCHSwingLookback
-	if swingLookback <= 0 {
-		swingLookback = 3
-	}
 
 	switch htfDirection {
 	case models.DirectionBearish:
@@ -253,7 +250,7 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			fibHigh := candles[i].High
 			fullRange := fibHigh - fibLow
 			result.POIZoneLow = fibLow
-			result.POIZoneHigh = fibLow + 0.382*fullRange
+			result.POIZoneHigh = fibHigh - cfg.CHOCHPOIZoneFibLevel*fullRange
 			result.POIZoneStartIdx = lastBOS.Idx
 			result.POIZoneEndIdx = i
 
@@ -434,7 +431,7 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			fibHigh := candles[lastBOS.Idx].High
 			fibLow := candles[i].Low
 			fullRange := fibHigh - fibLow
-			result.POIZoneLow = fibLow + 0.618*fullRange
+			result.POIZoneLow = fibLow + cfg.CHOCHPOIZoneFibLevel*fullRange
 			result.POIZoneHigh = fibHigh
 			result.POIZoneStartIdx = lastBOS.Idx
 			result.POIZoneEndIdx = i

@@ -467,7 +467,6 @@ internal/
 │       ├── OrderBlockConfig       ← Configuration struct
 │       ├── OrderBlockDetector     ← Main detector struct
 │       ├── DetectOrderBlocks()    ← Detection algorithm
-│       ├── DetectMostRecentOrderBlock() ← Single OB detection
 │       ├── filterEngulfedCandles()      ← Consolidation filtering
 │       └── isBodyEngulfedByAnchor()     ← Body containment check
 │
@@ -487,9 +486,6 @@ internal/
 type OrderBlockDetector interface {
     // DetectOrderBlocks finds all valid Order Blocks in the candle data.
     DetectOrderBlocks(candles models.CandleSlice, direction string) []models.OrderBlock
-
-    // DetectMostRecentOrderBlock finds the most recent valid Order Block.
-    DetectMostRecentOrderBlock(candles models.CandleSlice, direction string) *models.OrderBlock
 }
 ```
 
@@ -504,8 +500,7 @@ var _ interfaces.OrderBlockDetector = (*OrderBlockDetector)(nil)
 
 ## Related Documentation
 
-- [SMC Overview](./smc-overview.md)
-- [FVG Algorithm](./smc-fvg-algorithm.md)
-- [CHOCH Algorithm](./smc-choch-algorithm.md)
-- [Execution Service](./smc-execution-service.md)
-- [Entry, SL, TP](./smc-entry-sl-tp.md)
+- [FVG Algorithm](./fvg.md)
+- [CHOCH Algorithm](./choch.md)
+- [Watchlist Service](../services/watchlist.md)
+- [Entry, SL, TP](../trading/entry-sl-tp.md)
