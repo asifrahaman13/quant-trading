@@ -508,12 +508,7 @@ func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection 
 	// Convert BOS levels
 	bosLevels := make([]models.BOSLevelData, 0, len(result.BOSLevels))
 	for _, bos := range result.BOSLevels {
-		bosLevels = append(bosLevels, models.BOSLevelData{
-			Index:     bos.Index,
-			Price:     bos.Price,
-			BOSPrice:  bos.BOSPrice,
-			Timestamp: bos.Timestamp,
-		})
+		bosLevels = append(bosLevels, models.BOSLevelData(bos))
 	}
 
 	// Determine CHOCH direction

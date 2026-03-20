@@ -138,57 +138,6 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Get symbols with valid LFT BOS data (has actual BOS levels, not just empty)
-	lftbosPattern := c.redis.BuildKey(c.exchangeName, "lftbos", "*")
-	lftbosKeys, _ := c.redis.Keys(ctx, lftbosPattern)
-	lftbosSymbols := make(map[string]bool)
-
-	// Fetch LFT BOS data in parallel to check for valid BOS levels
-	type lftbosResult struct {
-		symbol string
-		valid  bool
-	}
-	lftbosChan := make(chan lftbosResult, len(lftbosKeys))
-	var lftbosWg sync.WaitGroup
-
-	for _, key := range lftbosKeys {
-		lftbosWg.Add(1)
-		go func(k string) {
-			defer lftbosWg.Done()
-			parts := strings.Split(k, ":")
-			if len(parts) < 1 {
-				return
-			}
-			symbol := parts[len(parts)-1]
-
-			data, err := c.redis.Get(ctx, k)
-			if err != nil || data == "" {
-				lftbosChan <- lftbosResult{symbol: symbol, valid: false}
-				return
-			}
-
-			var bosData models.LFTBOSCacheData
-			if err := json.Unmarshal([]byte(data), &bosData); err != nil {
-				lftbosChan <- lftbosResult{symbol: symbol, valid: false}
-				return
-			}
-
-			// Only mark as valid if there are actual BOS levels
-			lftbosChan <- lftbosResult{symbol: symbol, valid: len(bosData.BOSLevels) > 0}
-		}(key)
-	}
-
-	go func() {
-		lftbosWg.Wait()
-		close(lftbosChan)
-	}()
-
-	for result := range lftbosChan {
-		if result.valid {
-			lftbosSymbols[result.symbol] = true
-		}
-	}
-
 	// Fetch all liquidation data in parallel
 	type fetchResult struct {
 		key  string
@@ -280,7 +229,6 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 			LiquidationCacheData: item,
 			HasWatchlist:         watchlistSymbols[item.Symbol],
 			WatchlistEntry:       entry,
-			HasLFTBOS:            lftbosSymbols[item.Symbol],
 		})
 	}
 
@@ -302,38 +250,6 @@ func (c *Controller) Watchlist(w http.ResponseWriter, r *http.Request) {
 	}
 
 	handlers.OK(w, data)
-}
-
-// LFTBOS fetches LFT BOS data for a symbol from Redis.
-func (c *Controller) LFTBOS(w http.ResponseWriter, r *http.Request) {
-	symbol := r.URL.Query().Get("symbol")
-	if symbol == "" {
-		handlers.Error(w, http.StatusBadRequest, "symbol is required")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	key := c.redis.BuildKey(c.exchangeName, "lftbos", symbol)
-	data, err := c.redis.Get(ctx, key)
-	if err != nil || data == "" {
-		handlers.OK(w, map[string]interface{}{
-			"symbol":          symbol,
-			"bos_levels":      []interface{}{},
-			"internal_levels": []interface{}{},
-			"message":         "No LFT BOS data found",
-		})
-		return
-	}
-
-	var result models.LFTBOSCacheData
-	if err := json.Unmarshal([]byte(data), &result); err != nil {
-		handlers.Error(w, http.StatusInternalServerError, "Failed to parse LFT BOS data")
-		return
-	}
-
-	handlers.OK(w, result)
 }
 
 // Execution fetches execution CHOCH data for a symbol from Redis.

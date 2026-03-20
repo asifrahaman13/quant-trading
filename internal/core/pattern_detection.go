@@ -15,10 +15,7 @@ func debug(cfg models.PatternConfig, msg string, fields map[string]any) {
 }
 
 // DetectCHOCHPattern detects Change of Character (CHOCH) pattern.
-// This pattern identifies trend reversals in market structure using TWO algorithms:
-// 1. Original CHOCH: Extreme swing taken out → break of prior opposite swing
-// 2. Liquidity Sweep CHOCH: Price sweeps above/below BOS with wick rejection
-// If EITHER algorithm detects CHOCH, we proceed with entry detection.
+// This pattern identifies trend reversals in market structure using the Structure Break algorithm.
 func DetectCHOCHPattern(
 	candles CandleSlice,
 	direction string,
@@ -43,94 +40,17 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
-	var chochResult models.CHOCHResult
-	var usedAlgorithm string
-
-	// Try Algorithm 2 FIRST: Liquidity Sweep CHOCH (PRIORITY)
-	if cfg.CHOCHExhaustionEnabled {
-		liquiditySweepResult := DetectCHOCHLiquiditySweep(closedCandles, htfDirection, cfg, poiLow, poiHigh)
-
-		if liquiditySweepResult.HasConfirmation {
-			// For CHOCH, PrevStructure should be OPPOSITE of the new direction
-			// (we're changing FROM the opposite direction TO the new direction)
-			prevStructure := models.DirectionBearish
-			if liquiditySweepResult.Direction == models.DirectionBearish {
-				prevStructure = models.DirectionBullish
-			}
-
-			// Convert liquidity sweep result to CHOCH result format
-			// Zone touch is already validated inside DetectCHOCHLiquiditySweep
-			chochResult = models.CHOCHResult{
-				HasCHOCH:       true,
-				NewStructure:   liquiditySweepResult.Direction,
-				PrevStructure:  prevStructure,
-				SwingIndex:     liquiditySweepResult.ExtremeSwingIdx,
-				ProtectedSwing: liquiditySweepResult.ExtremeSwingPrice,
-			}
-			chochResult.LatestSwingPrice = liquiditySweepResult.SLPrice
-			chochResult.LatestSwingIndex = liquiditySweepResult.ExtremeSwingIdx
-
-			if liquiditySweepResult.Direction == models.DirectionBullish {
-				chochResult.SwingType = "higher_low"
-			} else {
-				chochResult.SwingType = "lower_high"
-			}
-
-			chochResult.BreakCandleIdx = liquiditySweepResult.ExhaustedSwing2Idx
-			if chochResult.BreakCandleIdx >= 0 && chochResult.BreakCandleIdx < len(closedCandles) {
-				chochResult.BreakPrice = closedCandles[chochResult.BreakCandleIdx].Close
-			}
-
-			// Copy POI zone from liquidity sweep result
-			chochResult.POIZoneHigh = liquiditySweepResult.POIZoneHigh
-			chochResult.POIZoneLow = liquiditySweepResult.POIZoneLow
-			chochResult.POIZoneStartIdx = liquiditySweepResult.POIZoneStartIdx
-			chochResult.POIZoneEndIdx = liquiditySweepResult.POIZoneEndIdx
-
-			// Copy BOS levels from liquidity sweep result
-			chochResult.BOSLevels = liquiditySweepResult.BOSLevels
-
-			// For liquidity sweep, the "internal level" is the sweep level (last BOS high/low)
-			// This is the level that was swept (wicked beyond but closed back)
-			chochResult.InternalLevel = liquiditySweepResult.ExhaustedSwing1
-			chochResult.InternalLevelIdx = liquiditySweepResult.ExhaustedSwing1Idx
-
-			usedAlgorithm = "liquidity_sweep"
-			debug(cfg, "CHOCH detected via Algorithm 2 (Liquidity Sweep) - PRIORITY", map[string]any{
-				"htf_direction":       htfDirection,
-				"swing_price":         liquiditySweepResult.ExhaustedSwing1,
-				"sweep_price":         liquiditySweepResult.ExhaustedSwing2,
-				"extreme_swing_price": liquiditySweepResult.ExtremeSwingPrice,
-				"new_direction":       liquiditySweepResult.Direction,
-			})
-		}
-	}
-
-	// Try Algorithm 1: Original CHOCH (extreme swing break) - only if Algorithm 2 didn't find anything
-	if !chochResult.HasCHOCH {
-		algo1Result := detectCHOCH(closedCandles, htfDirection, cfg, "")
-		if algo1Result.HasCHOCH {
-			chochResult = algo1Result
-			usedAlgorithm = "structure_break"
-			debug(cfg, "CHOCH detected via Algorithm 1 (Structure Break)", map[string]any{
-				"new_structure":   chochResult.NewStructure,
-				"protected_swing": chochResult.ProtectedSwing,
-				"break_price":     chochResult.BreakPrice,
-			})
-		}
-	}
+	// Detect CHOCH using Structure Break algorithm
+	chochResult := DetectCHOCH(closedCandles, htfDirection, cfg, "", 0)
 
 	if !chochResult.HasCHOCH {
-		debug(cfg, "CHOCH rejected: no valid structure change from either algorithm", map[string]any{
-			"htf_direction":           htfDirection,
-			"liquidity_sweep_enabled": cfg.CHOCHExhaustionEnabled,
+		debug(cfg, "CHOCH rejected: no valid structure change", map[string]any{
+			"htf_direction": htfDirection,
 		})
 		return nil
 	}
 
 	// CRITICAL: Only trade WITH the HTF bias, never against it
-	// If HTF is bullish, only accept bullish CHOCH (long trades)
-	// If HTF is bearish, only accept bearish CHOCH (short trades)
 	if htfDirection == models.DirectionBullish && chochResult.NewStructure != models.DirectionBullish {
 		debug(cfg, "CHOCH REJECTED: bearish CHOCH in bullish HTF - only trade with HTF bias", map[string]any{
 			"htf_direction":   htfDirection,
@@ -158,7 +78,7 @@ func DetectCHOCHPattern(
 	}
 
 	debug(cfg, "CHOCH accepted", map[string]any{
-		"algorithm":        usedAlgorithm,
+		"algorithm":        "structure_break",
 		"prev_structure":   chochResult.PrevStructure,
 		"new_structure":    chochResult.NewStructure,
 		"protected_swing":  chochResult.ProtectedSwing,
@@ -240,7 +160,7 @@ func DetectCHOCHPattern(
 				EndIdx:         chochResult.POIZoneEndIdx,
 				StartTimestamp: startTs,
 				EndTimestamp:   endTs,
-				Algorithm:      usedAlgorithm,
+				Algorithm:      "structure_break",
 			}
 		}(),
 	}
@@ -248,21 +168,15 @@ func DetectCHOCHPattern(
 
 // DetectCHOCHRaw exposes the raw CHOCH detection algorithm for timing validation
 func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string) models.CHOCHResult {
-	return detectCHOCH(candles, htfDirection, cfg, symbol)
+	return DetectCHOCH(candles, htfDirection, cfg, symbol, 0)
 }
 
 // DetectCHOCHRawWithHTFSwing detects CHOCH starting from an HTF swing point.
-// htfSwingPrice: The price of the HTF swing point (low for bearish, high for bullish)
+// htfSwingPrice: The price of the HTF swing point (low for bearish, high for bullish) - unused, kept for API compatibility
 // htfSwingTimestamp: Unix timestamp of the HTF swing point
 // This finds the LTF candle closest to the HTF swing and starts BOS chain building from there.
 func DetectCHOCHRawWithHTFSwing(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, htfSwingPrice float64, htfSwingTimestamp int64) models.CHOCHResult {
-	return detectCHOCHPureSMCWithHTFSwing(candles, htfDirection, cfg, symbol, htfSwingPrice, htfSwingTimestamp)
-}
-
-// detectCHOCH implements the pure SMC CHOCH detection algorithm.
-// This is a wrapper that calls the new pure SMC implementation in choch_smc.go.
-func detectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string) models.CHOCHResult {
-	return detectCHOCHPureSMC(candles, htfDirection, cfg, symbol)
+	return DetectCHOCH(candles, htfDirection, cfg, symbol, htfSwingTimestamp)
 }
 
 // DetectAllOrderBlockPatterns detects ALL valid Order Block patterns in the zone.

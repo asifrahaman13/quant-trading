@@ -1,147 +1,174 @@
 # Break of Structure (BOS)
 
-Break of Structure occurs when price breaks through a significant swing point, indicating continuation of the current trend.
+Break of Structure occurs when price breaks through a significant level, indicating continuation of the current trend.
 
 ## Overview
 
-- **Bullish BOS**: Price **CLOSES** ABOVE a swing high
-- **Bearish BOS**: Price **CLOSES** BELOW a swing low
+- **Bullish BOS**: Price **CLOSES** ABOVE a swing high or previous BOS level
+- **Bearish BOS**: Price **CLOSES** BELOW a swing low or previous BOS level
 
-**Critical: BOS requires a candle CLOSE beyond the swing point, not just a wick touch.**
-
-The candle BEFORE the break becomes a Point of Interest (POI) zone.
+**Critical: BOS requires a candle CLOSE beyond the level, not just a wick touch.**
 
 ## Candle Close Requirement
 
 BOS validation is strict - only candle **closes** count, not wicks:
 
 ```text
-❌ INVALID BOS: Wick breaks swing but candle closes inside
+❌ INVALID BOS: Wick breaks level but candle closes inside
    ┌─────┐
-   │     │ Wick (above swing high - doesn't count!)
+   │     │ Wick (above level - doesn't count!)
    ├─────┤
-   │█████│ Close (below swing high)
+   │█████│ Close (below level)
    │█████│
    └─────┘
-   ─────── Swing High
+   ─────── Level to break
 
-✅ VALID BOS: Candle body closes beyond swing
+✅ VALID BOS: Candle body closes beyond level
    ┌─────┐
-   │█████│ Close (above swing high - BOS confirmed!)
+   │█████│ Close (above level - BOS confirmed!)
    │█████│
    ├─────┤
    │     │
    └─────┘
-   ─────── Swing High
+   ─────── Level to break
 ```
 
-## Algorithm
+## BOS Chain Building Algorithm
 
-### Bullish BOS Detection
+The CHOCH algorithm builds a chain of BOS levels starting from an extreme point:
+
+### Step 1: Find Starting Point (B1)
 
 ```text
-For each swing high:
-  1. Find the first candle AFTER the swing that:
-     - CLOSES ABOVE the swing high price
-  2. Mark the candle BEFORE the break as POI (support zone)
+For Bearish BOS Chain (building lower lows):
+- Find the HIGHEST point in the analysis window
+- This becomes B1 (first BOS)
+- B1's level = the HIGH price
+
+For Bullish BOS Chain (building higher highs):
+- Find the LOWEST point in the analysis window
+- This becomes B1 (first BOS)
+- B1's level = the LOW price
 ```
 
-### Bearish BOS Detection
+### Step 2: Find Subsequent BOS (B2, B3, ...)
 
 ```text
-For each swing low:
-  1. Find the first candle AFTER the swing that:
-     - CLOSES BELOW the swing low price
-  2. Mark the candle BEFORE the break as POI (resistance zone)
+IMPORTANT: The level to break is the EXTREME of the CURRENT BOS.
+
+For Bearish BOS Chain:
+1. Level to break = B1's HIGH (not B1's low!)
+2. Find candle that CLOSES below this level
+3. Extend while candles make lower lows (wicks count for extension)
+4. Validate the extended point is a valid swing low
+5. This becomes B2
+6. Level to break for B3 = B2's extended LOW
+7. Repeat...
+
+For Bullish BOS Chain:
+1. Level to break = B1's LOW (not B1's high!)
+2. Find candle that CLOSES above this level
+3. Extend while candles make higher highs (wicks count for extension)
+4. Validate the extended point is a valid swing high
+5. This becomes B2
+6. Level to break for B3 = B2's extended HIGH
+7. Repeat...
 ```
 
-## BOS for Order Block Validation
+### Step 3: Swing Validation
 
-Order Blocks **require** a valid BOS to be considered valid. An Order Block without a subsequent BOS is discarded.
+Each BOS point must be a valid swing:
 
-| OB Direction | BOS Requirement |
-|--------------|-----------------|
-| **Bearish OB** | Impulsive move must have at least one candle that **CLOSES** below previous swing low |
-| **Bullish OB** | Impulsive move must have at least one candle that **CLOSES** above previous swing high |
+```text
+A valid swing requires `swing_lookback` candles on EACH side where:
+- Swing Low: The low is LOWER than all neighbors within lookback
+- Swing High: The high is HIGHER than all neighbors within lookback
 
-This ensures Order Blocks represent genuine institutional activity that caused a structural break in the market.
+If the extended BOS point is NOT a valid swing:
+- Skip this BOS
+- Continue searching from after this point
+```
 
-## Implementation
+## Visual Example: Bearish BOS Chain
+
+```text
+    B1 (Highest Point - the HIGH)
+       ▲
+      /│\
+     / │ \
+    /  │  \
+   /   │   \
+  /    │    \
+ /     │     \_____ Candle CLOSES below B1's HIGH
+       │           \
+       │            \
+       │             ▼ B2 (extended low, validated as swing)
+       │            /
+       │           /
+       │    ______/
+       │   /
+       │  /
+       │ /
+       │/_____ Candle CLOSES below B2's LOW
+       │       \
+       │        \
+       │         ▼ B3 (extended low, validated as swing)
+```
+
+## Visual Example: Bullish BOS Chain
+
+```text
+       ▲ B3 (extended high, validated as swing)
+       │\
+       │ \
+       │  \
+       │   \_____ Candle CLOSES above B2's HIGH
+       │   /
+       │  /
+       │ /
+       │/
+       ▲ B2 (extended high, validated as swing)
+      /│
+     / │
+    /  │
+   /   │
+  /    │_____ Candle CLOSES above B1's LOW
+ /     │
+/      │
+▼      │
+B1 (Lowest Point - the LOW)
+```
+
+## BOS Level Structure
 
 ```go
-func FindBullishBOSZones(candles CandleSlice, swingHighs []SwingPoint) []BOSZone {
-    var bosZones []BOSZone
-    
-    for _, sh := range swingHighs {
-        for i := sh.Index + 1; i < len(candles); i++ {
-            candle := candles[i]
-            
-            // Check: candle CLOSES above swing high (wick doesn't count)
-            if candle.Close > sh.Price {
-                poiCandle := candles[i-1]
-                bosZones = append(bosZones, BOSZone{
-                    BOSCandleIdx: i,
-                    SwingIdx:     sh.Index,
-                    SwingPrice:   sh.Price,
-                    BOSPrice:     candle.Close,
-                    POICandle:    poiCandle,
-                    ZoneType:     ZoneTypeSupport,
-                })
-                break // Only first BOS for each swing
-            }
-        }
-    }
-    return bosZones
+type BOSLevel struct {
+    Index     int     // Index of the BOS candle
+    Price     float64 // The level that was broken
+    BOSPrice  float64 // Close price of the break candle
+    Timestamp int64   // Unix timestamp
 }
 ```
 
-## BOS Zone Structure
+## Internal Levels
 
-```go
-type BOSZone struct {
-    BOSCandleIdx int           // Index of the break candle
-    SwingIdx     int           // Index of the broken swing
-    SwingPrice   float64       // Price level that was broken
-    BOSPrice     float64       // Close price of break candle
-    POICandle    *Candle       // The candle before break (POI)
-    ZoneType     string        // "support" or "resistance"
-}
-```
+Between each consecutive BOS pair, an **internal level** is calculated:
 
-## Trading Application
-
-1. **Identify BOS** → Confirms trend continuation
-2. **Mark POI Zone** → Potential entry on retest
-3. **Wait for Retest** → Price returns to POI zone
-4. **Enter Trade** → In direction of the break
-
-## Visual Example
-
-**Bullish BOS:**
 ```text
-Price
-  │           ╱ BOS Candle (closes above swing high)
-  │          ╱
-  │    ╱╲   ╱
-  │   ╱  ╲ ╱ ← POI Zone (candle before break)
-  │  ╱    ╳
-  │ ╱    ╱ ╲
-  │╱    ╱   Swing High
-  └─────────────────────── Time
+For Bearish BOS Chain (lower lows):
+- Internal Level = Highest HIGH between the two BOS candles (excluding BOS candles)
+
+For Bullish BOS Chain (higher highs):
+- Internal Level = Lowest LOW between the two BOS candles (excluding BOS candles)
 ```
 
-**Bearish BOS:**
-```text
-Price
-  │╲    ╲   Swing Low
-  │ ╲    ╲ ╱
-  │  ╲    ╳
-  │   ╲ ╱ ╲ ← POI Zone (candle before break)
-  │    ╲   ╲
-  │          ╲
-  │           ╲ BOS Candle (closes below swing low)
-  └─────────────────────── Time
-```
+The internal level is used for CHOCH detection - when price closes beyond the internal level, CHOCH is confirmed.
+
+## Configuration
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `choch_swing_lookback` | Candles on each side for swing validation | 5 (watchlist), 3 (execution) |
 
 ## Difference from CHOCH
 
@@ -150,3 +177,10 @@ Price
 | Meaning | Trend continuation | Trend reversal |
 | Break Direction | Same as trend | Opposite to trend |
 | Signal | Continue trading direction | Change trading direction |
+| Level Broken | Previous BOS extreme | Internal level between BOS |
+
+## Related Documentation
+
+- [CHOCH Algorithm](./choch.md)
+- [Swing Points](./swing-points.md)
+- [Market Structure](./market-structure.md)

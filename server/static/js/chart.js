@@ -9,7 +9,6 @@ let showWatchlist = true;
 let showMarketStructure = false;
 let showBOS = false;
 let showOMBOS = false;
-let showLFTBOS = false;
 let showExecution = false;
 let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
 let showFVG = true;
@@ -67,11 +66,6 @@ function toggleOverlay(type) {
         document.getElementById('legend-ombos-entry').style.display = showOMBOS ? 'flex' : 'none';
         document.getElementById('legend-ombos-bos').style.display = showOMBOS ? 'flex' : 'none';
         document.getElementById('legend-ombos-internal').style.display = showOMBOS ? 'flex' : 'none';
-    } else if (type === 'lftbos') {
-        showLFTBOS = !showLFTBOS;
-        document.getElementById('toggle-lftbos').classList.toggle('active', showLFTBOS);
-        document.getElementById('legend-lftbos-bos').style.display = showLFTBOS ? 'flex' : 'none';
-        document.getElementById('legend-lftbos-internal').style.display = showLFTBOS ? 'flex' : 'none';
     } else if (type === 'execution') {
         showExecution = !showExecution;
         document.getElementById('toggle-execution').classList.toggle('active', showExecution);
@@ -91,14 +85,13 @@ function formatPrice(price) {
     return price.toFixed(2);
 }
 
-function updateInfoPanel(watchData, symbol, lftbosData) {
+function updateInfoPanel(watchData, symbol) {
     const panel = document.getElementById('chart-info-panel');
     
-    // Show panel if we have watchlist data OR lftbos data
+    // Show panel if we have watchlist data
     const hasWatchData = watchData && watchData.symbol;
-    const hasLftbosData = lftbosData && lftbosData.symbol;
     
-    if (!hasWatchData && !hasLftbosData) { 
+    if (!hasWatchData) { 
         panel.style.display = 'none'; 
         return; 
     }
@@ -107,20 +100,20 @@ function updateInfoPanel(watchData, symbol, lftbosData) {
     document.getElementById('info-symbol').textContent = symbol;
     
     const htfDir = document.getElementById('info-htf-direction');
-    const marketStructure = (hasWatchData ? watchData.market_structure : lftbosData?.direction) || '--';
+    const marketStructure = watchData.market_structure || '--';
     htfDir.textContent = marketStructure.toUpperCase();
     htfDir.className = 'info-panel-value ' + marketStructure;
     
     const tradeDir = document.getElementById('info-trade-direction');
-    const direction = (hasWatchData ? watchData.direction : (lftbosData?.pattern_bias || lftbosData?.direction)) || '--';
+    const direction = watchData.direction || '--';
     tradeDir.textContent = direction.toUpperCase();
     tradeDir.className = 'info-panel-value ' + direction;
     
-    document.getElementById('info-zone-type').textContent = (hasWatchData && watchData.zone) ? (watchData.zone.type || '--') : '--';
-    document.getElementById('info-zone-range').textContent = (hasWatchData && watchData.zone) ? `${formatPrice(watchData.zone.low)} - ${formatPrice(watchData.zone.high)}` : '--';
+    document.getElementById('info-zone-type').textContent = watchData.zone ? (watchData.zone.type || '--') : '--';
+    document.getElementById('info-zone-range').textContent = watchData.zone ? `${formatPrice(watchData.zone.low)} - ${formatPrice(watchData.zone.high)}` : '--';
     
     const algoBadge = document.getElementById('info-algorithm');
-    if (hasWatchData && watchData.choch && watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm) {
+    if (watchData.choch && watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm) {
         const algo = watchData.choch.poi_zone.algorithm;
         algoBadge.style.display = 'inline-block';
         algoBadge.textContent = algo === 'structure_break' ? 'Structure Break' : algo === 'liquidity_sweep' ? 'Liquidity Sweep' : algo;
@@ -128,16 +121,15 @@ function updateInfoPanel(watchData, symbol, lftbosData) {
     } else { algoBadge.style.display = 'none'; }
     
     const chochRow = document.getElementById('info-choch-row');
-    if (hasWatchData && watchData.choch && watchData.choch.has_choch) {
+    if (watchData.choch && watchData.choch.has_choch) {
         chochRow.style.display = 'flex';
         document.getElementById('info-choch-tf').textContent = (watchData.choch.timeframe || '--').toUpperCase();
     } else { chochRow.style.display = 'none'; }
     
     const bosRow = document.getElementById('info-bos-row');
-    // Check watchlist BOS first, then fallback to lftbos
-    const bosLevels = (hasWatchData && watchData.choch?.bos_levels) || lftbosData?.bos_levels;
-    const internalLevel = (hasWatchData && watchData.choch?.internal_level) || lftbosData?.internal_level;
-    const tradeDirection = hasWatchData ? watchData.direction : (lftbosData?.pattern_bias || lftbosData?.direction);
+    const bosLevels = watchData.choch?.bos_levels;
+    const internalLevel = watchData.choch?.internal_level;
+    const tradeDirection = watchData.direction;
     
     if (bosLevels && bosLevels.length > 0) {
         bosRow.style.display = 'flex';
@@ -290,14 +282,10 @@ async function loadChart() {
 
         let fvgCount = 0, obCount = 0, poiZoneCount = 0, bosCount = 0;
         
-        // Fetch watchlist and lftbos data in parallel
-        const [watchRes, lftbosRes] = await Promise.all([
-            fetchWithExchange(`/api/chart/watchlist?symbol=${symbol}`),
-            fetchWithExchange(`/api/liquidation/lftbos?symbol=${symbol}`)
-        ]);
+        // Fetch watchlist data
+        const watchRes = await fetchWithExchange(`/api/chart/watchlist?symbol=${symbol}`);
         const watchData = watchRes.ok ? await watchRes.json() : {};
-        const lftbosData = lftbosRes.ok ? await lftbosRes.json() : {};
-        updateInfoPanel(watchData, symbol, lftbosData);
+        updateInfoPanel(watchData, symbol);
         
         if (showWatchlist) {
             if (showFVG && watchData.fvgs && watchData.fvgs.length > 0) {
@@ -440,66 +428,6 @@ async function loadChart() {
                 }
             } catch (e) {
                 console.error('Failed to fetch order manager BOS:', e);
-            }
-        }
-
-        // LFT BOS visualization (from Redis lftbos data)
-        let lftBosCount = 0;
-        let lftInternalCount = 0;
-        if (showLFTBOS) {
-            try {
-                const lftRes = await fetchWithExchange(`/api/liquidation/lftbos?symbol=${symbol}`);
-                const lftData = lftRes.ok ? await lftRes.json() : null;
-                
-                if (lftData && lftData.bos_levels && lftData.bos_levels.length > 0) {
-                    const isBearish = lftData.direction === 'bearish' || lftData.pattern_bias === 'bearish';
-                    
-                    // Draw BOS markers
-                    lftData.bos_levels.forEach((bos, idx) => {
-                        if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
-                            swingMarkers.push({
-                                time: bos.timestamp,
-                                position: isBearish ? 'aboveBar' : 'belowBar',
-                                color: '#10b981',
-                                shape: isBearish ? 'arrowDown' : 'arrowUp',
-                                text: `B${idx + 1}`
-                            });
-                            lftBosCount++;
-                        }
-                    });
-                    
-                    // Draw internal levels
-                    if (lftData.internal_levels && lftData.internal_levels.length > 0) {
-                        lftData.internal_levels.forEach((il, idx) => {
-                            if (il.timestamp >= firstTime && il.timestamp <= lastTime) {
-                                swingMarkers.push({
-                                    time: il.timestamp,
-                                    position: isBearish ? 'belowBar' : 'aboveBar',
-                                    color: '#06b6d4',
-                                    shape: 'square',
-                                    text: `I${idx + 1}`
-                                });
-                                lftInternalCount++;
-                            }
-                        });
-                    }
-                    
-                    // Draw current internal level as price line
-                    if (lftData.internal_level && lftData.internal_level > 0) {
-                        liquidationZones.push({
-                            priceLine: candleSeries.createPriceLine({
-                                price: lftData.internal_level,
-                                color: '#06b6d4',
-                                lineWidth: 1,
-                                lineStyle: LightweightCharts.LineStyle.Dotted,
-                                axisLabelVisible: true,
-                                title: 'INT'
-                            })
-                        });
-                    }
-                }
-            } catch (e) {
-                console.error('Failed to fetch LFT BOS:', e);
             }
         }
 

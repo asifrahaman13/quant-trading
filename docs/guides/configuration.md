@@ -1,5 +1,58 @@
 # Configuration Reference
 
+## Environment Variables
+
+The following settings are configured via `.env` file:
+
+```bash
+# .env
+
+# =========================
+# Exchange API Credentials
+# =========================
+COINDCX_API_KEY=your_api_key_here
+COINDCX_API_SECRET=your_api_secret_here
+
+# =========================
+# Redis Connection
+# =========================
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_USERNAME=default
+REDIS_PASSWORD=your_redis_password
+
+# =========================
+# Trading Profile
+# =========================
+TRADING_PROFILE=swing  # scalping, intraday, swing
+
+# =========================
+# Trade Amounts
+# =========================
+TRADE_AMOUNT_USDT=90
+TRADE_AMOUNT_PERCENT=98
+
+# =========================
+# Position Limits
+# =========================
+MAX_OPEN_POSITIONS=1
+```
+
+### Environment Variable Priority
+
+Environment variables **override** YAML config values:
+
+| Env Variable | Overrides | Description |
+|--------------|-----------|-------------|
+| `TRADING_PROFILE` | Config folder selection | scalping, intraday, swing |
+| `TRADE_AMOUNT_USDT` | `strategy.watcher.trade_amount_usdt` | Fixed trade amount |
+| `TRADE_AMOUNT_PERCENT` | `strategy.watcher.trade_amount_percent` | % of balance |
+| `MAX_OPEN_POSITIONS` | `position_limits.max_open_positions` | Max concurrent positions |
+| `REDIS_HOST` | `redis.host` | Redis server host |
+| `REDIS_PORT` | `redis.port` | Redis server port |
+
+---
+
 ## Trading Profiles
 
 The system supports three trading profiles. See [Trading Profiles](./trading-profiles.md) for detailed documentation.
@@ -127,20 +180,51 @@ fvg_min_gap_atr_pct: 0.30            # Minimum gap size as % of ATR (30%)
 
 ---
 
-## FVG Configuration
+## Execution Service Configuration (CHOCH-Based Entry)
+
+The execution service now uses **CHOCH-based entry** instead of candlestick patterns:
 
 ```yaml
-# configs/service_execution.yaml
+# configs/{profile}/service_execution.yaml
 strategy:
-  smart_money_execution:
-    # FVG Configuration
-    fvg_enabled: true
-    fvg_require_liquidation_zone_touch: false    # FVG does NOT need to be in liquidation zone
-    fvg_entry_level_pct: 0.60                    # 60% mitigation into FVG
-    fvg_min_gap_atr_pct: 0.70                    # Minimum gap size as % of ATR (70%)
+  watcher:
+    enabled: true
+    execution_enabled: true  # Set to false for dry run
+    
+    # LTF settings for CHOCH detection
+    ltf_timeframe: "5m"
+    ltf_candles: 100
+    
+    # CHOCH detection settings
+    choch_swing_lookback: 3      # Swing lookback for BOS validation
+    choch_max_age_candles: 50    # Max age of CHOCH to be valid
+    
+    # Order execution
+    order_type: "market"
+    leverage: 10
+    
+    # SL/TP
+    sl_buffer_percent: 0.1
+    use_watchlist_tp: true
+    default_tp_risk_reward_multiple: 3.0
+    
+    # Trade cooldown
+    trade_cooldown_enabled: true
+    trade_cooldown_minutes: 5
 ```
 
-**Note**: ALL valid FVGs and Order Blocks are published. The execution service monitors all zones and enters when price reacts to any of them.
+### Execution Service Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `ltf_timeframe` | `5m` | LTF timeframe for CHOCH detection |
+| `ltf_candles` | `100` | Number of candles to fetch |
+| `choch_swing_lookback` | `3` | Swing lookback for BOS validation |
+| `choch_max_age_candles` | `50` | Max age of CHOCH break |
+| `order_type` | `market` | Order type (market/limit) |
+| `sl_buffer_percent` | `0.1` | SL buffer percentage |
+| `use_watchlist_tp` | `true` | Use HTF liquidation zone as TP |
+| `default_tp_risk_reward_multiple` | `3.0` | Default R:R when no HTF target |
 
 ---
 
@@ -175,58 +259,6 @@ risk_management:
 
 ---
 
-## LTF Candlestick Pattern Configuration
-
-```yaml
-# configs/service_execution.yaml
-strategy:
-  watcher:
-    # Engulfing Pattern
-    engulfing_enabled: true
-    engulfing_min_body_ratio: 1.2        # Current body >= 1.2x previous body
-
-    # Star Patterns (Morning Star, Evening Star)
-    morning_star_enabled: true
-    evening_star_enabled: true
-    star_body_ratio: 0.3                 # Star body <= 30% of candle range
-
-    # Tweezer Patterns
-    tweezer_top_enabled: true
-    tweezer_bottom_enabled: true
-    tweezer_tolerance_pct: 0.1           # 0.1% tolerance for matching highs/lows
-
-    # Three White Soldiers / Three Black Crows
-    three_white_soldiers_enabled: false  # Disabled by default
-    three_black_crows_enabled: false     # Disabled by default
-    three_consecutive_min_body: 0.5      # Body >= 50% of candle range
-    three_consecutive_max_wick: 0.2      # Rejection wick <= 20% of range
-
-    # Zone Touch
-    zone_touch_buffer_pct: 0.1           # 0.1% buffer for zone touch detection
-```
-
-### Candlestick Pattern Parameters
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `engulfing_enabled` | `true` | Enable engulfing pattern detection |
-| `engulfing_min_body_ratio` | `1.2` | Minimum body ratio for engulfing |
-| `morning_star_enabled` | `true` | Enable Morning Star pattern |
-| `evening_star_enabled` | `true` | Enable Evening Star pattern |
-| `star_body_ratio` | `0.3` | Maximum body ratio for star candle |
-| `tweezer_top_enabled` | `true` | Enable Tweezer Top pattern |
-| `tweezer_bottom_enabled` | `true` | Enable Tweezer Bottom pattern |
-| `tweezer_tolerance_pct` | `0.02` | Tolerance for matching highs/lows (0.02% = nearly exact) |
-| `three_white_soldiers_enabled` | `false` | Enable Three White Soldiers |
-| `three_black_crows_enabled` | `false` | Enable Three Black Crows |
-| `three_consecutive_min_body` | `0.5` | Minimum body size for soldiers/crows |
-| `three_consecutive_max_wick` | `0.2` | Maximum rejection wick for soldiers/crows |
-| `zone_touch_buffer_pct` | `0.1` | Buffer for zone touch detection |
-
-**See**: [Candlestick Patterns Documentation](./smc-candlestick-patterns.md) for detailed pattern descriptions with visual diagrams.
-
----
-
 ## Parameter Quick Reference
 
 ### Direction Service Parameters
@@ -247,12 +279,12 @@ strategy:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `choch_timeframe` | `15m` | LTF timeframe for CHOCH detection |
-| `choch_max_age_candles` | `64` | Max age of CHOCH break |
-| `choch_swing_lookback` | `7` | Swing validation lookback |
-| `fvg_enabled` | `false` | Enable FVG detection |
+| `choch_timeframe` | `5m` | LTF timeframe for CHOCH detection |
+| `choch_max_age_candles` | `5` | Max age of CHOCH break |
+| `choch_swing_lookback` | `5` | Swing validation lookback |
+| `fvg_enabled` | `true` | Enable FVG detection |
 | `fvg_entry_level_pct` | `0.60` | FVG entry level (60%) |
-| `order_block_enabled` | `false` | Enable Order Block detection |
+| `order_block_enabled` | `true` | Enable Order Block detection |
 | `order_block_entry_level_pct` | `0.50` | OB entry level (50%) |
 | `watchlist_ttl_seconds` | `57600` | Watchlist entry TTL |
 
@@ -260,10 +292,12 @@ strategy:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `ltf_timeframe` | `15m` | LTF timeframe for execution |
-| `require_confirmation` | `true` | Require candlestick confirmation |
-| `require_zone_entry` | `true` | Require price in zone |
-| `sl_buffer_percent` | `0.001` | SL buffer (0.1%) |
+| `ltf_timeframe` | `5m` | LTF timeframe for CHOCH detection |
+| `ltf_candles` | `100` | Number of candles to fetch |
+| `choch_swing_lookback` | `3` | Swing lookback for BOS validation |
+| `choch_max_age_candles` | `50` | Max age of CHOCH break |
+| `order_type` | `market` | Order type (market/limit) |
+| `sl_buffer_percent` | `0.1` | SL buffer percentage |
 
 > **Note**: Parameters vary by trading profile. See [Trading Profiles](./trading-profiles.md).
 
@@ -275,15 +309,15 @@ strategy:
 | `max_sl_distance_pct` | `7.0` | Maximum SL distance |
 | `min_sl_distance_pct` | `0.2` | Minimum SL distance |
 | `max_tp_distance_pct` | `20.0` | Maximum TP distance |
-| `allow_no_liquidity_target` | `true` | Allow default R:R based TP |
 | `default_tp_risk_reward_multiple` | `3.0` | Default R:R when no target |
 
 ---
 
 ## Related Documentation
 
-- [SMC Overview](./smc-overview.md)
-- [Direction Service](./smc-direction-service.md)
-- [Execution Service](./smc-execution-service.md)
-- [Candlestick Patterns](./smc-candlestick-patterns.md)
-- [Risk Management](./smc-risk-management.md)
+- [Trading Profiles](./trading-profiles.md)
+- [CHOCH Algorithm](../algorithms/choch.md)
+- [BOS Algorithm](../algorithms/bos.md)
+- [Direction Service](../services/direction.md)
+- [Execution Service](../services/execution.md)
+- [Risk Management](../trading/risk-management.md)

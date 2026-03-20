@@ -150,23 +150,3 @@
         font-size: 0.8rem;
     }
 }
-
-/* LFT BOS styling */
-.stat-pill.lftbos {
-    background: rgba(34, 197, 94, 0.1);
-    border-color: rgba(34, 197, 94, 0.3);
-}
-
-.stat-pill.lftbos .count {
-    color: var(--success);
-}
-
-.btn-table.btn-lftbos {
-    background: rgba(34, 197, 94, 0.15);
-    color: var(--success);
-    border-color: rgba(34, 197, 94, 0.3);
-}
-
-.btn-table.btn-lftbos:hover {
-    background: rgba(34, 197, 94, 0.25);
-}

@@ -1,224 +1,242 @@
-# Execution Service (5M Timeframe)
+# Execution Service (LTF Timeframe)
 
-**Purpose**: Execute precise SMC entries within 4H liquidity zones using 5M structure analysis.
-
----
-
-## Pattern Detection Hierarchy
-
-### 1. CHOCH (Change of Character) - CONFIRMATION
-
-- **Purpose**: Confirms structure change and provides swing point reference  
-- **Mode**: Used as confirmation for FVG/Order Block entries when `choch_enabled: true`
-- **Flow**: CHOCH confirms → Look for FVG/Order Block → Precise entry
-- **Entry Level**: Configurable via `choch_entry_level_pct` (default: 0.50)
-
-### 2. Fair Value Gap (FVG) - PRIMARY ENTRY
-
-- **Formation**: 3-candle gap structure with institutional timing
-- **Entry**: 60% mitigation of gap range (configurable via `fvg_entry_level_pct`)
-- **Multi-Zone**: ALL valid FVGs are published; execution monitors all zones
-- **Zone Overlap**: Configurable via `fvg_require_liquidation_zone_touch` (default: false)
-- **FVG Filtering**: FVGs that form within an Order Block's impulsive move range are automatically discarded
-
-### 3. Order Block - SECONDARY ENTRY
-
-- **Formation**: Opposite candle before impulsive move with displacement validation
-- **Entry**: 50% mitigation of Order Block body (configurable via `order_block_entry_level_pct`)
-- **Impulsive Move**: Requires `order_block_min_impulsive` candles (default: 2), allows up to `order_block_max_opposite_in_move` opposite candles within the sequence (default: 1)
-- **Displacement**: Movement from OB body to extreme point must be >= OB body × `order_block_displacement_mult`
-- **Detection Start**: Begins 5 candles before the extreme swing point to capture OB candles that form just before the swing
-- **Invalidation**: OB is invalidated if any candle AFTER the impulsive move closes 50% into the opposite side of the OB zone
+**Purpose**: Execute precise SMC entries using LTF CHOCH detection after HTF CHOCH confirmation.
 
 ---
 
-## LTF Confirmation Patterns
+## Entry Logic: CHOCH-Based Entry
 
-The execution service uses Lower Timeframe (LTF) confirmation patterns to validate entries. These patterns are checked when price touches or penetrates an entry zone.
+The Execution Service uses a **CHOCH-based entry strategy**:
 
-All pattern detection logic is centralized in `internal/core/candlestick_patterns.go` and implements the `CandlestickPatternDetector` interface.
+1. **Wait for HTF CHOCH**: Watchlist Service detects CHOCH on HTF (e.g., 5m)
+2. **Start from HTF CHOCH break**: Use the CHOCH break candle timestamp as starting point
+3. **Detect LTF CHOCH**: Build BOS chain on LTF in the **opposite direction** of HTF bias
+4. **Enter on LTF CHOCH**: When LTF CHOCH confirms, enter in the direction of HTF bias
 
-### Zone Touch Logic
+### Flow
 
-The system checks if **any** of the last X candles (configurable) touched or penetrated the entry zone, not just the current price:
+```text
+HTF Watchlist CHOCH (Bullish) 
+    → Execution starts from CHOCH break candle
+    → Build BEARISH BOS chain on LTF (lower lows)
+    → Detect BULLISH CHOCH on LTF (break above internal high)
+    → Enter LONG
+```
+
+---
+
+## CHOCH Detection Algorithm
+
+The Execution Service uses the same **Structure Break algorithm** as the Watchlist Service, but with different parameters optimized for LTF.
+
+### Algorithm Steps
+
+```text
+1. Get HTF CHOCH break timestamp from Watchlist data (POIZone.EndTimestamp)
+2. Fetch LTF candles (default: 100 candles)
+3. Find the LTF candle at/after the HTF CHOCH break timestamp
+4. From that candle, find the EXTREME point:
+   - For Bullish HTF: Find HIGHEST point → start bearish BOS chain
+   - For Bearish HTF: Find LOWEST point → start bullish BOS chain
+5. Build BOS chain:
+   - Find candles that CLOSE beyond the current level
+   - Extend while making new extremes
+   - Validate each BOS is a valid swing (using choch_swing_lookback)
+6. Calculate internal levels between consecutive BOS pairs
+7. Detect CHOCH when candle CLOSES beyond internal level
+8. Enter trade on CHOCH confirmation
+```
+
+### BOS Chain Building
+
+```text
+For Bullish HTF (looking for Bullish CHOCH on LTF):
+- B1 = Highest point (the HIGH)
+- Find candles that CLOSE below B1's HIGH → B2
+- Extend B2 while making lower lows
+- Validate B2 is a valid swing low (lookback = 3)
+- Continue building chain: B2 → B3 → ...
+- Internal HIGH = highest point between last two BOS
+- CHOCH = candle CLOSES above internal HIGH
+
+For Bearish HTF (looking for Bearish CHOCH on LTF):
+- B1 = Lowest point (the LOW)
+- Find candles that CLOSE above B1's LOW → B2
+- Extend B2 while making higher highs
+- Validate B2 is a valid swing high (lookback = 3)
+- Continue building chain: B2 → B3 → ...
+- Internal LOW = lowest point between last two BOS
+- CHOCH = candle CLOSES below internal LOW
+```
+
+---
+
+## Stop Loss Calculation
+
+Stop Loss is placed at the **protected swing** - the extreme of the last BOS candle:
+
+```text
+For Long Entry (Bullish CHOCH):
+- SL = Low of the last BOS candle (the swing low that was broken)
+- SL with buffer = SL × (1 - sl_buffer_percent)
+
+For Short Entry (Bearish CHOCH):
+- SL = High of the last BOS candle (the swing high that was broken)
+- SL with buffer = SL × (1 + sl_buffer_percent)
+```
+
+---
+
+## Take Profit Calculation
+
+Take Profit uses a priority system:
+
+1. **HTF Liquidation Zone** (if `use_watchlist_tp: true`):
+   - Long: Use `liquidity_swing_high` from watchlist
+   - Short: Use `liquidity_swing_low` from watchlist
+
+2. **Default R:R Multiple** (fallback):
+   - TP = Entry ± (SL distance × `default_tp_risk_reward_multiple`)
+   - Default multiple: 3.0
+
+---
+
+## Configuration
+
+### service_execution.yaml
+
+```yaml
+strategy:
+  watcher:
+    enabled: true
+    execution_enabled: true  # Set to false for dry run
+    
+    # LTF settings for CHOCH detection
+    ltf_timeframe: "5m"
+    ltf_candles: 100
+    
+    # CHOCH detection settings
+    choch_swing_lookback: 3      # Swing lookback for BOS validation
+    choch_max_age_candles: 50    # Max age of CHOCH to be valid
+    
+    # Order execution
+    order_type: "market"
+    leverage: 10
+    
+    # SL/TP
+    sl_buffer_percent: 0.1
+    use_watchlist_tp: true
+    default_tp_risk_reward_multiple: 3.0
+```
+
+### Environment Variables
+
+```bash
+# .env
+TRADE_AMOUNT_USDT=90
+TRADE_AMOUNT_PERCENT=98
+MAX_OPEN_POSITIONS=1
+```
+
+---
+
+## Risk Management
+
+### Position Limits
+
+- `MAX_OPEN_POSITIONS`: Maximum concurrent positions (from .env)
+- Checked before each trade execution
+
+### Trade Validation
+
+Before executing a trade, the service validates:
+
+1. **Risk/Reward Ratio**: Must meet `min_risk_reward_ratio`
+2. **SL Distance**: Must be within `min_sl_distance_pct` and `max_sl_distance_pct`
+3. **TP Distance**: Must be within `max_tp_distance_pct`
+4. **Position Limits**: Must not exceed `MAX_OPEN_POSITIONS`
+
+### Trade Cooldown
+
+Optional cooldown between trades on the same symbol:
+
+```yaml
+trade_cooldown_enabled: true
+trade_cooldown_minutes: 5
+```
+
+---
+
+## Redis Data
+
+The Execution Service publishes CHOCH data to Redis for frontend visualization:
+
+### Key: `execution:{symbol}`
+
+```json
+{
+  "symbol": "BTCUSDT",
+  "htf_direction": "bullish",
+  "has_choch": true,
+  "choch_direction": "bullish",
+  "bos_levels": [
+    {"index": 45, "price": 65000, "bos_price": 64800, "timestamp": 1710000000},
+    {"index": 52, "price": 64800, "bos_price": 64500, "timestamp": 1710003600}
+  ],
+  "internal_levels": [
+    {"price": 64900, "index": 48, "timestamp": 1710001800, "from_bos": 0, "to_bos": 1}
+  ],
+  "protected_swing": 64500,
+  "choch_break_price": 64950,
+  "choch_break_idx": 58,
+  "updated_at": "2024-03-14T12:00:00Z"
+}
+```
+
+---
+
+## Order Execution
+
+### Market Order
 
 ```go
-// For each candle in the lookback period:
-// - Long: candle.Low <= zoneHigh (touched from above or penetrated)
-// - Short: candle.High >= zoneLow (touched from below or penetrated)
+// Convert direction to side
+side := "buy"
+if direction == "short" || direction == "bearish" {
+    side = "sell"
+}
+
+// For market orders, price is 0
+orderResp, err := s.api.PlaceOrder(ctx, symbol, 0, side, orderType, quantity, sl, tp, leverage)
 ```
 
-### Available Confirmation Patterns
+### Limit Order
 
-| Pattern | Direction | Candles | Description |
-|---------|-----------|---------|-------------|
-| **Engulfing** | Both | 2 | Current candle engulfs previous body |
-| **Morning Star** | Bullish | 3 | Large bearish → Small body → Large bullish |
-| **Evening Star** | Bearish | 3 | Large bullish → Small body → Large bearish |
-| **Tweezer Bottom** | Bullish | 2 | Matching lows with reversal |
-| **Tweezer Top** | Bearish | 2 | Matching highs with reversal |
-| **Three White Soldiers** | Bullish | 3 | Three consecutive bullish with small upper wicks |
-| **Three Black Crows** | Bearish | 3 | Three consecutive bearish with small lower wicks |
-
-**For detailed pattern descriptions with visual diagrams, see [Candlestick Patterns](./smc-candlestick-patterns.md).**
-
-### Pattern Priority
-
-Patterns are checked in this order (first match wins):
-
-1. Engulfing Pattern
-2. Morning Star (bullish) / Evening Star (bearish)
-3. Tweezer Bottom (bullish) / Tweezer Top (bearish)
-4. Three White Soldiers (bullish) / Three Black Crows (bearish)
-
-### Stop Loss Calculation
-
-All patterns calculate SL from the **extreme of the last 5 candles**:
-- **Long**: SL = lowest low among last 5 candles
-- **Short**: SL = highest high among last 5 candles
+```go
+// For limit orders, use entry price
+orderResp, err := s.api.PlaceOrder(ctx, symbol, entry, side, orderType, quantity, sl, tp, leverage)
+```
 
 ---
 
-## FVG Detection Pipeline
+## Frontend Visualization
 
-The FVG detection system uses a modular pipeline architecture with dedicated interfaces for each responsibility:
+The Execution Service data can be visualized on the chart page:
 
-### Pipeline Components
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    FVG Detection Pipeline                        │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  1. FVG Filters (applied in sequence)                           │
-│     ├── TimingFilter: FVG must be within timing window          │
-│     ├── DirectionFilter: FVG direction must match trade side    │
-│     └── ZoneOverlapFilter: FVG must overlap liquidation zone    │
-│                    ↓                                             │
-│  2. Entry Calculator                                             │
-│     └── DefaultEntryCalculator: 60% into FVG (configurable)     │
-│                    ↓                                             │
-│  3. Entry Validator                                              │
-│     └── OptimalZoneEntryValidator: Premium/discount validation  │
-│                    ↓                                             │
-│  4. Stop Loss Calculator                                         │
-│     └── SwingBasedStopLossCalculator: SL behind protected swing │
-│                    ↓                                             │
-│  5. Output: ALL valid FVGs with entry/SL (multi-zone strategy)  │
-│                                                                  │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### Interface Definitions
-
-```go
-// FVGFilter filters FVG zones based on specific criteria
-type FVGFilter interface {
-    Filter(zones []models.FVGZone) []models.FVGZone
-}
-
-// FVGEntryCalculator calculates entry price for an FVG
-type FVGEntryCalculator interface {
-    Calculate(fvg models.FVGZone, entryLevelPct float64) float64
-}
-
-// FVGEntryValidator validates if entry price is within optimal zone
-type FVGEntryValidator interface {
-    IsValid(entryPrice float64, direction string, zoneLow, zoneHigh float64) bool
-}
-
-// FVGStopLossCalculator calculates stop loss for an FVG trade
-type FVGStopLossCalculator interface {
-    Calculate(fvg models.FVGZone, direction string, protectedSwing, slBuffer float64) float64
-}
-```
-
-### Timing Window Filter
-
-FVGs are only valid within the momentum window between the extreme swing point and the last closed candle:
-
-```
-extremeSwingIdx <= fvgCandleIdx <= lastClosedCandleIdx (len(candles) - 2)
-```
-
-**Note**: The last candle (`len(candles) - 1`) is ignored as it's the developing candle.
-
-### Entry Price Validation
-
-The entry price must be within the optimal zone based on direction:
-
-| Direction | Requirement | Rationale |
-|-----------|-------------|-----------|
-| **Long (Bullish)** | Entry price ≤ Zone High | Buy at discount |
-| **Short (Bearish)** | Entry price ≥ Zone Low | Sell at premium |
-
-If the calculated FVG entry price (60% into the gap) falls outside the optimal zone, the FVG is rejected.
-
----
-
-## Zone Entry Validation (Premium/Discount)
-
-Before executing any trade, the system validates that the entry price is within the **correct zone** based on market direction. This ensures we buy at discount (for longs) and sell at premium (for shorts).
-
-### Validation Rules
-
-| Direction | Requirement | Rationale |
-|-----------|-------------|-----------|
-| **Long (Bullish)** | Entry price ≤ Zone High | Buy at discount - within or below the zone |
-| **Short (Bearish)** | Entry price ≥ Zone Low | Sell at premium - within or above the zone |
-
-### Visual Representation
-
-```
-BULLISH MARKET (Long Entry):
-                                    
-    Zone High ─────────────────── Entry must be AT or BELOW this level
-         │                        ✅ Valid entry zone (discount)
-         │    [LIQUIDATION ZONE]  
-         │                        
-    Zone Low ──────────────────── 
-         │                        ✅ Also valid (penetrated into zone)
-         ▼                        
-
-BEARISH MARKET (Short Entry):
-         ▲                        
-         │                        ✅ Also valid (penetrated into zone)
-    Zone High ─────────────────── 
-         │                        
-         │    [LIQUIDATION ZONE]  ✅ Valid entry zone (premium)
-         │                        
-    Zone Low ──────────────────── Entry must be AT or ABOVE this level
-```
-
-### Implementation
-
-```go
-func validateEntryVsZone(direction, entryPrice, zoneLow, zoneHigh) bool {
-    // Long: Entry must be <= zoneHigh (within or penetrated into zone - buying at discount)
-    if direction == "long" && entryPrice > zoneHigh {
-        return false  // Entry is above zone - not in discount area
-    }
-    // Short: Entry must be >= zoneLow (within or penetrated into zone - selling at premium)
-    if direction == "short" && entryPrice < zoneLow {
-        return false  // Entry is below zone - not in premium area
-    }
-    return true
-}
-```
-
-### Why This Matters
-
-- **Institutional Logic**: Smart money accumulates at discount (for longs) and distributes at premium (for shorts)
-- **Risk Management**: Entering within the zone provides better stop loss placement
-- **Higher Probability**: Trades aligned with institutional order flow have higher success rates
+- **URL**: `http://localhost:3000/chart?symbol=BTCUSDT`
+- **Button**: "Execution" toggle
+- **Displays**:
+  - BOS levels (B1, B2, B3, ...)
+  - Internal levels
+  - CHOCH entry point
+  - Protected swing (SL level)
 
 ---
 
 ## Related Documentation
 
-- [SMC Overview](./smc-overview.md)
-- [CHOCH Algorithm](./smc-choch-algorithm.md)
-- [FVG Algorithm](./smc-fvg-algorithm.md)
-- [Order Block Algorithm](./smc-orderblock-algorithm.md)
-- [Candlestick Patterns](./smc-candlestick-patterns.md)
-- [Entry, SL, TP](./smc-entry-sl-tp.md)
+- [CHOCH Algorithm](../algorithms/choch.md)
+- [BOS Algorithm](../algorithms/bos.md)
+- [Watchlist Service](./watchlist.md)
+- [Entry, SL, TP](../trading/entry-sl-tp.md)
+- [Risk Management](../trading/risk-management.md)

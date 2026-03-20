@@ -584,40 +584,6 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		log.Debug().Msg("No HTF direction data available, using default BOS detection")
 	}
 
-	// Always publish BOS data, even if no BOS levels found (empty arrays)
-	var lastBOSIdx int
-	var lastBOSPrice float64
-	if len(rawBOSResult.BOSLevels) > 0 {
-		lastBOS := rawBOSResult.BOSLevels[len(rawBOSResult.BOSLevels)-1]
-		lastBOSIdx = lastBOS.Index
-		lastBOSPrice = lastBOS.Price
-	}
-
-	bosData := &models.LFTBOSCacheData{
-		Symbol:         symbol,
-		Direction:      marketStructure,
-		PatternBias:    bosPatternBias,
-		Timeframe:      pcfg.CHOCHTimeframe,
-		BOSLevels:      rawBOSResult.BOSLevels,
-		InternalLevels: rawBOSResult.InternalLevels,
-		LastBOSIdx:     lastBOSIdx,
-		LastBOSPrice:   lastBOSPrice,
-		InternalLevel:  rawBOSResult.InternalLevel,
-		Timestamp:      time.Now().Format(time.RFC3339),
-		CandlesUsed:    len(closedCandlesForBOS),
-	}
-
-	key := s.redis.BuildKey("lftbos", symbol)
-	if jsonData, err := json.Marshal(bosData); err == nil {
-		ttl := time.Duration(s.config.WatchlistTTLSeconds) * time.Second
-		if ttl == 0 {
-			ttl = 4 * time.Hour
-		}
-		if err := s.redis.Set(ctx, key, string(jsonData), ttl); err != nil {
-			log.Error().Err(err).Str("key", key).Msg("Failed to publish LFT BOS data")
-		}
-	}
-
 	// Now apply market direction filter for POI pattern detection
 	skipMarket := (marketStructure == models.DirectionBullish && !s.config.TradeBullishMarkets) ||
 		(marketStructure == models.DirectionBearish && !s.config.TradeBearishMarkets) ||

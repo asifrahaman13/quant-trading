@@ -285,9 +285,6 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 		api.GET("/liquidation/all", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 			ctrl.AllLiquidation(ctx.Writer, ctx.Request)
 		}))
-		api.GET("/liquidation/lftbos", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
-			ctrl.LFTBOS(ctx.Writer, ctx.Request)
-		}))
 		api.GET("/liquidation/execution", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 			ctrl.Execution(ctx.Writer, ctx.Request)
 		}))
