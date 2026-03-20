@@ -1,7 +1,7 @@
 # =============================================================================
 # SWING PROFILE - Execution Service
 # =============================================================================
-# LTF: 15m for confirmation patterns
+# LTF: 5m for CHOCH-based entry
 # Wider stops and targets for swing trading
 # =============================================================================
 
@@ -14,37 +14,13 @@ strategy:
     execution_enabled: true
     max_workers: 400
     
-    # LTF timeframe for confirmation - 15m for swing
-    ltf_timeframe: "15m"
-    ltf_candles: 5
-
-    # Confirmation patterns
-    engulfing_enabled: true
-    engulfing_min_body_ratio: 1.3
-    engulfing_max_wick_ratio: 0.3
+    # LTF timeframe for CHOCH detection
+    ltf_timeframe: "5m"
+    ltf_candles: 100  # Candles to fetch for CHOCH detection
     
-    morning_star_enabled: true 
-    evening_star_enabled: true
-    star_body_ratio: 0.5
-    
-    tweezer_top_enabled: false
-    tweezer_bottom_enabled: false
-    tweezer_tolerance_pct: 0
-    
-    three_white_soldiers_enabled: true  
-    three_black_crows_enabled: true 
-    three_consecutive_min_body: 0.5
-    three_consecutive_max_wick: 0.2
-    
-    strong_rejection_enabled: true
-    strong_rejection_min_body_ratio: 0.7
-    
-    ote_wick_rejection_enabled: true
-    ote_wick_rejection_min_body_ratio: 0.4
-    
-    require_zone_entry: true
-    require_confirmation: true
-    direct_entry_without_checks: false
+    # CHOCH detection settings
+    choch_swing_lookback: 3      # Swing lookback for BOS validation
+    choch_max_age_candles: 50    # Max age of CHOCH to be valid
     
     order_type: "market"
     # trade_amount_usdt and trade_amount_percent are set via env vars
@@ -52,7 +28,6 @@ strategy:
     trade_cooldown_enabled: true
     trade_cooldown_minutes: 15  # Longer cooldown for swing
     
-    sl_type: "zone_extreme"
     sl_buffer_percent: 0.001
     use_watchlist_tp: true
     default_tp_risk_reward_multiple: 5.0  # Higher RR for swing

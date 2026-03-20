@@ -288,6 +288,9 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 		api.GET("/liquidation/lftbos", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 			ctrl.LFTBOS(ctx.Writer, ctx.Request)
 		}))
+		api.GET("/liquidation/execution", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+			ctrl.Execution(ctx.Writer, ctx.Request)
+		}))
 
 		// Account endpoints
 		accountGroup := api.Group("/account")

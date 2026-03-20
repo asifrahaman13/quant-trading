@@ -336,6 +336,38 @@ func (c *Controller) LFTBOS(w http.ResponseWriter, r *http.Request) {
 	handlers.OK(w, result)
 }
 
+// Execution fetches execution CHOCH data for a symbol from Redis.
+func (c *Controller) Execution(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	if symbol == "" {
+		handlers.Error(w, http.StatusBadRequest, "symbol is required")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	key := c.redis.BuildKey(c.exchangeName, "execution", symbol)
+	data, err := c.redis.Get(ctx, key)
+	if err != nil || data == "" {
+		handlers.OK(w, map[string]interface{}{
+			"symbol":          symbol,
+			"bos_levels":      []interface{}{},
+			"internal_levels": []interface{}{},
+			"message":         "No execution data found",
+		})
+		return
+	}
+
+	var result models.LTFCHOCHCacheData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		handlers.Error(w, http.StatusInternalServerError, "Failed to parse execution data")
+		return
+	}
+
+	handlers.OK(w, result)
+}
+
 // OrderManagerBOS calculates and returns the BOS chain for order manager CHOCH exit visualization.
 // This shows the same BOS chain that the order manager uses to determine trade exits.
 func (c *Controller) OrderManagerBOS(w http.ResponseWriter, r *http.Request) {

@@ -107,6 +107,10 @@
                                 <span class="indicator" style="background: #10b981;"></span>
                                 LFT BOS (All)
                             </button>
+                            <button class="toggle-btn" id="toggle-execution" onclick="toggleOverlay('execution')">
+                                <span class="indicator" style="background: #f59e0b;"></span>
+                                Execution
+                            </button>
                             <button class="toggle-btn" id="toggle-ombos" onclick="toggleOverlay('ombos')">
                                 <span class="indicator" style="background: #22c55e;"></span>
                                 Order Manager
@@ -222,6 +226,22 @@
                         <div class="legend-item" id="legend-lftbos-internal" style="display: none;">
                             <div class="legend-color" style="background: #06b6d4; border-radius: 2px; width: 10px; height: 10px;"></div>
                             <span>LFT Internal</span>
+                        </div>
+                        <div class="legend-item" id="legend-execution-bos" style="display: none;">
+                            <div class="legend-color" style="background: #f59e0b; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 10px solid #f59e0b;"></div>
+                            <span>Exec BOS</span>
+                        </div>
+                        <div class="legend-item" id="legend-execution-internal" style="display: none;">
+                            <div class="legend-color" style="background: #ec4899; border-radius: 2px; width: 10px; height: 10px;"></div>
+                            <span>Exec Internal</span>
+                        </div>
+                        <div class="legend-item" id="legend-execution-choch" style="display: none;">
+                            <div class="legend-color" style="background: #22c55e; border-radius: 50%; width: 10px; height: 10px;"></div>
+                            <span>CHOCH Entry</span>
+                        </div>
+                        <div class="legend-item" id="legend-execution-sl" style="display: none;">
+                            <div class="legend-color" style="background: #ef4444; border-radius: 2px; width: 10px; height: 10px;"></div>
+                            <span>Protected Swing (SL)</span>
                         </div>
                     </div>
                 </div>

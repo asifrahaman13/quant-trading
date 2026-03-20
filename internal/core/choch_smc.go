@@ -132,7 +132,7 @@ func detectCHOCHPureSMCWithHTFSwing(candles CandleSlice, htfDirection string, cf
 }
 
 // detectBearishCHOCHFromSwingLow - BOS chain starting from HTF swing low
-// For bearish market: start from the swing LOW, find swing highs after it, build BOS chain of higher highs
+// For bearish market: start from the swing LOW, mark it as B1, find swing highs after it, build BOS chain of higher highs
 func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string, htfSwingPrice float64) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
@@ -142,18 +142,30 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 		BreakCandleIdx: -1,
 	}
 
-	// Step 1: The starting point IS the HTF swing low candle - use it directly
-	// DO NOT search for lowest point, the HTF swing low IS our anchor
+	// Step 1: The starting point IS the HTF swing low candle - this IS B1
 	swingLowIdx := startIdx
 
-	debug(cfg, "📍 Starting from HTF swing low candle", map[string]any{
+	debug(cfg, "📍 B1: Starting from HTF swing low candle", map[string]any{
 		"symbol":          symbol,
 		"swing_low_idx":   swingLowIdx,
 		"htf_swing_price": htfSwingPrice,
 		"ltf_candle_low":  candles[swingLowIdx].Low,
 	})
 
-	// Step 2: Find first swing high AFTER the HTF swing low candle
+	// Step 2: Mark the HTF swing low as B1 and start building BOS chain from there
+	var allBOS []models.BOSInfoHigh
+	var bosLevels []models.BOSLevel
+
+	// B1 is the HTF swing low itself - mark it as the first BOS
+	allBOS = append(allBOS, models.BOSInfoHigh{Idx: swingLowIdx, SwingHigh: candles[swingLowIdx].Low})
+	bosLevels = append(bosLevels, models.BOSLevel{
+		Index:     swingLowIdx,
+		Price:     candles[swingLowIdx].Low,
+		BOSPrice:  candles[swingLowIdx].Low,
+		Timestamp: candles[swingLowIdx].Timestamp.Unix(),
+	})
+
+	// Step 3: Find first swing high AFTER B1 (HTF swing low candle)
 	firstSwingIdx := -1
 	for i := swingLowIdx + 1; i < len(candles)-swingLookback; i++ {
 		if i < swingLookback {
@@ -166,14 +178,12 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 	}
 
 	if firstSwingIdx == -1 {
-		debug(cfg, "❌ No swing high found after HTF swing low", map[string]any{"symbol": symbol})
+		debug(cfg, "❌ No swing high found after B1 (HTF swing low)", map[string]any{"symbol": symbol})
+		result.BOSLevels = bosLevels
 		return result
 	}
 
-	// Step 3: Find ALL BOS by extending higher highs
-	var allBOS []models.BOSInfoHigh
-	var bosLevels []models.BOSLevel
-
+	// Step 4: Find ALL subsequent BOS by extending higher highs
 	currentSwingHigh := candles[firstSwingIdx].High
 	searchFrom := firstSwingIdx + 1
 
@@ -315,7 +325,7 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 }
 
 // detectBullishCHOCHFromSwingHigh - BOS chain starting from HTF swing high
-// For bullish market: start from the swing HIGH, find swing lows after it, build BOS chain of lower lows
+// For bullish market: start from the swing HIGH, mark it as B1, find swing lows after it, build BOS chain of lower lows
 func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string, htfSwingPrice float64) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
@@ -325,18 +335,30 @@ func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandl
 		BreakCandleIdx: -1,
 	}
 
-	// Step 1: The starting point IS the HTF swing high candle - use it directly
-	// DO NOT search for highest point, the HTF swing high IS our anchor
+	// Step 1: The starting point IS the HTF swing high candle - this IS B1
 	swingHighIdx := startIdx
 
-	debug(cfg, "📍 Starting from HTF swing high candle", map[string]any{
+	debug(cfg, "📍 B1: Starting from HTF swing high candle", map[string]any{
 		"symbol":          symbol,
 		"swing_high_idx":  swingHighIdx,
 		"htf_swing_price": htfSwingPrice,
 		"ltf_candle_high": candles[swingHighIdx].High,
 	})
 
-	// Step 2: Find first swing low AFTER the HTF swing high candle
+	// Step 2: Mark the HTF swing high as B1 and start building BOS chain from there
+	var allBOS []models.BOSInfoLow
+	var bosLevels []models.BOSLevel
+
+	// B1 is the HTF swing high itself - mark it as the first BOS
+	allBOS = append(allBOS, models.BOSInfoLow{Idx: swingHighIdx, SwingLow: candles[swingHighIdx].High})
+	bosLevels = append(bosLevels, models.BOSLevel{
+		Index:     swingHighIdx,
+		Price:     candles[swingHighIdx].High,
+		BOSPrice:  candles[swingHighIdx].High,
+		Timestamp: candles[swingHighIdx].Timestamp.Unix(),
+	})
+
+	// Step 3: Find first swing low AFTER B1 (HTF swing high candle)
 	firstSwingIdx := -1
 	for i := swingHighIdx + 1; i < len(candles)-swingLookback; i++ {
 		if i < swingLookback {
@@ -349,14 +371,12 @@ func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandl
 	}
 
 	if firstSwingIdx == -1 {
-		debug(cfg, "❌ No swing low found after HTF swing high", map[string]any{"symbol": symbol})
+		debug(cfg, "❌ No swing low found after B1 (HTF swing high)", map[string]any{"symbol": symbol})
+		result.BOSLevels = bosLevels
 		return result
 	}
 
-	// Step 3: Find ALL BOS by extending lower lows
-	var allBOS []models.BOSInfoLow
-	var bosLevels []models.BOSLevel
-
+	// Step 4: Find ALL subsequent BOS by extending lower lows
 	currentSwingLow := candles[firstSwingIdx].Low
 	searchFrom := firstSwingIdx + 1
 
@@ -507,7 +527,7 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		BreakCandleIdx: -1,
 	}
 
-	// Step 1: Find the LOWEST point
+	// Step 1: Find the LOWEST point - this IS B1
 	lowestIdx := startIdx
 	for i := startIdx + 1; i < len(candles); i++ {
 		if candles[i].Low < candles[lowestIdx].Low {
@@ -515,7 +535,26 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		}
 	}
 
-	// Step 2: Find first swing high after lowest
+	debug(cfg, "📍 B1: Lowest point found", map[string]any{
+		"symbol":     symbol,
+		"lowest_idx": lowestIdx,
+		"lowest_low": candles[lowestIdx].Low,
+	})
+
+	// Step 2: Mark the lowest point as B1 and start building BOS chain from there
+	var allBOS []models.BOSInfoHigh
+	var bosLevels []models.BOSLevel
+
+	// B1 is the lowest point itself - mark it as the first BOS
+	allBOS = append(allBOS, models.BOSInfoHigh{Idx: lowestIdx, SwingHigh: candles[lowestIdx].Low})
+	bosLevels = append(bosLevels, models.BOSLevel{
+		Index:     lowestIdx,
+		Price:     candles[lowestIdx].Low,
+		BOSPrice:  candles[lowestIdx].Low,
+		Timestamp: candles[lowestIdx].Timestamp.Unix(),
+	})
+
+	// Step 3: Find first swing high after B1 (lowest point)
 	firstSwingIdx := -1
 	for i := lowestIdx + 1; i < len(candles)-swingLookback; i++ {
 		if i < swingLookback {
@@ -528,14 +567,12 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	}
 
 	if firstSwingIdx == -1 {
-		debug(cfg, "❌ No swing high found", map[string]any{"symbol": symbol})
+		debug(cfg, "❌ No swing high found after B1", map[string]any{"symbol": symbol})
+		result.BOSLevels = bosLevels
 		return result
 	}
 
-	// Step 3: Find ALL BOS by extending higher highs
-	var allBOS []models.BOSInfoHigh
-	var bosLevels []models.BOSLevel
-
+	// Step 4: Find ALL subsequent BOS by extending higher highs
 	currentSwingHigh := candles[firstSwingIdx].High
 	searchFrom := firstSwingIdx + 1
 
@@ -769,7 +806,7 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		BreakCandleIdx: -1,
 	}
 
-	// Step 1: Find the HIGHEST point
+	// Step 1: Find the HIGHEST point - this IS B1
 	highestIdx := startIdx
 	for i := startIdx + 1; i < len(candles); i++ {
 		if candles[i].High > candles[highestIdx].High {
@@ -777,7 +814,26 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 		}
 	}
 
-	// Step 2: Find first swing low after highest
+	debug(cfg, "📍 B1: Highest point found", map[string]any{
+		"symbol":       symbol,
+		"highest_idx":  highestIdx,
+		"highest_high": candles[highestIdx].High,
+	})
+
+	// Step 2: Mark the highest point as B1 and start building BOS chain from there
+	var allBOS []models.BOSInfoLow
+	var bosLevels []models.BOSLevel
+
+	// B1 is the highest point itself - mark it as the first BOS
+	allBOS = append(allBOS, models.BOSInfoLow{Idx: highestIdx, SwingLow: candles[highestIdx].High})
+	bosLevels = append(bosLevels, models.BOSLevel{
+		Index:     highestIdx,
+		Price:     candles[highestIdx].High,
+		BOSPrice:  candles[highestIdx].High,
+		Timestamp: candles[highestIdx].Timestamp.Unix(),
+	})
+
+	// Step 3: Find first swing low after B1 (highest point)
 	firstSwingIdx := -1
 	for i := highestIdx + 1; i < len(candles)-swingLookback; i++ {
 		if i < swingLookback {
@@ -790,14 +846,12 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 	}
 
 	if firstSwingIdx == -1 {
-		debug(cfg, "❌ No swing low found", map[string]any{"symbol": symbol})
+		debug(cfg, "❌ No swing low found after B1", map[string]any{"symbol": symbol})
+		result.BOSLevels = bosLevels
 		return result
 	}
 
-	// Step 3: Find ALL BOS by extending lower lows
-	var allBOS []models.BOSInfoLow
-	var bosLevels []models.BOSLevel
-
+	// Step 4: Find ALL subsequent BOS by extending lower lows
 	currentSwingLow := candles[firstSwingIdx].Low
 	searchFrom := firstSwingIdx + 1
 

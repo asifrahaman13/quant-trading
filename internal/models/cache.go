@@ -289,6 +289,27 @@ type WatchlistOrderBlockData struct {
 	Timestamp    string  `json:"timestamp"`    // When the OB candle was formed (for dynamic LTF candle calculation)
 }
 
+// LTFCHOCHCacheData represents execution timeframe CHOCH data stored in cache.
+// This is the CHOCH detection on the execution timeframe, starting from the watchlist CHOCH break candle.
+type LTFCHOCHCacheData struct {
+	Symbol          string          `json:"symbol"`
+	HTFDirection    string          `json:"htf_direction"`     // HTF direction from watchlist: long, short
+	CHOCHDirection  string          `json:"choch_direction"`   // CHOCH direction we're looking for: bullish, bearish
+	HasCHOCH        bool            `json:"has_choch"`         // Whether CHOCH was detected
+	BreakPrice      float64         `json:"break_price"`       // Price at which CHOCH occurred
+	BreakCandleIdx  int             `json:"break_candle_idx"`  // Index of the break candle
+	BreakCandleTime int64           `json:"break_candle_time"` // Timestamp of the break candle
+	ProtectedSwing  float64         `json:"protected_swing"`   // The swing that was broken (SL level)
+	NewStructure    string          `json:"new_structure"`     // New market structure after CHOCH
+	BOSLevels       []BOSLevelData  `json:"bos_levels"`        // All BOS levels found
+	InternalLevels  []InternalLevel `json:"internal_levels"`   // Internal levels between BOS pairs
+	InternalLevel   float64         `json:"internal_level"`    // Current internal level (between last two BOS)
+	Timeframe       string          `json:"timeframe"`         // Execution timeframe used
+	StartTimestamp  int64           `json:"start_timestamp"`   // Timestamp we started CHOCH detection from
+	CandlesAnalyzed int             `json:"candles_analyzed"`  // Number of candles analyzed
+	Timestamp       string          `json:"timestamp"`         // When this data was generated
+}
+
 // LFTBOSCacheData represents LFT BOS (Break of Structure) data stored in cache.
 // This is published for ALL symbols with liquidation zones, regardless of watchlist patterns.
 type LFTBOSCacheData struct {

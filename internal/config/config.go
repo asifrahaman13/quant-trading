@@ -330,39 +330,13 @@ type WatcherConfig struct {
 	// Worker pool configuration
 	MaxWorkers int `yaml:"max_workers"`
 
-	// LTF timeframe for confirmation
+	// LTF timeframe for CHOCH detection
 	LTFTimeframe string `yaml:"ltf_timeframe"`
-	LTFCandles   int    `yaml:"ltf_candles"` // Number of candles to fetch for confirmation
+	LTFCandles   int    `yaml:"ltf_candles"` // Number of candles to fetch for CHOCH detection
 
-	// Confirmation Methods
-	EngulfingEnabled      bool    `yaml:"engulfing_enabled"`
-	EngulfingMinBodyRatio float64 `yaml:"engulfing_min_body_ratio"`
-	EngulfingMaxWickRatio float64 `yaml:"engulfing_max_wick_ratio"` // Max wick as % of candle range (0.3 = 30%)
-
-	// Classic Candlestick Patterns
-	MorningStarEnabled        bool    `yaml:"morning_star_enabled"`
-	EveningStarEnabled        bool    `yaml:"evening_star_enabled"`
-	StarBodyRatio             float64 `yaml:"star_body_ratio"`
-	TweezerTopEnabled         bool    `yaml:"tweezer_top_enabled"`
-	TweezerBottomEnabled      bool    `yaml:"tweezer_bottom_enabled"`
-	TweezerTolerancePct       float64 `yaml:"tweezer_tolerance_pct"`
-	ThreeWhiteSoldiersEnabled bool    `yaml:"three_white_soldiers_enabled"`
-	ThreeBlackCrowsEnabled    bool    `yaml:"three_black_crows_enabled"`
-	ThreeConsecutiveMinBody   float64 `yaml:"three_consecutive_min_body"`
-	ThreeConsecutiveMaxWick   float64 `yaml:"three_consecutive_max_wick"` // Max wick as % of range
-
-	// Strong Rejection - Single candle that enters zone but closes strongly in favorable direction
-	StrongRejectionEnabled      bool    `yaml:"strong_rejection_enabled"`
-	StrongRejectionMinBodyRatio float64 `yaml:"strong_rejection_min_body_ratio"` // Min body as % of total range (0.7 = 70%)
-
-	// OTE Wick Rejection - Candle wick touches zone but closes outside it (reversal entry)
-	OTEWickRejectionEnabled      bool    `yaml:"ote_wick_rejection_enabled"`
-	OTEWickRejectionMinBodyRatio float64 `yaml:"ote_wick_rejection_min_body_ratio"` // Min body as % of total range (0.5 = 50%)
-
-	// Zone Entry Settings
-	RequireZoneEntry         bool `yaml:"require_zone_entry"`
-	RequireConfirmation      bool `yaml:"require_confirmation"`        // If false, enter immediately on zone touch without confirmation pattern
-	DirectEntryWithoutChecks bool `yaml:"direct_entry_without_checks"` // If true, enter immediately when symbol in watchlist, no zone/confirmation checks
+	// CHOCH detection settings
+	CHOCHSwingLookback int `yaml:"choch_swing_lookback"`  // Swing lookback for BOS validation
+	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"` // Max age of CHOCH to be valid
 
 	// Order Execution
 	OrderType            string  `yaml:"order_type"`
@@ -372,7 +346,6 @@ type WatcherConfig struct {
 	TradeCooldownMinutes int     `yaml:"trade_cooldown_minutes"`
 
 	// Stop Loss & Take Profit
-	SLType                      string  `yaml:"sl_type"`
 	SLBufferPercent             float64 `yaml:"sl_buffer_percent"`
 	UseWatchlistTP              bool    `yaml:"use_watchlist_tp"`
 	DefaultTPRiskRewardMultiple float64 `yaml:"default_tp_risk_reward_multiple"`

@@ -10,6 +10,7 @@ let showMarketStructure = false;
 let showBOS = false;
 let showOMBOS = false;
 let showLFTBOS = false;
+let showExecution = false;
 let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
 let showFVG = true;
 let showOB = true;
@@ -71,6 +72,13 @@ function toggleOverlay(type) {
         document.getElementById('toggle-lftbos').classList.toggle('active', showLFTBOS);
         document.getElementById('legend-lftbos-bos').style.display = showLFTBOS ? 'flex' : 'none';
         document.getElementById('legend-lftbos-internal').style.display = showLFTBOS ? 'flex' : 'none';
+    } else if (type === 'execution') {
+        showExecution = !showExecution;
+        document.getElementById('toggle-execution').classList.toggle('active', showExecution);
+        document.getElementById('legend-execution-bos').style.display = showExecution ? 'flex' : 'none';
+        document.getElementById('legend-execution-internal').style.display = showExecution ? 'flex' : 'none';
+        document.getElementById('legend-execution-choch').style.display = showExecution ? 'flex' : 'none';
+        document.getElementById('legend-execution-sl').style.display = showExecution ? 'flex' : 'none';
     }
     loadChart();
 }
@@ -495,6 +503,94 @@ async function loadChart() {
             }
         }
 
+        // Execution CHOCH visualization (from Redis execution data)
+        let execBosCount = 0;
+        let execInternalCount = 0;
+        if (showExecution) {
+            try {
+                const execRes = await fetchWithExchange(`/api/liquidation/execution?symbol=${symbol}`);
+                const execData = execRes.ok ? await execRes.json() : null;
+                
+                if (execData && execData.bos_levels && execData.bos_levels.length > 0) {
+                    const isBearish = execData.htf_direction === 'bearish' || execData.choch_direction === 'bearish';
+                    
+                    // Draw BOS markers
+                    execData.bos_levels.forEach((bos, idx) => {
+                        if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
+                            swingMarkers.push({
+                                time: bos.timestamp,
+                                position: isBearish ? 'aboveBar' : 'belowBar',
+                                color: '#f59e0b',
+                                shape: isBearish ? 'arrowDown' : 'arrowUp',
+                                text: `B${idx + 1}`
+                            });
+                            execBosCount++;
+                        }
+                    });
+                    
+                    // Draw internal levels
+                    if (execData.internal_levels && execData.internal_levels.length > 0) {
+                        execData.internal_levels.forEach((il, idx) => {
+                            if (il.timestamp >= firstTime && il.timestamp <= lastTime) {
+                                swingMarkers.push({
+                                    time: il.timestamp,
+                                    position: isBearish ? 'belowBar' : 'aboveBar',
+                                    color: '#ec4899',
+                                    shape: 'square',
+                                    text: `I${idx + 1}`
+                                });
+                                execInternalCount++;
+                            }
+                        });
+                    }
+                    
+                    // Draw current internal level as price line
+                    if (execData.internal_level && execData.internal_level > 0) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: execData.internal_level,
+                                color: '#ec4899',
+                                lineWidth: 1,
+                                lineStyle: LightweightCharts.LineStyle.Dotted,
+                                axisLabelVisible: true,
+                                title: 'EXEC INT'
+                            })
+                        });
+                    }
+                    
+                    // Draw protected swing (SL) as price line
+                    if (execData.protected_swing && execData.protected_swing > 0) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: execData.protected_swing,
+                                color: '#ef4444',
+                                lineWidth: 2,
+                                lineStyle: LightweightCharts.LineStyle.Solid,
+                                axisLabelVisible: true,
+                                title: 'SL'
+                            })
+                        });
+                    }
+                    
+                    // Draw CHOCH entry point if detected
+                    if (execData.has_choch && execData.break_price && execData.break_price > 0) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: execData.break_price,
+                                color: '#22c55e',
+                                lineWidth: 2,
+                                lineStyle: LightweightCharts.LineStyle.Dashed,
+                                axisLabelVisible: true,
+                                title: 'CHOCH'
+                            })
+                        });
+                    }
+                }
+            } catch (e) {
+                console.error('Failed to fetch Execution data:', e);
+            }
+        }
+
         // Market Structure visualization (swing points with labels, BOS, CHOCH)
         let msSwingCount = 0, msBosCount = 0, msChochCount = 0;
         if (showMarketStructure) {
@@ -590,6 +686,9 @@ async function loadChart() {
         }
         if (showLFTBOS && (lftBosCount > 0 || lftInternalCount > 0)) {
             statusParts.push(`LFT: ${lftBosCount} BOS, ${lftInternalCount} IL`);
+        }
+        if (showExecution && (execBosCount > 0 || execInternalCount > 0)) {
+            statusParts.push(`EXEC: ${execBosCount} BOS, ${execInternalCount} IL`);
         }
         if (showMarketStructure && (msSwingCount > 0 || msBosCount > 0 || msChochCount > 0)) {
             statusParts.push(`MS: ${msSwingCount} swings, ${msBosCount} BOS, ${msChochCount} CHOCH`);
