@@ -182,7 +182,7 @@ fvg_min_gap_atr_pct: 0.30            # Minimum gap size as % of ATR (30%)
 
 ## Execution Service Configuration (CHOCH-Based Entry)
 
-The execution service now uses **CHOCH-based entry** instead of candlestick patterns:
+The execution service uses **CHOCH-based entry**:
 
 ```yaml
 # configs/{profile}/service_execution.yaml

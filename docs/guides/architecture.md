@@ -273,8 +273,6 @@ zone_invalidation:
     - Impulsive move tracking with displacement validation
   - **FVG Detection Pipeline**: `internal/core/fvg_detection.go`
     - Modular filter/selector/calculator architecture
-  - **Candlestick Patterns**: `internal/core/candlestick_patterns.go`
-    - LTF confirmation patterns (Engulfing, Morning/Evening Star, Tweezer, Three Soldiers/Crows)
   - **Zone Validation**: Pattern overlap checking with 4H liquidity zones
   - **Risk Management**: HTF liquidity-based TP with minimum R:R enforcement
 

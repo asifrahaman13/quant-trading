@@ -114,11 +114,11 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	})
 
 	// Step 2: Build BOS chain (lower lows)
-	var allBOS []bosInfo
+	var allBOS []models.BOSInfo
 	var bosLevels []models.BOSLevel
 
 	// B1 is the highest point itself
-	allBOS = append(allBOS, bosInfo{idx: highestIdx, level: candles[highestIdx].High})
+	allBOS = append(allBOS, models.BOSInfo{Idx: highestIdx, Level: candles[highestIdx].High})
 	bosLevels = append(bosLevels, models.BOSLevel{
 		Index:     highestIdx,
 		Price:     candles[highestIdx].High,
@@ -165,7 +165,7 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			continue
 		}
 
-		allBOS = append(allBOS, bosInfo{idx: extendedIdx, level: currentLevel})
+		allBOS = append(allBOS, models.BOSInfo{Idx: extendedIdx, Level: currentLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
 			Price:     currentLevel,
@@ -206,13 +206,13 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	lastBOS := allBOS[len(allBOS)-1]
 	priorBOS := allBOS[len(allBOS)-2]
 
-	if lastBOS.idx-priorBOS.idx < 2 {
+	if lastBOS.Idx-priorBOS.Idx < 2 {
 		debug(cfg, "❌ No candles between BOS", map[string]any{"symbol": symbol})
 		return result
 	}
 
 	// Find internal HIGH between prior and last BOS
-	internalHigh, internalHighIdx := findInternalHigh(candles, priorBOS.idx, lastBOS.idx)
+	internalHigh, internalHighIdx := findInternalHigh(candles, priorBOS.Idx, lastBOS.Idx)
 
 	debug(cfg, "📊 Internal structure", map[string]any{
 		"symbol":            symbol,
@@ -221,7 +221,7 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	})
 
 	// Check for CHOCH: candle CLOSES above internal high
-	for i := lastBOS.idx + 1; i < len(candles); i++ {
+	for i := lastBOS.Idx + 1; i < len(candles); i++ {
 		if candles[i].Close > internalHigh {
 			// Found CHOCH - now check if it's within maxAge
 			if maxAge > 0 && currentCandleIdx-i > maxAge {
@@ -237,24 +237,24 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			}
 			result.HasCHOCH = true
 			result.NewStructure = models.DirectionBullish
-			result.SwingIndex = lastBOS.idx
+			result.SwingIndex = lastBOS.Idx
 			result.SwingType = models.CHOCHSwingTypeSwingLow
-			result.ProtectedSwing = candles[lastBOS.idx].Low
+			result.ProtectedSwing = candles[lastBOS.Idx].Low
 			result.BreakPrice = candles[i].Close
 			result.BreakCandleIdx = i
 			result.BreakCandleIdxs = []int{i}
-			result.LatestSwingPrice = candles[lastBOS.idx].Low
-			result.LatestSwingIndex = lastBOS.idx
+			result.LatestSwingPrice = candles[lastBOS.Idx].Low
+			result.LatestSwingIndex = lastBOS.Idx
 			result.InternalLevel = internalHigh
 			result.InternalLevelIdx = internalHighIdx
 
 			// POI Zone calculation
-			fibLow := candles[lastBOS.idx].Low
+			fibLow := candles[lastBOS.Idx].Low
 			fibHigh := candles[i].High
 			fullRange := fibHigh - fibLow
 			result.POIZoneLow = fibLow
 			result.POIZoneHigh = fibLow + 0.382*fullRange
-			result.POIZoneStartIdx = lastBOS.idx
+			result.POIZoneStartIdx = lastBOS.Idx
 			result.POIZoneEndIdx = i
 
 			debug(cfg, "🔥 BULLISH CHOCH CONFIRMED", map[string]any{
@@ -296,11 +296,11 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	})
 
 	// Step 2: Build BOS chain (higher highs)
-	var allBOS []bosInfo
+	var allBOS []models.BOSInfo
 	var bosLevels []models.BOSLevel
 
 	// B1 is the lowest point itself
-	allBOS = append(allBOS, bosInfo{idx: lowestIdx, level: candles[lowestIdx].Low})
+	allBOS = append(allBOS, models.BOSInfo{Idx: lowestIdx, Level: candles[lowestIdx].Low})
 	bosLevels = append(bosLevels, models.BOSLevel{
 		Index:     lowestIdx,
 		Price:     candles[lowestIdx].Low,
@@ -347,7 +347,7 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			continue
 		}
 
-		allBOS = append(allBOS, bosInfo{idx: extendedIdx, level: currentLevel})
+		allBOS = append(allBOS, models.BOSInfo{Idx: extendedIdx, Level: currentLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
 			Price:     currentLevel,
@@ -388,13 +388,13 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	lastBOS := allBOS[len(allBOS)-1]
 	priorBOS := allBOS[len(allBOS)-2]
 
-	if lastBOS.idx-priorBOS.idx < 2 {
+	if lastBOS.Idx-priorBOS.Idx < 2 {
 		debug(cfg, "❌ No candles between BOS", map[string]any{"symbol": symbol})
 		return result
 	}
 
 	// Find internal LOW between prior and last BOS
-	internalLow, internalLowIdx := findInternalLow(candles, priorBOS.idx, lastBOS.idx)
+	internalLow, internalLowIdx := findInternalLow(candles, priorBOS.Idx, lastBOS.Idx)
 
 	debug(cfg, "📊 Internal structure", map[string]any{
 		"symbol":           symbol,
@@ -403,7 +403,7 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	})
 
 	// Check for CHOCH: candle CLOSES below internal low
-	for i := lastBOS.idx + 1; i < len(candles); i++ {
+	for i := lastBOS.Idx + 1; i < len(candles); i++ {
 		if candles[i].Close < internalLow {
 			// Found CHOCH - now check if it's within maxAge
 			if maxAge > 0 && currentCandleIdx-i > maxAge {
@@ -419,24 +419,24 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			}
 			result.HasCHOCH = true
 			result.NewStructure = models.DirectionBearish
-			result.SwingIndex = lastBOS.idx
+			result.SwingIndex = lastBOS.Idx
 			result.SwingType = models.CHOCHSwingTypeSwingHigh
-			result.ProtectedSwing = candles[lastBOS.idx].High
+			result.ProtectedSwing = candles[lastBOS.Idx].High
 			result.BreakPrice = candles[i].Close
 			result.BreakCandleIdx = i
 			result.BreakCandleIdxs = []int{i}
-			result.LatestSwingPrice = candles[lastBOS.idx].High
-			result.LatestSwingIndex = lastBOS.idx
+			result.LatestSwingPrice = candles[lastBOS.Idx].High
+			result.LatestSwingIndex = lastBOS.Idx
 			result.InternalLevel = internalLow
 			result.InternalLevelIdx = internalLowIdx
 
 			// POI Zone calculation
-			fibHigh := candles[lastBOS.idx].High
+			fibHigh := candles[lastBOS.Idx].High
 			fibLow := candles[i].Low
 			fullRange := fibHigh - fibLow
 			result.POIZoneLow = fibLow + 0.618*fullRange
 			result.POIZoneHigh = fibHigh
-			result.POIZoneStartIdx = lastBOS.idx
+			result.POIZoneStartIdx = lastBOS.Idx
 			result.POIZoneEndIdx = i
 
 			debug(cfg, "🔥 BEARISH CHOCH CONFIRMED", map[string]any{
@@ -450,19 +450,13 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	return result
 }
 
-// bosInfo holds BOS information during chain building
-type bosInfo struct {
-	idx   int
-	level float64
-}
-
 // calculateInternalLevels calculates internal levels between consecutive BOS pairs
-func calculateInternalLevels(candles CandleSlice, allBOS []bosInfo, findHigh bool) []models.InternalLevel {
+func calculateInternalLevels(candles CandleSlice, allBOS []models.BOSInfo, findHigh bool) []models.InternalLevel {
 	var internalLevels []models.InternalLevel
 
 	for i := 0; i < len(allBOS)-1; i++ {
-		priorIdx := allBOS[i].idx
-		nextIdx := allBOS[i+1].idx
+		priorIdx := allBOS[i].Idx
+		nextIdx := allBOS[i+1].Idx
 
 		if nextIdx-priorIdx < 2 {
 			continue

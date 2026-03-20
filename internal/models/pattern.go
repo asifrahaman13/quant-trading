@@ -10,14 +10,6 @@ const (
 	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
 	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
 	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
-
-	// Classic Candlestick Patterns (LTF Confirmation)
-	PatternMorningStar        string = "morning_star"         // Bullish reversal (3 candles)
-	PatternEveningStar        string = "evening_star"         // Bearish reversal (3 candles)
-	PatternTweezerTop         string = "tweezer_top"          // Bearish reversal (2 candles)
-	PatternTweezerBottom      string = "tweezer_bottom"       // Bullish reversal (2 candles)
-	PatternThreeWhiteSoldiers string = "three_white_soldiers" // Bullish continuation (3 candles)
-	PatternThreeBlackCrows    string = "three_black_crows"    // Bearish continuation (3 candles)
 )
 
 // TradeDirection represents trade direction.
@@ -293,25 +285,14 @@ type EntryZone struct {
 	TouchCandleIdx int     // Index of the candle that touched the zone
 }
 
-// CandlestickConfig holds configuration for candlestick pattern detection.
-type CandlestickConfig struct {
-	// Engulfing pattern
-	EngulfingMinBodyRatio float64
-	EngulfingMaxWickRatio float64 // Max wick as % of candle range (0.3 = 30%)
-
-	// Star patterns (Morning Star, Evening Star)
-	StarBodyRatio           float64
-	ThreeConsecutiveMinBody float64
-
-	// Tweezer patterns
-	TweezerTolerancePct float64
-
-	// Three White Soldiers / Three Black Crows
-	ThreeConsecutiveMaxWick float64
-}
-
 // EQHLResult holds the result of an equal highs/lows search.
 type EQHLResult struct {
 	Price     float64
 	CandleIdx int
+}
+
+// BOSInfo holds information about a Break of Structure point.
+type BOSInfo struct {
+	Idx   int
+	Level float64
 }
