@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -324,6 +325,31 @@ func (s *Service) getLTFCandlesCount() int {
 	return 100 // Default for CHOCH detection
 }
 
+// parseTimeframeDuration converts a timeframe string (e.g., "5m", "1h") to a time.Duration.
+func (s *Service) parseTimeframeDuration(tf string) time.Duration {
+	if len(tf) < 2 {
+		return 5 * time.Minute // Default
+	}
+
+	unit := tf[len(tf)-1]
+	valueStr := tf[:len(tf)-1]
+	value := 1
+	if v, err := strconv.Atoi(valueStr); err == nil {
+		value = v
+	}
+
+	switch unit {
+	case 'm':
+		return time.Duration(value) * time.Minute
+	case 'h':
+		return time.Duration(value) * time.Hour
+	case 'd':
+		return time.Duration(value) * 24 * time.Hour
+	default:
+		return 5 * time.Minute
+	}
+}
+
 // processSymbol processes a single symbol from the watchlist.
 // Entry logic: Wait for CHOCH on LTF in the direction of HTF, then enter.
 func (s *Service) processSymbol(ctx context.Context, symbol string) {
@@ -354,20 +380,37 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		return
 	}
 
-	// Parse the CHOCH break candle timestamp
-	chochBreakTimestamp, err := time.Parse(time.RFC3339, watchlistData.CHOCH.POIZone.EndTimestamp)
+	// Parse the POI zone START timestamp - this is where the extreme swing (B1) is located
+	// StartTimestamp = the swing/extreme candle (B1), EndTimestamp = the break candle
+	poiStartTimestamp, err := time.Parse(time.RFC3339, watchlistData.CHOCH.POIZone.StartTimestamp)
 	if err != nil {
-		log.Error().Err(err).Str("timestamp", watchlistData.CHOCH.POIZone.EndTimestamp).Msg("Failed to parse CHOCH break timestamp")
+		log.Error().Err(err).Str("timestamp", watchlistData.CHOCH.POIZone.StartTimestamp).Msg("Failed to parse POI start timestamp")
 		return
 	}
 
+	// Calculate how many candles we need to fetch to cover from POI start to now
+	// Parse timeframe to get candle duration
+	timeframeDuration := s.parseTimeframeDuration(s.config.LTFTimeframe)
+	timeSinceStart := time.Since(poiStartTimestamp)
+	candlesNeeded := int(timeSinceStart/timeframeDuration) + 10 // Add buffer
+
+	// Use the larger of configured candles or calculated candles needed
+	candlesToFetch := s.getLTFCandlesCount()
+	if candlesNeeded > candlesToFetch {
+		candlesToFetch = candlesNeeded
+	}
+	// Cap at reasonable maximum
+	if candlesToFetch > 1000 {
+		candlesToFetch = 1000
+	}
+
 	log.Debug().
-		Time("choch_break_time", chochBreakTimestamp).
-		Int64("choch_break_timestamp", chochBreakTimestamp.Unix()).
-		Msg("Starting execution CHOCH detection from watchlist CHOCH break candle")
+		Time("poi_start_time", poiStartTimestamp).
+		Int64("poi_start_timestamp", poiStartTimestamp.Unix()).
+		Int("candles_to_fetch", candlesToFetch).
+		Msg("Starting execution CHOCH detection from watchlist POI start (B1 location)")
 
 	// Fetch LTF candles for CHOCH detection
-	candlesToFetch := s.getLTFCandlesCount()
 	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to fetch LTF candles")
@@ -382,8 +425,9 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	// Determine HTF direction from watchlist
 	htfDirection := watchlistData.Direction
 
-	// Detect CHOCH on LTF starting from the watchlist CHOCH break candle
-	chochResult := s.detectLTFCHOCHFromTimestamp(candles, htfDirection, chochBreakTimestamp.Unix(), symbol, log)
+	// Detect CHOCH on LTF starting from the watchlist POI start candle
+	// The POI start is the extreme swing - that candle becomes B1
+	chochResult := s.detectLTFCHOCHFromTimestamp(candles, htfDirection, poiStartTimestamp.Unix(), symbol, log)
 
 	// Save execution data to Redis for frontend display (always save, even if no CHOCH)
 	s.saveLTFCHOCHToRedis(ctx, symbol, htfDirection, chochResult, candles, log)
@@ -447,7 +491,8 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 }
 
 // detectLTFCHOCHFromTimestamp detects CHOCH on LTF candles starting from a specific timestamp.
-// This is used to start CHOCH detection from the watchlist CHOCH break candle.
+// This is used to start CHOCH detection from the watchlist POI start candle (the extreme swing = B1).
+// From that candle, it finds the extreme (lowest for bearish, highest for bullish) as B1.
 func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDirection string, startTimestamp int64, symbol string, log *logger.Logger) models.CHOCHResult {
 	// Find the candle index at or after the start timestamp
 	startIdx := 0
@@ -472,7 +517,7 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 		Int("sliced_candles", len(slicedCandles)).
 		Int("start_idx", startIdx).
 		Int64("start_timestamp", startTimestamp).
-		Msg("Sliced candles from watchlist CHOCH break candle")
+		Msg("Sliced candles from watchlist POI start (B1 location)")
 
 	// Build pattern config for CHOCH detection
 	swingLookback := s.config.CHOCHSwingLookback
@@ -500,7 +545,10 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 		chochDirection = models.DirectionBearish
 	}
 
-	return core.DetectCHOCHRaw(slicedCandles, chochDirection, cfg, symbol)
+	// Pass the first sliced candle's timestamp to ensure CHOCH detection starts from the beginning
+	// of the sliced candles (i.e., from the watchlist CHOCH break candle)
+	firstCandleTimestamp := slicedCandles[0].Timestamp.Unix()
+	return core.DetectCHOCHRawWithHTFSwing(slicedCandles, chochDirection, cfg, symbol, 0, firstCandleTimestamp)
 }
 
 // saveLTFCHOCHToRedis saves the LTF CHOCH detection result to Redis for frontend display.

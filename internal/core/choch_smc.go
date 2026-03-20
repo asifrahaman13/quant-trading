@@ -97,7 +97,9 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 		BreakCandleIdx: -1,
 	}
 
-	// Step 1: Find the HIGHEST point from startIdx - this IS B1
+	// Step 1: Find the HIGHEST point from startIdx to the end - this IS B1
+	// For bullish CHOCH (in bearish HTF), we need to find the highest point first,
+	// then build a bearish BOS chain (lower lows) from there
 	highestIdx := startIdx
 	for i := startIdx + 1; i < len(candles); i++ {
 		if candles[i].High > candles[highestIdx].High {
@@ -106,9 +108,9 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	}
 
 	debug(cfg, "📍 B1: Highest point found", map[string]any{
-		"symbol":       symbol,
-		"highest_idx":  highestIdx,
-		"highest_high": candles[highestIdx].High,
+		"symbol":  symbol,
+		"b1_idx":  highestIdx,
+		"b1_high": candles[highestIdx].High,
 	})
 
 	// Step 2: Build BOS chain (lower lows)
@@ -266,7 +268,9 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 		BreakCandleIdx: -1,
 	}
 
-	// Step 1: Find the LOWEST point from startIdx - this IS B1
+	// Step 1: Find the LOWEST point from startIdx to the end - this IS B1
+	// For bearish CHOCH (in bullish HTF), we need to find the lowest point first,
+	// then build a bullish BOS chain (higher highs) from there
 	lowestIdx := startIdx
 	for i := startIdx + 1; i < len(candles); i++ {
 		if candles[i].Low < candles[lowestIdx].Low {
@@ -275,9 +279,9 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	}
 
 	debug(cfg, "📍 B1: Lowest point found", map[string]any{
-		"symbol":     symbol,
-		"lowest_idx": lowestIdx,
-		"lowest_low": candles[lowestIdx].Low,
+		"symbol": symbol,
+		"b1_idx": lowestIdx,
+		"b1_low": candles[lowestIdx].Low,
 	})
 
 	// Step 2: Build BOS chain (higher highs)
