@@ -196,6 +196,17 @@ func detectBearishCHOCHFromSwingLow(candles CandleSlice, startIdx, currentCandle
 			}
 		}
 
+		// Validate that the extended BOS point is a valid swing high
+		if swingLookback > 0 && !IsValidSwingHigh(candles, extendedIdx, swingLookback) {
+			debug(cfg, "📍 BOS rejected - not a valid swing high (from HTF swing)", map[string]any{
+				"symbol":       symbol,
+				"extended_idx": extendedIdx,
+				"lookback":     swingLookback,
+			})
+			searchFrom = extendedIdx + 1
+			continue
+		}
+
 		allBOS = append(allBOS, models.BOSInfoHigh{Idx: extendedIdx, SwingHigh: currentSwingLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
 			Index:     extendedIdx,
@@ -367,6 +378,17 @@ func detectBullishCHOCHFromSwingHigh(candles CandleSlice, startIdx, currentCandl
 			} else {
 				break
 			}
+		}
+
+		// Validate that the extended BOS point is a valid swing low
+		if swingLookback > 0 && !IsValidSwingLow(candles, extendedIdx, swingLookback) {
+			debug(cfg, "📍 BOS rejected - not a valid swing low (from HTF swing)", map[string]any{
+				"symbol":       symbol,
+				"extended_idx": extendedIdx,
+				"lookback":     swingLookback,
+			})
+			searchFrom = extendedIdx + 1
+			continue
 		}
 
 		allBOS = append(allBOS, models.BOSInfoLow{Idx: extendedIdx, SwingLow: currentSwingLevel})
@@ -543,6 +565,17 @@ func detectBearishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			} else {
 				break
 			}
+		}
+
+		// Validate that the extended BOS point is a valid swing high
+		if swingLookback > 0 && !IsValidSwingHigh(candles, extendedIdx, swingLookback) {
+			debug(cfg, "📍 BOS rejected - not a valid swing high", map[string]any{
+				"symbol":       symbol,
+				"extended_idx": extendedIdx,
+				"lookback":     swingLookback,
+			})
+			searchFrom = extendedIdx + 1
+			continue
 		}
 
 		allBOS = append(allBOS, models.BOSInfoHigh{Idx: extendedIdx, SwingHigh: currentSwingLevel})
@@ -784,6 +817,17 @@ func detectBullishCHOCHPureSMC(candles CandleSlice, startIdx, currentCandleIdx, 
 			} else {
 				break
 			}
+		}
+
+		// Validate that the extended BOS point is a valid swing low
+		if swingLookback > 0 && !IsValidSwingLow(candles, extendedIdx, swingLookback) {
+			debug(cfg, "📍 BOS rejected - not a valid swing low", map[string]any{
+				"symbol":       symbol,
+				"extended_idx": extendedIdx,
+				"lookback":     swingLookback,
+			})
+			searchFrom = extendedIdx + 1
+			continue
 		}
 
 		allBOS = append(allBOS, models.BOSInfoLow{Idx: extendedIdx, SwingLow: currentSwingLevel})
