@@ -126,13 +126,14 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 		Timestamp: candles[highestIdx].Timestamp.Unix(),
 	})
 
-	// Find subsequent BOS - candles that CLOSE below the current level
-	currentLevel := candles[highestIdx].High
+	// Find subsequent BOS - candles that CLOSE below the LOW (full range) of previous BOS
+	currentLevel := candles[highestIdx].Low // Use LOW of B1 as the level to break
 	searchFrom := highestIdx + 1
 
 	for {
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
+			// Candle must CLOSE below the LOW (wick) of previous BOS
 			if candles[i].Close < currentLevel {
 				bosIdx = i
 				break
@@ -179,6 +180,7 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			"level":        currentLevel,
 		})
 
+		// Next BOS must close below the LOW (full range/wick) of this BOS candle
 		currentLevel = candles[extendedIdx].Low
 		searchFrom = extendedIdx + 1
 	}
@@ -306,13 +308,14 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 		Timestamp: candles[lowestIdx].Timestamp.Unix(),
 	})
 
-	// Find subsequent BOS - candles that CLOSE above the current level
-	currentLevel := candles[lowestIdx].Low
+	// Find subsequent BOS - candles that CLOSE above the HIGH (full range) of previous BOS
+	currentLevel := candles[lowestIdx].High // Use HIGH of B1 as the level to break
 	searchFrom := lowestIdx + 1
 
 	for {
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
+			// Candle must CLOSE above the HIGH (wick) of previous BOS
 			if candles[i].Close > currentLevel {
 				bosIdx = i
 				break
@@ -359,6 +362,7 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			"level":        currentLevel,
 		})
 
+		// Next BOS must close above the HIGH (full range/wick) of this BOS candle
 		currentLevel = candles[extendedIdx].High
 		searchFrom = extendedIdx + 1
 	}
