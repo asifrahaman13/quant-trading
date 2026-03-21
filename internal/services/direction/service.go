@@ -255,6 +255,7 @@ func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSl
 	swingPoints := s.buildSwingPointsWithLabels(candles, result)
 
 	// Convert structure events to cache format
+	// Add 1 to indices to account for the developing candle that chart includes but we excluded
 	structureEvents := make([]models.SMCStructureEventData, len(result.StructureEvents))
 	for i, event := range result.StructureEvents {
 		structureEvents[i] = models.SMCStructureEventData{
@@ -262,9 +263,9 @@ func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSl
 			Direction:      event.Direction,
 			SwingType:      event.SwingType,
 			SwingPrice:     event.SwingPrice,
-			SwingIndex:     candleCount - 1 - event.SwingIndex,
+			SwingIndex:     candleCount - event.SwingIndex,
 			BreakPrice:     event.BreakPrice,
-			BreakIndex:     candleCount - 1 - event.BreakIndex,
+			BreakIndex:     candleCount - event.BreakIndex,
 			BreakTimestamp: event.BreakTimestamp,
 		}
 	}
@@ -374,8 +375,12 @@ func (s *Service) buildSwingPointsWithLabels(candles models.CandleSlice, result 
 			timestamp = candles[sw.Index].Timestamp.Unix()
 		}
 
+		// Convert to relative index from latest
+		// Add 1 to account for the developing candle that chart includes but we excluded
+		relativeIndex := candleCount - sw.Index
+
 		swingPoints = append(swingPoints, models.SwingPointCacheData{
-			Index:     candleCount - 1 - sw.Index, // Convert to relative from latest
+			Index:     relativeIndex,
 			Price:     sw.Price,
 			Type:      sw.Type,
 			Label:     label,
