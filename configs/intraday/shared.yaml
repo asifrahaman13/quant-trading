@@ -1,98 +1,231 @@
+# =============================================================================
+# INTRADAY PROFILE - Shared Configuration
+# =============================================================================
 #
-# Shared config for Go services (deep-merged with `configs/service_*.yaml`).
-#
-# The Go loader merges:
-#   configs/shared.yaml  +  configs/service_a.yaml|service_b.yaml|service_c.yaml
+# PURPOSE:
+# This file contains configuration shared across ALL services in the intraday
+# trading profile. Service-specific configs are deep-merged with this file,
 # where service-specific values override shared values.
 #
+# MERGE ORDER:
+# configs/intraday/shared.yaml + configs/intraday/service_*.yaml
+#
+# WHAT BELONGS HERE:
+# - Redis connection settings (all services use Redis)
+# - HTTP client settings (all services make API calls)
+# - Exchange configuration (all services interact with exchanges)
+# - Logging settings (all services log)
+# - Market symbols (all services process the same symbols)
+# =============================================================================
 
 redis:
-  # =========================
-  # Redis (shared)
-  # =========================
-  # Used for inter-service communication:
-  # - Service A publishes direction -> Redis
-  # - Service B consumes direction and publishes liquidation zones -> Redis
-  # - Service C consumes liquidation zones (and may publish execution/trade state)
-  # 
-  # For local Redis: REDIS_HOST=localhost, REDIS_PORT=6379, no username/password
-  # For cloud Redis: set REDIS_HOST, REDIS_PORT, REDIS_USERNAME, REDIS_PASSWORD
+  # =========================================================================
+  # REDIS CONNECTION SETTINGS
+  # =========================================================================
+  # Redis is used for inter-service communication:
+  # - Direction Service → publishes market direction
+  # - Liquidation Service → publishes liquidation zones
+  # - Watchlist Service → publishes trade setups
+  # - Execution Service → reads setups, publishes trade state
+  # - Order Manager → reads/writes position state
+  #
+  # All services share the same Redis instance for coordination.
+  # -------------------------------------------------------------------------
+  
+  # HOST / PORT
+  # Redis server connection details.
+  # Use environment variables for flexibility across environments.
+  #
+  # Local development: REDIS_HOST=localhost, REDIS_PORT=6379
+  # Production: Set to your Redis Cloud or managed Redis endpoint
   host: "${REDIS_HOST}"
   port: "${REDIS_PORT}"
+  
+  # DB
+  # Redis database number (0-15).
+  # Use different DBs to isolate environments (dev=0, staging=1, prod=2).
   db: 0
+  
+  # USERNAME / PASSWORD
+  # Authentication credentials for Redis.
+  # Leave empty for local Redis without auth.
+  # Required for Redis Cloud and most managed Redis services.
   username: "${REDIS_USERNAME}"
   password: "${REDIS_PASSWORD}"
-  key_prefix: "smc_go"  # prefix used for all keys written/read by Go services
-  tls: false  # Set to true only if Redis Cloud requires TLS
+  
+  # KEY_PREFIX
+  # Prefix added to all Redis keys written by Go services.
+  # Helps identify and isolate keys from other applications.
+  #
+  # Example: "smc_go" → keys like "smc_go:direction:BTCUSDT"
+  key_prefix: "smc_go"
+  
+  # TLS
+  # Enable TLS/SSL for Redis connection.
+  # Required by some cloud Redis providers (Redis Cloud, AWS ElastiCache).
+  # Set to true only if your Redis server requires TLS.
+  tls: false
 
-# =========================
-# =========================
-# Set to 0 for unlimited positions.
-# =========================
-# HTTP Client Configuration
-# =========================
+# =============================================================================
+# HTTP CLIENT CONFIGURATION
+# =============================================================================
 # Connection pool settings for exchange API calls.
-# Higher values allow more parallel requests (useful for many symbols).
+# These settings affect all HTTP requests to exchanges.
+#
+# Tuning these can improve performance when processing many symbols.
 http:
-  max_idle_conns: 100             # Total max idle connections across all hosts
-  max_idle_conns_per_host: 10     # Max idle connections per exchange host
-  max_conns_per_host: 0           # Max total connections per exchange host (0 = unlimited)
-  idle_conn_timeout_secs: 90      # Close idle connections after this many seconds
-  request_timeout_secs: 90        # Request timeout in seconds
+  # MAX_IDLE_CONNS
+  # Total maximum idle connections across all hosts.
+  # Higher values = more connections ready for reuse.
+  max_idle_conns: 100
+  
+  # MAX_IDLE_CONNS_PER_HOST
+  # Maximum idle connections per exchange host.
+  # Should be high enough to handle parallel requests to one exchange.
+  max_idle_conns_per_host: 10
+  
+  # MAX_CONNS_PER_HOST
+  # Maximum total connections per exchange host.
+  # 0 = unlimited (let the system manage).
+  max_conns_per_host: 0
+  
+  # IDLE_CONN_TIMEOUT_SECS
+  # Close idle connections after this many seconds.
+  # Prevents stale connections from accumulating.
+  idle_conn_timeout_secs: 90
+  
+  # REQUEST_TIMEOUT_SECS
+  # Maximum time to wait for a single HTTP request.
+  # Prevents hanging on slow/unresponsive APIs.
+  request_timeout_secs: 90
 
-# =========================
-# Multi-Exchange Configuration
-# =========================
+# =============================================================================
+# MULTI-EXCHANGE CONFIGURATION
+# =============================================================================
 # Configure multiple exchanges to run in parallel.
 # Each exchange runs its own instance of all services with isolated Redis keys.
-# Environment variables: {EXCHANGE}_API_KEY and {EXCHANGE}_API_SECRET
-# Example: COINDCX_API_KEY, BINANCE_API_KEY, BYBIT_API_KEY
+#
+# API CREDENTIALS:
+# Set via environment variables: {EXCHANGE}_API_KEY and {EXCHANGE}_API_SECRET
+# Example: COINDCX_API_KEY, COINDCX_API_SECRET
 exchanges:
   exchanges:
+    # -------------------------------------------------------------------------
+    # COINDCX EXCHANGE
+    # -------------------------------------------------------------------------
     - name: coindcx
+      # ENABLED
+      # Set to true to enable trading on this exchange.
       enabled: true
+      
+      # BASE_URL
+      # API endpoint for the exchange.
       base_url: "https://api.coindcx.com"
+      
+      # USE_FUTURES
+      # If true, uses futures/perpetual contracts.
+      # If false, uses spot trading.
       use_futures: true
-      symbols: []  # Empty = use global market.symbols below
+      
+      # SYMBOLS
+      # Exchange-specific symbol list.
+      # Empty = use global market.symbols below.
+      # Specify here to trade different symbols on different exchanges.
+      symbols: []
     
-    # Uncomment and configure when you implement Binance support:
+    # -------------------------------------------------------------------------
+    # BINANCE EXCHANGE (Example - Uncomment to enable)
+    # -------------------------------------------------------------------------
     # - name: binance
     #   enabled: true
     #   base_url: "https://fapi.binance.com"
     #   use_futures: true
-    #   symbols: []  # Empty = use global market.symbols
+    #   symbols: []
     
-    # Uncomment and configure when you implement Bybit support:
+    # -------------------------------------------------------------------------
+    # BYBIT EXCHANGE (Example - Uncomment to enable)
+    # -------------------------------------------------------------------------
     # - name: bybit
     #   enabled: true
     #   base_url: "https://api.bybit.com"
     #   use_futures: true
     #   symbols: []
 
+# =============================================================================
+# LOGGING CONFIGURATION
+# =============================================================================
+# Controls how services log information.
 logging:
-  # =========================
-  # Logging (shared)
-  # =========================
-  # `level`: DEBUG/INFO/WARN/ERROR
+  # LEVEL
+  # Minimum log level to output.
+  # DEBUG = most verbose (all messages)
+  # INFO = normal operation messages
+  # WARN = warnings and errors only
+  # ERROR = errors only
   level: "DEBUG"
+  
+  # FILE
+  # Path to log file.
+  # Logs are written here in addition to stdout.
   file: "logs/bot.log"
+  
+  # MAX_BYTES
+  # Maximum log file size before rotation.
+  # 104857600 = 100 MB
   max_bytes: 104857600
+  
+  # BACKUP_COUNT
+  # Number of rotated log files to keep.
+  # 5 = keep bot.log.1 through bot.log.5
   backup_count: 5
   
-  # OpenTelemetry/Loki configuration for centralized logging
-  # Credentials are loaded from environment variables
+  # -------------------------------------------------------------------------
+  # OPENTELEMETRY / LOKI INTEGRATION
+  # -------------------------------------------------------------------------
+  # Send logs to Grafana Loki for centralized logging.
+  # Useful for monitoring multiple instances.
+  
+  # LOKI_ENABLED
+  # If true, sends logs to Loki endpoint.
   loki_enabled: true
+  
+  # LOKI_ENDPOINT
+  # OpenTelemetry/Loki endpoint URL.
+  # Set via environment variable for security.
   loki_endpoint: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
+  
+  # LOKI_AUTH_HEADER
+  # Authentication header for Loki.
+  # Usually "Basic <base64-encoded-credentials>"
   loki_auth_header: "${OTEL_EXPORTER_OTLP_AUTH}"
+  
+  # LOKI_BATCH_SIZE
+  # Number of log entries to batch before sending.
+  # Higher values = fewer network calls but more memory.
   loki_batch_size: 5000
+  
+  # LOKI_FLUSH_PERIOD_SECONDS
+  # Maximum time to wait before flushing logs.
+  # Ensures logs are sent even if batch isn't full.
   loki_flush_period_seconds: 20
 
+# =============================================================================
+# MARKET CONFIGURATION
+# =============================================================================
+# Defines the universe of symbols to trade.
 market:
-  # =========================
-  # Market (shared)
-  # =========================
-  # The universe of symbols the services will iterate over.
+  # =========================================================================
+  # SYMBOLS LIST
+  # =========================================================================
+  # All trading pairs the services will process.
   # Keep this list aligned with what your exchange account supports.
+  #
+  # Format: {BASE}{QUOTE} (e.g., BTCUSDT = Bitcoin/USDT)
+  #
+  # TIPS:
+  # - More symbols = more API calls and processing time
+  # - Remove illiquid symbols to avoid slippage
+  # - Comment out symbols you don't want to trade
   symbols:
     - BTCUSDT
     - ETHUSDT
@@ -533,5 +666,12 @@ market:
     - XANUSDT
     - XAUUSDT
     - ZKPUSDT
+  
+  # =========================================================================
+  # MINIMUM TRADE SIZE
+  # =========================================================================
   # Global safety minimum for trade sizing (in USDT).
+  # Trades smaller than this are rejected.
+  #
+  # Prevents dust trades that may fail due to exchange minimums.
   min_trade_size: 6.0

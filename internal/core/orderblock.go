@@ -35,29 +35,6 @@ func (d *OrderBlockDetector) DetectOrderBlocks(candles CandleSlice, direction st
 	return d.findOrderBlocks(candles, impulsiveColor, direction)
 }
 
-// DetectMostRecentOrderBlock finds the most recent (closest to current price) Order Block.
-// Returns the FIRST valid OB found when scanning backwards from the most recent candle.
-// Returns nil if no valid Order Block is found.
-func (d *OrderBlockDetector) DetectMostRecentOrderBlock(candles CandleSlice, direction string) *models.OrderBlockResult {
-	results := d.DetectOrderBlocks(candles, direction)
-	if len(results) == 0 {
-		return nil
-	}
-
-	// Return the first OB found (most recent one, closest to current price)
-	best := &results[0]
-
-	d.log.Debug().
-		Int("total_obs_found", len(results)).
-		Int("selected_ob_idx", best.CandleIdx).
-		Float64("selected_ob_high", best.High).
-		Float64("selected_ob_low", best.Low).
-		Str("direction", direction).
-		Msg("🎯 Selected most recent OB")
-
-	return best
-}
-
 // getImpulsiveColor determines which candle color to look for based on direction.
 func (d *OrderBlockDetector) getImpulsiveColor(direction string) string {
 	if direction == models.DirectionBullish {
@@ -201,7 +178,7 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 	}
 
 	// Find the previous swing point to break
-	if direction == "bearish" {
+	if direction == models.DirectionBearish {
 		// For bearish OB, find the previous swing low and check if any candle CLOSED below it
 		var previousSwingLow float64
 		swingFound := false

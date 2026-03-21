@@ -1,45 +1,237 @@
 # =============================================================================
-# INTRADAY PROFILE - Execution Service
+# INTRADAY PROFILE - Execution Service Configuration
 # =============================================================================
-# LTF: 5m for CHOCH-based entry
-# Balanced execution for day trading
+#
+# PURPOSE:
+# The Execution Service monitors watchlist entries from Redis and executes
+# trades when conditions are met. It performs a secondary CHOCH analysis on
+# a Lower Time Frame (LTF) to confirm the entry before placing orders.
+#
+# WORKFLOW:
+# 1. Reads watchlist entries published by the Watchlist Service
+# 2. Fetches LTF candles for the symbol
+# 3. Detects LTF CHOCH within the watchlist's POI zone
+# 4. If LTF CHOCH confirms, validates risk parameters
+# 5. Places market/limit order with calculated SL and TP
+#
+# INTRADAY TRADING PROFILE:
+# - Uses 5m LTF for entry confirmation (same as watchlist for consistency)
+# - Moderate SL distances for day trades
+# - 4:1 risk-reward targets
+# - 5-minute cooldown between trades
 # =============================================================================
 
 redis:
-  watcher_interval_seconds: 30  # Check every 30 seconds
+  # -------------------------------------------------------------------------
+  # WATCHER INTERVAL
+  # -------------------------------------------------------------------------
+  # How often (in seconds) the execution service checks for new watchlist entries.
+  # This is the polling interval for Redis watchlist data.
+  #
+  # Lower values = faster reaction to new setups
+  # Higher values = less Redis queries but slower execution
+  #
+  # Intraday: 30s - check every 30 seconds
+  # Swing: 60s - check every minute (setups don't expire quickly)
+  # Scalping: 10-15s - very frequent for quick entries
+  watcher_interval_seconds: 30
 
 strategy:
   watcher:
+    # -------------------------------------------------------------------------
+    # SERVICE TOGGLES
+    # -------------------------------------------------------------------------
+    
+    # ENABLED
+    # Master switch for the watcher service.
+    # If false, the service runs but doesn't process any symbols.
     enabled: true
+    
+    # EXECUTION_ENABLED
+    # If true, actually places trades when conditions are met.
+    # If false, runs analysis but doesn't execute (dry run mode).
+    # Useful for testing without risking capital.
     execution_enabled: true
+    
+    # MAX_WORKERS
+    # Number of parallel workers for processing watchlist entries.
+    # Each worker can process one symbol at a time.
     max_workers: 400
     
-    # LTF timeframe for CHOCH detection
+    # =========================================================================
+    # LTF (Lower Time Frame) CHOCH DETECTION
+    # =========================================================================
+    # After the Watchlist Service identifies a setup on HTF, the Execution
+    # Service confirms it with a CHOCH on a lower timeframe for precise entry.
+    #
+    # This provides:
+    # - Better entry timing (enter on LTF confirmation, not HTF signal)
+    # - Tighter stop losses (based on LTF structure)
+    # - Reduced risk (wait for LTF to align with HTF)
+    # -------------------------------------------------------------------------
+    
+    # LTF_TIMEFRAME
+    # The lower timeframe used for entry confirmation.
+    # For intraday, we use the same timeframe as watchlist for consistency.
+    #
+    # Intraday: "5m" - 5-minute candles for entry timing
+    # Swing: "5m" - faster confirmation than 15m watchlist
+    # Scalping: "1m" - immediate confirmation
     ltf_timeframe: "5m"
-    ltf_candles: 100  # Candles to fetch for CHOCH detection
     
-    # CHOCH detection settings
-    choch_swing_lookback: 3      # Swing lookback for BOS validation
-    choch_max_age_candles: 50    # Max age of CHOCH to be valid
+    # LTF_CANDLES
+    # Number of LTF candles to fetch for CHOCH analysis.
+    # More candles = more history but slower API calls.
+    #
+    # Should be enough to capture the structure from the watchlist POI zone.
+    # 100 candles at 5m = 500 minutes = ~8 hours of data
+    ltf_candles: 100
     
+    # =========================================================================
+    # CHOCH DETECTION SETTINGS
+    # =========================================================================
+    
+    # CHOCH_SWING_LOOKBACK
+    # Number of candles on each side to confirm a swing point on LTF.
+    # Lower values = more sensitive (catches smaller swings)
+    # Higher values = stricter (only significant swings)
+    #
+    # For LTF, use smaller values than HTF since moves are smaller.
+    # 3 = requires 3 candles on each side to confirm swing
+    choch_swing_lookback: 3
+    
+    # CHOCH_MAX_AGE_CANDLES
+    # Maximum age (in LTF candles) for the CHOCH to be valid.
+    # CHOCHs older than this are rejected.
+    #
+    # 50 candles at 5m = 250 minutes = ~4 hours
+    choch_max_age_candles: 50
+    
+    # =========================================================================
+    # ORDER SETTINGS
+    # =========================================================================
+    
+    # ORDER_TYPE
+    # Type of order to place when executing.
+    # "market" = immediate execution at current price
+    # "limit" = place limit order at calculated entry price
+    #
+    # Market orders ensure execution but may have slippage.
+    # Limit orders get exact price but may not fill.
     order_type: "market"
+    
+    # TRADE_AMOUNT_USDT / TRADE_AMOUNT_PERCENT
+    # These are set via environment variables, not in config.
+    # TRADE_AMOUNT_USDT: Fixed USDT amount per trade
+    # TRADE_AMOUNT_PERCENT: Percentage of account balance per trade
     # trade_amount_usdt and trade_amount_percent are set via env vars
     
+    # =========================================================================
+    # TRADE COOLDOWN
+    # =========================================================================
+    # Prevents overtrading by enforcing a minimum time between trades
+    # on the same symbol.
+    
+    # TRADE_COOLDOWN_ENABLED
+    # If true, enforces cooldown period between trades.
     trade_cooldown_enabled: true
+    
+    # TRADE_COOLDOWN_MINUTES
+    # Minimum minutes between trades on the same symbol.
+    #
+    # Intraday: 5 minutes - moderate cooldown
+    # Swing: 15 minutes - allow time for setup to develop
+    # Scalping: 2 minutes
     trade_cooldown_minutes: 5
     
+    # =========================================================================
+    # STOP LOSS & TAKE PROFIT
+    # =========================================================================
+    
+    # SL_BUFFER_PERCENT
+    # Buffer added beyond the calculated stop loss level.
+    # Prevents stop hunting by giving some breathing room.
+    #
+    # 0.001 = 0.1% buffer
     sl_buffer_percent: 0.001
+    
+    # USE_WATCHLIST_TP
+    # If true, uses the take profit level from the watchlist entry.
+    # If false, calculates TP based on default_tp_risk_reward_multiple.
     use_watchlist_tp: true
+    
+    # DEFAULT_TP_RISK_REWARD_MULTIPLE
+    # Default risk-reward ratio for take profit calculation.
+    # TP distance = SL distance × this multiple
+    #
+    # Intraday: 4.0 = target 4× the risk
+    # Swing: 5.0 = target 5× the risk (e.g., risk 1% to make 5%)
+    # Scalping: 3.0
     default_tp_risk_reward_multiple: 4.0
 
+# =============================================================================
+# RISK MANAGEMENT
+# =============================================================================
+# Critical settings that control position sizing and risk limits.
+# These are safety guardrails to prevent excessive losses.
+
 risk_management:
+  # LEVERAGE
+  # Trading leverage multiplier.
+  # 1 = no leverage (spot-like)
+  # Higher values = more risk and reward
+  #
+  # WARNING: Higher leverage amplifies both gains AND losses.
+  # Intraday trading typically uses low leverage (1-3x).
   leverage: 1
+  
+  # MIN_RISK_REWARD_RATIO
+  # Minimum acceptable risk-reward ratio for a trade.
+  # Trades with lower R:R are rejected.
+  #
+  # 2.5 = only take trades where potential reward is 2.5× the risk
+  # Higher values = more selective, fewer but better trades
   min_risk_reward_ratio: 2.5
+  
+  # MAX_SL_DISTANCE_PCT
+  # Maximum allowed stop loss distance as percentage of entry price.
+  # Trades with wider SL are rejected.
+  #
+  # Intraday: 1.0% - moderate stops for day trades
+  # Swing: 3.5% - allow wider stops for larger moves
+  # Scalping: 0.5%
+  #
+  # This prevents taking trades with excessive risk.
   max_sl_distance_pct: 1.0
+  
+  # MIN_SL_DISTANCE_PCT
+  # Minimum stop loss distance as percentage of entry price.
+  # Trades with tighter SL are rejected.
+  #
+  # Prevents stops that are too tight (likely to get hit by noise).
+  # 0.02 = 0.02% minimum (very tight, essentially no minimum)
   min_sl_distance_pct: 0.02
+  
+  # MAX_TP_DISTANCE_PCT
+  # Maximum take profit distance as percentage of entry price.
+  # Caps the TP to prevent unrealistic targets.
+  #
+  # Intraday: 8% - reasonable targets for day trades
+  # Swing: 15% - allow large targets for swing trades
+  # Scalping: 3%
   max_tp_distance_pct: 8.0
+  
+  # TRADING_FEE_PERCENT
+  # Expected trading fee percentage (maker + taker combined).
+  # Used in profit calculations to account for fees.
+  #
+  # 0.12 = 0.12% total fees (typical for futures)
   trading_fee_percent: 0.12
 
+# =============================================================================
+# API RATE LIMITING
+# =============================================================================
+# Controls the rate of API calls to the exchange.
 api_rate_limiting:
   enabled: false
   requests_per_second: 100

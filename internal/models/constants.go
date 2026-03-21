@@ -170,36 +170,3 @@ const (
 	LiquidityTargetSwingHigh = "swing_high"
 	LiquidityTargetSwingLow  = "swing_low"
 )
-
-// IsValidDirection checks if a direction string is valid
-func IsValidDirection(direction string) bool {
-	return direction == DirectionBullish || direction == DirectionBearish || direction == DirectionRanged
-}
-
-// IsValidZoneType checks if a zone type string is valid
-func IsValidZoneType(zoneType string) bool {
-	return zoneType == ZoneTypeSupport || zoneType == ZoneTypeResistance ||
-		zoneType == ZoneTypeDemand || zoneType == ZoneTypeSupply
-}
-
-// IsBullishZone checks if a zone type is bullish (support/demand)
-func IsBullishZone(zoneType string) bool {
-	return zoneType == ZoneTypeSupport || zoneType == ZoneTypeDemand
-}
-
-// IsBearishZone checks if a zone type is bearish (resistance/supply)
-func IsBearishZone(zoneType string) bool {
-	return zoneType == ZoneTypeResistance || zoneType == ZoneTypeSupply
-}
-
-// IsValidEntryZoneType checks if an entry zone type is valid
-func IsValidEntryZoneType(zoneType string) bool {
-	return zoneType == EntryZoneTypeFVG || zoneType == EntryZoneTypeOB ||
-		zoneType == EntryZoneTypeCHOCH || zoneType == EntryZoneTypeCHOCHPOI
-}
-
-// IsValidZoneOrigin checks if a zone origin is valid
-func IsValidZoneOrigin(origin string) bool {
-	_, ok := ZoneOriginPriority[origin]
-	return ok
-}

@@ -1,6 +1,6 @@
 # Market Structure Analysis
 
-Market structure analysis determines the overall trend direction by analyzing swing point patterns using the Longest Increasing/Decreasing Subsequence algorithm.
+Market structure analysis determines the overall trend direction by analyzing swing point patterns. This is used by the Direction Service to classify markets as bullish, bearish, or ranged.
 
 ## Overview
 
@@ -12,7 +12,7 @@ The algorithm identifies whether the market is making:
 ## Algorithm
 
 ### Step 1: Detect Swing Points
-Find all swing highs and swing lows in the candle data.
+Find all swing highs and swing lows in the candle data using the configured lookback period.
 
 ### Step 2: Subsequence Analysis
 Apply LIS (Longest Increasing Subsequence) and LDS (Longest Decreasing Subsequence) to both swing highs and swing lows.
@@ -63,44 +63,22 @@ When both bullish and bearish patterns are detected:
 
 ## Configuration
 
+The Direction Service uses these settings for market structure analysis:
+
 ```yaml
-market_structure:
-  lookback: 3                           # Swing detection lookback
-  subsequence_threshold_pct: 50.0       # % of swings needed for pattern
-  min_swings_required: 3                # Minimum swings to analyze
-  tiebreaker_delta_threshold_pct: 3.0   # Delta threshold for tiebreaker
-  filter_manipulation: true
-```
-
-## Result Structure
-
-```go
-type MarketStructureResult struct {
-    Direction       string      // "bullish", "bearish", "ranged"
-    SwingHighs      []SwingPoint
-    SwingLows       []SwingPoint
-    LISHighsLength  int
-    LDSHighsLength  int
-    LISLowsLength   int
-    LDSLowsLength   int
-    DeltaHighs      float64
-    DeltaLows       float64
-    UsedTiebreaker  bool
-    Reason          string
-}
-```
-
-## Usage
-
-```go
-candles := fetchCandles("BTCUSDT", "4h", 100)
-
-cfg := core.DefaultMarketStructureConfig()
-result := core.AnalyzeMarketStructure(candles, cfg)
-
-fmt.Printf("Direction: %s\n", result.Direction)
-fmt.Printf("Reason: %s\n", result.Reason)
-fmt.Printf("LIS Highs: %d, LIS Lows: %d\n", result.LISHighsLength, result.LISLowsLength)
+redis:
+  min_swings_required: 2                  # Minimum swings to analyze
+  subsequence_threshold_pct: 50.0         # % of swings needed for pattern
+  tiebreaker_delta_threshold_pct: 1.5     # Delta threshold for tiebreaker
+  
+  # Swing detection settings
+  atr_swing_validation: true
+  atr_swing_multiplier: 1.0
+  atr_swing_period: 14
+  
+  # Direction detection cascade
+  direction_detection_cascade:
+    - [186, 5]   # [candles, swing_lookback]
 ```
 
 ## Visual Example
@@ -130,3 +108,9 @@ LH1
                \
                 LL3
 ```
+
+## Related Documentation
+
+- [Swing Points](./swing-points.md)
+- [Direction Service](../services/direction.md)
+- [CHOCH Algorithm](./choch.md)

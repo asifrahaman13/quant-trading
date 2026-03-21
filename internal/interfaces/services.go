@@ -90,15 +90,6 @@ type TrailingSLCalculator interface {
 	) (newSL float64, profitMultiple float64, shouldUpdate bool, updateType string, err error)
 }
 
-// PositionTracker defines the contract for tracking and managing positions.
-type PositionTracker interface {
-	// GetActivePositions returns all active positions (non-zero active_pos).
-	GetActivePositions(ctx context.Context) ([]models.Position, error)
-
-	// UpdatePositionSL updates the stop loss for a position.
-	UpdatePositionSL(ctx context.Context, positionID string, pair string, newSL float64) error
-}
-
 // =============================================================================
 // Pattern Detection Interfaces
 // =============================================================================
@@ -134,9 +125,6 @@ type CHOCHDetector interface {
 type OrderBlockDetector interface {
 	// DetectOrderBlocks detects Order Block patterns in the candle data.
 	DetectOrderBlocks(candles models.CandleSlice, direction string) []models.OrderBlockResult
-
-	// DetectMostRecentOrderBlock finds the most recent Order Block.
-	DetectMostRecentOrderBlock(candles models.CandleSlice, direction string) *models.OrderBlockResult
 }
 
 // =============================================================================

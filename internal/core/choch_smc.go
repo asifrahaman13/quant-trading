@@ -70,9 +70,6 @@ func DetectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 	currentCandleIdx := len(candles) - 1
 	maxAge := cfg.CHOCHMaxAgeCandles
 	swingLookback := cfg.CHOCHSwingLookback
-	if swingLookback <= 0 {
-		swingLookback = 3
-	}
 
 	switch htfDirection {
 	case models.DirectionBearish:
@@ -126,14 +123,13 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 		Timestamp: candles[highestIdx].Timestamp.Unix(),
 	})
 
-	// Find subsequent BOS - candles that CLOSE below the LOW (full range) of previous BOS
-	currentLevel := candles[highestIdx].Low // Use LOW of B1 as the level to break
+	// Find subsequent BOS - candles that CLOSE below the LOW of previous BOS
+	currentLevel := candles[highestIdx].Low
 	searchFrom := highestIdx + 1
 
 	for {
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
-			// Candle must CLOSE below the LOW (wick) of previous BOS
 			if candles[i].Close < currentLevel {
 				bosIdx = i
 				break
@@ -144,45 +140,72 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			break
 		}
 
-		// Extend while making lower lows
-		extendedIdx := bosIdx
-		for i := bosIdx + 1; i < len(candles); i++ {
-			if candles[i].Low < candles[extendedIdx].Low {
-				extendedIdx = i
-			} else {
-				break
+		// Validate as swing low (relaxed for points near end of data)
+		if swingLookback > 0 {
+			// Must have enough candles on the left
+			if bosIdx < swingLookback {
+				debug(cfg, "📍 BOS rejected - not enough left context", map[string]any{
+					"symbol":   symbol,
+					"bos_idx":  bosIdx,
+					"lookback": swingLookback,
+				})
+				searchFrom = bosIdx + 1
+				continue
+			}
+
+			// Check left side - must be lowest or equal
+			currentLow := candles[bosIdx].Low
+			isValid := true
+			for j := bosIdx - swingLookback; j < bosIdx; j++ {
+				if candles[j].Low < currentLow {
+					isValid = false
+					break
+				}
+			}
+
+			// Check right side only for candles that exist
+			if isValid {
+				rightEnd := bosIdx + swingLookback + 1
+				if rightEnd > len(candles) {
+					rightEnd = len(candles)
+				}
+				for j := bosIdx + 1; j < rightEnd; j++ {
+					if candles[j].Low < currentLow {
+						isValid = false
+						break
+					}
+				}
+			}
+
+			if !isValid {
+				debug(cfg, "📍 BOS rejected - not a valid swing low", map[string]any{
+					"symbol":   symbol,
+					"bos_idx":  bosIdx,
+					"lookback": swingLookback,
+				})
+				searchFrom = bosIdx + 1
+				continue
 			}
 		}
 
-		// Validate as swing low
-		if swingLookback > 0 && !IsValidSwingLow(candles, extendedIdx, swingLookback) {
-			debug(cfg, "📍 BOS rejected - not a valid swing low", map[string]any{
-				"symbol":       symbol,
-				"extended_idx": extendedIdx,
-				"lookback":     swingLookback,
-			})
-			searchFrom = extendedIdx + 1
-			continue
-		}
-
-		allBOS = append(allBOS, models.BOSInfo{Idx: extendedIdx, Level: currentLevel})
+		allBOS = append(allBOS, models.BOSInfo{Idx: bosIdx, Level: currentLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
-			Index:     extendedIdx,
+			Index:     bosIdx,
 			Price:     currentLevel,
-			BOSPrice:  candles[extendedIdx].Close,
-			Timestamp: candles[extendedIdx].Timestamp.Unix(),
+			BOSPrice:  candles[bosIdx].Close,
+			Timestamp: candles[bosIdx].Timestamp.Unix(),
 		})
 
 		debug(cfg, "📍 BOS found", map[string]any{
-			"symbol":       symbol,
-			"bos_num":      len(allBOS),
-			"extended_idx": extendedIdx,
-			"level":        currentLevel,
+			"symbol":  symbol,
+			"bos_num": len(allBOS),
+			"bos_idx": bosIdx,
+			"level":   currentLevel,
 		})
 
-		// Next BOS must close below the LOW (full range/wick) of this BOS candle
-		currentLevel = candles[extendedIdx].Low
-		searchFrom = extendedIdx + 1
+		// Next BOS must close below the LOW of this BOS candle
+		currentLevel = candles[bosIdx].Low
+		searchFrom = bosIdx + 1
 	}
 
 	// Calculate internal levels (highest HIGH between consecutive BOS)
@@ -253,7 +276,7 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			fibHigh := candles[i].High
 			fullRange := fibHigh - fibLow
 			result.POIZoneLow = fibLow
-			result.POIZoneHigh = fibLow + 0.382*fullRange
+			result.POIZoneHigh = fibHigh - cfg.CHOCHPOIZoneFibLevel*fullRange
 			result.POIZoneStartIdx = lastBOS.Idx
 			result.POIZoneEndIdx = i
 
@@ -308,14 +331,13 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 		Timestamp: candles[lowestIdx].Timestamp.Unix(),
 	})
 
-	// Find subsequent BOS - candles that CLOSE above the HIGH (full range) of previous BOS
-	currentLevel := candles[lowestIdx].High // Use HIGH of B1 as the level to break
+	// Find subsequent BOS - candles that CLOSE above the HIGH of previous BOS
+	currentLevel := candles[lowestIdx].High
 	searchFrom := lowestIdx + 1
 
 	for {
 		bosIdx := -1
 		for i := searchFrom; i < len(candles); i++ {
-			// Candle must CLOSE above the HIGH (wick) of previous BOS
 			if candles[i].Close > currentLevel {
 				bosIdx = i
 				break
@@ -326,45 +348,72 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			break
 		}
 
-		// Extend while making higher highs
-		extendedIdx := bosIdx
-		for i := bosIdx + 1; i < len(candles); i++ {
-			if candles[i].High > candles[extendedIdx].High {
-				extendedIdx = i
-			} else {
-				break
+		// Validate as swing high (relaxed for points near end of data)
+		if swingLookback > 0 {
+			// Must have enough candles on the left
+			if bosIdx < swingLookback {
+				debug(cfg, "📍 BOS rejected - not enough left context", map[string]any{
+					"symbol":   symbol,
+					"bos_idx":  bosIdx,
+					"lookback": swingLookback,
+				})
+				searchFrom = bosIdx + 1
+				continue
+			}
+
+			// Check left side - must be highest or equal
+			currentHigh := candles[bosIdx].High
+			isValid := true
+			for j := bosIdx - swingLookback; j < bosIdx; j++ {
+				if candles[j].High > currentHigh {
+					isValid = false
+					break
+				}
+			}
+
+			// Check right side only for candles that exist
+			if isValid {
+				rightEnd := bosIdx + swingLookback + 1
+				if rightEnd > len(candles) {
+					rightEnd = len(candles)
+				}
+				for j := bosIdx + 1; j < rightEnd; j++ {
+					if candles[j].High > currentHigh {
+						isValid = false
+						break
+					}
+				}
+			}
+
+			if !isValid {
+				debug(cfg, "📍 BOS rejected - not a valid swing high", map[string]any{
+					"symbol":   symbol,
+					"bos_idx":  bosIdx,
+					"lookback": swingLookback,
+				})
+				searchFrom = bosIdx + 1
+				continue
 			}
 		}
 
-		// Validate as swing high
-		if swingLookback > 0 && !IsValidSwingHigh(candles, extendedIdx, swingLookback) {
-			debug(cfg, "📍 BOS rejected - not a valid swing high", map[string]any{
-				"symbol":       symbol,
-				"extended_idx": extendedIdx,
-				"lookback":     swingLookback,
-			})
-			searchFrom = extendedIdx + 1
-			continue
-		}
-
-		allBOS = append(allBOS, models.BOSInfo{Idx: extendedIdx, Level: currentLevel})
+		allBOS = append(allBOS, models.BOSInfo{Idx: bosIdx, Level: currentLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
-			Index:     extendedIdx,
+			Index:     bosIdx,
 			Price:     currentLevel,
-			BOSPrice:  candles[extendedIdx].Close,
-			Timestamp: candles[extendedIdx].Timestamp.Unix(),
+			BOSPrice:  candles[bosIdx].Close,
+			Timestamp: candles[bosIdx].Timestamp.Unix(),
 		})
 
 		debug(cfg, "📍 BOS found", map[string]any{
-			"symbol":       symbol,
-			"bos_num":      len(allBOS),
-			"extended_idx": extendedIdx,
-			"level":        currentLevel,
+			"symbol":  symbol,
+			"bos_num": len(allBOS),
+			"bos_idx": bosIdx,
+			"level":   currentLevel,
 		})
 
-		// Next BOS must close above the HIGH (full range/wick) of this BOS candle
-		currentLevel = candles[extendedIdx].High
-		searchFrom = extendedIdx + 1
+		// Next BOS must close above the HIGH of this BOS candle
+		currentLevel = candles[bosIdx].High
+		searchFrom = bosIdx + 1
 	}
 
 	// Calculate internal levels (lowest LOW between consecutive BOS)
@@ -434,7 +483,7 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			fibHigh := candles[lastBOS.Idx].High
 			fibLow := candles[i].Low
 			fullRange := fibHigh - fibLow
-			result.POIZoneLow = fibLow + 0.618*fullRange
+			result.POIZoneLow = fibLow + cfg.CHOCHPOIZoneFibLevel*fullRange
 			result.POIZoneHigh = fibHigh
 			result.POIZoneStartIdx = lastBOS.Idx
 			result.POIZoneEndIdx = i

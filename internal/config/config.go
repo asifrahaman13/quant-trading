@@ -259,6 +259,7 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHAnalysisCandles             int     `yaml:"choch_analysis_candles"`
 	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"` // Also used for BOS swing validation
 	CHOCHRequireLiquidationZoneTouch bool    `yaml:"choch_require_liquidation_zone_touch"`
+	CHOCHPOIZoneFibLevel             float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// ============================================
 	// Age Validation Settings
@@ -335,8 +336,9 @@ type WatcherConfig struct {
 	LTFCandles   int    `yaml:"ltf_candles"` // Number of candles to fetch for CHOCH detection
 
 	// CHOCH detection settings
-	CHOCHSwingLookback int `yaml:"choch_swing_lookback"`  // Swing lookback for BOS validation
-	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"` // Max age of CHOCH to be valid
+	CHOCHSwingLookback   int     `yaml:"choch_swing_lookback"`     // Swing lookback for BOS validation
+	CHOCHMaxAgeCandles   int     `yaml:"choch_max_age_candles"`    // Max age of CHOCH to be valid
+	CHOCHPOIZoneFibLevel float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// Order Execution
 	OrderType            string  `yaml:"order_type"`

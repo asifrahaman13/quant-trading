@@ -81,6 +81,8 @@ type PatternConfig struct {
 	CHOCHSwingLookback   int // Also used for BOS swing validation
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
+	// POI Zone Fibonacci level (0.382 = 38.2% retracement from the extreme)
+	CHOCHPOIZoneFibLevel float64
 
 	// ============================================
 	// Age Validation Settings

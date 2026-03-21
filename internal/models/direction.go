@@ -47,13 +47,3 @@ type SMCDirectionConfig struct {
 	MaxAgeCandles int  // Maximum age of structure events to consider (0 = no limit)
 	DebugEnabled  bool // Enable debug logging
 }
-
-// DefaultSMCDirectionConfig returns default configuration for SMC direction analysis.
-func DefaultSMCDirectionConfig() SMCDirectionConfig {
-	return SMCDirectionConfig{
-		SwingLookback: 5,
-		MinSwings:     2,
-		MaxAgeCandles: 0,
-		DebugEnabled:  false,
-	}
-}

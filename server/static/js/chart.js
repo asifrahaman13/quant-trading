@@ -15,6 +15,10 @@ let showFVG = true;
 let showOB = true;
 let showPOI = true;
 
+// Auto-refresh state
+let autoRefreshInterval = null;
+let lastCandleTime = 0;
+
 function toggleFilterPill(btn) {
     btn.classList.toggle('active');
     const group = btn.dataset.filter;
@@ -241,6 +245,7 @@ async function loadChart() {
         zoneSeriesList = [];
 
         candleSeries.setData(candles);
+        lastCandleTime = candles.length > 0 ? candles[candles.length - 1].time : 0;
         
         const firstTime = candles.length > 0 ? candles[0].time : 0;
         const lastTime = candles.length > 0 ? candles[candles.length - 1].time : 0;
@@ -636,9 +641,57 @@ function getUrlSymbol() {
     return new URLSearchParams(window.location.search).get('symbol');
 }
 
-document.getElementById('symbol').addEventListener('change', loadChart);
-document.getElementById('timeframe').addEventListener('change', loadChart);
+document.getElementById('symbol').addEventListener('change', () => { loadChart(); restartAutoRefresh(); });
+document.getElementById('timeframe').addEventListener('change', () => { loadChart(); restartAutoRefresh(); });
 document.getElementById('candles').addEventListener('change', loadChart);
+
+// Start auto-refresh
+function startAutoRefresh() {
+    stopAutoRefresh();
+    autoRefreshInterval = setInterval(updateCandles, 2000); // 2 seconds
+}
+
+// Stop auto-refresh
+function stopAutoRefresh() {
+    if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+        autoRefreshInterval = null;
+    }
+}
+
+// Restart auto-refresh (when symbol/timeframe changes)
+function restartAutoRefresh() {
+    startAutoRefresh();
+}
+
+// Update only candles (lightweight update without full reload)
+async function updateCandles() {
+    const symbol = document.getElementById('symbol').value.toUpperCase();
+    const timeframe = document.getElementById('timeframe').value;
+    const candleCount = document.getElementById('candles').value;
+    
+    try {
+        const candleRes = await fetchWithExchange(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}&limit=${candleCount}`);
+        if (!candleRes.ok) return;
+        
+        const candles = await candleRes.json();
+        if (!candles || candles.length === 0) return;
+        
+        const latestCandle = candles[candles.length - 1];
+        
+        // Check if we have new data
+        if (latestCandle.time === lastCandleTime) {
+            // Same candle, just update it (price might have changed)
+            candleSeries.update(latestCandle);
+        } else {
+            // New candle - do full data update
+            candleSeries.setData(candles);
+            lastCandleTime = latestCandle.time;
+        }
+    } catch (err) {
+        console.error('Auto-refresh error:', err);
+    }
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
     await ExchangeManager.init();
@@ -653,4 +706,5 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (option) select.value = urlSymbol;
     }
     loadChart();
+    startAutoRefresh();
 });
