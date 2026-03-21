@@ -120,9 +120,11 @@ func main() {
 	if cfgPath == "" {
 		// Try to find config relative to executable or current directory
 		candidates := []string{
-			"configs/shared.yaml",
-			"../configs/shared.yaml",
-			"../../configs/shared.yaml",
+			"configs/swing/shared.yaml",
+			"configs/intraday/shared.yaml",
+			"configs/scalping/shared.yaml",
+			"../configs/swing/shared.yaml",
+			"../../configs/swing/shared.yaml",
 		}
 
 		for _, candidate := range candidates {
@@ -133,7 +135,7 @@ func main() {
 		}
 
 		if cfgPath == "" {
-			fmt.Println("❌ Could not find configs/shared.yaml")
+			fmt.Println("❌ Could not find configs/*/shared.yaml")
 			fmt.Println("   Please specify with --config flag")
 			os.Exit(1)
 		}

@@ -528,4 +528,4 @@ dc-dev: docker-dev ## 🔥 Quick shortcut for docker-dev
 
 fetch-markets: ## 📊 Fetch market details from CoinDCX for all symbols
 	@echo "📊 Fetching market details..."
-	go run ./cmd/fetch_market_details --output markets_details.json
+	go run ./cmd/fetch_market_details --config ./configs/swing/shared.yaml --output ./server/static/markets_details.json
