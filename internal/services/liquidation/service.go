@@ -72,10 +72,8 @@ type LiquidationConfig struct {
 }
 
 // Type aliases for backward compatibility - data structs are now in models package
-type InvalidatedZone = models.InvalidatedZone
 type LiquidationZone = models.LiquidationZone
 type LiquidationResult = models.LiquidationResult
-type StructureBreak = models.StructureBreak
 type CandleData = models.CandleData
 type RawPOIZone = models.RawPOIZone
 
@@ -87,7 +85,6 @@ type Service struct {
 	redis                *repository.RedisRepository
 	api                  interfaces.MarketDataProvider // Use centralized interface
 	logger               *logger.Logger
-	zoneGenerator        interfaces.CompositeZoneGenerator // Composite zone generator
 	positionLimitChecker *common.PositionLimitChecker
 }
 
@@ -240,32 +237,6 @@ func NewServiceWithExchange(
 		Str("fvg_zones", fvgStatus).
 		Msg("🚀 Liquidation Service (Service B) initialized")
 
-	// Initialize composite zone generator with enabled generators
-	zoneGen := NewCompositeZoneGenerator(log)
-
-	if liqCfg.OTEZonesEnabled {
-		oteGen := NewOTEZoneGenerator(liqCfg.FibRetracementLow, liqCfg.FibRetracementHigh, log)
-		zoneGen.AddGenerator("ote", oteGen)
-	}
-
-	if liqCfg.OrderBlockZonesEnabled {
-		obGen := NewOrderBlockZoneGenerator(
-			liqCfg.OrderBlockMinImpulsive,
-			liqCfg.OrderBlockMaxLookback,
-			liqCfg.OrderBlockDisplacementMult,
-			liqCfg.OrderBlockMaxOppositeInMove,
-			liqCfg.OrderBlockATRPeriod,
-			liqCfg.OrderBlockATRMultiplier,
-			log,
-		)
-		zoneGen.AddGenerator(models.PatternNameOrderBlock, obGen)
-	}
-
-	if liqCfg.HTFFVGZonesEnabled {
-		fvgGen := NewFVGZoneGenerator(liqCfg.HTFFVGMinGapATRPct, log)
-		zoneGen.AddGenerator(models.PatternNameFVG, fvgGen)
-	}
-
 	// Create position limit checker using shared config
 	positionLimitChecker := common.NewPositionLimitChecker(accountAPI, cfg.PositionLimits.MaxOpenPositions, log)
 
@@ -276,7 +247,6 @@ func NewServiceWithExchange(
 		redis:                redis,
 		api:                  api,
 		logger:               log,
-		zoneGenerator:        zoneGen,
 		positionLimitChecker: positionLimitChecker,
 	}, nil
 }
@@ -2238,7 +2208,6 @@ func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minC
 	return nil
 }
 
-// findEq
 // Run runs the liquidation service continuously.
 func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	if intervalSeconds == 0 {

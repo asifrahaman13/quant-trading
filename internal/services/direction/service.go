@@ -600,9 +600,6 @@ func (s *Service) printCycleSummary(cycleID int64, cycleTime time.Duration, resu
 
 	// Print direction reason table (only for bullish/bearish)
 	s.printDirectionReasonTable(results, detailedResults)
-
-	// Swing points table disabled - too verbose
-	// s.printSwingPointsTable(detailedResults)
 }
 
 // printDirectionReasonTable prints a table showing what led to each direction (CHOCH vs Normal)

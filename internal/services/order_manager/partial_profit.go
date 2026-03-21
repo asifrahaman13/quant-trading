@@ -243,9 +243,3 @@ func (c *PartialProfitCalculator) savePartialProfitState(ctx context.Context, st
 	// Set with 7 day TTL (positions shouldn't last longer)
 	return c.redis.Set(ctx, key, string(data), 7*24*time.Hour)
 }
-
-// CleanupPartialProfitState removes partial profit state for a closed position.
-func (c *PartialProfitCalculator) CleanupPartialProfitState(ctx context.Context, positionID string) error {
-	key := c.redis.BuildKey("partial_profit", positionID)
-	return c.redis.Delete(ctx, key)
-}

@@ -97,12 +97,7 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	// Step 1: Find the HIGHEST point from startIdx to the end - this IS B1
 	// For bullish CHOCH (in bearish HTF), we need to find the highest point first,
 	// then build a bearish BOS chain (lower lows) from there
-	highestIdx := startIdx
-	for i := startIdx + 1; i < len(candles); i++ {
-		if candles[i].High > candles[highestIdx].High {
-			highestIdx = i
-		}
-	}
+	highestIdx := findHighestHigh(candles, startIdx)
 
 	debug(cfg, "📍 B1: Highest point found", map[string]any{
 		"symbol":  symbol,
@@ -271,28 +266,14 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			result.InternalLevel = internalHigh
 			result.InternalLevelIdx = internalHighIdx
 
-			// POI Zone calculation: Find highest HIGH from lastBOS to latest candle
-			highestHighIdx := lastBOS.Idx
-			for j := lastBOS.Idx + 1; j < len(candles); j++ {
-				if candles[j].High > candles[highestHighIdx].High {
-					highestHighIdx = j
-				}
-			}
-
-			fibLow := candles[lastBOS.Idx].Low
-			fibHigh := candles[highestHighIdx].High
-			fullRange := fibHigh - fibLow
-			result.POIZoneLow = fibLow
-			result.POIZoneHigh = fibHigh - cfg.CHOCHPOIZoneFibLevel*fullRange
-			result.POIZoneStartIdx = lastBOS.Idx
-			result.POIZoneEndIdx = highestHighIdx
+			result.POIZoneLow, result.POIZoneHigh, result.POIZoneStartIdx, result.POIZoneEndIdx =
+				calculateBullishPOIZone(candles, lastBOS.Idx, cfg.CHOCHPOIZoneFibLevel)
 
 			debug(cfg, "🔥 BULLISH CHOCH CONFIRMED", map[string]any{
-				"symbol":       symbol,
-				"choch_idx":    i,
-				"poi_high_idx": highestHighIdx,
-				"poi_fib_high": fibHigh,
-				"poi_fib_low":  fibLow,
+				"symbol":         symbol,
+				"choch_idx":      i,
+				"poi_zone_start": result.POIZoneStartIdx,
+				"poi_zone_end":   result.POIZoneEndIdx,
 			})
 			break
 		}
@@ -315,12 +296,7 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	// Step 1: Find the LOWEST point from startIdx to the end - this IS B1
 	// For bearish CHOCH (in bullish HTF), we need to find the lowest point first,
 	// then build a bullish BOS chain (higher highs) from there
-	lowestIdx := startIdx
-	for i := startIdx + 1; i < len(candles); i++ {
-		if candles[i].Low < candles[lowestIdx].Low {
-			lowestIdx = i
-		}
-	}
+	lowestIdx := findLowestLow(candles, startIdx)
 
 	debug(cfg, "📍 B1: Lowest point found", map[string]any{
 		"symbol": symbol,
@@ -489,28 +465,14 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			result.InternalLevel = internalLow
 			result.InternalLevelIdx = internalLowIdx
 
-			// POI Zone calculation: Find lowest LOW from lastBOS to latest candle
-			lowestLowIdx := lastBOS.Idx
-			for j := lastBOS.Idx + 1; j < len(candles); j++ {
-				if candles[j].Low < candles[lowestLowIdx].Low {
-					lowestLowIdx = j
-				}
-			}
-
-			fibHigh := candles[lastBOS.Idx].High
-			fibLow := candles[lowestLowIdx].Low
-			fullRange := fibHigh - fibLow
-			result.POIZoneLow = fibLow + cfg.CHOCHPOIZoneFibLevel*fullRange
-			result.POIZoneHigh = fibHigh
-			result.POIZoneStartIdx = lastBOS.Idx
-			result.POIZoneEndIdx = lowestLowIdx
+			result.POIZoneLow, result.POIZoneHigh, result.POIZoneStartIdx, result.POIZoneEndIdx =
+				calculateBearishPOIZone(candles, lastBOS.Idx, cfg.CHOCHPOIZoneFibLevel)
 
 			debug(cfg, "🔥 BEARISH CHOCH CONFIRMED", map[string]any{
-				"symbol":       symbol,
-				"choch_idx":    i,
-				"poi_low_idx":  lowestLowIdx,
-				"poi_fib_high": fibHigh,
-				"poi_fib_low":  fibLow,
+				"symbol":         symbol,
+				"choch_idx":      i,
+				"poi_zone_start": result.POIZoneStartIdx,
+				"poi_zone_end":   result.POIZoneEndIdx,
 			})
 			break
 		}
@@ -595,6 +557,50 @@ func findInternalLow(candles CandleSlice, fromIdx, toIdx int) (float64, int) {
 		}
 	}
 	return internalLow, internalLowIdx
+}
+
+// findHighestHigh finds the candle with highest HIGH from startIdx to end of slice (inclusive)
+func findHighestHigh(candles CandleSlice, startIdx int) int {
+	highestIdx := startIdx
+	for i := startIdx + 1; i < len(candles); i++ {
+		if candles[i].High > candles[highestIdx].High {
+			highestIdx = i
+		}
+	}
+	return highestIdx
+}
+
+// findLowestLow finds the candle with lowest LOW from startIdx to end of slice (inclusive)
+func findLowestLow(candles CandleSlice, startIdx int) int {
+	lowestIdx := startIdx
+	for i := startIdx + 1; i < len(candles); i++ {
+		if candles[i].Low < candles[lowestIdx].Low {
+			lowestIdx = i
+		}
+	}
+	return lowestIdx
+}
+
+// calculateBullishPOIZone calculates POI zone for bullish CHOCH
+// Draws fibs from lastBOS low to the highest high candle
+func calculateBullishPOIZone(candles CandleSlice, lastBOSIdx int, fibLevel float64) (low, high float64, startIdx, endIdx int) {
+	highestIdx := findHighestHigh(candles, lastBOSIdx)
+	fibLow := candles[lastBOSIdx].Low
+	fibHigh := candles[highestIdx].High
+	fullRange := fibHigh - fibLow
+
+	return fibLow, fibHigh - fibLevel*fullRange, lastBOSIdx, highestIdx
+}
+
+// calculateBearishPOIZone calculates POI zone for bearish CHOCH
+// Draws fibs from lastBOS high to the lowest low candle
+func calculateBearishPOIZone(candles CandleSlice, lastBOSIdx int, fibLevel float64) (low, high float64, startIdx, endIdx int) {
+	lowestIdx := findLowestLow(candles, lastBOSIdx)
+	fibHigh := candles[lastBOSIdx].High
+	fibLow := candles[lowestIdx].Low
+	fullRange := fibHigh - fibLow
+
+	return fibLow + fibLevel*fullRange, fibHigh, lastBOSIdx, lowestIdx
 }
 
 // Swing validation helpers

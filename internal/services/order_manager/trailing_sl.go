@@ -121,16 +121,6 @@ func (c *TrailingSLCalculator) CheckMaxTPPayout(
 	return profitPct, nil
 }
 
-// GetActivationMultiple returns the activation_sl_multiple for the given SL distance.
-// CHOCH exit should only activate after profit reaches this threshold.
-func (c *TrailingSLCalculator) GetActivationMultiple(slDistancePct float64) float64 {
-	tier := c.cfg.GetTierForSLDistance(slDistancePct)
-	if tier == nil {
-		return 0
-	}
-	return tier.ActivationSLMultiple
-}
-
 // CalculateTrailingSL is kept for interface compatibility but now only handles max TP payout.
 // The actual trailing is done by CHOCH exit strategy.
 func (c *TrailingSLCalculator) CalculateTrailingSL(
