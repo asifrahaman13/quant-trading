@@ -473,7 +473,7 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 	timeframe := cfg.Timeframe
 	lookback := cfg.CandleLookback
 
-	candles, err := s.api.GetKlines(ctx, symbol, timeframe, lookback)
+	candles, err := s.api.GetKlines(ctx, symbol, timeframe, lookback, false)
 	if err != nil {
 		s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to fetch candles for trailing SL")
 		return nil
@@ -484,7 +484,13 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 		return nil
 	}
 
-	currentPrice := candles[len(candles)-1].Close
+	// Get current price from ticker API
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		s.log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to get ticker for current price")
+		return nil
+	}
+	currentPrice := ticker.GetLastPrice()
 
 	// Log position status
 	s.logPositionStatus(symbol, job, currentPrice, cfg)

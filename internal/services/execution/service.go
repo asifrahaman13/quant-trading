@@ -385,8 +385,8 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		Int("candles_to_fetch", candlesToFetch).
 		Msg("Starting execution CHOCH detection from watchlist POI start (B1 location)")
 
-	// Fetch LTF candles for CHOCH detection
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch)
+	// Fetch LTF candles for CHOCH detection (exclude developing candle)
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch, true)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to fetch LTF candles")
 		return

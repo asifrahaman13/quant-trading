@@ -89,7 +89,7 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	candles, err := c.api.GetKlines(ctx, symbol, timeframe, limit)
+	candles, err := c.api.GetKlines(ctx, symbol, timeframe, limit, false)
 	if err != nil {
 		log.Printf("Failed to fetch candles for %s %s: %v", symbol, timeframe, err)
 		handlers.Empty(w)
@@ -122,9 +122,6 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 // @Router /chart/liquidation [get]
 func (c *Controller) Liquidation(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
-	if symbol == "" {
-		symbol = "BTCUSDT"
-	}
 
 	data := c.fetchLiquidationData(symbol)
 	if data == nil {
@@ -386,7 +383,7 @@ func (c *Controller) OrderManagerBOS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Fetch candles
-	candles, err := c.api.GetKlines(ctx, symbol, timeframe, limit)
+	candles, err := c.api.GetKlines(ctx, symbol, timeframe, limit, false)
 	if err != nil {
 		handlers.Error(w, http.StatusInternalServerError, "Failed to fetch candles: "+err.Error())
 		return

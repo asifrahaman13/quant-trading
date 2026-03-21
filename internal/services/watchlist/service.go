@@ -454,7 +454,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		}
 	}
 
-	chochCandles, err := s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, chochCandlesToFetch)
+	chochCandles, err := s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, chochCandlesToFetch, true)
 	if err != nil {
 		log.Debug().
 			Err(err).

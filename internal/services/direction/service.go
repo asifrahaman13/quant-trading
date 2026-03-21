@@ -174,7 +174,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 			attribute.Int("max_candles", s.config.MaxCandles),
 		),
 	)
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles)
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles, true)
 	apiSpan.End()
 
 	if err != nil {
@@ -326,24 +326,18 @@ func (s *Service) buildSwingPointsWithLabels(candles models.CandleSlice, result 
 	candleCount := len(candles)
 
 	// Merge all swings and sort by index
-	type swingWithType struct {
-		index     int
-		price     float64
-		swingType string
-	}
-
-	var allSwings []swingWithType
+	var allSwings []models.SwingPoint
 	for _, sh := range result.SwingHighs {
-		allSwings = append(allSwings, swingWithType{index: sh.Index, price: sh.Price, swingType: models.SwingTypeHigh})
+		allSwings = append(allSwings, models.SwingPoint{Index: sh.Index, Price: sh.Price, Type: models.SwingTypeHigh})
 	}
 	for _, sl := range result.SwingLows {
-		allSwings = append(allSwings, swingWithType{index: sl.Index, price: sl.Price, swingType: models.SwingTypeLow})
+		allSwings = append(allSwings, models.SwingPoint{Index: sl.Index, Price: sl.Price, Type: models.SwingTypeLow})
 	}
 
 	// Sort by index (chronological)
 	for i := 0; i < len(allSwings)-1; i++ {
 		for j := i + 1; j < len(allSwings); j++ {
-			if allSwings[j].index < allSwings[i].index {
+			if allSwings[j].Index < allSwings[i].Index {
 				allSwings[i], allSwings[j] = allSwings[j], allSwings[i]
 			}
 		}
@@ -355,35 +349,35 @@ func (s *Service) buildSwingPointsWithLabels(candles models.CandleSlice, result 
 
 	for _, sw := range allSwings {
 		var label string
-		if sw.swingType == models.SwingTypeHigh {
+		if sw.Type == models.SwingTypeHigh {
 			if prevHigh == 0 {
 				label = models.SwingLabelH
-			} else if sw.price > prevHigh {
+			} else if sw.Price > prevHigh {
 				label = models.SwingLabelHH
 			} else {
 				label = models.SwingLabelLH
 			}
-			prevHigh = sw.price
+			prevHigh = sw.Price
 		} else {
 			if prevLow == 0 {
 				label = models.SwingLabelL
-			} else if sw.price > prevLow {
+			} else if sw.Price > prevLow {
 				label = models.SwingLabelHL
 			} else {
 				label = models.SwingLabelLL
 			}
-			prevLow = sw.price
+			prevLow = sw.Price
 		}
 
 		var timestamp int64
-		if sw.index >= 0 && sw.index < len(candles) {
-			timestamp = candles[sw.index].Timestamp.Unix()
+		if sw.Index >= 0 && sw.Index < len(candles) {
+			timestamp = candles[sw.Index].Timestamp.Unix()
 		}
 
 		swingPoints = append(swingPoints, models.SwingPointCacheData{
-			Index:     candleCount - 1 - sw.index, // Convert to relative from latest
-			Price:     sw.price,
-			Type:      sw.swingType,
+			Index:     candleCount - 1 - sw.Index, // Convert to relative from latest
+			Price:     sw.Price,
+			Type:      sw.Type,
 			Label:     label,
 			Timestamp: timestamp,
 		})

@@ -291,8 +291,8 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 
 	direction := directionData.Direction
 
-	// Fetch candle data
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles)
+	// Fetch candle data (exclude developing candle)
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles, true)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to fetch candle data")
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
@@ -302,18 +302,16 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
 
-	// Exclude developing candle
-	closedCandles := candles[:len(candles)-1]
-	if len(closedCandles) < 5 {
-		log.Warn().Int("closed_candles", len(closedCandles)).Msg("Insufficient closed candle data after excluding developing candle")
+	// Get current price from ticker API
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to get ticker for current price")
 		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
+	currentPrice := ticker.GetLastPrice()
 
 	// Find liquidation zones with structure awareness
-	zones := s.findLiquidationZones(closedCandles, direction, directionData, symbol)
-
-	// Get current price for context-aware zone selection
-	currentPrice := closedCandles[len(closedCandles)-1].Close
+	zones := s.findLiquidationZones(candles, direction, directionData, symbol, currentPrice)
 
 	// Generate liquidity targets for the result
 	liquidityTargets := s.generateLiquidityTargets(directionData, currentPrice)
@@ -464,6 +462,7 @@ func (s *Service) findLiquidationZones(
 	direction string,
 	directionData *models.DirectionCacheData,
 	symbol string,
+	currentPrice float64,
 ) []LiquidationZone {
 	s.logger.Debug().Str("symbol", symbol).Str("direction", direction).Msg("🎯 ENTERING findLiquidationZones")
 
@@ -513,11 +512,11 @@ func (s *Service) findLiquidationZones(
 		Msg("🚀 About to generate structure-aware zones")
 
 	// Use structure-aware zone generation with filtered candles
-	zones := s.generateStructureAwareLiquidationZones(candlesToUse, direction, symbol)
+	zones := s.generateStructureAwareLiquidationZones(candlesToUse, direction, symbol, currentPrice)
 
 	if len(zones) == 0 {
 		// Fallback to normal zone generation if structure-aware returns nothing
-		zones = s.generateNormalLiquidationZonesFromDirectionData(candlesToUse, direction, directionData, symbol)
+		zones = s.generateNormalLiquidationZonesFromDirectionData(candlesToUse, direction, directionData, symbol, currentPrice)
 	}
 
 	return zones
@@ -1025,14 +1024,14 @@ func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
 }
 
 // generateStructureAwareLiquidationZones generates zones with structure change awareness
-func (s *Service) generateStructureAwareLiquidationZones(candles models.CandleSlice, direction string, symbol string) []LiquidationZone {
+func (s *Service) generateStructureAwareLiquidationZones(candles models.CandleSlice, direction string, symbol string, currentPrice float64) []LiquidationZone {
 	s.logger.Debug().Str("symbol", symbol).Str("direction", direction).Msg("🎯 Generating structure-aware liquidation zones")
 	// Use existing logic with swing validation to ensure real movement
-	return s.generateZonesFromExistingLogic(candles, direction, symbol)
+	return s.generateZonesFromExistingLogic(candles, direction, symbol, currentPrice)
 }
 
 // generateZonesFromExistingLogic uses the existing zone generation
-func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, direction, symbol string) []LiquidationZone {
+func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, direction, symbol string, currentPrice float64) []LiquidationZone {
 	s.logger.Debug().Str("direction", direction).Str("symbol", symbol).Msg("SWING_VALIDATION: Starting zone generation with swing validation")
 
 	swingCfg := models.SwingConfig{
@@ -1066,16 +1065,16 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 		// For ranged markets, detect OBs in both directions
 		if direction == models.DirectionRanged {
 			// Get bullish OBs (for support zones)
-			bullishOBZones, bullishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBullish, symbol)
+			bullishOBZones, bullishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBullish, symbol, currentPrice)
 			rawZones = append(rawZones, bullishOBZones...)
 			obResults = append(obResults, bullishOBs...)
 
 			// Get bearish OBs (for resistance zones)
-			bearishOBZones, bearishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBearish, symbol)
+			bearishOBZones, bearishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBearish, symbol, currentPrice)
 			rawZones = append(rawZones, bearishOBZones...)
 			obResults = append(obResults, bearishOBs...)
 		} else {
-			orderBlockZones, obs := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
+			orderBlockZones, obs := s.buildOrderBlockLiquidityZones(candles, direction, symbol, currentPrice)
 			rawZones = append(rawZones, orderBlockZones...)
 			obResults = obs
 		}
@@ -1192,9 +1191,6 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 
 	// Convert raw zones to LiquidationZone format
 	zones := make([]LiquidationZone, 0, len(rawZones))
-
-	// Get current price for size percentage calculation
-	currentPrice := candles[len(candles)-1].Close
 
 	for _, raw := range rawZones {
 		// Calculate zone size as percentage of current price
@@ -1362,7 +1358,7 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 }
 
 // generateNormalLiquidationZonesFromDirectionData uses existing logic with direction data
-func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *models.DirectionCacheData, symbol string) []LiquidationZone {
+func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *models.DirectionCacheData, symbol string, currentPrice float64) []LiquidationZone {
 	s.logger.Info().Str("symbol", symbol).Msg("DIRECTIONDATA: generateNormalLiquidationZonesFromDirectionData called")
 
 	// Extract swing points from market structure
@@ -1416,16 +1412,16 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 		// For ranged markets, detect OBs in both directions
 		if direction == models.DirectionRanged {
 			// Get bullish OBs (for support zones)
-			bullishOBZones, bullishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBullish, symbol)
+			bullishOBZones, bullishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBullish, symbol, currentPrice)
 			rawZones = append(rawZones, bullishOBZones...)
 			obResults = append(obResults, bullishOBs...)
 
 			// Get bearish OBs (for resistance zones)
-			bearishOBZones, bearishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBearish, symbol)
+			bearishOBZones, bearishOBs := s.buildOrderBlockLiquidityZones(candles, models.DirectionBearish, symbol, currentPrice)
 			rawZones = append(rawZones, bearishOBZones...)
 			obResults = append(obResults, bearishOBs...)
 		} else {
-			orderBlockZones, obs := s.buildOrderBlockLiquidityZones(candles, direction, symbol)
+			orderBlockZones, obs := s.buildOrderBlockLiquidityZones(candles, direction, symbol, currentPrice)
 			rawZones = append(rawZones, orderBlockZones...)
 			obResults = obs
 		}
@@ -1543,11 +1539,10 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 		return nil
 	}
 
-	lastPrice := candles[len(candles)-1].Close
 	var zones []LiquidationZone
 
 	for _, rz := range rawZones {
-		zone := s.buildLiquidationZone(rz, direction, len(candles), lastPrice)
+		zone := s.buildLiquidationZone(rz, direction, len(candles), currentPrice)
 		if zone != nil {
 			zones = append(zones, *zone)
 		}
@@ -1769,7 +1764,7 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []models.SwingPoint, c
 // buildOrderBlockLiquidityZones identifies order block zones using the shared OrderBlockDetector.
 // Order Block = the last opposing candle before consecutive impulsive candles
 // Returns the zones and the OB results (for FVG filtering).
-func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction, symbol string) ([]RawPOIZone, []models.OrderBlockResult) {
+func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction, symbol string, currentPrice float64) ([]RawPOIZone, []models.OrderBlockResult) {
 	s.logger.Debug().
 		Str("direction", direction).
 		Str("symbol", symbol).
@@ -1816,7 +1811,6 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 	// Find ALL valid (non-invalidated) OBs for zones
 	// Also check price context: for bearish, OB must be above current price; for bullish, below
 	lastClosedIdx := len(candles) - 2
-	currentPrice := candles[len(candles)-1].Close
 	var validOBs []*models.OrderBlockResult
 
 	for i := range allOBs {

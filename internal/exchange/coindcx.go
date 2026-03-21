@@ -198,10 +198,27 @@ func withRetry[T any](ctx context.Context, cfg models.RetryConfig, operation fun
 
 // GetKlines fetches historical kline/candlestick data with retry logic.
 // Uses public.coindcx.com/market_data/candlesticks endpoint.
-func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, limit int) (core.CandleSlice, error) {
-	return withRetry(ctx, DefaultRetryConfig(), func() (core.CandleSlice, error) {
-		return api.getKlinesOnce(ctx, symbol, interval, limit)
+// If excludeDeveloping is true, the last (developing) candle is excluded from results.
+func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, limit int, excludeDeveloping bool) (core.CandleSlice, error) {
+	// Fetch one extra candle if we need to exclude the developing one
+	fetchLimit := limit
+	if excludeDeveloping {
+		fetchLimit = limit + 1
+	}
+
+	candles, err := withRetry(ctx, DefaultRetryConfig(), func() (core.CandleSlice, error) {
+		return api.getKlinesOnce(ctx, symbol, interval, fetchLimit)
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Exclude the developing (last) candle if requested
+	if excludeDeveloping && len(candles) > 1 {
+		candles = candles[:len(candles)-1]
+	}
+
+	return candles, nil
 }
 
 // getKlinesOnce performs a single attempt to fetch kline data.

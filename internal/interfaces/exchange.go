@@ -31,7 +31,8 @@ type MarketDataProvider interface {
 	// symbol: Trading pair symbol (e.g., "BTCUSDT")
 	// interval: Timeframe (e.g., "1m", "5m", "1h", "4h", "1d")
 	// limit: Number of candles to fetch
-	GetKlines(ctx context.Context, symbol, interval string, limit int) (models.CandleSlice, error)
+	// excludeDeveloping: If true, excludes the last (developing) candle from results
+	GetKlines(ctx context.Context, symbol, interval string, limit int, excludeDeveloping bool) (models.CandleSlice, error)
 
 	// GetTicker fetches the current ticker price for a symbol.
 	GetTicker(ctx context.Context, symbol string) (TickerResult, error)

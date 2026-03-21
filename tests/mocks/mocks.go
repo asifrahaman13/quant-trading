@@ -49,9 +49,10 @@ type MockExchangeAPI struct {
 
 // Call tracking structs
 type GetKlinesCall struct {
-	Symbol   string
-	Interval string
-	Limit    int
+	Symbol            string
+	Interval          string
+	Limit             int
+	ExcludeDeveloping bool
 }
 
 type GetTickerCall struct {
@@ -81,9 +82,9 @@ type CancelFuturesOrderCall struct {
 }
 
 // GetKlines implements MarketDataProvider.
-func (m *MockExchangeAPI) GetKlines(ctx context.Context, symbol, interval string, limit int) (models.CandleSlice, error) {
+func (m *MockExchangeAPI) GetKlines(ctx context.Context, symbol, interval string, limit int, excludeDeveloping bool) (models.CandleSlice, error) {
 	m.mu.Lock()
-	m.GetKlinesCalls = append(m.GetKlinesCalls, GetKlinesCall{Symbol: symbol, Interval: interval, Limit: limit})
+	m.GetKlinesCalls = append(m.GetKlinesCalls, GetKlinesCall{Symbol: symbol, Interval: interval, Limit: limit, ExcludeDeveloping: excludeDeveloping})
 	m.mu.Unlock()
 
 	if m.GetKlinesFunc != nil {
