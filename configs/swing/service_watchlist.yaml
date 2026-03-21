@@ -169,7 +169,7 @@ strategy:
     # Swing: 10 (requires 10 candles on each side = very significant swings)
     # Intraday: 5 (moderate significance)
     # Scalping: 3-5 (more sensitive to catch quick moves)
-    choch_swing_lookback: 10
+    choch_swing_lookback: 5
     
     # CHOCH_POI_ZONE_FIB_LEVEL
     # Fibonacci retracement level for calculating the POI (Point of Interest) zone.
