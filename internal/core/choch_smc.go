@@ -271,18 +271,28 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			result.InternalLevel = internalHigh
 			result.InternalLevelIdx = internalHighIdx
 
-			// POI Zone calculation
+			// POI Zone calculation: Find highest HIGH from lastBOS to latest candle
+			highestHighIdx := lastBOS.Idx
+			for j := lastBOS.Idx + 1; j < len(candles); j++ {
+				if candles[j].High > candles[highestHighIdx].High {
+					highestHighIdx = j
+				}
+			}
+
 			fibLow := candles[lastBOS.Idx].Low
-			fibHigh := candles[i].High
+			fibHigh := candles[highestHighIdx].High
 			fullRange := fibHigh - fibLow
 			result.POIZoneLow = fibLow
 			result.POIZoneHigh = fibHigh - cfg.CHOCHPOIZoneFibLevel*fullRange
 			result.POIZoneStartIdx = lastBOS.Idx
-			result.POIZoneEndIdx = i
+			result.POIZoneEndIdx = highestHighIdx
 
 			debug(cfg, "🔥 BULLISH CHOCH CONFIRMED", map[string]any{
-				"symbol":    symbol,
-				"choch_idx": i,
+				"symbol":       symbol,
+				"choch_idx":    i,
+				"poi_high_idx": highestHighIdx,
+				"poi_fib_high": fibHigh,
+				"poi_fib_low":  fibLow,
 			})
 			break
 		}
@@ -479,18 +489,28 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 			result.InternalLevel = internalLow
 			result.InternalLevelIdx = internalLowIdx
 
-			// POI Zone calculation
+			// POI Zone calculation: Find lowest LOW from lastBOS to latest candle
+			lowestLowIdx := lastBOS.Idx
+			for j := lastBOS.Idx + 1; j < len(candles); j++ {
+				if candles[j].Low < candles[lowestLowIdx].Low {
+					lowestLowIdx = j
+				}
+			}
+
 			fibHigh := candles[lastBOS.Idx].High
-			fibLow := candles[i].Low
+			fibLow := candles[lowestLowIdx].Low
 			fullRange := fibHigh - fibLow
 			result.POIZoneLow = fibLow + cfg.CHOCHPOIZoneFibLevel*fullRange
 			result.POIZoneHigh = fibHigh
 			result.POIZoneStartIdx = lastBOS.Idx
-			result.POIZoneEndIdx = i
+			result.POIZoneEndIdx = lowestLowIdx
 
 			debug(cfg, "🔥 BEARISH CHOCH CONFIRMED", map[string]any{
-				"symbol":    symbol,
-				"choch_idx": i,
+				"symbol":       symbol,
+				"choch_idx":    i,
+				"poi_low_idx":  lowestLowIdx,
+				"poi_fib_high": fibHigh,
+				"poi_fib_low":  fibLow,
 			})
 			break
 		}
