@@ -16,6 +16,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -26,10 +28,31 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
 	"github.com/asifr/quant-trading/internal/telemetry"
+	_ "github.com/asifr/quant-trading/server/docs"
 	"github.com/asifr/quant-trading/server/handlers"
 	"github.com/asifr/quant-trading/server/handlers/market"
 	"github.com/asifr/quant-trading/server/routes"
 )
+
+// @title Quant Trading API
+// @version 1.1.1
+// @description Smart Money Concepts (SMC) based algorithmic trading API for cryptocurrency futures.
+// @description Provides market data, liquidation zones, watchlist management, trade execution, and account information.
+
+// @contact.name API Support
+// @contact.url https://github.com/asifrahaman13/quant-trading
+
+// @license.name MIT
+// @license.url https://opensource.org/licenses/MIT
+
+// @host localhost:3000
+// @BasePath /api
+
+// @schemes http https
+
+// @securityDefinitions.apikey ApiKeyAuth
+// @in query
+// @name exchange
 
 //go:embed static/*
 var staticFiles embed.FS
@@ -171,6 +194,9 @@ func main() {
 	// Register routes
 	registerPageRoutes(router, docsLoader, staticFiles, tradingProfile)
 	routes.RegisterAPIRoutes(router, controllers)
+
+	// Swagger documentation endpoint
+	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Add profile endpoint
 	router.GET("/api/profile", func(c *gin.Context) {

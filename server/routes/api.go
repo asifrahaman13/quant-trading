@@ -242,10 +242,18 @@ func (c *Controllers) withAccountController(handler func(*gin.Context, *account.
 }
 
 // RegisterAPIRoutes registers all API routes with Gin router.
+// @title Quant Trading API
 func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 	api := router.Group("/api")
 	{
-		// Exchange list endpoint
+		// GetExchanges returns list of registered exchanges
+		// @Summary Get registered exchanges
+		// @Description Returns list of registered exchanges and the default exchange
+		// @Tags Config
+		// @Accept json
+		// @Produce json
+		// @Success 200 {object} map[string]interface{}
+		// @Router /exchanges [get]
 		api.GET("/exchanges", func(ctx *gin.Context) {
 			names := c.Registry.Names()
 			defaultEx := ""

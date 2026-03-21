@@ -23,6 +23,14 @@ func NewController(api interfaces.ExchangeAPI) *Controller {
 }
 
 // Balance fetches account balance.
+// @Summary Get account balance
+// @Description Fetches cross margin account balance and details
+// @Tags Account
+// @Accept json
+// @Produce json
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} map[string]interface{}
+// @Router /account/balance [get]
 func (c *Controller) Balance(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
@@ -37,6 +45,14 @@ func (c *Controller) Balance(w http.ResponseWriter, r *http.Request) {
 }
 
 // Positions fetches open positions for chart display.
+// @Summary Get open positions
+// @Description Fetches all open futures positions
+// @Tags Account
+// @Accept json
+// @Produce json
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {array} map[string]interface{}
+// @Router /chart/positions [get]
 func (c *Controller) Positions(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()

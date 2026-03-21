@@ -36,6 +36,16 @@ func NewController(api interfaces.ExchangeAPI, redis *repository.RedisRepository
 }
 
 // ActiveTrades returns active trades from Redis.
+// @Summary Get active trades
+// @Description Returns currently active trades stored in Redis
+// @Tags Trades
+// @Accept json
+// @Produce json
+// @Param symbol query string false "Filter by symbol"
+// @Param side query string false "Filter by side (long/short)"
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {array} models.Trade
+// @Router /trades [get]
 func (c *Controller) ActiveTrades(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 
@@ -68,7 +78,15 @@ func (c *Controller) ActiveTrades(w http.ResponseWriter, r *http.Request) {
 }
 
 // TradeHistory fetches and calculates PnL for completed trades.
-// Results are cached in Redis for 60 seconds to avoid repeated API calls.
+// @Summary Get trade history
+// @Description Fetches completed trades with PnL calculations, cached for 60 seconds
+// @Tags Trades
+// @Accept json
+// @Produce json
+// @Param count query int false "Limit number of positions for stats calculation"
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} dto.TradeHistoryResponse
+// @Router /trades/history [get]
 func (c *Controller) TradeHistory(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()

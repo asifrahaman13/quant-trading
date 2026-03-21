@@ -56,6 +56,17 @@ func (c *Controller) SetProfileConfig(cfg *ProfileConfig) {
 }
 
 // Candles fetches candlestick data for charts.
+// @Summary Get candlestick data
+// @Description Fetches OHLC candlestick data for a trading symbol
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string false "Trading symbol" default(BTCUSDT)
+// @Param timeframe query string false "Candle timeframe" default(15m) Enums(1m, 5m, 15m, 30m, 1h, 4h, 1d)
+// @Param limit query int false "Number of candles" default(300) minimum(1) maximum(3000)
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {array} dto.ChartCandle
+// @Router /chart/candles [get]
 func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	timeframe := r.URL.Query().Get("timeframe")
@@ -100,6 +111,15 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 }
 
 // Liquidation fetches liquidation zones for chart overlay.
+// @Summary Get liquidation zones for a symbol
+// @Description Fetches support/resistance zones and liquidity targets for chart overlay
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string false "Trading symbol" default(BTCUSDT)
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {array} dto.LiquidationZone
+// @Router /chart/liquidation [get]
 func (c *Controller) Liquidation(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	if symbol == "" {
@@ -116,6 +136,14 @@ func (c *Controller) Liquidation(w http.ResponseWriter, r *http.Request) {
 }
 
 // AllLiquidation fetches liquidation data for all symbols with watchlist status.
+// @Summary Get all liquidation data
+// @Description Fetches liquidation zones for all symbols with watchlist status
+// @Tags Liquidation
+// @Accept json
+// @Produce json
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {array} models.LiquidationWithWatchlist
+// @Router /liquidation/all [get]
 func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -236,6 +264,15 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 }
 
 // Watchlist fetches watchlist data for chart overlay.
+// @Summary Get watchlist data for a symbol
+// @Description Fetches FVGs, Order Blocks, and CHOCH data for a symbol
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string true "Trading symbol"
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} models.WatchlistCacheData
+// @Router /chart/watchlist [get]
 func (c *Controller) Watchlist(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	if symbol == "" {
@@ -253,6 +290,15 @@ func (c *Controller) Watchlist(w http.ResponseWriter, r *http.Request) {
 }
 
 // Execution fetches execution CHOCH data for a symbol from Redis.
+// @Summary Get execution CHOCH data
+// @Description Fetches LTF CHOCH detection data including BOS levels and internal levels
+// @Tags Liquidation
+// @Accept json
+// @Produce json
+// @Param symbol query string true "Trading symbol"
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} models.LTFCHOCHCacheData
+// @Router /liquidation/execution [get]
 func (c *Controller) Execution(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	if symbol == "" {
@@ -285,7 +331,17 @@ func (c *Controller) Execution(w http.ResponseWriter, r *http.Request) {
 }
 
 // OrderManagerBOS calculates and returns the BOS chain for order manager CHOCH exit visualization.
-// This shows the same BOS chain that the order manager uses to determine trade exits.
+// @Summary Get Order Manager BOS chain
+// @Description Calculates BOS chain for order manager CHOCH exit visualization
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string true "Trading symbol"
+// @Param timeframe query string false "Candle timeframe" default(5m)
+// @Param limit query int false "Number of candles" default(250)
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} map[string]interface{}
+// @Router /chart/ordermanager-bos [get]
 func (c *Controller) OrderManagerBOS(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	if symbol == "" {
@@ -558,6 +614,14 @@ func buildBearishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[st
 }
 
 // Ticker fetches real-time futures prices with short-term caching.
+// @Summary Get real-time ticker prices
+// @Description Fetches current prices for all trading symbols with 5-second caching
+// @Tags Market
+// @Accept json
+// @Produce json
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} map[string]float64
+// @Router /ticker [get]
 func (c *Controller) Ticker(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
@@ -588,11 +652,28 @@ func (c *Controller) Ticker(w http.ResponseWriter, r *http.Request) {
 }
 
 // Symbols returns configured trading symbols.
+// @Summary Get configured symbols
+// @Description Returns list of configured trading symbols for the exchange
+// @Tags Config
+// @Accept json
+// @Produce json
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {array} string
+// @Router /config/symbols [get]
 func (c *Controller) Symbols(w http.ResponseWriter, r *http.Request) {
 	handlers.OK(w, c.symbols)
 }
 
 // MarketPrecision returns the price precision for a symbol.
+// @Summary Get price precision
+// @Description Returns the price precision (decimal places) for a trading symbol
+// @Tags Market
+// @Accept json
+// @Produce json
+// @Param symbol query string true "Trading symbol"
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} dto.PrecisionResponse
+// @Router /market/precision [get]
 func (c *Controller) MarketPrecision(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	if symbol == "" {
@@ -609,6 +690,15 @@ func (c *Controller) MarketPrecision(w http.ResponseWriter, r *http.Request) {
 }
 
 // SwingPoints fetches swing points data including external highs/lows for chart overlay.
+// @Summary Get swing points data
+// @Description Fetches market structure swing points and direction data
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string true "Trading symbol"
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} models.DirectionCacheData
+// @Router /chart/swingpoints [get]
 func (c *Controller) SwingPoints(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	if symbol == "" {
@@ -626,6 +716,14 @@ func (c *Controller) SwingPoints(w http.ResponseWriter, r *http.Request) {
 }
 
 // ChartConfig returns configuration values for the chart UI.
+// @Summary Get chart configuration
+// @Description Returns timeframe and candle configuration for the chart UI
+// @Tags Config
+// @Accept json
+// @Produce json
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} map[string]interface{}
+// @Router /config/chart [get]
 func (c *Controller) ChartConfig(w http.ResponseWriter, r *http.Request) {
 	// Use profile config if available, otherwise use defaults
 	dirTF := "4h"
