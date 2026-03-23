@@ -592,21 +592,44 @@ func (s *Service) checkCHOCHExit(ctx context.Context, job models.PositionJob, sy
 		}
 	}
 
-	// Get tier-specific activation threshold
-	tier := cfg.GetTierForSLDistance(slDistancePct)
-	activationThreshold := 0.0
-	if tier != nil {
-		activationThreshold = tier.ActivationSLMultiple
+	// Calculate current profit percentage
+	var profitPct float64
+	if job.AvgPrice > 0 {
+		if job.Side == models.TradeSideLong {
+			profitPct = ((currentPrice - job.AvgPrice) / job.AvgPrice) * 100
+		} else {
+			profitPct = ((job.AvgPrice - currentPrice) / job.AvgPrice) * 100
+		}
 	}
 
-	// Check if profit multiple meets activation threshold
+	// Get tier-specific activation thresholds
+	tier := cfg.GetTierForSLDistance(slDistancePct)
+	activationThreshold := 0.0
+	minProfitPct := 0.0
+	if tier != nil {
+		activationThreshold = tier.ActivationSLMultiple
+		minProfitPct = tier.MinProfitPct
+	}
+
+	// Check if profit multiple meets activation threshold (R:R based)
 	if activationThreshold > 0 && profitMultiple < activationThreshold {
 		s.log.Debug().
 			Str("symbol", symbol).
 			Float64("profit_multiple", profitMultiple).
 			Float64("activation_threshold", activationThreshold).
 			Float64("sl_distance_pct", slDistancePct).
-			Msg("CHOCH exit not active - below activation threshold")
+			Msg("CHOCH exit not active - below activation threshold (R:R)")
+		return nil
+	}
+
+	// Check if profit percentage meets minimum threshold (raw % based)
+	if minProfitPct > 0 && profitPct < minProfitPct {
+		s.log.Debug().
+			Str("symbol", symbol).
+			Float64("profit_pct", profitPct).
+			Float64("min_profit_pct", minProfitPct).
+			Float64("sl_distance_pct", slDistancePct).
+			Msg("CHOCH exit not active - below minimum profit percentage")
 		return nil
 	}
 

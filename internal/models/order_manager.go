@@ -58,6 +58,12 @@ type TrailingSLTier struct {
 	// Set to 0 to always allow CHOCH exit (no minimum profit required)
 	ActivationSLMultiple float64 `yaml:"activation_sl_multiple"`
 
+	// Minimum profit percentage required before CHOCH exit activates (raw % move from entry)
+	// This is an additional check on top of ActivationSLMultiple
+	// Both conditions must be met: profit >= ActivationSLMultiple AND profit_pct >= MinProfitPct
+	// Set to 0 to disable this check
+	MinProfitPct float64 `yaml:"min_profit_pct"`
+
 	// Max TP payout: close position to book profit when profit reaches this multiple of SL distance
 	// Set to 0 to disable (use existing TP from order)
 	MaxTPPayout float64 `yaml:"max_tp_payout"`

@@ -91,10 +91,15 @@ order_manager:
     # Each tier defines:
     # - max_sl_distance_pct: Upper bound of SL distance for this tier
     # - activation_sl_multiple: Profit multiple (of SL) before CHOCH exit activates
+    # - min_profit_pct: Minimum profit % from entry before CHOCH exit activates
     # - max_tp_payout: Maximum profit % to close position (0 = disabled)
     #
+    # CHOCH exit activates when BOTH conditions are met:
+    # 1. profit_multiple >= activation_sl_multiple (R:R based)
+    # 2. profit_pct >= min_profit_pct (raw % based)
+    #
     # Example: If SL distance is 0.6% and activation_sl_multiple is 1.6:
-    #   CHOCH exit activates after 0.6% × 1.6 = 0.96% profit
+    #   CHOCH exit activates after 0.6% × 1.6 = 0.96% profit (if min_profit_pct also met)
     #
     # Tiers are evaluated in order - first matching tier is used.
     sl_tiers:
@@ -103,27 +108,32 @@ order_manager:
       # to avoid premature exits on small moves.
       - max_sl_distance_pct: 0.5
         activation_sl_multiple: 2.0   # Activate after 2× SL profit
+        min_profit_pct: 1.0           # AND minimum 1% price move
         max_tp_payout: 4.0            # Close at 4% profit max
 
       # Tier 2: Tight SL (0.5% - 0.8%)
       - max_sl_distance_pct: 0.8
         activation_sl_multiple: 1.6   # Activate after 1.6× SL profit
+        min_profit_pct: 1.0           # AND minimum 1% price move
         max_tp_payout: 4.0
       
       # Tier 3: Normal SL (0.8% - 1.0%)
       - max_sl_distance_pct: 1.0
         activation_sl_multiple: 1.5   # Activate after 1.5× SL profit
+        min_profit_pct: 1.5           # AND minimum 1.5% price move
         max_tp_payout: 4.0
       
       # Tier 4: Wide SL (1.0% - 1.5%)
       - max_sl_distance_pct: 1.5
         activation_sl_multiple: 1.2   # Activate after 1.2× SL profit
+        min_profit_pct: 1.5           # AND minimum 1.5% price move
         max_tp_payout: 4.0
       
       # Tier 5: Very wide SL (> 1.5%) - catch-all tier
       # Wide SLs can activate earlier since the move is already significant.
       - max_sl_distance_pct: 100.0
         activation_sl_multiple: 1.0   # Activate after 1× SL profit
+        min_profit_pct: 2.0           # AND minimum 2% price move
         max_tp_payout: 4.0
 
     # =========================================================================

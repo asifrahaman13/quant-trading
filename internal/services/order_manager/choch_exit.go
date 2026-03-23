@@ -16,7 +16,7 @@ import (
 // CHOCHExitCalculator implements SMC-based CHOCH exit strategy.
 // Instead of trailing SL based on arbitrary swing points, this uses pure SMC logic:
 // - Entry candle = first BOS
-// - Find subsequent BOS (candles whose wick goes beyond previous BOS extreme)
+// - Find subsequent BOS (candles whose CLOSE goes beyond previous BOS extreme)
 // - Calculate internal level between last two BOS (excluding BOS candles)
 // - If any candle CLOSES beyond internal level → CHOCH → EXIT immediately
 type CHOCHExitCalculator struct {
@@ -111,7 +111,7 @@ func (c *CHOCHExitCalculator) CheckCHOCHExit(
 
 // checkShortCHOCHExit checks for CHOCH exit on a SHORT position.
 // For SHORT position going in our favor: price makes LOWER LOWS (bearish BOS chain)
-// BOS = candle whose LOW goes below previous BOS low (wick counts)
+// BOS = candle whose CLOSE goes below previous BOS low (close required, not wick)
 // Internal level = the HIGH between the last two BOS (the pullback high)
 // CHOCH = candle CLOSES ABOVE internal high → structure changed to bullish → EXIT
 func (c *CHOCHExitCalculator) checkShortCHOCHExit(
@@ -216,7 +216,7 @@ func (c *CHOCHExitCalculator) checkShortCHOCHExit(
 
 // checkLongCHOCHExit checks for CHOCH exit on a LONG position.
 // For LONG position going in our favor: price makes HIGHER HIGHS (bullish BOS chain)
-// BOS = candle whose HIGH goes above previous BOS high (wick counts)
+// BOS = candle whose CLOSE goes above previous BOS high (close required, not wick)
 // Internal level = the LOW between the last two BOS (the pullback low)
 // CHOCH = candle CLOSES BELOW internal low → structure changed to bearish → EXIT
 func (c *CHOCHExitCalculator) checkLongCHOCHExit(
@@ -320,7 +320,7 @@ func (c *CHOCHExitCalculator) checkLongCHOCHExit(
 }
 
 // buildBearishBOSChain builds a chain of BOS for a SHORT position (bearish structure).
-// BOS = candle whose LOW goes below the previous BOS low (wick counts), extending to lower lows.
+// BOS = candle whose CLOSE goes below the previous BOS low, extending to lower lows.
 func (c *CHOCHExitCalculator) buildBearishBOSChain(
 	candles []models.Candle,
 	startIdx int,
@@ -347,10 +347,10 @@ func (c *CHOCHExitCalculator) buildBearishBOSChain(
 	// Convert to CandleSlice for swing validation
 	candleSlice := core.CandleSlice(candles)
 
-	// Find subsequent BOS - candles whose LOW goes below current BOS low (wick counts)
+	// Find subsequent BOS - candles whose CLOSE goes below current BOS low (close required, not wick)
 	for i := startIdx + 1; i <= endIdx; i++ {
-		// BOS = candle's LOW goes below current BOS low (wick counts)
-		if candles[i].Low < currentBOSLow {
+		// BOS = candle's CLOSE goes below current BOS low (close required for valid BOS)
+		if candles[i].Close < currentBOSLow {
 			// Extend to the lowest low (same logic as watchlist CHOCH)
 			extendedIdx := i
 			extendedLow := candles[i].Low
@@ -391,7 +391,7 @@ func (c *CHOCHExitCalculator) buildBearishBOSChain(
 }
 
 // buildBullishBOSChain builds a chain of BOS for a LONG position (bullish structure).
-// BOS = candle whose HIGH goes above the previous BOS high (wick counts), extending to higher highs.
+// BOS = candle whose CLOSE goes above the previous BOS high, extending to higher highs.
 func (c *CHOCHExitCalculator) buildBullishBOSChain(
 	candles []models.Candle,
 	startIdx int,
@@ -418,10 +418,10 @@ func (c *CHOCHExitCalculator) buildBullishBOSChain(
 	// Convert to CandleSlice for swing validation
 	candleSlice := core.CandleSlice(candles)
 
-	// Find subsequent BOS - candles whose HIGH goes above current BOS high (wick counts)
+	// Find subsequent BOS - candles whose CLOSE goes above current BOS high (close required, not wick)
 	for i := startIdx + 1; i <= endIdx; i++ {
-		// BOS = candle's HIGH goes above current BOS high (wick counts)
-		if candles[i].High > currentBOSHigh {
+		// BOS = candle's CLOSE goes above current BOS high (close required for valid BOS)
+		if candles[i].Close > currentBOSHigh {
 			// Extend to the highest high (same logic as watchlist CHOCH)
 			extendedIdx := i
 			extendedHigh := candles[i].High
