@@ -83,6 +83,7 @@ type LiquidationCacheData struct {
 type LiquidationWithWatchlist struct {
 	LiquidationCacheData
 	HasWatchlist   bool   `json:"has_watchlist"`
+	HasCHOCH       bool   `json:"has_choch"`
 	WatchlistEntry string `json:"watchlist_entry,omitempty"`
 }
 

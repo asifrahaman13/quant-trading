@@ -252,7 +252,7 @@ market:
     - BATUSDT
     - CATIUSDT
     - VETUSDT
-    - NEOUSDT
+    # - NEOUSDT
     - HMSTRUSDT
     - QTUMUSDT
     - HEMIUSDT

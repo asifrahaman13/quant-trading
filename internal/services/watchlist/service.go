@@ -412,12 +412,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.Wa
 		s.logger.WithSymbol(symbol).Error().Err(err).Msg("Failed to get market price")
 		return nil
 	}
-	return s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
+	trades, _ := s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
+	return trades
 }
 
 // AnalyzeSymbolWithData analyzes a symbol with pre-fetched zone data and market price.
 // This is the optimized version that avoids redundant Redis reads and API calls.
-func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) []*models.WatchlistPotentialTrade {
+// Returns both trade candidates AND raw BOS result (for publishing even without trades).
+func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) ([]*models.WatchlistPotentialTrade, *models.CHOCHResult) {
 	log := s.logger.WithSymbol(symbol)
 
 	// Collect limit order trade candidates (FVG/OB)
@@ -425,12 +427,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 	if zoneData == nil {
 		log.Debug().Msg("No liquidation data (skipping)")
-		return nil
+		return nil, nil
 	}
 
 	if marketPriceValue <= 0 {
 		log.Debug().Msg("Invalid market price (skipping)")
-		return nil
+		return nil, nil
 	}
 
 	// Extract direction
@@ -439,7 +441,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	zones := zoneData.LiquidationZones
 	if len(zones) == 0 {
 		log.Debug().Msg("No liquidation zones (skipping)")
-		return nil
+		return nil, nil
 	}
 
 	// Pre-fetch CHOCH candles once per symbol for BOS detection
@@ -461,7 +463,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			Str("choch_timeframe", pcfg.CHOCHTimeframe).
 			Int("choch_candles", chochCandlesToFetch).
 			Msg("CHOCH API call failed for symbol")
-		return nil
+		return nil, nil
 	}
 
 	// Reuse the same 5m candles for FVG/OB detection (same timeframe as CHOCH)
@@ -472,7 +474,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		log.Debug().
 			Int("available", len(candles)).
 			Msg("Insufficient candles")
-		return nil
+		return nil, nil
 	}
 
 	// Publish LFT BOS data for this symbol BEFORE any filtering
@@ -591,7 +593,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		(marketStructure == models.DirectionRanged && !s.config.TradeRangedMarkets)
 	if skipMarket {
 		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
-		return nil
+		// Still return the raw BOS result for publishing
+		return nil, &rawBOSResult
 	}
 
 	// Check verification requirement
@@ -600,7 +603,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			log.Debug().
 				Bool("locked", zoneData.Locked).
 				Msg("Skipping symbol: zones not verified (require_verified_zones=true)")
-			return nil
+			// Still return the raw BOS result for publishing
+			return nil, &rawBOSResult
 		}
 		log.Debug().Msg("✅ Symbol verified (locked=true)")
 	}
@@ -1048,13 +1052,13 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		}
 	}
 
-	// Return collected trades
+	// Return collected trades and raw BOS result
 	log.Debug().
 		Str("market_structure", marketStructure).
 		Int("zones", len(zones)).
 		Int("limit_order_candidates", len(limitOrderTrades)).
 		Msg("Symbol analysis complete")
-	return limitOrderTrades
+	return limitOrderTrades, &rawBOSResult
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
@@ -1165,11 +1169,12 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		return nil
 	}
 
-	// Analyze all symbols - collect limit order candidates (pass pre-fetched zone data AND prices)
-	limitOrders := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
+	// Analyze all symbols - collect limit order candidates AND raw BOS results (pass pre-fetched zone data AND prices)
+	limitOrders, symbolBOSResults := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
 
 	s.logger.Info().
 		Int("limit_order_candidates", len(limitOrders)).
+		Int("symbols_with_bos_data", len(symbolBOSResults)).
 		Msg("📋 Trade candidates collected")
 
 	// Group trades by symbol for publishing to Redis
@@ -1199,31 +1204,86 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	}
 
 	publishedCount := 0
-	for symbol, trades := range symbolTrades {
-		if len(trades) == 0 {
-			continue
-		}
 
-		// Use first trade for common data (all trades for same symbol share zone/direction)
-		firstTrade := trades[0]
+	// Iterate over ALL symbols with BOS data (not just those with trades)
+	// This ensures BOS/internal levels are published for visualization even without CHOCH
+	for symbol, rawBOS := range symbolBOSResults {
+		trades := symbolTrades[symbol]
+		zoneData := activeSymbolsData[symbol]
 
-		// Build watchlist data with ALL patterns
-		watchlistData := &models.WatchlistCacheData{
-			Symbol:          symbol,
-			Direction:       string(firstTrade.Pattern.Direction),
-			MarketStructure: firstTrade.MarketStructure,
-			Zone: models.WatchlistZoneData{
-				Low:     firstTrade.Zone.Low,
-				High:    firstTrade.Zone.High,
-				Type:    firstTrade.Zone.Type,
-				ZoneIdx: firstTrade.ZoneIdx,
-			},
-			LiquidityTargets: firstTrade.LiquidityTargets,
-			Timestamp:        time.Now().Format(time.RFC3339),
-			ExpiresAt:        time.Now().Add(ttl).Format(time.RFC3339),
-			Timeframe:        s.config.Timeframe,
-			FVGs:             []models.WatchlistFVGData{},
-			OrderBlocks:      []models.WatchlistOrderBlockData{},
+		var watchlistData *models.WatchlistCacheData
+
+		if len(trades) > 0 {
+			// Use first trade for common data (all trades for same symbol share zone/direction)
+			firstTrade := trades[0]
+
+			// Build watchlist data with ALL patterns
+			watchlistData = &models.WatchlistCacheData{
+				Symbol:          symbol,
+				Direction:       string(firstTrade.Pattern.Direction),
+				MarketStructure: firstTrade.MarketStructure,
+				Zone: models.WatchlistZoneData{
+					Low:     firstTrade.Zone.Low,
+					High:    firstTrade.Zone.High,
+					Type:    firstTrade.Zone.Type,
+					ZoneIdx: firstTrade.ZoneIdx,
+				},
+				LiquidityTargets: firstTrade.LiquidityTargets,
+				Timestamp:        time.Now().Format(time.RFC3339),
+				ExpiresAt:        time.Now().Add(ttl).Format(time.RFC3339),
+				Timeframe:        s.config.Timeframe,
+				FVGs:             []models.WatchlistFVGData{},
+				OrderBlocks:      []models.WatchlistOrderBlockData{},
+			}
+		} else {
+			// No trades, but we still have BOS data to publish
+			// Create minimal watchlist entry with zone data from activeSymbolsData
+			watchlistData = &models.WatchlistCacheData{
+				Symbol:          symbol,
+				Direction:       "",
+				MarketStructure: "",
+				Timestamp:       time.Now().Format(time.RFC3339),
+				ExpiresAt:       time.Now().Add(ttl).Format(time.RFC3339),
+				Timeframe:       s.config.Timeframe,
+				FVGs:            []models.WatchlistFVGData{},
+				OrderBlocks:     []models.WatchlistOrderBlockData{},
+			}
+			if zoneData != nil {
+				marketDir := zoneData.GetDirection()
+				watchlistData.MarketStructure = marketDir
+				// Set trade direction based on market structure
+				switch marketDir {
+				case models.DirectionBearish:
+					watchlistData.Direction = string(models.DirectionShort)
+				case models.DirectionBullish:
+					watchlistData.Direction = string(models.DirectionLong)
+				}
+				watchlistData.LiquidityTargets = zoneData.LiquidityTargets
+				if len(zoneData.LiquidationZones) > 0 {
+					zone := zoneData.LiquidationZones[0]
+					watchlistData.Zone = models.WatchlistZoneData{
+						Low:     zone.Low,
+						High:    zone.High,
+						Type:    zone.Type,
+						ZoneIdx: 1,
+					}
+				}
+			} else if rawBOS != nil {
+				// No zone data but we have BOS result - derive direction from BOS structure
+				// PrevStructure tells us what the retracement was doing:
+				// - Bearish retracement (lower lows) → bullish CHOCH → market is bullish → long
+				// - Bullish retracement (higher highs) → bearish CHOCH → market is bearish → short
+				switch rawBOS.PrevStructure {
+				case models.DirectionBearish:
+					// Bearish retracement → bullish CHOCH → market is bullish
+					watchlistData.MarketStructure = models.DirectionBullish
+					watchlistData.Direction = string(models.DirectionLong)
+				case models.DirectionBullish:
+					// Bullish retracement → bearish CHOCH → market is bearish
+					watchlistData.MarketStructure = models.DirectionBearish
+					watchlistData.Direction = string(models.DirectionShort)
+				}
+			}
 		}
 
 		// Collect all FVGs and Order Blocks from trades
@@ -1298,6 +1358,28 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			}
 		}
 
+		// If no CHOCH from trades but we have raw BOS data, add it for visualization
+		// NOTE: We set HasCHOCH = false here because the raw BOS result hasn't been validated
+		// against the liquidation zone touch requirement. Only validated CHOCH patterns from
+		// trades should have HasCHOCH = true.
+		if watchlistData.CHOCH == nil && rawBOS != nil && len(rawBOS.BOSLevels) > 0 {
+			watchlistData.CHOCH = &models.WatchlistCHOCHData{
+				HasCHOCH:       false, // Raw BOS data only - not validated against zone touch
+				BOSLevels:      rawBOS.BOSLevels,
+				InternalLevels: rawBOS.InternalLevels,
+				Timeframe:      s.config.PatternConfig.CHOCHTimeframe,
+			}
+			// Still populate the break info for visualization, but HasCHOCH remains false
+			if rawBOS.HasCHOCH {
+				watchlistData.CHOCH.BreakPrice = rawBOS.BreakPrice
+				watchlistData.CHOCH.SwingPrice = rawBOS.ProtectedSwing
+				watchlistData.CHOCH.SwingIndex = rawBOS.SwingIndex
+				watchlistData.CHOCH.BreakCandleIdx = rawBOS.BreakCandleIdx
+				watchlistData.CHOCH.InternalLevel = rawBOS.InternalLevel
+				watchlistData.CHOCH.InternalLevelIdx = rawBOS.InternalLevelIdx
+			}
+		}
+
 		// Prepare bulk write item
 		key := s.redis.BuildKey("watchlist", symbol)
 		jsonData, err := json.Marshal(watchlistData)
@@ -1361,8 +1443,8 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			})
 		}
 
-		// Always add CHOCH if present (it's the structure confirmation, shown alongside FVG/OB)
-		if watchlistData.CHOCH != nil {
+		// Only add CHOCH if it's a validated CHOCH pattern (not just raw BOS data)
+		if watchlistData.CHOCH != nil && watchlistData.CHOCH.HasCHOCH {
 			// Use POI zone if available, otherwise fall back to HTF zone
 			zoneLow := watchlistData.Zone.Low
 			zoneHigh := watchlistData.Zone.High
@@ -1478,7 +1560,8 @@ func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbo
 
 // analyzeAllSymbolsWithData analyzes all symbols concurrently with pre-fetched zone data and prices.
 // This avoids double Redis reads and per-symbol ticker API calls.
-func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) []*models.WatchlistPotentialTrade {
+// Returns both trade candidates AND a map of raw BOS results per symbol (for publishing even without trades).
+func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) ([]*models.WatchlistPotentialTrade, map[string]*models.CHOCHResult) {
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan models.WatchlistAnalysisJob, len(symbolsData))
 	resultsChan := make(chan models.WatchlistAnalysisResult, len(symbolsData))
@@ -1489,9 +1572,11 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				limitOrders := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
+				limitOrders, rawBOS := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
 				resultsChan <- models.WatchlistAnalysisResult{
-					LimitOrders: limitOrders,
+					Symbol:       job.Symbol,
+					LimitOrders:  limitOrders,
+					RawBOSResult: rawBOS,
 				}
 			}
 		}()
@@ -1513,11 +1598,15 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 	}()
 
 	var allLimitOrders []*models.WatchlistPotentialTrade
+	symbolBOSResults := make(map[string]*models.CHOCHResult)
 	for ar := range resultsChan {
 		allLimitOrders = append(allLimitOrders, ar.LimitOrders...)
+		if ar.RawBOSResult != nil {
+			symbolBOSResults[ar.Symbol] = ar.RawBOSResult
+		}
 	}
 
-	return allLimitOrders
+	return allLimitOrders, symbolBOSResults
 }
 
 // Run runs the watchlist service continuously.

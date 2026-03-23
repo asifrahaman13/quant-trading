@@ -240,6 +240,7 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 	results := make([]models.LiquidationWithWatchlist, 0, len(liquidationData))
 	for _, item := range liquidationData {
 		entry := ""
+		hasCHOCH := false
 		if wd, ok := watchlistData[item.Symbol]; ok {
 			if len(wd.FVGs) > 0 {
 				entry = models.EntryZoneTypeFVG
@@ -248,11 +249,16 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 			} else if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
 				entry = models.EntryZoneTypeCHOCH
 			}
+			// Set HasCHOCH if watchlist has valid CHOCH data
+			if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
+				hasCHOCH = true
+			}
 		}
 
 		results = append(results, models.LiquidationWithWatchlist{
 			LiquidationCacheData: item,
 			HasWatchlist:         watchlistSymbols[item.Symbol],
+			HasCHOCH:             hasCHOCH,
 			WatchlistEntry:       entry,
 		})
 	}

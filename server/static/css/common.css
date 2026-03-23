@@ -73,7 +73,7 @@
 .stat-pill.bullish .count { color: var(--success); }
 .stat-pill.bearish .count { color: var(--error); }
 .stat-pill.ranged .count { color: var(--warning); }
-.stat-pill.watchlist .count { color: var(--accent); }
+.stat-pill.choch .count { color: var(--accent); }
 .stat-pill.inzone .count { color: #a855f7; }
 .stat-pill.wins .count { color: var(--success); }
 .stat-pill.losses .count { color: var(--error); }

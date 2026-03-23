@@ -14,7 +14,9 @@ type WatchlistPotentialTrade struct {
 
 // WatchlistAnalysisResult holds results from analyzing a single symbol.
 type WatchlistAnalysisResult struct {
-	LimitOrders []*WatchlistPotentialTrade
+	Symbol       string
+	LimitOrders  []*WatchlistPotentialTrade
+	RawBOSResult *CHOCHResult // Raw BOS/internal levels (published even without CHOCH)
 }
 
 // WatchlistAnalysisJob represents a job for the worker pool with pre-fetched data.

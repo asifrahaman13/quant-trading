@@ -51,6 +51,8 @@ func DetectCHOCHPattern(
 	}
 
 	// CRITICAL: Only trade WITH the HTF bias, never against it
+	// If HTF is bullish, we want bullish CHOCH (entry for long)
+	// If HTF is bearish, we want bearish CHOCH (entry for short)
 	if htfDirection == models.DirectionBullish && chochResult.NewStructure != models.DirectionBullish {
 		debug(cfg, "CHOCH REJECTED: bearish CHOCH in bullish HTF - only trade with HTF bias", map[string]any{
 			"htf_direction":   htfDirection,

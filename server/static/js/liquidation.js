@@ -34,11 +34,11 @@ function updateStats() {
     const bullish = allData.filter(d => getDirection(d) === 'bullish').length;
     const bearish = allData.filter(d => getDirection(d) === 'bearish').length;
     const ranged = allData.filter(d => getDirection(d) === 'ranged').length;
-    const watchlist = allData.filter(d => d.has_watchlist).length;
+    const choch = allData.filter(d => d.has_choch).length;
     const inzone = allData.filter(d => isPriceInZone(d)).length;
 
     document.getElementById('total-count').textContent = allData.length;
-    document.getElementById('watchlist-count').textContent = watchlist;
+    document.getElementById('choch-count').textContent = choch;
     document.getElementById('inzone-count').textContent = inzone;
     document.getElementById('bullish-count').textContent = bullish;
     document.getElementById('bearish-count').textContent = bearish;
@@ -60,7 +60,7 @@ function isPriceInZone(data) {
 
 function switchTab(tab) {
     document.getElementById('tab-all').classList.toggle('active', tab === 'all');
-    document.getElementById('tab-watchlist').classList.toggle('active', tab === 'watchlist');
+    document.getElementById('tab-choch').classList.toggle('active', tab === 'choch');
     document.getElementById('tab-inzone').classList.toggle('active', tab === 'inzone');
     renderCards();
 }
@@ -77,14 +77,14 @@ function getDirection(data) {
 function renderCards() {
     const filter = document.getElementById('direction-filter').value;
     const search = document.getElementById('search-input').value.toUpperCase().trim();
-    const watchlistOnly = document.getElementById('tab-watchlist').classList.contains('active');
+    const chochOnly = document.getElementById('tab-choch').classList.contains('active');
     const inzoneOnly = document.getElementById('tab-inzone').classList.contains('active');
     const content = document.getElementById('content');
 
     let filtered = allData;
-    
-    if (watchlistOnly) {
-        filtered = filtered.filter(d => d.has_watchlist);
+
+    if (chochOnly) {
+        filtered = filtered.filter(d => d.has_choch);
     }
     
     if (inzoneOnly) {
@@ -120,7 +120,7 @@ function renderCards() {
                     <th>Support</th>
                     <th>Resistance</th>
                     <th>Zones</th>
-                    <th>Watchlist</th>
+                    <th>CHOCH</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -139,7 +139,7 @@ function renderRow(data) {
     const price = data.current_price || 0;
     const nearestSupport = data.nearest_support;
     const nearestResistance = data.nearest_resistance;
-    const hasWatchlist = data.has_watchlist || false;
+    const hasCHOCH = data.has_choch || false;
     const watchlistEntry = data.watchlist_entry || '';
 
     let supportDist = '--';
@@ -152,12 +152,12 @@ function renderRow(data) {
         resistanceDist = nearestResistance.distance_pct.toFixed(2) + '%';
     }
 
-    let watchlistBadge = '-';
-    if (hasWatchlist && watchlistEntry) {
+    let chochBadge = '-';
+    if (hasCHOCH && watchlistEntry) {
         const badgeClass = watchlistEntry === 'FVG' ? 'fvg' : watchlistEntry === 'OB' ? 'ob' : 'choch';
-        watchlistBadge = `<span class="entry-badge ${badgeClass}">${watchlistEntry}</span>`;
-    } else if (hasWatchlist) {
-        watchlistBadge = '<span class="table-value positive symbol">✓</span>';
+        chochBadge = `<span class="entry-badge ${badgeClass}">${watchlistEntry}</span>`;
+    } else if (hasCHOCH) {
+        chochBadge = '<span class="table-value positive symbol">✓</span>';
     }
 
     return `
@@ -173,7 +173,7 @@ function renderRow(data) {
             <td><span class="table-value positive">${supportDist}</span></td>
             <td><span class="table-value negative">${resistanceDist}</span></td>
             <td><span class="table-value">${zones.length}</span></td>
-            <td>${watchlistBadge}</td>
+            <td>${chochBadge}</td>
             <td>
                 <div class="table-actions">
                     <button class="btn-table" onclick="openChart('${data.symbol}')">Chart</button>

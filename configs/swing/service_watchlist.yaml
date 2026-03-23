@@ -118,7 +118,7 @@ strategy:
     # Swing: 64 candles (16 hours at 15m)
     # Intraday: 48 candles (4 hours at 5m)
     # Scalping: 30 candles (30 minutes at 1m)
-    choch_max_age_candles: 270
+    choch_max_age_candles: 370
     
     # =========================================================================
     # LIQUIDITY SWEEP SETTINGS (For future use)

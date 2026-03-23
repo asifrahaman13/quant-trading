@@ -73,10 +73,12 @@ func DetectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 
 	switch htfDirection {
 	case models.DirectionBearish:
-		// Bearish HTF → Build bullish BOS chain (higher highs) → Detect bearish CHOCH
+		// Bearish HTF → We want bearish CHOCH (short entry)
+		// Build bullish BOS chain (higher highs during retracement) → Detect bearish CHOCH (break below internal low)
 		return detectBearishCHOCH(candles, startIdx, currentCandleIdx, maxAge, swingLookback, cfg, symbol)
 	case models.DirectionBullish:
-		// Bullish HTF → Build bearish BOS chain (lower lows) → Detect bullish CHOCH
+		// Bullish HTF → We want bullish CHOCH (long entry)
+		// Build bearish BOS chain (lower lows during retracement) → Detect bullish CHOCH (break above internal high)
 		return detectBullishCHOCH(candles, startIdx, currentCandleIdx, maxAge, swingLookback, cfg, symbol)
 	}
 
@@ -109,12 +111,13 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	var allBOS []models.BOSInfo
 	var bosLevels []models.BOSLevel
 
-	// B1 is the highest point itself
-	allBOS = append(allBOS, models.BOSInfo{Idx: highestIdx, Level: candles[highestIdx].High})
+	// B1 is the highest point itself - store the LOW as the first level to break
+	// (for bearish structure, we track lower lows, so B1's low is the first reference)
+	allBOS = append(allBOS, models.BOSInfo{Idx: highestIdx, Level: candles[highestIdx].Low})
 	bosLevels = append(bosLevels, models.BOSLevel{
 		Index:     highestIdx,
-		Price:     candles[highestIdx].High,
-		BOSPrice:  candles[highestIdx].High,
+		Price:     candles[highestIdx].Low,
+		BOSPrice:  candles[highestIdx].Low,
 		Timestamp: candles[highestIdx].Timestamp.Unix(),
 	})
 
@@ -308,12 +311,13 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 	var allBOS []models.BOSInfo
 	var bosLevels []models.BOSLevel
 
-	// B1 is the lowest point itself
-	allBOS = append(allBOS, models.BOSInfo{Idx: lowestIdx, Level: candles[lowestIdx].Low})
+	// B1 is the lowest point itself - store the HIGH as the first level to break
+	// (for bullish structure, we track higher highs, so B1's high is the first reference)
+	allBOS = append(allBOS, models.BOSInfo{Idx: lowestIdx, Level: candles[lowestIdx].High})
 	bosLevels = append(bosLevels, models.BOSLevel{
 		Index:     lowestIdx,
-		Price:     candles[lowestIdx].Low,
-		BOSPrice:  candles[lowestIdx].Low,
+		Price:     candles[lowestIdx].High,
+		BOSPrice:  candles[lowestIdx].High,
 		Timestamp: candles[lowestIdx].Timestamp.Unix(),
 	})
 
