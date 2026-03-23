@@ -208,5 +208,5 @@ order_manager:
       # Set to 0 to disable swing validation (any break counts as BOS).
       # Higher values = stricter BOS validation (fewer but more significant)
       #
-      # 10 = requires 10 candles on each side to confirm swing
-      swing_lookback: 10
+      # 5 = requires 5 candles on each side to confirm swing
+      swing_lookback: 5
