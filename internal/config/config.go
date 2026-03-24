@@ -105,9 +105,11 @@ type RiskManagementConfig struct {
 	// Position sizing
 	Leverage int `yaml:"leverage"` // Default leverage for position sizing
 
+	// Risk-based position sizing (professional approach)
+	MaxRiskPerTradePct float64 `yaml:"max_risk_per_trade_pct"` // Max risk per trade as % of account equity (e.g., 1.0 = 1%)
+
 	// TP calculation using liquidity targets
 	MinRiskRewardRatio          float64 `yaml:"min_risk_reward_ratio"`           // Minimum R:R to take trade
-	MaxSLDistancePct            float64 `yaml:"max_sl_distance_pct"`             // Max SL distance (skip if exceeded)
 	MinSLDistancePct            float64 `yaml:"min_sl_distance_pct"`             // Min SL distance (skip if too tight)
 	MaxTPDistancePct            float64 `yaml:"max_tp_distance_pct"`             // Max TP distance (0 = no limit)
 	TradingFeePercent           float64 `yaml:"trading_fee_percent"`             // Trading fee for net profit calc
@@ -341,11 +343,9 @@ type WatcherConfig struct {
 	CHOCHPOIZoneFibLevel float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// Order Execution
-	OrderType            string  `yaml:"order_type"`
-	TradeAmountUSDT      float64 `yaml:"trade_amount_usdt"`    // Fixed USDT amount (0 = use percentage)
-	TradeAmountPercent   float64 `yaml:"trade_amount_percent"` // Percentage of available balance (0-100)
-	TradeCooldownEnabled bool    `yaml:"trade_cooldown_enabled"`
-	TradeCooldownMinutes int     `yaml:"trade_cooldown_minutes"`
+	OrderType            string `yaml:"order_type"`
+	TradeCooldownEnabled bool   `yaml:"trade_cooldown_enabled"`
+	TradeCooldownMinutes int    `yaml:"trade_cooldown_minutes"`
 
 	// Stop Loss & Take Profit
 	SLBufferPercent             float64 `yaml:"sl_buffer_percent"`
@@ -598,15 +598,10 @@ func (c *Config) setDefaults() {
 		fmt.Printf("DEBUG: CHOCHMaxAgeCandles loaded from config: %d\n", c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles)
 	}
 
-	// Trade amount overrides from environment
-	if envAmt := os.Getenv("TRADE_AMOUNT_USDT"); envAmt != "" {
-		if v, err := strconv.ParseFloat(envAmt, 64); err == nil {
-			c.Strategy.Watcher.TradeAmountUSDT = v
-		}
-	}
-	if envPct := os.Getenv("TRADE_AMOUNT_PERCENT"); envPct != "" {
-		if v, err := strconv.ParseFloat(envPct, 64); err == nil {
-			c.Strategy.Watcher.TradeAmountPercent = v
+	// Max risk per trade override from environment
+	if envRisk := os.Getenv("MAX_RISK_PER_TRADE_PCT"); envRisk != "" {
+		if v, err := strconv.ParseFloat(envRisk, 64); err == nil {
+			c.RiskManagement.MaxRiskPerTradePct = v
 		}
 	}
 
