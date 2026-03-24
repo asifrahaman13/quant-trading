@@ -41,8 +41,6 @@ type ExecutionConfig struct {
 
 	// Order execution
 	OrderType            string
-	TradeAmountUSDT      float64
-	TradeAmountPercent   float64
 	TradeCooldownEnabled bool
 	TradeCooldownMinutes int
 
@@ -53,8 +51,8 @@ type ExecutionConfig struct {
 
 	// Risk management
 	Leverage           int
+	MaxRiskPerTradePct float64 // Max risk per trade as % of account equity (e.g., 1.0 = 1%)
 	MinRiskRewardRatio float64
-	MaxSLDistancePct   float64
 	MinSLDistancePct   float64
 	MaxTPDistancePct   float64
 	TradingFeePercent  float64
@@ -117,16 +115,14 @@ func NewServiceForExchange(
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
 		CHOCHPOIZoneFibLevel:        watcher.CHOCHPOIZoneFibLevel,
 		OrderType:                   watcher.OrderType,
-		TradeAmountUSDT:             watcher.TradeAmountUSDT,
-		TradeAmountPercent:          watcher.TradeAmountPercent,
 		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
 		SLBufferPercent:             watcher.SLBufferPercent,
 		UseWatchlistTP:              watcher.UseWatchlistTP,
 		DefaultTPRiskRewardMultiple: watcher.DefaultTPRiskRewardMultiple,
 		Leverage:                    cfg.RiskManagement.Leverage,
+		MaxRiskPerTradePct:          cfg.RiskManagement.MaxRiskPerTradePct,
 		MinRiskRewardRatio:          cfg.RiskManagement.MinRiskRewardRatio,
-		MaxSLDistancePct:            cfg.RiskManagement.MaxSLDistancePct,
 		MinSLDistancePct:            cfg.RiskManagement.MinSLDistancePct,
 		MaxTPDistancePct:            cfg.RiskManagement.MaxTPDistancePct,
 		TradingFeePercent:           cfg.RiskManagement.TradingFeePercent,
@@ -263,36 +259,165 @@ func (s *Service) Close() error {
 	return s.redis.Close()
 }
 
-// calculateTradeAmount determines the USDT amount to trade.
-// If trade_amount_usdt > 0, uses fixed amount. Otherwise uses percentage of available balance.
-func (s *Service) calculateTradeAmount(ctx context.Context, log *logger.Logger) (float64, error) {
-	// If fixed USDT amount is set, use it directly
-	if s.config.TradeAmountUSDT > 0 {
-		log.Info().
-			Float64("trade_amount_usdt", s.config.TradeAmountUSDT).
-			Msg("💰 Using fixed trade amount")
-		return s.config.TradeAmountUSDT, nil
-	}
-
-	// Otherwise use percentage of available balance
-	if s.config.TradeAmountPercent <= 0 {
-		return 0, fmt.Errorf("trade_amount_percent must be > 0 when trade_amount_usdt is not set")
-	}
-
-	availableBalance, err := s.api.GetAvailableBalance(ctx)
+// calculatePositionSize calculates position size based on account equity and risk management.
+// This implements professional risk management: position size is determined by max risk per trade.
+//
+// Formula:
+//   - Risk Amount = Account Equity × Max Risk Per Trade %
+//   - Position Size (in base currency) = Risk Amount / (SL Distance % × Entry Price)
+//   - Position Size (in USDT) = Position Size × Entry Price
+//
+// Example with 1% max risk:
+//   - Account Equity: $10,000
+//   - Max Risk: 1% = $100
+//   - Entry: $50,000, SL: $49,000 (2% SL distance)
+//   - Position Size = $100 / (0.02 × $50,000) = $100 / $1,000 = 0.1 BTC
+//   - Position Value = 0.1 × $50,000 = $5,000 USDT
+func (s *Service) calculatePositionSize(ctx context.Context, entry, slDistance float64, log *logger.Logger) (float64, error) {
+	// Get account equity from cross margin details
+	accountDetails, err := s.api.GetCrossMarginDetails(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("get available balance: %w", err)
+		return 0, fmt.Errorf("failed to get account details: %w", err)
 	}
 
-	tradeAmount := availableBalance * (s.config.TradeAmountPercent / 100.0)
+	// Extract base account equity from the map
+	baseEquity := 0.0
+	if equity, ok := accountDetails["total_account_equity"]; ok {
+		switch v := equity.(type) {
+		case float64:
+			baseEquity = v
+		case int:
+			baseEquity = float64(v)
+		case int64:
+			baseEquity = float64(v)
+		}
+	}
+
+	if baseEquity <= 0 {
+		return 0, fmt.Errorf("invalid account equity: %.2f", baseEquity)
+	}
+
+	// Calculate unrealized PnL from open positions using live ticker prices
+	// This matches how the frontend calculates total equity
+	unrealizedPnL := 0.0
+	positions, err := s.api.GetOpenPositions(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to fetch open positions for PnL calculation, using base equity only")
+	} else if len(positions) > 0 {
+		// Fetch live ticker prices for accurate PnL calculation
+		tickerPrices, tickerErr := s.api.GetAllTickers(ctx)
+		if tickerErr != nil {
+			log.Warn().Err(tickerErr).Msg("Failed to fetch ticker prices, using mark_price from positions")
+		}
+
+		for _, pos := range positions {
+			// Get position details
+			activePos := 0.0
+			if v, ok := pos["active_pos"].(float64); ok {
+				activePos = v
+			}
+			if activePos == 0 {
+				continue
+			}
+
+			entryPrice := 0.0
+			if v, ok := pos["avg_price"].(float64); ok {
+				entryPrice = v
+			}
+
+			// Get symbol from pair (e.g., "B-ETHFI_USDT" -> "ETHFIUSDT")
+			pair := ""
+			if v, ok := pos["pair"].(string); ok {
+				pair = v
+			}
+			symbol := s.api.ConvertPairToSymbol(pair)
+
+			// Get current price: prefer ticker price, fallback to mark_price
+			currentPrice := 0.0
+			if tickerPrices != nil {
+				if price, ok := tickerPrices[symbol]; ok && price > 0 {
+					currentPrice = price
+				}
+			}
+			if currentPrice == 0 {
+				if v, ok := pos["mark_price"].(float64); ok {
+					currentPrice = v
+				}
+			}
+
+			if entryPrice > 0 && currentPrice > 0 {
+				size := math.Abs(activePos)
+				var pnl float64
+				if activePos > 0 {
+					pnl = (currentPrice - entryPrice) * size
+				} else {
+					pnl = (entryPrice - currentPrice) * size
+				}
+				unrealizedPnL += pnl
+
+				log.Debug().
+					Str("symbol", symbol).
+					Float64("active_pos", activePos).
+					Float64("entry_price", entryPrice).
+					Float64("current_price", currentPrice).
+					Float64("pnl", pnl).
+					Msg("Position PnL calculated")
+			}
+		}
+	}
+
+	// Total account equity = base equity + unrealized PnL
+	accountEquity := baseEquity + unrealizedPnL
 
 	log.Info().
-		Float64("available_balance", availableBalance).
-		Float64("trade_percent", s.config.TradeAmountPercent).
-		Float64("trade_amount", tradeAmount).
-		Msg("💰 Calculated trade amount from balance percentage")
+		Float64("base_equity", baseEquity).
+		Float64("unrealized_pnl", unrealizedPnL).
+		Float64("total_equity", accountEquity).
+		Msg("📊 Account equity calculated with unrealized PnL")
 
-	return tradeAmount, nil
+	// Get max risk percentage (default 1%)
+	maxRiskPct := s.config.MaxRiskPerTradePct
+	if maxRiskPct <= 0 {
+		maxRiskPct = 1.0
+	}
+
+	// Calculate SL distance as percentage of entry price
+	slDistancePct := (slDistance / entry) * 100.0
+
+	// Position sizing formula:
+	// - If SL distance <= maxRiskPct: Use full account equity
+	// - If SL distance > maxRiskPct: Scale down proportionally
+	//
+	// Formula: Position Size (USDT) = Account Equity × min(1, maxRiskPct / slDistancePct)
+	//
+	// Examples (with maxRiskPct = 1%):
+	// - SL 0.5% → scaleFactor = min(1, 1/0.5) = min(1, 2) = 1 → 100% of equity
+	// - SL 1.0% → scaleFactor = min(1, 1/1.0) = min(1, 1) = 1 → 100% of equity
+	// - SL 2.0% → scaleFactor = min(1, 1/2.0) = min(1, 0.5) = 0.5 → 50% of equity
+	// - SL 5.0% → scaleFactor = min(1, 1/5.0) = min(1, 0.2) = 0.2 → 20% of equity
+
+	scaleFactor := 1.0
+	if slDistancePct > maxRiskPct {
+		scaleFactor = maxRiskPct / slDistancePct
+	}
+
+	// Position size in USDT
+	positionSizeUSDT := accountEquity * scaleFactor
+
+	// Convert to base currency (e.g., BTC, ETH)
+	positionSizeBase := positionSizeUSDT / entry
+
+	log.Info().
+		Float64("account_equity", accountEquity).
+		Float64("max_risk_pct", maxRiskPct).
+		Float64("sl_distance_pct", slDistancePct).
+		Float64("scale_factor", scaleFactor).
+		Float64("position_size_usdt", positionSizeUSDT).
+		Float64("position_size_base", positionSizeBase).
+		Float64("entry_price", entry).
+		Msg("💰 Position size calculated (risk-based)")
+
+	return positionSizeBase, nil
 }
 
 // getLTFCandlesCount returns the number of LTF candles to fetch for CHOCH detection.
@@ -686,15 +811,7 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 	slDistancePct := (slDistance / entry) * 100
 	riskReward := tpDistance / slDistance
 
-	// Validate trade
-	if slDistancePct > s.config.MaxSLDistancePct {
-		log.Info().
-			Float64("sl_dist_pct", slDistancePct).
-			Float64("max_sl_dist_pct", s.config.MaxSLDistancePct).
-			Msg("❌ Trade rejected: SL too far")
-		return
-	}
-
+	// Validate trade - only check min SL distance and R:R (position size handles risk)
 	if slDistancePct < s.config.MinSLDistancePct {
 		log.Info().
 			Float64("sl_dist_pct", slDistancePct).
@@ -732,15 +849,13 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 		}
 	}
 
-	// Calculate trade amount
-	tradeAmountUSDT, err := s.calculateTradeAmount(ctx, log)
+	// Calculate position size based on risk management
+	// Position size is dynamically calculated to risk exactly MaxRiskPerTradePct of account equity
+	quantity, err := s.calculatePositionSize(ctx, entry, slDistance, log)
 	if err != nil {
-		log.Error().Err(err).Msg("❌ Failed to calculate trade amount")
+		log.Error().Err(err).Msg("❌ Failed to calculate position size")
 		return
 	}
-
-	// Calculate quantity
-	quantity := tradeAmountUSDT / entry
 
 	log.Info().
 		Str("side", direction).

@@ -15,8 +15,8 @@
 # 5. Places market/limit order with calculated SL and TP
 #
 # INTRADAY TRADING PROFILE:
-# - Uses 5m LTF for entry confirmation (same as watchlist for consistency)
-# - Moderate SL distances for day trades
+# - Uses 1m LTF for entry confirmation
+# - Position size dynamically calculated based on 1% max risk per trade
 # - 4:1 risk-reward targets
 # - 5-minute cooldown between trades
 # =============================================================================
@@ -74,7 +74,7 @@ strategy:
     # The lower timeframe used for entry confirmation.
     # For intraday, we use the same timeframe as watchlist for consistency.
     #
-    # Intraday: "5m" - 5-minute candles for entry timing
+    # Intraday: "1m" - 1-minute candles for entry timing
     # Swing: "5m" - faster confirmation than 15m watchlist
     # Scalping: "1m" - immediate confirmation
     ltf_timeframe: "1m"
@@ -84,7 +84,7 @@ strategy:
     # More candles = more history but slower API calls.
     #
     # Should be enough to capture the structure from the watchlist POI zone.
-    # 100 candles at 5m = 500 minutes = ~8 hours of data
+    # 300 candles at 1m = 300 minutes = ~5 hours of data
     ltf_candles: 300
     
     # =========================================================================
@@ -104,7 +104,7 @@ strategy:
     # Maximum age (in LTF candles) for the CHOCH to be valid.
     # CHOCHs older than this are rejected.
     #
-    # 50 candles at 5m = 250 minutes = ~4 hours
+    # 50 candles at 1m = 50 minutes
     choch_max_age_candles: 50
     
     # =========================================================================
@@ -119,12 +119,6 @@ strategy:
     # Market orders ensure execution but may have slippage.
     # Limit orders get exact price but may not fill.
     order_type: "market"
-    
-    # TRADE_AMOUNT_USDT / TRADE_AMOUNT_PERCENT
-    # These are set via environment variables, not in config.
-    # TRADE_AMOUNT_USDT: Fixed USDT amount per trade
-    # TRADE_AMOUNT_PERCENT: Percentage of account balance per trade
-    # trade_amount_usdt and trade_amount_percent are set via env vars
     
     # =========================================================================
     # TRADE COOLDOWN
@@ -172,8 +166,8 @@ strategy:
 # =============================================================================
 # RISK MANAGEMENT
 # =============================================================================
-# Critical settings that control position sizing and risk limits.
-# These are safety guardrails to prevent excessive losses.
+# Professional risk management using position sizing based on account equity.
+# Position size is calculated to risk exactly max_risk_per_trade_pct per trade.
 
 risk_management:
   # LEVERAGE
@@ -185,6 +179,19 @@ risk_management:
   # Intraday trading typically uses low leverage (1-3x).
   leverage: 1
   
+  # MAX_RISK_PER_TRADE_PCT
+  # Maximum risk per trade as percentage of total account equity.
+  # This is the cornerstone of professional risk management.
+  #
+  # Example with 1% max risk and $10,000 account:
+  # - Max risk amount = $100 per trade
+  # - If SL distance is 1%, position size = $100 / 1% = $10,000
+  # - If SL distance is 0.5%, position size = $100 / 0.5% = $20,000
+  #
+  # The position size automatically adjusts to maintain consistent risk.
+  # Wider stops = smaller position, tighter stops = larger position.
+  max_risk_per_trade_pct: 1.0
+  
   # MIN_RISK_REWARD_RATIO
   # Minimum acceptable risk-reward ratio for a trade.
   # Trades with lower R:R are rejected.
@@ -192,17 +199,6 @@ risk_management:
   # 2.5 = only take trades where potential reward is 2.5× the risk
   # Higher values = more selective, fewer but better trades
   min_risk_reward_ratio: 2.5
-  
-  # MAX_SL_DISTANCE_PCT
-  # Maximum allowed stop loss distance as percentage of entry price.
-  # Trades with wider SL are rejected.
-  #
-  # Intraday: 1.0% - moderate stops for day trades
-  # Swing: 3.5% - allow wider stops for larger moves
-  # Scalping: 0.5%
-  #
-  # This prevents taking trades with excessive risk.
-  max_sl_distance_pct: 1.0
   
   # MIN_SL_DISTANCE_PCT
   # Minimum stop loss distance as percentage of entry price.

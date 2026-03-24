@@ -120,12 +120,6 @@ strategy:
     # Limit orders get exact price but may not fill.
     order_type: "market"
     
-    # TRADE_AMOUNT_USDT / TRADE_AMOUNT_PERCENT
-    # These are set via environment variables, not in config.
-    # TRADE_AMOUNT_USDT: Fixed USDT amount per trade
-    # TRADE_AMOUNT_PERCENT: Percentage of account balance per trade
-    # trade_amount_usdt and trade_amount_percent are set via env vars
-    
     # =========================================================================
     # TRADE COOLDOWN
     # =========================================================================
@@ -172,8 +166,8 @@ strategy:
 # =============================================================================
 # RISK MANAGEMENT
 # =============================================================================
-# Critical settings that control position sizing and risk limits.
-# These are safety guardrails to prevent excessive losses.
+# Professional risk management using position sizing based on account equity.
+# Position size is calculated to risk exactly max_risk_per_trade_pct per trade.
 
 risk_management:
   # LEVERAGE
@@ -185,6 +179,19 @@ risk_management:
   # Swing trading typically uses lower leverage (1-3x).
   leverage: 1
   
+  # MAX_RISK_PER_TRADE_PCT
+  # Maximum risk per trade as percentage of total account equity.
+  # This is the cornerstone of professional risk management.
+  #
+  # Example with 1% max risk and $10,000 account:
+  # - Max risk amount = $100 per trade
+  # - If SL distance is 2%, position size = $100 / 2% = $5,000
+  # - If SL distance is 5%, position size = $100 / 5% = $2,000
+  #
+  # The position size automatically adjusts to maintain consistent risk.
+  # Wider stops = smaller position, tighter stops = larger position.
+  max_risk_per_trade_pct: 1.0
+  
   # MIN_RISK_REWARD_RATIO
   # Minimum acceptable risk-reward ratio for a trade.
   # Trades with lower R:R are rejected.
@@ -192,17 +199,6 @@ risk_management:
   # 3.0 = only take trades where potential reward is 3× the risk
   # Higher values = more selective, fewer but better trades
   min_risk_reward_ratio: 3.0
-  
-  # MAX_SL_DISTANCE_PCT
-  # Maximum allowed stop loss distance as percentage of entry price.
-  # Trades with wider SL are rejected.
-  #
-  # Swing: 3.5% - allow wider stops for larger moves
-  # Intraday: 1.0%
-  # Scalping: 0.5%
-  #
-  # This prevents taking trades with excessive risk.
-  max_sl_distance_pct: 3.5
   
   # MIN_SL_DISTANCE_PCT
   # Minimum stop loss distance as percentage of entry price.
