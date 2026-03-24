@@ -7,7 +7,7 @@
 # - Cancels stale unfilled orders
 # - Implements trailing stop loss strategies
 # - Manages partial profit taking
-# - Executes CHOCH-based exits (SMC exit strategy)
+# - Executes CHOCH-based exits (structure-based exit strategy)
 #
 # WORKFLOW:
 # 1. Periodically scans open orders and positions
@@ -177,9 +177,9 @@ order_manager:
           close_percent: 0.3             # Close 30% of remaining position
 
     # =========================================================================
-    # CHOCH EXIT STRATEGY (SMC-Based Exit)
+    # CHOCH EXIT STRATEGY (Structure-Based Exit)
     # =========================================================================
-    # Pure Smart Money Concepts approach to trade management.
+    # Market structure approach to trade management.
     # Exits the position when market structure changes against the trade.
     #
     # HOW IT WORKS:

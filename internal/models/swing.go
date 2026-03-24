@@ -4,7 +4,7 @@ package models
 type SwingPoint struct {
 	Index int
 	Price float64
-	Type  string // "high" or "low" - added for SMC Order Block detection
+	Type  string // "high" or "low" - added for Order Block detection
 }
 
 // SwingConfig holds configuration for swing point detection.
@@ -20,8 +20,8 @@ type SwingConfig struct {
 	ATRSwingPeriod     int     // ATR period for swing validation (default: 14)
 }
 
-// MarketStructureResult holds the result of market structure analysis.
-type MarketStructureResult struct {
+// SwingAnalysisResult holds the result of swing-based market structure analysis.
+type SwingAnalysisResult struct {
 	Direction              string
 	SwingHighs             []SwingPoint
 	SwingLows              []SwingPoint
@@ -42,8 +42,8 @@ type MarketStructureResult struct {
 	Reason                 string
 }
 
-// MarketStructureConfig holds configuration for market structure analysis.
-type MarketStructureConfig struct {
+// SwingAnalysisConfig holds configuration for swing-based market structure analysis.
+type SwingAnalysisConfig struct {
 	Lookback                    int
 	SubsequenceThresholdPct     float64
 	MinSwingsRequired           int

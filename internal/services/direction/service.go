@@ -29,7 +29,7 @@ type DirectionConfig struct {
 	DirectionTTL            int
 	AnalysisIntervalSeconds int
 	MaxCandles              int // Maximum candles to fetch for analysis
-	// Pure SMC configuration
+	// Market structure configuration
 	SwingLookback int // Lookback for swing point detection
 	MaxWorkers    int
 }
@@ -96,7 +96,7 @@ func NewServiceWithDepsAndSymbols(
 	exchangeName string,
 	log *logger.Logger,
 ) (*Service, error) {
-	// Parse direction config - simplified for pure SMC
+	// Parse direction config - simplified for market structure
 	dirCfg := DirectionConfig{
 		Timeframe:               cfg.Redis.AnalysisTimeframe,
 		DirectionTTL:            cfg.Redis.DirectionTTL,
@@ -151,7 +151,7 @@ func (s *Service) Close() error {
 	return s.redis.Close()
 }
 
-// AnalyzeSymbol analyzes market direction for a single symbol using pure SMC structure.
+// AnalyzeSymbol analyzes market direction for a single symbol using market structure.
 // Returns (symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, error)
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, float64, float64, *models.DirectionCacheData, error) {
 	log := s.logger.WithSymbol(symbol)
@@ -196,59 +196,59 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, str
 		return symbol, "error", false, "", 0, 0, 0, nil, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
 	}
 
-	// Run pure SMC direction analysis
-	smcCfg := models.SMCDirectionConfig{
+	// Run market structure direction analysis
+	structureCfg := models.MarketStructureConfig{
 		SwingLookback: s.config.SwingLookback,
 		MinSwings:     2,
 		MaxAgeCandles: 0, // No age limit for direction
 	}
-	smcResult := core.AnalyzePureSMCDirection(candles, smcCfg)
+	structureResult := core.AnalyzeMarketStructure(candles, structureCfg)
 
 	// Extract CHOCH info if detected
-	hasCHOCH := smcResult.HasCHOCH
-	chochFrom := smcResult.CHOCHFrom
+	hasCHOCH := structureResult.HasCHOCH
+	chochFrom := structureResult.CHOCHFrom
 	chochBrokenLevel := 0.0
 	chochExtreme := 0.0
 	chochPrevSwing := 0.0
 
-	if hasCHOCH && smcResult.LatestEvent != nil {
-		chochBrokenLevel = smcResult.LatestEvent.SwingPrice
-		chochExtreme = smcResult.LatestEvent.BreakPrice
+	if hasCHOCH && structureResult.LatestEvent != nil {
+		chochBrokenLevel = structureResult.LatestEvent.SwingPrice
+		chochExtreme = structureResult.LatestEvent.BreakPrice
 		// Find the previous swing of the same type for chochPrevSwing
-		if smcResult.LatestEvent.SwingType == models.SwingTypeHigh && len(smcResult.SwingHighs) > 1 {
-			chochPrevSwing = smcResult.SwingHighs[len(smcResult.SwingHighs)-2].Price
-		} else if smcResult.LatestEvent.SwingType == models.SwingTypeLow && len(smcResult.SwingLows) > 1 {
-			chochPrevSwing = smcResult.SwingLows[len(smcResult.SwingLows)-2].Price
+		if structureResult.LatestEvent.SwingType == models.SwingTypeHigh && len(structureResult.SwingHighs) > 1 {
+			chochPrevSwing = structureResult.SwingHighs[len(structureResult.SwingHighs)-2].Price
+		} else if structureResult.LatestEvent.SwingType == models.SwingTypeLow && len(structureResult.SwingLows) > 1 {
+			chochPrevSwing = structureResult.SwingLows[len(structureResult.SwingLows)-2].Price
 		}
 	}
 
 	// Add analysis results to span
 	span.SetAttributes(
-		attribute.String("direction", smcResult.Direction),
+		attribute.String("direction", structureResult.Direction),
 		attribute.Bool("has_choch", hasCHOCH),
 		attribute.String("choch_from", chochFrom),
-		attribute.Int("bos_count", len(smcResult.BOSLevels)),
-		attribute.Int("structure_events", len(smcResult.StructureEvents)),
+		attribute.Int("bos_count", len(structureResult.BOSLevels)),
+		attribute.Int("structure_events", len(structureResult.StructureEvents)),
 	)
 
 	// Log the result
 	log.Info().
-		Str("direction", smcResult.Direction).
+		Str("direction", structureResult.Direction).
 		Bool("has_choch", hasCHOCH).
 		Str("choch_from", chochFrom).
-		Int("bos_count", len(smcResult.BOSLevels)).
-		Int("swing_highs", len(smcResult.SwingHighs)).
-		Int("swing_lows", len(smcResult.SwingLows)).
-		Msg("Pure SMC direction analysis complete")
+		Int("bos_count", len(structureResult.BOSLevels)).
+		Int("swing_highs", len(structureResult.SwingHighs)).
+		Int("swing_lows", len(structureResult.SwingLows)).
+		Msg("Market structure direction analysis complete")
 
 	// Build direction cache data
-	directionData := s.buildDirectionCacheData(symbol, candles, smcResult)
+	directionData := s.buildDirectionCacheData(symbol, candles, structureResult)
 
-	return symbol, smcResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, nil
+	return symbol, structureResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, nil
 }
 
-// buildDirectionCacheData builds the cache data structure from SMC result.
-func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSlice, result models.SMCDirectionResult) *models.DirectionCacheData {
+// buildDirectionCacheData builds the cache data structure from market structure result.
+func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSlice, result models.MarketStructureResult) *models.DirectionCacheData {
 	candleCount := len(candles)
 
 	// Build swing points with labels (HH, HL, LH, LL)
@@ -256,9 +256,9 @@ func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSl
 
 	// Convert structure events to cache format
 	// Add 1 to indices to account for the developing candle that chart includes but we excluded
-	structureEvents := make([]models.SMCStructureEventData, len(result.StructureEvents))
+	structureEvents := make([]models.StructureEventCacheData, len(result.StructureEvents))
 	for i, event := range result.StructureEvents {
-		structureEvents[i] = models.SMCStructureEventData{
+		structureEvents[i] = models.StructureEventCacheData{
 			Type:           event.Type,
 			Direction:      event.Direction,
 			SwingType:      event.SwingType,
@@ -271,7 +271,7 @@ func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSl
 	}
 
 	// Find last BOS and CHOCH
-	var lastBOS, lastCHOCH *models.SMCStructureEventData
+	var lastBOS, lastCHOCH *models.StructureEventCacheData
 	for i := len(structureEvents) - 1; i >= 0; i-- {
 		if structureEvents[i].Type == models.StructureEventBOS && lastBOS == nil {
 			lastBOS = &structureEvents[i]
@@ -323,7 +323,7 @@ func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSl
 }
 
 // buildSwingPointsWithLabels creates swing points with HH/HL/LH/LL labels based on structure.
-func (s *Service) buildSwingPointsWithLabels(candles models.CandleSlice, result models.SMCDirectionResult) []models.SwingPointCacheData {
+func (s *Service) buildSwingPointsWithLabels(candles models.CandleSlice, result models.MarketStructureResult) []models.SwingPointCacheData {
 	candleCount := len(candles)
 
 	// Merge all swings and sort by index

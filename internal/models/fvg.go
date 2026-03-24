@@ -11,7 +11,7 @@ type FVGZone struct {
 	ZoneType     string  // "support" or "resistance"
 	ATR          float64 // ATR value used
 	MinGapATRPct float64 // Minimum gap % of ATR used for validation
-	// SMC swing point for stop loss calculation
+	// Swing point for stop loss calculation
 	SwingLow  float64 // Lowest swing point that initiated the bullish move
 	SwingHigh float64 // Highest swing point that initiated the bearish move
 }

@@ -13,8 +13,8 @@ import (
 	"github.com/asifr/quant-trading/internal/repository"
 )
 
-// CHOCHExitCalculator implements SMC-based CHOCH exit strategy.
-// Instead of trailing SL based on arbitrary swing points, this uses pure SMC logic:
+// CHOCHExitCalculator implements CHOCH-based exit strategy.
+// Instead of trailing SL based on arbitrary swing points, this uses market structure logic:
 // - Entry candle = first BOS
 // - Find subsequent BOS (candles whose CLOSE goes beyond previous BOS extreme)
 // - Calculate internal level between last two BOS (excluding BOS candles)

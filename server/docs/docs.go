@@ -710,7 +710,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.CandleCacheData"
                 },
                 "market_structure": {
-                    "description": "Pure SMC market structure",
+                    "description": "Market structure",
                     "allOf": [
                         {
                             "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.MarketStructureCacheData"
@@ -916,16 +916,16 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "last_bos": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.SMCStructureEventData"
+                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData"
                 },
                 "last_choch": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.SMCStructureEventData"
+                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData"
                 },
                 "structure_events": {
                     "description": "BOS/CHOCH events",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.SMCStructureEventData"
+                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData"
                     }
                 },
                 "swing_points": {
@@ -937,7 +937,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_asifr_quant-trading_internal_models.SMCStructureEventData": {
+        "github_com_asifr_quant-trading_internal_models.StructureEventCacheData": {
             "type": "object",
             "properties": {
                 "break_index": {
@@ -1613,7 +1613,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/api",
 	Schemes:          []string{"http", "https"},
 	Title:            "Quant Trading API",
-	Description:      "Smart Money Concepts (SMC) based algorithmic trading API for cryptocurrency futures.\nProvides market data, liquidation zones, watchlist management, trade execution, and account information.",
+	Description:      "Algorithmic trading API for cryptocurrency futures using market structure analysis.\nProvides market data, liquidation zones, watchlist management, trade execution, and account information.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

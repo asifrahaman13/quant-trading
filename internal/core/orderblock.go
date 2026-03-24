@@ -1,4 +1,4 @@
-// Package core provides Order Block detection using SMC (Smart Money Concepts).
+// Package core provides Order Block detection for trading strategies.
 package core
 
 import (
