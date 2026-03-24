@@ -1,6 +1,6 @@
 # Execution Service (LTF Timeframe)
 
-**Purpose**: Execute precise SMC entries using LTF CHOCH detection after HTF CHOCH confirmation.
+**Purpose**: Execute precise entries using LTF CHOCH detection after HTF CHOCH confirmation.
 
 ---
 

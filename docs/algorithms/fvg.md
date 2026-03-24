@@ -8,7 +8,7 @@
 
 The Fair Value Gap (FVG) algorithm identifies imbalances in price action that represent institutional order flow inefficiencies, providing high-probability entry opportunities after CHOCH confirmation.
 
-### Core SMC Principles Implemented
+### Core Trading Principles Implemented
 
 1. **Institutional Flow Tracking**: FVGs mark areas where smart money moved aggressively
 2. **Timing Precision**: Only FVGs within specific momentum windows are considered (extreme swing to last closed candle)
@@ -196,7 +196,7 @@ FVG detected at index 215
 
 ---
 
-## Complete SMC Integration Flow
+## Complete Integration Flow
 
 ### CHOCH + FVG Trading Flow
 
@@ -238,7 +238,7 @@ FVG detected at index 215
 
 ```yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     # FVG Configuration
     fvg_enabled: true
     fvg_entry_level_pct: 0.60                    # 60% into FVG for entry price
@@ -274,7 +274,7 @@ ATR settings are configured via YAML:
 
 ```yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     fvg_min_gap_atr_pct: 0.20    # Minimum gap size as % of ATR (20%)
 ```
 

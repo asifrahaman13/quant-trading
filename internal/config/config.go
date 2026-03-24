@@ -120,9 +120,9 @@ type RiskManagementConfig struct {
 
 // StrategyConfig holds strategy parameters.
 type StrategyConfig struct {
-	SmartMoneyLiquidation SmartMoneyLiquidationConfig `yaml:"smart_money_liquidation"`
-	SmartMoneyExecution   SmartMoneyExecutionConfig   `yaml:"smart_money_execution"`
-	Watcher               WatcherConfig               `yaml:"watcher"`
+	Liquidation       LiquidationStrategyConfig `yaml:"liquidation"`
+	StrategyExecution StrategyExecutionConfig   `yaml:"strategy_execution"`
+	Watcher           WatcherConfig             `yaml:"watcher"`
 }
 
 // OrderManagerConfig holds settings for cancelling stale open orders.
@@ -208,8 +208,8 @@ func (c *TrailingStopLossConfig) GetTierForSLDistance(slDistancePct float64) *mo
 	return nil
 }
 
-// SmartMoneyLiquidationConfig holds liquidation zone settings.
-type SmartMoneyLiquidationConfig struct {
+// LiquidationStrategyConfig holds liquidation zone settings.
+type LiquidationStrategyConfig struct {
 	ZoneTolerance      float64 `yaml:"zone_tolerance"`
 	FibRetracementLow  float64 `yaml:"fib_retracement_low"`
 	FibRetracementHigh float64 `yaml:"fib_retracement_high"`
@@ -242,8 +242,8 @@ type SmartMoneyLiquidationConfig struct {
 	EQHLLookbackWindow int     `yaml:"eqhl_lookback_window"` // How many candles to look back for matching highs/lows (default: 3)
 }
 
-// SmartMoneyExecutionConfig holds execution settings.
-type SmartMoneyExecutionConfig struct {
+// StrategyExecutionConfig holds execution settings.
+type StrategyExecutionConfig struct {
 	Enabled              bool `yaml:"enabled"`
 	ExecutionEnabled     bool `yaml:"execution_enabled"` // If false, skip order placement (dry run mode)
 	RequireVerifiedZones bool `yaml:"require_verified_zones"`
@@ -594,8 +594,8 @@ func (c *Config) setDefaults() {
 	c.Logging.LokiAuthHeader = expandEnvVar(c.Logging.LokiAuthHeader)
 
 	// Debug output for CHOCH config
-	if c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles > 0 {
-		fmt.Printf("DEBUG: CHOCHMaxAgeCandles loaded from config: %d\n", c.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles)
+	if c.Strategy.StrategyExecution.CHOCHMaxAgeCandles > 0 {
+		fmt.Printf("DEBUG: CHOCHMaxAgeCandles loaded from config: %d\n", c.Strategy.StrategyExecution.CHOCHMaxAgeCandles)
 	}
 
 	// Max risk per trade override from environment

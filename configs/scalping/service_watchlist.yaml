@@ -36,7 +36,7 @@ redis:
   execution_interval_seconds: 30
 
 strategy:
-  smart_money_execution:
+  strategy_execution:
     # -------------------------------------------------------------------------
     # SERVICE TOGGLE
     # -------------------------------------------------------------------------

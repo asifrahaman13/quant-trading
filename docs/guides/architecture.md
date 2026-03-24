@@ -1,15 +1,15 @@
-# Pure SMC Architecture v3.4
+# Trading System Architecture v3.4
 
-This document describes the **Pure Smart Money Concept (SMC)** architecture of the Go-based trading engine implementing institutional SMC principles with CHOCH confirmation, FVG-based precise entry patterns, and HTF liquidity-based take profit targeting.
+This document describes the architecture of the Go-based trading engine implementing institutional trading principles with CHOCH confirmation, FVG-based precise entry patterns, and HTF liquidity-based take profit targeting.
 
 ---
 
 ## Design Principles
 
-### 1. **Pure SMC Implementation**
+### 1. **Market Structure Implementation**
 - **Higher Timeframe Context**: 4H market direction, HTF CHOCH detection, and liquidity zones (Services A & B)
-- **Lower Timeframe Execution**: 5M SMC pattern detection and precise entries (Service C)
-- **Institutional Risk Management**: SL placement beyond liquidity zones or SMC structures
+- **Lower Timeframe Execution**: 5M pattern detection and precise entries (Service C)
+- **Institutional Risk Management**: SL placement beyond liquidity zones or market structures
 - **HTF Liquidity TP**: Take profit at previous swing highs/lows (liquidity targets)
 - **Minimum R:R Enforcement**: Trades skipped if R:R < 3.0 (configurable)
 
@@ -17,22 +17,22 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 - **Service Separation**: Each service has a single, focused responsibility
 - **Redis Communication**: Asynchronous service communication via Redis pub/sub
 - **Redis Persistence**: Trade data stored in Redis for trailing SL calculations
-- **Config-Driven Behavior**: All SMC parameters controlled via YAML configuration
+- **Config-Driven Behavior**: All trading parameters controlled via YAML configuration
 
 ### 3. **Institutional Grade Quality**
-- **Pattern Validation**: Rigorous SMC structure validation and zone overlap checking
+- **Pattern Validation**: Rigorous market structure validation and zone overlap checking
 - **HTF Liquidity Targeting**: TP set to previous swing points (institutional targets)
 - **Enhanced Observability**: Comprehensive logging with symbol-level traceability
 - **Modular Pipeline Architecture**: FVG detection uses composable filter/selector/calculator components
 
 ---
 
-## Pure SMC Pipeline Architecture
+## Trading Pipeline Architecture
 
 ```
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │   Service A     │───▶│   Service B     │───▶│   Service C     │
-│ 4H Direction    │    │ 4H Liquidity    │    │ 5M SMC Patterns │
+│ 4H Direction    │    │ 4H Liquidity    │    │ 5M Patterns     │
 │ Analysis        │    │ Zone Detection  │    │ & Execution     │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
          │                       │                       │
@@ -61,7 +61,7 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
 
 1. **Service A**: Analyzes 4H swing structure + HTF CHOCH → Publishes market direction to Redis
 2. **Service B**: Creates 4H liquidity zones (OB/FVG) + Liquidity targets (swing highs/lows) → Publishes to Redis  
-3. **Service C**: Detects 5M SMC patterns (CHOCH + FVG) → Uses HTF liquidity for TP → Executes trades → Stores trade data in Redis
+3. **Service C**: Detects 5M patterns (CHOCH + FVG) → Uses HTF liquidity for TP → Executes trades → Stores trade data in Redis
 4. **Service D**: Order management with trailing stop loss functionality
 
 ---
@@ -76,7 +76,7 @@ This document describes the **Pure Smart Money Concept (SMC)** architecture of t
   - Market structure classification: swing subsequence analysis (LIS/LDS)
   - Candle utilities: `internal/core/candle.go`
 
-### SMC Responsibilities
+### Responsibilities
 - **4H Context Analysis**: Fetch 4H candles for swing structure analysis
 - **Swing Point Detection**: Identify significant swing highs and lows (50-candle lookback)
 - **Market Structure Classification**: 
@@ -145,7 +145,7 @@ analysis:
   - Order Block detection: `internal/core/pattern_detection.go`
   - Fair Value Gap detection: `internal/core/fvg_analysis.go`
 
-### SMC Responsibilities
+### Responsibilities
 - **4H Liquidity Context**: Read market direction from Service A
 - **Institutional Zone Identification**: Create POI zones where institutions are likely to react
 - **Multi-Type Zone Generation**: Support for OTE (Fib), Order Block, and FVG zones (each toggleable)
@@ -199,7 +199,7 @@ type CompositeZoneGenerator interface {
 
 ### Configuration (`configs/service_liquidation.yaml`)
 ```yaml
-smart_money_liquidation:
+liquidation:
   # Zone Type Toggles
   ote_zones_enabled: true
   order_block_zones_enabled: true
@@ -260,13 +260,13 @@ zone_invalidation:
 
 ---
 
-## Service C: SMC Pattern Execution (5M Analysis)
+## Service C: Pattern Execution (5M Analysis)
 
 ### Architecture
 - **Entry Point**: `cmd/service_execution/main.go`  
 - **Core Service**: `internal/services/execution/service.go`
 - **Core Algorithms**:
-  - **Pure SMC Patterns**: `internal/core/pattern_detection.go`
+  - **Pattern Detection**: `internal/core/pattern_detection.go`
     - CHOCH (Change of Character) detection with Lower High/Higher Low confirmation
     - Fair Value Gap analysis with modular pipeline
   - **Order Block Detection**: `internal/core/orderblock.go`
@@ -276,10 +276,10 @@ zone_invalidation:
   - **Zone Validation**: Pattern overlap checking with 4H liquidity zones
   - **Risk Management**: HTF liquidity-based TP with minimum R:R enforcement
 
-### SMC Pattern Detection Flow
+### Pattern Detection Flow
 
 #### 1. CHOCH (Change of Character) - v3.4 with Confirmation
-**Purpose**: Confirm 5M structure change alignment with 4H direction using correct SMC principles
+**Purpose**: Confirm 5M structure change alignment with 4H direction using market structure principles
 
 **Algorithm**:
 ```go
@@ -419,7 +419,7 @@ risk_management:
 ### Configuration (`configs/service_execution.yaml`)
 ```yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     # Pattern Detection
     choch_enabled: true
     fvg_enabled: true
@@ -523,7 +523,7 @@ tp_multiplier_by_pattern:
 
 # configs/service_execution.yaml (override)  
 strategy:
-  smart_money_execution:
+  strategy_execution:
     choch_enabled: true        # Service-specific setting
 
 # Runtime Result (merged)
@@ -536,20 +536,20 @@ strategy:
 
 ### Redis Architecture
 **Key-Value Storage + Pub/Sub**:
-- **Direction Data**: `smc:direction:{symbol}` (Service A → Service B)
-- **Liquidation Zones**: `smc:liquidation:{symbol}` (Service B → Service C)  
-- **Execution Payloads**: `smc:execution:{symbol}` (Service C output)
-- **Trade Data**: `smc:trade:{pair}` (Original SL/TP for trailing SL calculations)
+- **Direction Data**: `quant:direction:{symbol}` (Service A → Service B)
+- **Liquidation Zones**: `quant:liquidation:{symbol}` (Service B → Service C)  
+- **Execution Payloads**: `quant:execution:{symbol}` (Service C output)
+- **Trade Data**: `quant:trade:{pair}` (Original SL/TP for trailing SL calculations)
 - **TTL Management**: Auto-expiring keys prevent stale data consumption (trade data has no TTL)
 
 ---
 
 ## CLI Validation Tools
 
-### SMC Validation Suite (`cmd/`)
+### Validation Suite (`cmd/`)
 - **`validate_step1_direction`**: Test 4H direction detection on single symbol
 - **`validate_step2_liquidation`**: Test 4H liquidity zone creation  
-- **`validate_step3_execution`**: Test 15M SMC pattern detection (safe mode)
+- **`validate_step3_execution`**: Test 15M pattern detection (safe mode)
 - **`monitor_services`**: Real-time monitoring of all service health
 - **`check_service_config`**: Configuration validation and testing
 
@@ -568,7 +568,7 @@ strategy:
 - **Symbol Coverage**: 396 cryptocurrency pairs monitored
 - **API Call Optimization**: 396 calls per cycle (50% reduction from 792 calls)
 - **Concurrency**: 50 worker goroutines (83% reduction from 300)
-- **Pattern Detection Rate**: 15-30 SMC patterns detected per cycle
+- **Pattern Detection Rate**: 15-30 patterns detected per cycle
 - **Trade Execution Rate**: 1-5 trades per hour (market-dependent)
 
 ### Resource Optimization
@@ -613,7 +613,7 @@ services:
   redis:        # Required for service communication and trade data
   direction:    # 4H direction analysis
   liquidation:  # 4H liquidation zones
-  execution:    # 5M SMC execution
+  execution:    # 5M execution
   order_manager: # Order management + trailing SL
 ```
 
@@ -636,13 +636,13 @@ services:
 
 ### Operational Security
 - **Configuration Validation**: Runtime validation of all YAML configurations
-- **Pattern Validation**: Rigorous SMC structure validation before trade execution
+- **Pattern Validation**: Rigorous market structure validation before trade execution
 - **Logging**: Comprehensive audit trail of all decisions and executions
 - **Monitoring**: Real-time alerting for system health and trade execution
 
 ---
 
-This Pure SMC v3.4 architecture implements institutional-grade Smart Money Concepts with precision entry techniques, HTF liquidity-based take profit targeting, and scalable microservices infrastructure.
+This v3.4 architecture implements institutional-grade trading strategies with precision entry techniques, HTF liquidity-based take profit targeting, and scalable microservices infrastructure.
 
 ### Recent Updates (v3.5)
 - **Multi-Zone Entry Strategy**: ALL valid FVGs and Order Blocks are now published to Redis

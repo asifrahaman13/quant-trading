@@ -11,7 +11,7 @@ All services use a consistent key pattern:
 {prefix}:{exchange}:{data_type}:{identifier}
 ```
 
-- **prefix**: `smc_go` (configurable in `shared.yaml`)
+- **prefix**: `quant_go` (configurable in `shared.yaml`)
 - **exchange**: `coindcx` (lowercase exchange name)
 - **data_type**: Service-specific (e.g., `direction`, `liquidation`, `watchlist`, `trade`)
 - **identifier**: Usually the symbol (e.g., `BTCUSDT`) or position ID
@@ -20,9 +20,9 @@ All services use a consistent key pattern:
 
 ## 1. Direction Service
 
-**Key Pattern:** `smc_go:coindcx:direction:{SYMBOL}`
+**Key Pattern:** `quant_go:coindcx:direction:{SYMBOL}`
 
-**Example Key:** `smc_go:coindcx:direction:BTCUSDT`
+**Example Key:** `quant_go:coindcx:direction:BTCUSDT`
 
 **Sample Data:**
 ```json
@@ -79,9 +79,9 @@ All services use a consistent key pattern:
 
 ## 2. Liquidation Service
 
-**Key Pattern:** `smc_go:coindcx:liquidation:{SYMBOL}`
+**Key Pattern:** `quant_go:coindcx:liquidation:{SYMBOL}`
 
-**Example Key:** `smc_go:coindcx:liquidation:ETHUSDT`
+**Example Key:** `quant_go:coindcx:liquidation:ETHUSDT`
 
 **Sample Data:**
 ```json
@@ -161,9 +161,9 @@ All services use a consistent key pattern:
 
 ## 3. Watchlist Service
 
-**Key Pattern:** `smc_go:coindcx:watchlist:{SYMBOL}`
+**Key Pattern:** `quant_go:coindcx:watchlist:{SYMBOL}`
 
-**Example Key:** `smc_go:coindcx:watchlist:XRPUSDT`
+**Example Key:** `quant_go:coindcx:watchlist:XRPUSDT`
 
 **Sample Data:**
 ```json
@@ -246,9 +246,9 @@ All services use a consistent key pattern:
 
 ## 4. Execution Service - Trade Data
 
-**Key Pattern:** `smc_go:coindcx:trade:{PAIR}`
+**Key Pattern:** `quant_go:coindcx:trade:{PAIR}`
 
-**Example Key:** `smc_go:coindcx:trade:B-XRP_USDT`
+**Example Key:** `quant_go:coindcx:trade:B-XRP_USDT`
 
 **Sample Data:**
 ```json
@@ -276,9 +276,9 @@ All services use a consistent key pattern:
 
 ## 5. Execution Service - Cooldown
 
-**Key Pattern:** `smc_go:coindcx:watcher_cooldown:{SYMBOL}`
+**Key Pattern:** `quant_go:coindcx:watcher_cooldown:{SYMBOL}`
 
-**Example Key:** `smc_go:coindcx:watcher_cooldown:XRPUSDT`
+**Example Key:** `quant_go:coindcx:watcher_cooldown:XRPUSDT`
 
 **Sample Data:**
 ```
@@ -291,9 +291,9 @@ All services use a consistent key pattern:
 
 ## 6. Order Manager - Partial Profit State
 
-**Key Pattern:** `smc_go:coindcx:partial_profit:{POSITION_ID}`
+**Key Pattern:** `quant_go:coindcx:partial_profit:{POSITION_ID}`
 
-**Example Key:** `smc_go:coindcx:partial_profit:pos_789xyz`
+**Example Key:** `quant_go:coindcx:partial_profit:pos_789xyz`
 
 **Sample Data:**
 ```json
@@ -313,7 +313,7 @@ All services use a consistent key pattern:
 
 ## 7. Server - Trade History Cache
 
-**Key Pattern:** `smc_go:cache:trade_history`
+**Key Pattern:** `quant_go:cache:trade_history`
 
 **Sample Data:**
 ```json
@@ -420,22 +420,22 @@ Direction Service                Liquidation Service              Watchlist Serv
 
 ```bash
 # List all keys for a service
-redis-cli KEYS "smc_go:coindcx:direction:*"
-redis-cli KEYS "smc_go:coindcx:liquidation:*"
-redis-cli KEYS "smc_go:coindcx:watchlist:*"
-redis-cli KEYS "smc_go:coindcx:trade:*"
+redis-cli KEYS "quant_go:coindcx:direction:*"
+redis-cli KEYS "quant_go:coindcx:liquidation:*"
+redis-cli KEYS "quant_go:coindcx:watchlist:*"
+redis-cli KEYS "quant_go:coindcx:trade:*"
 
 # Get data for a specific symbol
-redis-cli GET "smc_go:coindcx:direction:BTCUSDT" | jq .
-redis-cli GET "smc_go:coindcx:liquidation:ETHUSDT" | jq .
+redis-cli GET "quant_go:coindcx:direction:BTCUSDT" | jq .
+redis-cli GET "quant_go:coindcx:liquidation:ETHUSDT" | jq .
 
 # Check TTL
-redis-cli TTL "smc_go:coindcx:direction:BTCUSDT"
+redis-cli TTL "quant_go:coindcx:direction:BTCUSDT"
 
 # Count keys per service
-redis-cli KEYS "smc_go:coindcx:direction:*" | wc -l
-redis-cli KEYS "smc_go:coindcx:watchlist:*" | wc -l
+redis-cli KEYS "quant_go:coindcx:direction:*" | wc -l
+redis-cli KEYS "quant_go:coindcx:watchlist:*" | wc -l
 
 # Delete all keys for a service (use with caution)
-redis-cli KEYS "smc_go:coindcx:watchlist:*" | xargs redis-cli DEL
+redis-cli KEYS "quant_go:coindcx:watchlist:*" | xargs redis-cli DEL
 ```

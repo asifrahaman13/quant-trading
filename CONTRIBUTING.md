@@ -1,4 +1,4 @@
-# Contributing to Go Scalping (Smart Money Concept)
+# Contributing to Quant Trading
 
 This guide explains how to set up your environment, run the Go services, and run the Go "scripts" (CLI tools under `cmd/`).
 
@@ -188,7 +188,7 @@ make test-choch
 # Test Point of Interest system  
 make test-poi
 
-# Validate the 3-step SMC pipeline
+# Validate the 3-step pipeline
 make validate-direction     # Step 1: Direction analysis
 make validate-liquidation   # Step 2: Liquidation zones
 make validate-execution     # Step 3: Execution logic
@@ -307,7 +307,7 @@ make kill
 
 | Command | Description | Equivalent Long Command |
 |---------|-------------|------------------------|
-| `make execution` | Start Execution Service (SMC Trading) | `go run ./cmd/service_execution --config ./configs/service_execution.yaml` |
+| `make execution` | Start Execution Service (Trading) | `go run ./cmd/service_execution --config ./configs/service_execution.yaml` |
 | `make direction` | Start Direction Service (Market Analysis) | `go run ./cmd/service_direction --config ./configs/service_direction.yaml` |
 | `make liquidation` | Start Liquidation Service | `go run ./cmd/service_liquidation --config ./configs/service_liquidation.yaml` |
 | `make order-manager` | Start Order Manager | `go run ./cmd/service_order_manager --config ./configs/service_order_manager.yaml` |
@@ -319,7 +319,7 @@ make kill
 
 **Starting development:**
 ```bash
-# Start Execution Service for SMC trading development
+# Start Execution Service for trading development
 make execution
 
 # In another terminal, monitor the service
@@ -540,9 +540,9 @@ COINDCX_API_SECRET=...
 Verify Redis is reachable and the key prefix matches your config:
 
 ```bash
-redis-cli KEYS "smc:direction:*"
-redis-cli KEYS "smc:liquidation:*"
-redis-cli KEYS "smc:execution:*"
+redis-cli KEYS "quant:direction:*"
+redis-cli KEYS "quant:liquidation:*"
+redis-cli KEYS "quant:execution:*"
 ```
 
 ## Docker Commands

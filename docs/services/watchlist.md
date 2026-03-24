@@ -1,13 +1,13 @@
 # Watchlist Service
 
-The Watchlist Service monitors symbols for trading opportunities by detecting SMC patterns (CHOCH, FVGs, Order Blocks) and publishing them to Redis for the Execution Service.
+The Watchlist Service monitors symbols for trading opportunities by detecting patterns (CHOCH, FVGs, Order Blocks) and publishing them to Redis for the Execution Service.
 
 ## Overview
 
 The Watchlist Service acts as the pattern detection layer in the trading pipeline:
 
 1. **Subscribes** to direction and liquidation data from Redis
-2. **Analyzes** price action for SMC patterns on multiple timeframes
+2. **Analyzes** price action for patterns on multiple timeframes
 3. **Publishes** valid trading setups to Redis for execution
 
 ## Configuration
@@ -23,7 +23,7 @@ market:
     - ETHUSDT
 
 strategy:
-  smart_money_execution:
+  strategy_execution:
     # CHOCH Detection
     choch_enabled: true
     choch_timeframe: "5m"           # Timeframe for CHOCH detection
@@ -53,7 +53,7 @@ strategy:
 
 ## CHOCH Detection
 
-The service uses the correct SMC (Smart Money Concepts) CHOCH detection algorithm based on **external levels**.
+The service uses the correct CHOCH detection algorithm based on **external levels**.
 
 ### Dynamic Candle Calculation
 
@@ -74,7 +74,7 @@ The number of candles fetched for CHOCH analysis is **dynamically calculated** b
 
 **Limits**: min=50, max=2000. Default is 100 candles if no origin index is available.
 
-### Algorithm: SMC External Level Detection
+### Algorithm: External Level Detection
 
 The key insight is that we need to find the **external level** - the real swing point between two same-type swings:
 

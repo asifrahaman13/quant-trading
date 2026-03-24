@@ -100,7 +100,7 @@ redis:
   manipulation_atr_multiplier: 3.0
 
 strategy:
-  smart_money_liquidation:
+  liquidation:
     # MAX_WORKERS
     # Number of parallel workers for processing symbols.
     max_workers: 400

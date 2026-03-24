@@ -1,6 +1,6 @@
-# CHOCH Algorithm (SMC Detection)
+# CHOCH Algorithm (Market Structure Detection)
 
-**Note**: This CHOCH algorithm is used by both the **Watchlist Service** (HTF) and **Execution Service** (LTF). It implements Smart Money Concepts (SMC) using **two algorithms** that run in priority order.
+**Note**: This CHOCH algorithm is used by both the **Watchlist Service** (HTF) and **Execution Service** (LTF). It implements market structure analysis using **two algorithms** that run in priority order.
 
 ---
 

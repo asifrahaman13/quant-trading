@@ -8,7 +8,7 @@
 
 An Order Block (OB) represents the last opposite-colored candle before a significant impulsive move. It marks an area where institutional orders were placed, making it a high-probability entry zone for future price reactions.
 
-### Core SMC Principles Implemented
+### Core Trading Principles Implemented
 
 1. **Institutional Footprint**: OBs mark areas where smart money accumulated/distributed
 2. **Impulsive Move Validation**: Requires significant displacement after the OB candle
@@ -216,7 +216,7 @@ The algorithm searches for swing points within the configured `swing_point_lookb
 
 ```yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     swing_point_lookback: 5  # Used for BOS validation
 ```
 
@@ -331,7 +331,7 @@ Else:
 
 ```yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     order_block_atr_period: 14           # ATR calculation period
     order_block_atr_multiplier: 1.5      # Threshold for body vs range selection
 ```
@@ -371,7 +371,7 @@ Normal Candle (Range ≤ 1.5 × ATR):
 
 ```yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     # Order Block Configuration
     order_block_enabled: false                    # Enable/disable OB detection
     order_block_entry_level_pct: 0.50             # 50% mitigation into OB
@@ -389,7 +389,7 @@ strategy:
 
 ```yaml
 strategy:
-  smart_money_liquidation:
+  liquidation:
     # HTF Order Block zones - Last opposing candle before impulse move
     order_block_zones_enabled: true
     order_block_min_candles: 2                    # Minimum candles for valid OB

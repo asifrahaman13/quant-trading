@@ -267,7 +267,7 @@ if riskReward < minRiskRewardRatio {
 ```yaml
 # configs/service_execution.yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     # Entry Settings
     fvg_entry_level_pct: 0.60           # 60% into FVG gap
     orderblock_entry_level_pct: 0.50    # 50% into Order Block body
@@ -320,7 +320,7 @@ risk_management:
 
 ## Related Documentation
 
-- [SMC Overview](./smc-overview.md)
-- [Risk Management](./smc-risk-management.md)
-- [Configuration](./smc-configuration.md)
-- [CHOCH Algorithm](./smc-choch-algorithm.md)
+- [Overview](./overview.md)
+- [Risk Management](./risk-management.md)
+- [Configuration](./configuration.md)
+- [CHOCH Algorithm](./choch-algorithm.md)

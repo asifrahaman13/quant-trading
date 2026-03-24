@@ -71,7 +71,7 @@ export TRADING_PROFILE=swing      # Swing trades (15m-4h) [DEFAULT]
 ```yaml
 # configs/service_execution.yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     # CHOCH Detection
     choch_enabled: true                          # Enable CHOCH algorithm
     # NOTE: choch_candles is now calculated DYNAMICALLY based on zone creation timestamp
@@ -135,7 +135,7 @@ order_block_max_opposite_in_move: 1  # Allow 1 opposite candle within impulsive 
 
 ## Direction Service Configuration
 
-The direction service uses pure SMC market structure analysis to determine market direction.
+The direction service uses market structure analysis to determine market direction.
 
 ```yaml
 # configs/{profile}/service_direction.yaml
@@ -233,7 +233,7 @@ strategy:
 ```yaml
 # configs/service_execution.yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     # Entry Settings
     fvg_entry_level_pct: 0.60           # 60% into FVG gap
     orderblock_entry_level_pct: 0.50    # 50% into Order Block body

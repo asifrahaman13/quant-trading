@@ -1,8 +1,8 @@
-# CHOCH Exit Strategy (SMC-based Trade Management)
+# CHOCH Exit Strategy (Market Structure-based Trade Management)
 
 ## Overview
 
-The CHOCH Exit strategy replaces arbitrary swing-based trailing stop loss with pure Smart Money Concepts (SMC) logic. Instead of trailing SL based on swing points with arbitrary lookback periods, this strategy exits trades when the market structure actually changes (Change of Character).
+The CHOCH Exit strategy replaces arbitrary swing-based trailing stop loss with market structure logic. Instead of trailing SL based on swing points with arbitrary lookback periods, this strategy exits trades when the market structure actually changes (Change of Character).
 
 ## Why CHOCH Exit is Better
 
@@ -183,5 +183,5 @@ INFO:  ✅ Position closed due to CHOCH - structure changed
 
 ## Related Documentation
 
-- [CHOCH Algorithm (Watchlist)](./choch.md) - Entry detection using same SMC logic
+- [CHOCH Algorithm (Watchlist)](./choch.md) - Entry detection using same market structure logic
 - [Order Manager](../services/order-manager.md) - Full order management documentation

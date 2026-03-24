@@ -1,6 +1,6 @@
 # Quant Trading System
 
-A Go-based **Pure Smart Money Concept (SMC)** trading engine for cryptocurrency futures, featuring multi-timeframe analysis, CHOCH confirmation, BOS chain detection, and dynamic trade management. Supports multiple exchanges with a modular architecture.
+A Go-based **quantitative trading engine** for cryptocurrency futures, featuring multi-timeframe analysis, CHOCH confirmation, BOS chain detection, and dynamic trade management. Supports multiple exchanges with a modular architecture.
 
 ## 🚀 Strategy Overview
 
@@ -29,7 +29,7 @@ Direction Service (HTF) → Liquidation Service (HTF) → Watchlist Service (MTF
 
 ---
 
-## SMC Algorithm
+## Market Structure Algorithm
 
 ### CHOCH Detection (Change of Character)
 
@@ -171,7 +171,7 @@ Access the web interface at `http://localhost:3000`:
 
 ## Key Features
 
-### ✅ Multi-Timeframe SMC Analysis
+### ✅ Multi-Timeframe Analysis
 
 - **HTF Context**: Market direction, liquidity zones, swing structure
 - **MTF Pattern Detection**: CHOCH with BOS chain, internal level validation
@@ -229,7 +229,7 @@ trailing_sl:
 
 ```yaml
 strategy:
-  smart_money_execution:
+  strategy_execution:
     choch_timeframe: "1h"              # CHOCH detection timeframe
     choch_analysis_candles: 2000       # Candles to analyze
     choch_swing_lookback: 5            # Swing validation lookback
@@ -275,8 +275,8 @@ quant-trading/
 │   ├── static/                      # Frontend assets (HTML, JS, CSS)
 │   └── routes/                      # API routes
 ├── internal/                        # Core business logic
-│   ├── core/                        # SMC algorithms
-│   │   ├── choch_smc.go             # CHOCH detection (BOS chain)
+│   ├── core/                        # Trading algorithms
+│   │   ├── choch_detection.go       # CHOCH detection (BOS chain)
 │   │   ├── pattern_detection.go     # Pattern detection entry point
 │   │   └── swing.go                 # Swing point detection
 │   ├── services/                    # Service implementations
@@ -360,7 +360,7 @@ LOG_LEVEL=info
 
 - **[Contributing Guide](CONTRIBUTING.md)**: Development setup and guidelines
 - **[Multi-Exchange Architecture](docs/multi-exchange.md)**: Adding new exchanges
-- **[Algorithm Documentation](docs/algorithm.md)**: SMC implementation details
+- **[Algorithm Documentation](docs/algorithm.md)**: Implementation details
 - **[Trading Profiles](docs/guides/trading-profiles.md)**: Profile configurations
 - **[API Documentation](http://localhost:3000/docs)**: Swagger UI (when server running)
 

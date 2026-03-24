@@ -1,6 +1,6 @@
 # Swing Point Detection
 
-Swing points are fundamental building blocks for SMC (Smart Money Concepts) analysis. They identify local highs and lows in price action that represent potential support/resistance levels.
+Swing points are fundamental building blocks for market structure analysis. They identify local highs and lows in price action that represent potential support/resistance levels.
 
 ## Overview
 

@@ -253,9 +253,9 @@ The system starts with longer timeframes for stronger confirmation, falling back
 
 ### What is CHOCH?
 
-**Change of Character (CHOCH)** is a Smart Money Concept (SMC) pattern that signals a potential trend reversal. The algorithm uses the **external level** approach - finding the real swing point between two same-type swings.
+**Change of Character (CHOCH)** is a pattern that signals a potential trend reversal. The algorithm uses the **external level** approach - finding the real swing point between two same-type swings.
 
-### SMC External Level Algorithm
+### External Level Algorithm
 
 The key insight is that we need to find the **external level** - the swing point that actually caused the move to the extreme:
 
@@ -505,6 +505,6 @@ Same algorithm but with `values[j] > values[i]` condition.
 
 ## Related Documentation
 
-- [SMC Overview](./smc-overview.md)
-- [Liquidation Service](./smc-liquidation-service.md)
-- [Execution Service](./smc-execution-service.md)
+- [Overview](./overview.md)
+- [Liquidation Service](./liquidation-service.md)
+- [Execution Service](./execution-service.md)

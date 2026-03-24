@@ -1,6 +1,6 @@
-# SMC Trading System Overview
+# Trading System Overview
 
-**Complete SMC trading system with microservices architecture, implementing institutional-grade CHOCH detection, Fair Value Gap analysis, and HTF liquidity-based take profit targeting.**
+**Complete trading system with microservices architecture, implementing institutional-grade CHOCH detection, Fair Value Gap analysis, and HTF liquidity-based take profit targeting.**
 
 ---
 
@@ -8,22 +8,22 @@
 
 | Document | Description |
 |----------|-------------|
-| [Overview](./smc-overview.md) | System architecture and core SMC principles (this file) |
-| [Direction Service](./smc-direction-service.md) | Market direction detection (4H timeframe) |
-| [Liquidation Service](./smc-liquidation-service.md) | Liquidity zone detection and targets (4H timeframe) |
-| [Execution Service](./smc-execution-service.md) | Pattern execution and trade entry (5M timeframe) |
-| [CHOCH Algorithm](./smc-choch-algorithm.md) | Change of Character detection logic |
-| [FVG Algorithm](./smc-fvg-algorithm.md) | Fair Value Gap detection and selection |
-| [Order Block Algorithm](./smc-orderblock-algorithm.md) | Order Block detection, invalidation, and impulsive move tracking |
-| [Entry, SL, TP](./smc-entry-sl-tp.md) | Entry price, stop loss, and take profit calculation |
-| [Risk Management](./smc-risk-management.md) | R:R validation and trade filtering |
-| [Configuration](./smc-configuration.md) | Complete configuration reference |
+| [Overview](./overview.md) | System architecture and core trading principles (this file) |
+| [Direction Service](./direction-service.md) | Market direction detection (4H timeframe) |
+| [Liquidation Service](./liquidation-service.md) | Liquidity zone detection and targets (4H timeframe) |
+| [Execution Service](./execution-service.md) | Pattern execution and trade entry (5M timeframe) |
+| [CHOCH Algorithm](./choch-algorithm.md) | Change of Character detection logic |
+| [FVG Algorithm](./fvg-algorithm.md) | Fair Value Gap detection and selection |
+| [Order Block Algorithm](./orderblock-algorithm.md) | Order Block detection, invalidation, and impulsive move tracking |
+| [Entry, SL, TP](./entry-sl-tp.md) | Entry price, stop loss, and take profit calculation |
+| [Risk Management](./risk-management.md) | R:R validation and trade filtering |
+| [Configuration](./configuration.md) | Complete configuration reference |
 
 ---
 
 ## System Architecture
 
-**Pure SMC Strategy**: Higher Timeframe Context (4H) + Lower Timeframe Execution (5M)
+**Trading Strategy**: Higher Timeframe Context (4H) + Lower Timeframe Execution (5M)
 
 ```
 4H Analysis (Service A + B):        5M Execution (Service C):
@@ -34,11 +34,11 @@
 └── Zone Validation             →   
 ```
 
-### Core SMC Principles
+### Core Trading Principles
 
 - **4H Context**: Market direction, HTF CHOCH detection, and institutional liquidity zones
 - **5M Precision**: Structure change confirmation and precise entries  
-- **SMC Entries**: 60% FVG mitigation, 50% Order Block mitigation
+- **Institutional Entries**: 60% FVG mitigation, 50% Order Block mitigation
 - **Institutional SL**: Behind extreme swing points (CHOCH reference)
 - **HTF Liquidity TP**: Take profit at previous HTF swing highs/lows (liquidity targets)
 - **Minimum R:R Enforcement**: Trades skipped if R:R < 3.0 (configurable)
@@ -56,7 +56,7 @@ Determines market bias using swing point analysis and market structure detection
 - Cascade detection for trend confirmation
 - HTF CHOCH detection for structure changes
 
-**See**: [Direction Service Documentation](./smc-direction-service.md)
+**See**: [Direction Service Documentation](./direction-service.md)
 
 ### Service B: Liquidation Service (4H)
 
@@ -67,22 +67,22 @@ Identifies institutional liquidity zones and targets.
 - Liquidity targets for take profit calculation
 - Zone validation and filtering
 
-**See**: [Liquidation Service Documentation](./smc-liquidation-service.md)
+**See**: [Liquidation Service Documentation](./liquidation-service.md)
 
 ### Service C: Execution Service (5M)
 
-Executes trades based on SMC patterns within HTF context.
+Executes trades based on patterns within HTF context.
 
 - CHOCH confirmation on lower timeframe
 - FVG entry detection (60% mitigation)
 - Order Block entry detection (50% mitigation)
 - Precise limit order placement
 
-**See**: [Execution Service Documentation](./smc-execution-service.md)
+**See**: [Execution Service Documentation](./execution-service.md)
 
 ---
 
-## Complete SMC Integration Flow
+## Complete Integration Flow
 
 ```
 1. Market Analysis (Service A) → Direction: Bearish/Bullish

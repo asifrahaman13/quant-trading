@@ -64,7 +64,7 @@ order_block_max_opposite_in_move: 2  # Max CONSECUTIVE opposite candles allowed 
 
 ## Order Block Detection Algorithm
 
-The Order Block detection algorithm identifies the **origin of an impulsive move** by finding where the move "breaks". This is a core SMC concept where institutional orders are placed.
+The Order Block detection algorithm identifies the **origin of an impulsive move** by finding where the move "breaks". This is a core market structure concept where institutional orders are placed.
 
 ### Algorithm Logic (Backward Scanning)
 
@@ -226,6 +226,6 @@ Liquidity Target Generation:
 
 ## Related Documentation
 
-- [SMC Overview](./smc-overview.md)
-- [Direction Service](./smc-direction-service.md)
-- [Execution Service](./smc-execution-service.md)
+- [Overview](./overview.md)
+- [Direction Service](./direction-service.md)
+- [Execution Service](./execution-service.md)

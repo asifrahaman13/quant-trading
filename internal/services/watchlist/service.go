@@ -95,7 +95,7 @@ func NewServiceForExchange(
 		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
 	}
 
-	strategyCfg := cfg.Strategy.SmartMoneyExecution
+	strategyCfg := cfg.Strategy.StrategyExecution
 
 	// Debug log function for pattern detection
 	debugLogFunc := func(msg string, fields map[string]any) {

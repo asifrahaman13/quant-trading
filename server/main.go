@@ -421,9 +421,9 @@ func buildProfileConfig(profile string, dirCfg, liqCfg, watchCfg, execCfg *confi
 	}
 
 	if watchCfg != nil {
-		pc.CHOCHTimeframe = watchCfg.Strategy.SmartMoneyExecution.CHOCHTimeframe
-		pc.CHOCHMaxAgeCandles = watchCfg.Strategy.SmartMoneyExecution.CHOCHMaxAgeCandles
-		pc.ExecutionTimeframe = watchCfg.Strategy.SmartMoneyExecution.ExecutionTimeframe
+		pc.CHOCHTimeframe = watchCfg.Strategy.StrategyExecution.CHOCHTimeframe
+		pc.CHOCHMaxAgeCandles = watchCfg.Strategy.StrategyExecution.CHOCHMaxAgeCandles
+		pc.ExecutionTimeframe = watchCfg.Strategy.StrategyExecution.ExecutionTimeframe
 	}
 
 	if execCfg != nil {

@@ -86,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [3.0.0] - 2026-02-17
 
 ### Added
-- **Pure SMC Strategy**: Complete Smart Money Concept implementation
+- **Quantitative Trading Strategy**: Complete market structure implementation
   - CHOCH (Change of Character) detection and confirmation
   - Order Block recognition with 3-candle formations
   - Fair Value Gap (FVG) analysis with ATR validation
@@ -127,7 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Initial Go implementation
-- Basic SMC pattern detection
+- Basic pattern detection
 - Single exchange support
 
 ### Deprecated
@@ -146,6 +146,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Version | Date       | Highlights                          |
 |---------|------------|-------------------------------------|
-| 3.0.0   | 2026-02-17 | Pure SMC, Multi-exchange, Docker    |
+| 3.0.0   | 2026-02-17 | Quant Strategy, Multi-exchange, Docker    |
 | 2.0.0   | 2025-12-01 | Go migration, Basic patterns        |
 | 1.0.0   | 2025-06-01 | Initial Python release              |
