@@ -166,13 +166,13 @@ order_manager:
       tiers:
         # Tier 1: First partial at 3R AND 3% profit
         # Conservative first take - lock in some profit early
-        - min_rr_multiple: 3.0           # Minimum 3× risk-reward
+        - min_rr_multiple: 2.0           # Minimum 3× risk-reward
           min_profit_pct: 3.0            # Minimum 3% price move from entry
           close_percent: 0.3             # Close 30% of position
         
         # Tier 2: Second partial at 4R AND 4% profit
         # Take more profit as the trade extends
-        - min_rr_multiple: 4.0           # Minimum 4× risk-reward
+        - min_rr_multiple: 2.0           # Minimum 4× risk-reward
           min_profit_pct: 4.0            # Minimum 4% price move from entry
           close_percent: 0.3             # Close 30% of remaining position
 
