@@ -514,7 +514,7 @@ func (s *Service) processPositionForTrailingSL(ctx context.Context, job models.P
 		return s.closePositionForProfit(ctx, symbol, job, profitMultiple, currentPrice)
 	}
 
-	// Check for CHOCH exit (SMC-based) - primary exit strategy
+	// Check for CHOCH exit - primary exit strategy
 	// Pass profitMultiple so CHOCH can check activation threshold
 	if cfg.CHOCHExit.Enabled {
 		chochResult := s.checkCHOCHExit(ctx, job, symbol, candles, currentPrice, cfg, profitMultiple)
@@ -573,7 +573,7 @@ func (s *Service) checkPartialProfit(ctx context.Context, job models.PositionJob
 	}
 }
 
-// checkCHOCHExit checks for SMC-based CHOCH exit signal.
+// checkCHOCHExit checks for CHOCH exit signal.
 // profitMultiple is passed from the caller (already calculated by CheckMaxTPPayout).
 func (s *Service) checkCHOCHExit(ctx context.Context, job models.PositionJob, symbol string, candles []models.Candle, currentPrice float64, cfg config.TrailingStopLossConfig, profitMultiple float64) *models.PositionResult {
 	chochCfg := cfg.CHOCHExit

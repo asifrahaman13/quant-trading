@@ -95,7 +95,7 @@ func NewServiceForExchange(
 		return nil, fmt.Errorf("failed to create Redis repository: %w", err)
 	}
 
-	smc := cfg.Strategy.SmartMoneyExecution
+	strategyCfg := cfg.Strategy.SmartMoneyExecution
 
 	// Debug log function for pattern detection
 	debugLogFunc := func(msg string, fields map[string]any) {
@@ -108,54 +108,54 @@ func NewServiceForExchange(
 
 	// Build pattern config directly from config values - NO defaults
 	patternCfg := models.PatternConfig{
-		CHOCHTimeframe:                    smc.CHOCHTimeframe,
-		CHOCHAnalysisCandles:              smc.CHOCHAnalysisCandles,
-		CHOCHSwingLookback:                smc.CHOCHSwingLookback,
-		CHOCHRequireLiquidationZoneTouch:  smc.CHOCHRequireLiquidationZoneTouch,
-		CHOCHPOIZoneFibLevel:              smc.CHOCHPOIZoneFibLevel,
-		CHOCHMaxAgeCandles:                smc.CHOCHMaxAgeCandles,
-		LiquiditySweepMinAgeCandles:       smc.LiquiditySweepMinAgeCandles,
-		LiquiditySweepMaxAgeCandles:       smc.LiquiditySweepMaxAgeCandles,
-		FVGMaxAgeAfterCHOCHCandles:        smc.FVGMaxAgeAfterCHOCHCandles,
-		FVGMaxAgeCandles:                  smc.FVGMaxAgeCandles,
-		OrderBlockMaxAgeAfterCHOCHCandles: smc.OrderBlockMaxAgeAfterCHOCHCandles,
-		OrderBlockMaxAgeCandles:           smc.OrderBlockMaxAgeCandles,
-		CHOCHExhaustionEnabled:            smc.CHOCHExhaustionEnabled,
-		CHOCHLiquiditySweepMinWickPct:     smc.CHOCHLiquiditySweepMinWickPct,
-		OrderBlockEnabled:                 smc.OrderBlockEnabled,
-		OrderBlockEntryLevelPct:           smc.OrderBlockEntryLevelPct,
-		OrderBlockMinImpulsive:            smc.OrderBlockMinImpulsive,
-		OrderBlockMaxLookback:             smc.OrderBlockMaxLookback,
-		OrderBlockDisplacementMult:        smc.OrderBlockDisplacementMult,
-		OrderBlockMaxOppositeInMove:       smc.OrderBlockMaxOppositeInMove,
-		OrderBlockATRPeriod:               smc.OrderBlockATRPeriod,
-		OrderBlockATRMultiplier:           smc.OrderBlockATRMultiplier,
-		OrderBlockSwingLookback:           smc.FVGSwingLookback, // Reuse FVG swing lookback for BOS validation
-		FVGEnabled:                        smc.FVGEnabled,
-		FVGEntryLevelPct:                  smc.FVGEntryLevelPct,
-		FVGMinGapATRPct:                   smc.FVGMinGapATRPct,
-		FVGSwingLookback:                  smc.FVGSwingLookback,
-		SLBufferPercent:                   smc.SLBufferPercent,
+		CHOCHTimeframe:                    strategyCfg.CHOCHTimeframe,
+		CHOCHAnalysisCandles:              strategyCfg.CHOCHAnalysisCandles,
+		CHOCHSwingLookback:                strategyCfg.CHOCHSwingLookback,
+		CHOCHRequireLiquidationZoneTouch:  strategyCfg.CHOCHRequireLiquidationZoneTouch,
+		CHOCHPOIZoneFibLevel:              strategyCfg.CHOCHPOIZoneFibLevel,
+		CHOCHMaxAgeCandles:                strategyCfg.CHOCHMaxAgeCandles,
+		LiquiditySweepMinAgeCandles:       strategyCfg.LiquiditySweepMinAgeCandles,
+		LiquiditySweepMaxAgeCandles:       strategyCfg.LiquiditySweepMaxAgeCandles,
+		FVGMaxAgeAfterCHOCHCandles:        strategyCfg.FVGMaxAgeAfterCHOCHCandles,
+		FVGMaxAgeCandles:                  strategyCfg.FVGMaxAgeCandles,
+		OrderBlockMaxAgeAfterCHOCHCandles: strategyCfg.OrderBlockMaxAgeAfterCHOCHCandles,
+		OrderBlockMaxAgeCandles:           strategyCfg.OrderBlockMaxAgeCandles,
+		CHOCHExhaustionEnabled:            strategyCfg.CHOCHExhaustionEnabled,
+		CHOCHLiquiditySweepMinWickPct:     strategyCfg.CHOCHLiquiditySweepMinWickPct,
+		OrderBlockEnabled:                 strategyCfg.OrderBlockEnabled,
+		OrderBlockEntryLevelPct:           strategyCfg.OrderBlockEntryLevelPct,
+		OrderBlockMinImpulsive:            strategyCfg.OrderBlockMinImpulsive,
+		OrderBlockMaxLookback:             strategyCfg.OrderBlockMaxLookback,
+		OrderBlockDisplacementMult:        strategyCfg.OrderBlockDisplacementMult,
+		OrderBlockMaxOppositeInMove:       strategyCfg.OrderBlockMaxOppositeInMove,
+		OrderBlockATRPeriod:               strategyCfg.OrderBlockATRPeriod,
+		OrderBlockATRMultiplier:           strategyCfg.OrderBlockATRMultiplier,
+		OrderBlockSwingLookback:           strategyCfg.FVGSwingLookback, // Reuse FVG swing lookback for BOS validation
+		FVGEnabled:                        strategyCfg.FVGEnabled,
+		FVGEntryLevelPct:                  strategyCfg.FVGEntryLevelPct,
+		FVGMinGapATRPct:                   strategyCfg.FVGMinGapATRPct,
+		FVGSwingLookback:                  strategyCfg.FVGSwingLookback,
+		SLBufferPercent:                   strategyCfg.SLBufferPercent,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
-			Enabled:                 smc.LiquidityInvalidationEnabled,
-			CloseBeyondEnabled:      smc.LiquidityCloseBeyondEnabled,
-			SwingRetracementEnabled: smc.LiquiditySwingRetracementEnabled,
-			SwingRetracementPct:     smc.LiquiditySwingRetracementPct,
+			Enabled:                 strategyCfg.LiquidityInvalidationEnabled,
+			CloseBeyondEnabled:      strategyCfg.LiquidityCloseBeyondEnabled,
+			SwingRetracementEnabled: strategyCfg.LiquiditySwingRetracementEnabled,
+			SwingRetracementPct:     strategyCfg.LiquiditySwingRetracementPct,
 		},
 		DebugLog: debugLogFunc,
 	}
 
 	execCfg := ExecutionConfig{
-		Timeframe:               smc.ExecutionTimeframe,
+		Timeframe:               strategyCfg.ExecutionTimeframe,
 		AnalysisIntervalSeconds: cfg.Redis.ExecutionIntervalSeconds,
-		WatchlistTTLSeconds:     smc.WatchlistTTLSeconds,
+		WatchlistTTLSeconds:     strategyCfg.WatchlistTTLSeconds,
 		PatternConfig:           patternCfg,
-		TradeBullishMarkets:     smc.TradeBullishMarkets,
-		TradeBearishMarkets:     smc.TradeBearishMarkets,
-		TradeRangedMarkets:      smc.TradeRangedMarkets,
-		RequireVerifiedZones:    smc.RequireVerifiedZones,
-		APIRateLimiting:         smc.APIRateLimiting,
-		MaxWorkers:              smc.MaxWorkers,
+		TradeBullishMarkets:     strategyCfg.TradeBullishMarkets,
+		TradeBearishMarkets:     strategyCfg.TradeBearishMarkets,
+		TradeRangedMarkets:      strategyCfg.TradeRangedMarkets,
+		RequireVerifiedZones:    strategyCfg.RequireVerifiedZones,
+		APIRateLimiting:         strategyCfg.APIRateLimiting,
+		MaxWorkers:              strategyCfg.MaxWorkers,
 	}
 
 	bullish := "✅"
@@ -194,7 +194,7 @@ func NewServiceForExchange(
 		Str("fvg", fvgStatus).
 		Str("verification", verificationStatus).
 		Str("markets", fmt.Sprintf("Bullish=%s Bearish=%s Ranged=%s", bullish, bearish, ranged)).
-		Msg("🚀 Watchlist Service initialized - Pure SMC")
+		Msg("🚀 Watchlist Service initialized")
 
 	// Initialize API rate limiter if enabled
 	var rateLimiter *rate.Limiter
@@ -698,7 +698,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			ev.Msg(msg)
 		}
 
-		// Pure SMC Pattern Detection: CHOCH (mandatory) and Order Block/FVG (entry tools)
+		// Pattern Detection: CHOCH (mandatory) and Order Block/FVG (entry tools)
 
 		// CHOCH (Change of Character) - MANDATORY CONFIRMATION CHECK
 		var chochConfirmed bool
@@ -722,7 +722,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, chochDirection, chochCandles, pcfg)
 
 		if chochPattern != nil && chochPattern.CHOCHSwingPoint != nil {
-			// SMC Zone Respect Validation - check if CHOCH's extreme swing touches the liquidation zone
+			// Zone Respect Validation - check if CHOCH's extreme swing touches the liquidation zone
 			// For bearish: the highest point (SwingPrice) must touch the zone (>= zoneLow)
 			// For bullish: the lowest point (SwingPrice) must touch the zone (<= zoneHigh)
 			if pcfg.CHOCHRequireLiquidationZoneTouch {

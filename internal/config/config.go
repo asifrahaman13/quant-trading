@@ -33,7 +33,7 @@ type PositionLimitsConfig struct {
 	MaxOpenPositions int `yaml:"max_open_positions"` // Max concurrent positions (0 = unlimited)
 }
 
-// RedisConfig holds Redis connection and SMC analysis parameters.
+// RedisConfig holds Redis connection and analysis parameters.
 type RedisConfig struct {
 	Host                     string  `yaml:"host"`
 	PortStr                  string  `yaml:"port"` // String to support env var expansion
@@ -105,7 +105,7 @@ type RiskManagementConfig struct {
 	// Position sizing
 	Leverage int `yaml:"leverage"` // Default leverage for position sizing
 
-	// SMC-based TP calculation using liquidity targets
+	// TP calculation using liquidity targets
 	MinRiskRewardRatio          float64 `yaml:"min_risk_reward_ratio"`           // Minimum R:R to take trade
 	MaxSLDistancePct            float64 `yaml:"max_sl_distance_pct"`             // Max SL distance (skip if exceeded)
 	MinSLDistancePct            float64 `yaml:"min_sl_distance_pct"`             // Min SL distance (skip if too tight)
@@ -154,11 +154,11 @@ type TrailingStopLossConfig struct {
 	// Partial profit taking configuration
 	PartialProfit PartialProfitConfig `yaml:"partial_profit"`
 
-	// CHOCH-based exit strategy (SMC)
+	// CHOCH-based exit strategy
 	CHOCHExit CHOCHExitConfig `yaml:"choch_exit"`
 }
 
-// CHOCHExitConfig holds configuration for SMC-based CHOCH exit strategy.
+// CHOCHExitConfig holds configuration for CHOCH exit strategy.
 // Activation threshold is controlled by sl_tiers.activation_sl_multiple.
 type CHOCHExitConfig struct {
 	// Enable/disable CHOCH exit strategy
@@ -287,7 +287,7 @@ type SmartMoneyExecutionConfig struct {
 	CHOCHExhaustionEnabled        bool    `yaml:"choch_exhaustion_enabled"`
 	CHOCHLiquiditySweepMinWickPct float64 `yaml:"choch_liquidity_sweep_min_wick_pct"` // Minimum wick % for liquidity sweep (default: 0.40)
 
-	// SMC Order Block Entry Configuration
+	// Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled           bool    `yaml:"order_block_enabled"`
 	OrderBlockEntryLevelPct     float64 `yaml:"order_block_entry_level_pct"`      // Entry level within OB (0.5 = 50% mitigation)
@@ -298,7 +298,7 @@ type SmartMoneyExecutionConfig struct {
 	OrderBlockATRPeriod         int     `yaml:"order_block_atr_period"`           // ATR period for zone selection (default: 14)
 	OrderBlockATRMultiplier     float64 `yaml:"order_block_atr_multiplier"`       // If candle range > ATR * this, use body (default: 0.5)
 
-	// SMC Fair Value Gap Entry Configuration
+	// Fair Value Gap Entry Configuration
 	FVGEnabled       bool    `yaml:"fvg_enabled"`
 	FVGEntryLevelPct float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
 	FVGMinGapATRPct  float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR (0.30 = 30%)

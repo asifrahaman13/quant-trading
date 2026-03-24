@@ -2237,7 +2237,7 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 }
 
 // generateLiquidityTargets generates liquidity targets (swing highs/lows) for TP calculation.
-// SMC Logic:
+// Logic:
 // - For bullish trades: target PREVIOUS swing highs above current price (sell-side liquidity)
 // - For bearish trades: target PREVIOUS swing lows below current price (buy-side liquidity)
 // We prioritize the MOST RECENT previous swing that hasn't been swept yet.
@@ -2293,7 +2293,7 @@ func (s *Service) generateLiquidityTargets(directionData *models.DirectionCacheD
 	}
 
 	// Sort by INDEX DESCENDING (most recent swing first)
-	// SMC: Target the MOST RECENT previous swing - it's relevant to current price action
+	// Target the MOST RECENT previous swing - it's relevant to current price action
 	// and not too far away, but still has accumulated liquidity
 
 	// Sell-side: sort by index descending (most recent swing high first)

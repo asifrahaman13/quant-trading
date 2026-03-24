@@ -134,7 +134,7 @@ strategy:
     # OTE (Optimal Trade Entry) ZONES
     # -------------------------------------------------------------------------
     # Fibonacci retracement zones between 61.8% and 78.6%.
-    # Classic SMC entry zone where price often reverses.
+    # Classic entry zone where price often reverses.
     #
     # Set to false if using other zone types (OB, FVG) instead.
     ote_zones_enabled: false 

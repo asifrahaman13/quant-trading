@@ -13,8 +13,8 @@ type AnalysisResult struct {
 	DirectionData    *DirectionCacheData // Pre-built cache data for bulk publishing
 }
 
-// SMCStructureEvent represents a BOS or CHOCH event in the market structure.
-type SMCStructureEvent struct {
+// StructureEvent represents a BOS or CHOCH event in the market structure.
+type StructureEvent struct {
 	Type           string  // StructureEventBOS or StructureEventCHOCH
 	Direction      string  // Direction AFTER this event (bullish/bearish)
 	SwingType      string  // SwingTypeHigh or SwingTypeLow - which swing was broken
@@ -25,23 +25,23 @@ type SMCStructureEvent struct {
 	BreakTimestamp int64   // Timestamp of the break
 }
 
-// SMCDirectionResult contains the result of pure SMC direction analysis.
-type SMCDirectionResult struct {
-	Direction         string              // Current market direction (bullish/bearish/unknown)
-	PreviousDirection string              // Direction before the latest event
-	StructureEvents   []SMCStructureEvent // All BOS/CHOCH events detected
-	LatestEvent       *SMCStructureEvent  // Most recent structure event
-	SwingHighs        []SwingPoint        // All swing highs detected
-	SwingLows         []SwingPoint        // All swing lows detected
-	BOSLevels         []BOSLevel          // BOS levels for downstream use
-	InternalLevels    []InternalLevel     // Internal levels between BOS
-	HasCHOCH          bool                // Whether a CHOCH was detected
-	CHOCHFrom         string              // Direction before CHOCH
-	CHOCHTo           string              // Direction after CHOCH
+// MarketStructureResult contains the result of market structure direction analysis.
+type MarketStructureResult struct {
+	Direction         string           // Current market direction (bullish/bearish/unknown)
+	PreviousDirection string           // Direction before the latest event
+	StructureEvents   []StructureEvent // All BOS/CHOCH events detected
+	LatestEvent       *StructureEvent  // Most recent structure event
+	SwingHighs        []SwingPoint     // All swing highs detected
+	SwingLows         []SwingPoint     // All swing lows detected
+	BOSLevels         []BOSLevel       // BOS levels for downstream use
+	InternalLevels    []InternalLevel  // Internal levels between BOS
+	HasCHOCH          bool             // Whether a CHOCH was detected
+	CHOCHFrom         string           // Direction before CHOCH
+	CHOCHTo           string           // Direction after CHOCH
 }
 
-// SMCDirectionConfig holds configuration for SMC direction analysis.
-type SMCDirectionConfig struct {
+// MarketStructureConfig holds configuration for market structure analysis.
+type MarketStructureConfig struct {
 	SwingLookback int  // Lookback for swing point detection (default: 5)
 	MinSwings     int  // Minimum swings required to establish direction (default: 2)
 	MaxAgeCandles int  // Maximum age of structure events to consider (0 = no limit)

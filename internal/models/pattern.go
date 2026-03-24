@@ -6,7 +6,7 @@ import "github.com/rs/zerolog"
 type PatternType string
 
 const (
-	// Pure SMC Patterns Only
+	// Trading Patterns
 	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
 	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
 	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
@@ -27,7 +27,7 @@ type PatternResult struct {
 	PatternSLPrice float64
 	PatternCandle  *Candle
 	SwingCandle    *Candle
-	// SMC Entry Price - calculated from actual structure (Order Block or FVG range)
+	// Entry Price - calculated from actual structure (Order Block or FVG range)
 	EntryPrice    float64
 	StructureHigh float64 // High of the detected structure (Order Block or FVG)
 	StructureLow  float64 // Low of the detected structure (Order Block or FVG)
@@ -112,7 +112,7 @@ type PatternConfig struct {
 	// **CHOCH Algorithm 2: Liquidity Sweep Settings**
 	CHOCHLiquiditySweepMinWickPct float64 // Minimum wick percentage for liquidity sweep (default: 0.60 = 60%)
 
-	// SMC Order Block Entry - ENABLED
+	// Order Block Entry - ENABLED
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled           bool
 	OrderBlockEntryLevelPct     float64 // Entry level within order block (0.5 = 50% mitigation)
@@ -124,7 +124,7 @@ type PatternConfig struct {
 	OrderBlockATRMultiplier     float64 // If candle range > ATR * this, use body (default: 0.5)
 	OrderBlockSwingLookback     int     // Swing lookback for BOS validation
 
-	// SMC Fair Value Gap Entry - ALTERNATIVE
+	// Fair Value Gap Entry - ALTERNATIVE
 	FVGEnabled       bool    // Enable FVG pattern detection
 	FVGEntryLevelPct float64 // Entry level within FVG (0.5 = 50% from gap edge)
 	FVGMinGapATRPct  float64 // Minimum gap size as % of ATR (0.30 = 30%)
@@ -221,7 +221,7 @@ type CHOCHConfirmationResult struct {
 	BOSLevels []BOSLevel // All BOS levels found during detection
 }
 
-// OrderBlock represents an Order Block structure for SMC
+// OrderBlock represents an Order Block structure
 type OrderBlock struct {
 	StartIdx          int     // Start index of the order block
 	EndIdx            int     // End index of the order block

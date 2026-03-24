@@ -10,17 +10,17 @@ type DirectionCacheData struct {
 	Timeframe       string           `json:"timeframe"`
 	CandlesAnalyzed int              `json:"candles_analyzed"`
 	LastCandle      *CandleCacheData `json:"last_candle,omitempty"`
-	// Pure SMC market structure
+	// Market structure
 	MarketStructure *MarketStructureCacheData `json:"market_structure,omitempty"`
 }
 
 // MarketStructureCacheData represents the complete market structure for visualization.
 type MarketStructureCacheData struct {
-	SwingPoints     []SwingPointCacheData   `json:"swing_points"`     // All significant swing points
-	StructureEvents []SMCStructureEventData `json:"structure_events"` // BOS/CHOCH events
-	CurrentTrend    string                  `json:"current_trend"`    // bullish/bearish/unknown
-	LastBOS         *SMCStructureEventData  `json:"last_bos,omitempty"`
-	LastCHOCH       *SMCStructureEventData  `json:"last_choch,omitempty"`
+	SwingPoints     []SwingPointCacheData     `json:"swing_points"`     // All significant swing points
+	StructureEvents []StructureEventCacheData `json:"structure_events"` // BOS/CHOCH events
+	CurrentTrend    string                    `json:"current_trend"`    // bullish/bearish/unknown
+	LastBOS         *StructureEventCacheData  `json:"last_bos,omitempty"`
+	LastCHOCH       *StructureEventCacheData  `json:"last_choch,omitempty"`
 }
 
 // SwingPointCacheData represents a swing point with its type for visualization.
@@ -32,8 +32,8 @@ type SwingPointCacheData struct {
 	Timestamp int64   `json:"timestamp"`
 }
 
-// SMCStructureEventData represents a BOS or CHOCH event for cache storage.
-type SMCStructureEventData struct {
+// StructureEventCacheData represents a BOS or CHOCH event for cache storage.
+type StructureEventCacheData struct {
 	Type           string  `json:"type"`            // "BOS" or "CHOCH"
 	Direction      string  `json:"direction"`       // Direction AFTER this event
 	SwingType      string  `json:"swing_type"`      // "high" or "low"

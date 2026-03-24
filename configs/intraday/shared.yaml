@@ -57,8 +57,8 @@ redis:
   # Prefix added to all Redis keys written by Go services.
   # Helps identify and isolate keys from other applications.
   #
-  # Example: "smc_go" → keys like "smc_go:direction:BTCUSDT"
-  key_prefix: "smc_go"
+  # Example: "quant_go" → keys like "quant_go:direction:BTCUSDT"
+  key_prefix: "quant_go"
   
   # TLS
   # Enable TLS/SSL for Redis connection.

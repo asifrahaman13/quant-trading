@@ -52,7 +52,7 @@ definitions:
       market_structure:
         allOf:
         - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.MarketStructureCacheData'
-        description: Pure SMC market structure
+        description: Market structure
       symbol:
         type: string
       timeframe:
@@ -192,13 +192,13 @@ definitions:
         description: bullish/bearish/unknown
         type: string
       last_bos:
-        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.SMCStructureEventData'
+        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
       last_choch:
-        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.SMCStructureEventData'
+        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
       structure_events:
         description: BOS/CHOCH events
         items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.SMCStructureEventData'
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
         type: array
       swing_points:
         description: All significant swing points
@@ -206,7 +206,7 @@ definitions:
           $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.SwingPointCacheData'
         type: array
     type: object
-  github_com_asifr_quant-trading_internal_models.SMCStructureEventData:
+  github_com_asifr_quant-trading_internal_models.StructureEventCacheData:
     properties:
       break_index:
         description: Index of the break candle
@@ -674,7 +674,7 @@ info:
     name: API Support
     url: https://github.com/asifrahaman13/quant-trading
   description: |-
-    Smart Money Concepts (SMC) based algorithmic trading API for cryptocurrency futures.
+    Algorithmic trading API for cryptocurrency futures using market structure analysis.
     Provides market data, liquidation zones, watchlist management, trade execution, and account information.
   license:
     name: MIT

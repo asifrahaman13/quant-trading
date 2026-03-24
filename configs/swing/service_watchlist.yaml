@@ -4,7 +4,7 @@
 # 
 # PURPOSE:
 # The Watchlist Service scans all symbols for potential trade setups using
-# Smart Money Concepts (SMC). It detects Change of Character (CHOCH) patterns
+# market structure analysis. It detects Change of Character (CHOCH) patterns
 # which signal potential trend reversals, then publishes valid setups to Redis
 # for the Execution Service to act upon.
 #
@@ -76,7 +76,7 @@ strategy:
     # =========================================================================
     # CHOCH (Change of Character) DETECTION SETTINGS
     # =========================================================================
-    # CHOCH is the core SMC concept - it signals a potential trend reversal.
+    # CHOCH is the core market structure concept - it signals a potential trend reversal.
     # 
     # How CHOCH works:
     # 1. In a downtrend, price makes Lower Lows (LL) and Lower Highs (LH)

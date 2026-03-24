@@ -36,7 +36,7 @@ import (
 
 // @title Quant Trading API
 // @version 1.1.1
-// @description Smart Money Concepts (SMC) based algorithmic trading API for cryptocurrency futures.
+// @description Algorithmic trading API for cryptocurrency futures using market structure analysis.
 // @description Provides market data, liquidation zones, watchlist management, trade execution, and account information.
 
 // @contact.name API Support
@@ -99,7 +99,7 @@ func main() {
 	if cfg == nil {
 		cfg = &config.Config{
 			Market: config.MarketConfig{Symbols: []string{"BTCUSDT", "ETHUSDT"}},
-			Redis:  config.RedisConfig{Host: "localhost", Port: 6379, KeyPrefix: "smc_go"},
+			Redis:  config.RedisConfig{Host: "localhost", Port: 6379, KeyPrefix: "quant_go"},
 		}
 	}
 
