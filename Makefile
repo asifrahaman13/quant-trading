@@ -96,72 +96,44 @@ clean: ## 🧹 Clean build artifacts
 	go clean
 
 # ============================================================================
-# 📊 PROFILING & PERFORMANCE
+# 📊 PROFILING & PERFORMANCE (Go CLI)
 # ============================================================================
 
-profile: ## 📊 Collect CPU, heap, goroutine profiles from web server
-	@echo "📊 Running profiler..."
-	@./scripts/profile.sh $(DURATION)
+# Service-specific profiling (uses Go CLI)
+profile-execution: ## 📊 Profile Execution Service (CPU 30s)
+	@go run ./cmd/cli/profile --service execution --type cpu --duration 30
 
-profile-cpu: ## 📊 Collect CPU profile (DURATION=30 PORT=3000)
-	@DURATION=$${DURATION:-30}; PORT=$${PORT:-3000}; \
-	echo "📊 Collecting CPU profile for $${DURATION}s from port $${PORT}..."; \
-	mkdir -p profiles; \
-	curl -s "http://localhost:$${PORT}/debug/pprof/profile?seconds=$${DURATION}" > profiles/cpu_$$(date +%Y%m%d_%H%M%S).prof; \
-	echo "✅ Saved to profiles/"
+profile-watchlist: ## 📊 Profile Watchlist Service (CPU 30s)
+	@go run ./cmd/cli/profile --service watchlist --type cpu --duration 30
 
-profile-heap: ## 📊 Collect heap/memory profile (PORT=3000)
-	@PORT=$${PORT:-3000}; \
-	echo "📊 Collecting heap profile from port $${PORT}..."; \
-	mkdir -p profiles; \
-	curl -s "http://localhost:$${PORT}/debug/pprof/heap" > profiles/heap_$$(date +%Y%m%d_%H%M%S).prof; \
-	echo "✅ Saved to profiles/"
+profile-liquidation: ## 📊 Profile Liquidation Service (CPU 30s)
+	@go run ./cmd/cli/profile --service liquidation --type cpu --duration 30
 
-profile-goroutine: ## 📊 Collect goroutine profile (PORT=3000)
-	@PORT=$${PORT:-3000}; \
-	echo "📊 Collecting goroutine profile from port $${PORT}..."; \
-	mkdir -p profiles; \
-	curl -s "http://localhost:$${PORT}/debug/pprof/goroutine" > profiles/goroutine_$$(date +%Y%m%d_%H%M%S).prof; \
-	echo "✅ Saved to profiles/"
+profile-direction: ## 📊 Profile Direction Service (CPU 30s)
+	@go run ./cmd/cli/profile --service direction --type cpu --duration 30
 
-profile-allocs: ## 📊 Collect allocations profile (PORT=3000)
-	@PORT=$${PORT:-3000}; \
-	echo "📊 Collecting allocations profile from port $${PORT}..."; \
-	mkdir -p profiles; \
-	curl -s "http://localhost:$${PORT}/debug/pprof/allocs" > profiles/allocs_$$(date +%Y%m%d_%H%M%S).prof; \
-	echo "✅ Saved to profiles/"
+profile-order-manager: ## 📊 Profile Order Manager Service (CPU 30s)
+	@go run ./cmd/cli/profile --service order-manager --type cpu --duration 30
 
-profile-trace: ## 📊 Collect execution trace (DURATION=5 PORT=3000)
-	@DURATION=$${DURATION:-5}; PORT=$${PORT:-3000}; \
-	echo "📊 Collecting execution trace for $${DURATION}s from port $${PORT}..."; \
-	mkdir -p profiles; \
-	curl -s "http://localhost:$${PORT}/debug/pprof/trace?seconds=$${DURATION}" > profiles/trace_$$(date +%Y%m%d_%H%M%S).trace; \
-	echo "✅ Saved to profiles/"; \
-	echo "   View with: go tool trace profiles/trace_*.trace"
+profile-server: ## 📊 Profile Web Server (CPU 30s)
+	@go run ./cmd/cli/profile --service server --type cpu --duration 30
 
-profile-view: ## 📊 View latest profile in browser (TYPE=cpu|heap|goroutine|allocs)
-	@TYPE=$${TYPE:-cpu}; \
-	LATEST=$$(ls -t profiles/$${TYPE}_*.prof 2>/dev/null | head -1); \
-	if [ -z "$$LATEST" ]; then \
-		echo "❌ No $${TYPE} profile found. Run 'make profile-$${TYPE}' first."; \
-		exit 1; \
-	fi; \
-	echo "📊 Opening $$LATEST in browser..."; \
-	go tool pprof -http=:8080 $$LATEST
+# Generic profiling commands
+profile: ## 📊 Profile a service (SERVICE=execution TYPE=cpu DURATION=30)
+	@go run ./cmd/cli/profile --service $(SERVICE) --type $(TYPE) --duration $(DURATION)
 
-profile-top: ## 📊 Show top consumers from latest profile (TYPE=cpu|heap)
-	@TYPE=$${TYPE:-cpu}; \
-	LATEST=$$(ls -t profiles/$${TYPE}_*.prof 2>/dev/null | head -1); \
-	if [ -z "$$LATEST" ]; then \
-		echo "❌ No $${TYPE} profile found. Run 'make profile-$${TYPE}' first."; \
-		exit 1; \
-	fi; \
-	echo "📊 Top consumers from $$LATEST:"; \
-	go tool pprof -top $$LATEST
+profile-heap: ## 📊 Collect heap profile (SERVICE=execution)
+	@go run ./cmd/cli/profile --service $(SERVICE) --type heap
+
+pprof-view: ## 📊 View profile in browser (FILE=profiles/xxx.prof)
+	@go run ./cmd/cli/pprof-view $(FILE)
+
+pprof-top: ## 📊 Show top from profile (FILE=profiles/xxx.prof)
+	@go run ./cmd/cli/pprof-top $(FILE)
 
 profile-clean: ## 🧹 Clean profile files
 	@echo "🧹 Cleaning profile files..."
-	rm -rf profiles/
+	@rm -rf profiles/
 	@echo "✅ Profiles cleaned"
 
 # ============================================================================
@@ -528,4 +500,4 @@ dc-dev: docker-dev ## 🔥 Quick shortcut for docker-dev
 
 fetch-markets: ## 📊 Fetch market details from CoinDCX for all symbols
 	@echo "📊 Fetching market details..."
-	go run ./cmd/fetch_market_details --config ./configs/swing/shared.yaml --output ./server/static/markets_details.json
+	go run ./cmd/cli/fetch-markets --config ./configs/swing/shared.yaml --output ./server/static/markets_details.json

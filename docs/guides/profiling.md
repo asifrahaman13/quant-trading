@@ -1,56 +1,91 @@
 # Performance Profiling
 
-This guide covers CPU, memory, and goroutine profiling for the trading system using Go's built-in pprof tooling.
+This guide covers CPU, memory, and goroutine profiling for the trading system using Go's built-in pprof tooling and the CLI tools.
 
 ## Quick Start
 
 ```bash
-# Collect all profiles from web server (30 second CPU profile)
-make profile
-
-# Or collect specific profiles
-make profile-cpu DURATION=60    # 60 second CPU profile
-make profile-heap               # Memory/heap profile
-make profile-goroutine          # Goroutine profile
-make profile-allocs             # Allocation profile
-make profile-trace DURATION=5   # Execution trace
+# Profile specific services (30 second CPU profile)
+make profile-execution
+make profile-watchlist
+make profile-liquidation
+make profile-direction
+make profile-order-manager
 
 # View profiles
-make profile-view TYPE=cpu      # Open in browser
-make profile-top TYPE=heap      # Show top consumers
+make pprof-view FILE=profiles/execution_cpu.prof
+make pprof-top FILE=profiles/execution_cpu.prof
 ```
 
 ---
 
-## pprof Endpoints
+## CLI Tools
 
-All services expose pprof endpoints for profiling:
+All profiling is done via Go CLI tools under `cmd/cli/`:
 
-### Web Server (Port 3000)
+### Profile Collection
 
+```bash
+# Profile a service (CPU, 30 seconds)
+go run ./cmd/cli/profile --service execution --type cpu --duration 30
+
+# Profile types: cpu, heap, goroutine, allocs, block, mutex, trace
+go run ./cmd/cli/profile --service watchlist --type heap
+go run ./cmd/cli/profile --service liquidation --type goroutine
+
+# Use port directly
+go run ./cmd/cli/profile --port 6061 --type cpu --duration 60
 ```
-http://localhost:3000/debug/pprof/           # Index
-http://localhost:3000/debug/pprof/profile    # CPU profile (30s default)
-http://localhost:3000/debug/pprof/heap       # Heap/memory profile
-http://localhost:3000/debug/pprof/goroutine  # Goroutine profile
-http://localhost:3000/debug/pprof/allocs     # Allocation profile
-http://localhost:3000/debug/pprof/block      # Block profile
-http://localhost:3000/debug/pprof/mutex      # Mutex profile
-http://localhost:3000/debug/pprof/trace      # Execution trace
+
+### View Profiles
+
+```bash
+# Interactive web UI (opens browser at :8080)
+go run ./cmd/cli/pprof-view profiles/execution_cpu.prof
+
+# Custom port
+go run ./cmd/cli/pprof-view --port 8081 profiles/watchlist_heap.prof
 ```
 
-### Service-Specific Ports
+### Top Consumers
+
+```bash
+# Show top 10 consumers
+go run ./cmd/cli/pprof-top profiles/execution_cpu.prof
+
+# Show top 20
+go run ./cmd/cli/pprof-top --lines 20 profiles/watchlist_heap.prof
+```
+
+---
+
+## pprof Ports
 
 Each service runs its own pprof server on a dedicated port:
 
-| Service | pprof Port | Endpoint |
-|---------|------------|----------|
-| Web Server | 6060 | `http://localhost:6060/debug/pprof/` |
-| Execution | 6061 | `http://localhost:6061/debug/pprof/` |
-| Watchlist | 6062 | `http://localhost:6062/debug/pprof/` |
-| Liquidation | 6063 | `http://localhost:6063/debug/pprof/` |
-| Direction | 6064 | `http://localhost:6064/debug/pprof/` |
-| Order Manager | 6065 | `http://localhost:6065/debug/pprof/` |
+| Service | pprof Port | Makefile Command |
+|---------|------------|------------------|
+| Web Server | 3000 | `make profile-server` |
+| Execution | 6061 | `make profile-execution` |
+| Watchlist | 6062 | `make profile-watchlist` |
+| Liquidation | 6063 | `make profile-liquidation` |
+| Direction | 6064 | `make profile-direction` |
+| Order Manager | 6065 | `make profile-order-manager` |
+
+### pprof Endpoints
+
+All services expose these endpoints:
+
+```
+http://localhost:<port>/debug/pprof/           # Index
+http://localhost:<port>/debug/pprof/profile    # CPU profile (30s default)
+http://localhost:<port>/debug/pprof/heap       # Heap/memory profile
+http://localhost:<port>/debug/pprof/goroutine  # Goroutine profile
+http://localhost:<port>/debug/pprof/allocs     # Allocation profile
+http://localhost:<port>/debug/pprof/block      # Block profile
+http://localhost:<port>/debug/pprof/mutex      # Mutex profile
+http://localhost:<port>/debug/pprof/trace      # Execution trace
+```
 
 ---
 
@@ -61,17 +96,14 @@ Each service runs its own pprof server on a dedicated port:
 Captures where the program spends CPU time.
 
 ```bash
-# Collect 30 second CPU profile
-make profile-cpu
+# Via make
+make profile-execution
 
-# Collect 60 second CPU profile
-make profile-cpu DURATION=60
+# Via CLI
+go run ./cmd/cli/profile --service execution --type cpu --duration 30
 
-# From specific service port
-make profile-cpu PORT=6061 DURATION=30
-
-# Manual collection
-curl "http://localhost:3000/debug/pprof/profile?seconds=30" > cpu.prof
+# Manual
+curl "http://localhost:6061/debug/pprof/profile?seconds=30" > cpu.prof
 ```
 
 **Best for**: Finding hot functions, optimization targets, CPU bottlenecks.
@@ -81,14 +113,11 @@ curl "http://localhost:3000/debug/pprof/profile?seconds=30" > cpu.prof
 Captures current memory allocations (live objects).
 
 ```bash
-# Collect heap profile
-make profile-heap
+# Via CLI
+go run ./cmd/cli/profile --service execution --type heap
 
-# From specific service
-make profile-heap PORT=6062
-
-# Manual collection
-curl "http://localhost:3000/debug/pprof/heap" > heap.prof
+# Manual
+curl "http://localhost:6061/debug/pprof/heap" > heap.prof
 ```
 
 **Best for**: Finding memory leaks, high memory usage, allocation patterns.
@@ -98,11 +127,7 @@ curl "http://localhost:3000/debug/pprof/heap" > heap.prof
 Captures all allocations since program start (including freed memory).
 
 ```bash
-# Collect allocations profile
-make profile-allocs
-
-# Manual collection
-curl "http://localhost:3000/debug/pprof/allocs" > allocs.prof
+go run ./cmd/cli/profile --service execution --type allocs
 ```
 
 **Best for**: Finding allocation-heavy code paths, GC pressure sources.
@@ -112,14 +137,7 @@ curl "http://localhost:3000/debug/pprof/allocs" > allocs.prof
 Captures stack traces of all current goroutines.
 
 ```bash
-# Collect goroutine profile
-make profile-goroutine
-
-# Manual collection
-curl "http://localhost:3000/debug/pprof/goroutine" > goroutine.prof
-
-# Get goroutine count
-curl "http://localhost:3000/debug/pprof/goroutine?debug=1" | head -1
+go run ./cmd/cli/profile --service execution --type goroutine
 ```
 
 **Best for**: Finding goroutine leaks, deadlocks, concurrency issues.
@@ -129,39 +147,13 @@ curl "http://localhost:3000/debug/pprof/goroutine?debug=1" | head -1
 Captures detailed execution events for trace analysis.
 
 ```bash
-# Collect 5 second trace
-make profile-trace DURATION=5
-
-# Manual collection
-curl "http://localhost:3000/debug/pprof/trace?seconds=5" > trace.out
+go run ./cmd/cli/profile --service execution --type trace --duration 5
 
 # View trace
-go tool trace trace.out
+go tool trace profiles/execution_trace.trace
 ```
 
 **Best for**: Understanding scheduling, latency, GC pauses, syscalls.
-
-### Block Profile
-
-Captures goroutine blocking events (waiting on channels, mutexes).
-
-```bash
-# Manual collection
-curl "http://localhost:3000/debug/pprof/block" > block.prof
-```
-
-**Best for**: Finding contention, synchronization bottlenecks.
-
-### Mutex Profile
-
-Captures mutex contention.
-
-```bash
-# Manual collection
-curl "http://localhost:3000/debug/pprof/mutex" > mutex.prof
-```
-
-**Best for**: Finding lock contention, mutex bottlenecks.
 
 ---
 
@@ -170,12 +162,14 @@ curl "http://localhost:3000/debug/pprof/mutex" > mutex.prof
 ### Interactive Web UI
 
 ```bash
-# Open profile in browser (starts server on :8080)
-go tool pprof -http=:8080 profiles/cpu_*.prof
+# Via make
+make pprof-view FILE=profiles/execution_cpu.prof
 
-# Or use make command
-make profile-view TYPE=cpu
-make profile-view TYPE=heap
+# Via CLI
+go run ./cmd/cli/pprof-view profiles/execution_cpu.prof
+
+# Direct go tool
+go tool pprof -http=:8080 profiles/execution_cpu.prof
 ```
 
 The web UI provides:
@@ -188,46 +182,54 @@ The web UI provides:
 ### Command Line
 
 ```bash
-# Top 10 CPU consumers
-go tool pprof -top profiles/cpu_*.prof
+# Via make
+make pprof-top FILE=profiles/execution_cpu.prof
 
-# Top 20 memory allocators
-go tool pprof -top -n 20 profiles/heap_*.prof
+# Via CLI
+go run ./cmd/cli/pprof-top profiles/execution_cpu.prof
+go run ./cmd/cli/pprof-top --lines 20 profiles/execution_heap.prof
 
-# Interactive mode
-go tool pprof profiles/cpu_*.prof
-(pprof) top10
-(pprof) list functionName
-(pprof) web
+# Direct go tool
+go tool pprof -top profiles/execution_cpu.prof
 ```
 
 ### Common pprof Commands
 
 ```bash
 # In interactive mode:
-top10           # Top 10 functions
-top20 -cum      # Top 20 by cumulative time
-list funcName   # Show source for function
-web             # Open graph in browser
-weblist funcName # Show annotated source in browser
-pdf             # Generate PDF report
+go tool pprof profiles/execution_cpu.prof
+(pprof) top10           # Top 10 functions
+(pprof) top20 -cum      # Top 20 by cumulative time
+(pprof) list funcName   # Show source for function
+(pprof) web             # Open graph in browser
+(pprof) weblist funcName # Show annotated source in browser
+(pprof) pdf             # Generate PDF report
 ```
 
 ---
 
-## Profiling Scripts
-
-### Full Profile Collection
+## Makefile Commands
 
 ```bash
-# Run the profile script (collects CPU, heap, goroutine, allocs)
-./scripts/profile.sh
+# Service-specific profiling (CPU, 30 seconds)
+make profile-execution
+make profile-watchlist
+make profile-liquidation
+make profile-direction
+make profile-order-manager
+make profile-server
 
-# With custom duration
-./scripts/profile.sh 60
+# View and analyze
+make pprof-view FILE=profiles/execution_cpu.prof
+make pprof-top FILE=profiles/execution_cpu.prof
+
+# Clean profiles
+make profile-clean
 ```
 
-### Profile Comparison
+---
+
+## Profile Comparison
 
 ```bash
 # Compare two CPU profiles
@@ -270,26 +272,25 @@ pprof endpoints are safe for production use:
 
 ```bash
 # Check if pprof is enabled
-curl http://localhost:3000/debug/pprof/
+curl http://localhost:6061/debug/pprof/
 
-# If 404, restart the service - pprof is enabled by default
+# If connection refused, the service isn't running
+# Start the service first: make execution
 ```
 
 ### Empty Profiles
 
 ```bash
 # CPU profile empty? Generate load during collection
-# Run requests while profiling:
-make profile-cpu DURATION=30 &
-curl http://localhost:3000/api/symbols  # Generate some load
+# Run requests while profiling
 ```
 
 ### High Memory Usage
 
 ```bash
 # Check heap profile
-make profile-heap
-make profile-view TYPE=heap
+go run ./cmd/cli/profile --service execution --type heap
+make pprof-view FILE=profiles/execution_heap.prof
 
 # Look for:
 # - Large allocations (inuse_space)
@@ -301,11 +302,51 @@ make profile-view TYPE=heap
 
 ```bash
 # Check goroutine count over time
-watch -n 5 'curl -s http://localhost:3000/debug/pprof/goroutine?debug=1 | head -1'
+watch -n 5 'curl -s http://localhost:6061/debug/pprof/goroutine?debug=1 | head -1'
 
 # If count keeps growing, collect goroutine profile
-make profile-goroutine
-make profile-view TYPE=goroutine
+go run ./cmd/cli/profile --service execution --type goroutine
+```
+
+---
+
+## CLI Tool Reference
+
+### cmd/cli/profile
+
+Collect pprof profiles from running services.
+
+```bash
+go run ./cmd/cli/profile [flags]
+
+Flags:
+  --service string   Service name (execution, watchlist, liquidation, direction, order-manager, server)
+  --port int         Direct port number (overrides --service)
+  --type string      Profile type: cpu, heap, goroutine, allocs, block, mutex, trace (default "cpu")
+  --duration int     Duration in seconds for cpu/trace profiles (default 30)
+  --output string    Output file path (default: profiles/<service>_<type>.prof)
+```
+
+### cmd/cli/pprof-view
+
+Open a pprof profile in the browser.
+
+```bash
+go run ./cmd/cli/pprof-view [flags] <profile-file>
+
+Flags:
+  --port int   HTTP port for pprof web UI (default 8080)
+```
+
+### cmd/cli/pprof-top
+
+Show top consumers from a pprof profile.
+
+```bash
+go run ./cmd/cli/pprof-top [flags] <profile-file>
+
+Flags:
+  --lines int   Number of top entries to show (default 10)
 ```
 
 ---

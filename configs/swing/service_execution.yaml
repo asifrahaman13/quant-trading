@@ -34,7 +34,7 @@ redis:
   # Swing: 60s - check every minute (setups don't expire quickly)
   # Intraday: 30s - more frequent checks
   # Scalping: 10-15s - very frequent for quick entries
-  watcher_interval_seconds: 60
+  watcher_interval_seconds: 5
 
 strategy:
   watcher:

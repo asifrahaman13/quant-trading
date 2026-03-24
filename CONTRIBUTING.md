@@ -224,66 +224,59 @@ make insert-signals
 
 ### Performance Profiling
 
-The system includes built-in pprof support for CPU, memory, and goroutine profiling:
+The system includes built-in pprof support for CPU, memory, and goroutine profiling. All profiling is done via Go CLI tools.
+
+**Service-specific profiling (30 second CPU profile):**
 
 ```bash
-# Collect all profiles (CPU, heap, goroutine, allocs)
-make profile
+make profile-execution      # Execution service
+make profile-watchlist      # Watchlist service
+make profile-liquidation    # Liquidation service
+make profile-direction      # Direction service
+make profile-order-manager  # Order Manager service
+make profile-server         # Web server
+```
 
-# Individual profile types
-make profile-cpu DURATION=30      # CPU profile (default 30s)
-make profile-heap                 # Memory/heap profile
-make profile-goroutine            # Goroutine profile
-make profile-allocs               # Allocation profile
-make profile-trace DURATION=5     # Execution trace
+**View and analyze profiles:**
+
+```bash
+make pprof-view FILE=profiles/execution_cpu.prof   # Open in browser
+make pprof-top FILE=profiles/execution_cpu.prof    # Show top consumers
+make profile-clean                                  # Clean all profiles
+```
+
+**Using Go CLI directly (more options):**
+
+```bash
+# Profile with custom options
+go run ./cmd/cli/profile --service execution --type cpu --duration 60
+go run ./cmd/cli/profile --service watchlist --type heap
+go run ./cmd/cli/profile --service liquidation --type goroutine
 
 # View profiles
-make profile-view TYPE=cpu        # Open in browser (starts :8080)
-make profile-view TYPE=heap       # View heap profile
-make profile-top TYPE=cpu         # Show top CPU consumers
-make profile-top TYPE=heap        # Show top memory allocators
-
-# Clean profile files
-make profile-clean
+go run ./cmd/cli/pprof-view profiles/execution_cpu.prof
+go run ./cmd/cli/pprof-top --lines 20 profiles/execution_heap.prof
 ```
 
-**Profiling specific services:**
+**pprof ports for each service:**
 
-Each service exposes pprof on a dedicated port:
+| Service | pprof Port |
+|---------|------------|
+| Web Server | 3000 |
+| Execution | 6061 |
+| Watchlist | 6062 |
+| Liquidation | 6063 |
+| Direction | 6064 |
+| Order Manager | 6065 |
 
-| Service | pprof Port | Example |
-|---------|------------|---------|
-| Web Server | 3000/6060 | `make profile-cpu PORT=3000` |
-| Execution | 6061 | `make profile-heap PORT=6061` |
-| Watchlist | 6062 | `make profile-goroutine PORT=6062` |
-| Liquidation | 6063 | `make profile-cpu PORT=6063` |
-| Direction | 6064 | `make profile-heap PORT=6064` |
-| Order Manager | 6065 | `make profile-allocs PORT=6065` |
-
-**Manual profiling:**
-
-```bash
-# Collect CPU profile directly
-curl "http://localhost:3000/debug/pprof/profile?seconds=30" > cpu.prof
-
-# Collect heap profile
-curl "http://localhost:3000/debug/pprof/heap" > heap.prof
-
-# View with go tool
-go tool pprof -http=:8080 cpu.prof
-go tool pprof -top heap.prof
-```
-
-**pprof endpoints available:**
-
-- `/debug/pprof/` - Index
-- `/debug/pprof/profile` - CPU profile
-- `/debug/pprof/heap` - Heap/memory profile
-- `/debug/pprof/goroutine` - Goroutine profile
-- `/debug/pprof/allocs` - Allocation profile
-- `/debug/pprof/block` - Block profile
-- `/debug/pprof/mutex` - Mutex profile
-- `/debug/pprof/trace` - Execution trace
+**Profile types available:**
+- `cpu` - CPU profile (where time is spent)
+- `heap` - Memory/heap profile (current allocations)
+- `goroutine` - Goroutine profile (active goroutines)
+- `allocs` - Allocation profile (all allocations)
+- `block` - Block profile (blocking events)
+- `mutex` - Mutex profile (lock contention)
+- `trace` - Execution trace (detailed events)
 
 See [Performance Profiling Guide](docs/guides/profiling.md) for detailed documentation.
 
@@ -395,6 +388,20 @@ By default logs go into:
 ## Go "scripts" (CLI tools under `cmd/`)
 
 These commands are the Go equivalents of the Python `scripts/` folder.
+
+### CLI Tools (`cmd/cli/`)
+
+The `cmd/cli/` folder contains standalone CLI tools:
+
+```bash
+# Profiling tools
+go run ./cmd/cli/profile --service execution --type cpu --duration 30
+go run ./cmd/cli/pprof-view profiles/execution_cpu.prof
+go run ./cmd/cli/pprof-top --lines 20 profiles/execution_cpu.prof
+
+# Fetch market details
+go run ./cmd/cli/fetch-markets
+```
 
 ### Config inspection
 

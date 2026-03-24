@@ -1,5 +1,11 @@
-// Command fetch_market_details fetches market instrument data from CoinDCX for all configured symbols
+// Command fetch-markets fetches market instrument data from CoinDCX for all configured symbols
 // and saves it to markets_details.json.
+//
+// Usage:
+//
+//	go run ./cmd/cli/fetch-markets
+//	go run ./cmd/cli/fetch-markets --output data/markets.json
+//	go run ./cmd/cli/fetch-markets --config configs/swing/shared.yaml --concurrency 100
 package main
 
 import (

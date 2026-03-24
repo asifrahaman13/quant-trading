@@ -16,6 +16,7 @@ import (
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/multiexchange"
+	"github.com/asifr/quant-trading/internal/profiling"
 	"github.com/asifr/quant-trading/internal/services/watchlist"
 	"github.com/asifr/quant-trading/internal/telemetry"
 )
@@ -91,6 +92,9 @@ func main() {
 	defer log.Close()
 
 	log.Info().Str("config", cfgPath).Int("exchanges", len(exchangeNames)).Msg("Configuration loaded")
+
+	// Start pprof server for profiling
+	profiling.StartServer(6062, log)
 
 	// Create exchange registry
 	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
