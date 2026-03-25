@@ -249,6 +249,109 @@ Trades are validated against these criteria before execution:
 
 ---
 
+## Partial Profit Taking
+
+The Order Manager can automatically close portions of profitable positions at different profit levels to lock in gains while letting the rest run.
+
+### How It Works
+
+1. Each tier defines conditions: minimum R:R multiple AND minimum profit percentage
+2. **Both conditions must be met** to trigger the tier
+3. When triggered, closes the specified percentage of the **remaining** position
+4. Each tier can only trigger **once per position** (tracked in Redis)
+5. Tiers are evaluated in order - lower tiers trigger first
+
+### Configuration
+
+```yaml
+# configs/*/service_order_manager.yaml
+partial_profit:
+  enabled: true
+  tiers:
+    # Tier 1: First partial at 2R AND 3% profit
+    - min_rr_multiple: 2.0      # Minimum 2× risk-reward
+      min_profit_pct: 3.0       # Minimum 3% price move from entry
+      close_percent: 0.3        # Close 30% of position
+    
+    # Tier 2: Second partial at 2R AND 4% profit
+    - min_rr_multiple: 2.0      # Minimum 2× risk-reward
+      min_profit_pct: 4.0       # Minimum 4% price move from entry
+      close_percent: 0.3        # Close 30% of remaining position
+```
+
+### Example Flow
+
+**Setup:**
+- Entry: 100 units
+- Original SL distance: 1.5%
+- Tier 1: 2R AND 3% → close 30%
+- Tier 2: 2R AND 4% → close 30%
+
+**Iteration 1** (profit = 3.1%, R:R = 2.07):
+```
+State: TiersExecuted = []
+├── Tier 1 check: 3.1% >= 3% ✓ AND 2.07 >= 2.0 ✓
+├── Execute: Close 30% of 100 = 30 units
+├── Remaining: 70 units
+└── State saved: TiersExecuted = [0], TotalClosed = 30
+```
+
+**Iteration 2** (profit = 3.1%, R:R = 2.07):
+```
+State: TiersExecuted = [0]
+├── Tier 1 check: Already executed → SKIP
+├── Tier 2 check: 3.1% < 4% → conditions not met
+└── No action taken
+```
+
+**Iteration 3** (profit = 4.2%, R:R = 2.8):
+```
+State: TiersExecuted = [0]
+├── Tier 1 check: Already executed → SKIP
+├── Tier 2 check: 4.2% >= 4% ✓ AND 2.8 >= 2.0 ✓
+├── Execute: Close 30% of 70 = 21 units
+├── Remaining: 49 units
+└── State saved: TiersExecuted = [0, 1], TotalClosed = 51
+```
+
+**Final Result:**
+- 51 units closed via partial profit (30 + 21)
+- 49 units remain to ride to TP/SL or CHOCH exit
+
+### State Tracking in Redis
+
+Partial profit state is stored per position to prevent duplicate executions:
+
+```
+Key: quant_go:coindcx:partial_profit:<position_id>
+TTL: 7 days
+
+{
+  "position_id": "5efe6976-fae9-11f0-b35d-07ee0cbf191c",
+  "symbol": "ETHFIUSDT",
+  "tiers_executed": [0],      // Tier indices that have been executed
+  "original_qty": 129.9,
+  "total_closed": 38.97
+}
+```
+
+### R:R Calculation
+
+R:R multiple uses the **original SL distance** (from trade entry), not the current trailed SL:
+
+```
+R:R Multiple = Current Profit % / Original SL Distance %
+
+Example:
+├── Original SL Distance: 1.5%
+├── Current Profit: 4.5%
+└── R:R Multiple = 4.5 / 1.5 = 3.0
+```
+
+This ensures consistent tier evaluation even after SL has been moved to breakeven.
+
+---
+
 ## Related Documentation
 
 - [Entry, SL, TP](./entry-sl-tp.md)
