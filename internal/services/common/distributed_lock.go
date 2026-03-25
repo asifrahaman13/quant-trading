@@ -21,6 +21,10 @@ type AnalysisCycleLock struct {
 	logger      *logger.Logger
 }
 
+const (
+	lockModeNX = "NX"
+)
+
 // NewAnalysisCycleLock creates a new distributed lock for analysis cycle coordination.
 // serviceName identifies which service is acquiring the lock (e.g., "direction", "liquidation", "watchlist").
 // lockTTL is the maximum time the lock can be held (should be longer than the longest cycle).
@@ -40,14 +44,18 @@ func NewAnalysisCycleLock(redis *repository.RedisRepository, serviceName string,
 func (l *AnalysisCycleLock) TryAcquire(ctx context.Context) (bool, error) {
 	client := l.redis.GetClient()
 
-	// Use SET NX (set if not exists) with expiration for atomic lock acquisition
-	result, err := client.SetNX(ctx, l.lockKey, l.serviceName, l.lockTTL).Result()
-	if err != nil {
+	// Use SET with NX option (set if not exists) with expiration for atomic lock acquisition
+	result, err := client.SetArgs(ctx, l.lockKey, l.serviceName, redis.SetArgs{
+		Mode: lockModeNX,
+		TTL:  l.lockTTL,
+	}).Result()
+	if err != nil && err != redis.Nil {
 		l.logger.Error().Err(err).Str("service", l.serviceName).Msg("Failed to acquire analysis cycle lock")
 		return false, err
 	}
 
-	if result {
+	// SetArgs with NX returns empty string if key already exists, non-empty ("OK") if set
+	if result != "" {
 		l.logger.Debug().
 			Str("service", l.serviceName).
 			Str("lock_key", l.lockKey).
