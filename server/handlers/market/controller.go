@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
@@ -368,7 +369,7 @@ func (c *Controller) OrderManagerBOS(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	// Get trade entry info from Redis (key includes exchange name)
+	// Get trade entry info from Redis
 	pair := c.api.ConvertSymbolToPair(symbol)
 	tradeKey := c.redis.BuildKey(c.exchangeName, "trade", pair)
 	tradeData, err := c.redis.Get(ctx, tradeKey)
@@ -413,13 +414,15 @@ func (c *Controller) OrderManagerBOS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build BOS chain based on side
+	// Use swing_lookback=5 to match order manager config
+	swingLookback := 5
 	var bosChain []map[string]interface{}
 	var internalLevels []map[string]interface{}
 
 	if side == models.TradeSideShort || side == models.OrderSideSell {
-		bosChain, internalLevels = buildBearishBOSChainForViz(candles, entryIdx)
+		bosChain, internalLevels = buildBearishBOSChainForViz(candles, entryIdx, swingLookback)
 	} else {
-		bosChain, internalLevels = buildBullishBOSChainForViz(candles, entryIdx)
+		bosChain, internalLevels = buildBullishBOSChainForViz(candles, entryIdx, swingLookback)
 	}
 
 	handlers.OK(w, map[string]interface{}{
@@ -471,14 +474,17 @@ func findEntryCandleIndex(candles []models.Candle, entryTime time.Time) int {
 }
 
 // buildBullishBOSChainForViz builds a bullish BOS chain for visualization.
-func buildBullishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[string]interface{}, []map[string]interface{}) {
+func buildBullishBOSChainForViz(candles []models.Candle, startIdx int, swingLookback int) ([]map[string]interface{}, []map[string]interface{}) {
 	if startIdx >= len(candles)-1 || startIdx < 0 {
 		return nil, nil
 	}
 
 	var bosChain []map[string]interface{}
 	var internalLevels []map[string]interface{}
-	endIdx := len(candles) - 1
+	endIdx := len(candles) - 2 // Exclude developing candle
+
+	// Convert to CandleSlice for swing validation
+	candleSlice := core.CandleSlice(candles)
 
 	// First BOS is the entry candle
 	bosChain = append(bosChain, map[string]interface{}{
@@ -499,11 +505,20 @@ func buildBullishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[st
 			extendedHigh := candles[i].High
 
 			for j := i + 1; j <= endIdx; j++ {
-				if candles[j].Close > extendedHigh {
+				if candles[j].High > extendedHigh {
 					extendedHigh = candles[j].High
 					extendedIdx = j
 				} else {
 					break
+				}
+			}
+
+			// BOS Swing Validation: The extended BOS candle must be a valid swing high
+			if swingLookback > 0 {
+				if !core.IsValidSwingHigh(candleSlice, extendedIdx, swingLookback) {
+					// Skip this BOS but continue searching
+					i = extendedIdx
+					continue
 				}
 			}
 
@@ -544,14 +559,17 @@ func buildBullishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[st
 }
 
 // buildBearishBOSChainForViz builds a bearish BOS chain for visualization.
-func buildBearishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[string]interface{}, []map[string]interface{}) {
+func buildBearishBOSChainForViz(candles []models.Candle, startIdx int, swingLookback int) ([]map[string]interface{}, []map[string]interface{}) {
 	if startIdx >= len(candles)-1 || startIdx < 0 {
 		return nil, nil
 	}
 
 	var bosChain []map[string]interface{}
 	var internalLevels []map[string]interface{}
-	endIdx := len(candles) - 1
+	endIdx := len(candles) - 2 // Exclude developing candle
+
+	// Convert to CandleSlice for swing validation
+	candleSlice := core.CandleSlice(candles)
 
 	// First BOS is the entry candle
 	bosChain = append(bosChain, map[string]interface{}{
@@ -572,11 +590,20 @@ func buildBearishBOSChainForViz(candles []models.Candle, startIdx int) ([]map[st
 			extendedLow := candles[i].Low
 
 			for j := i + 1; j <= endIdx; j++ {
-				if candles[j].Close < extendedLow {
+				if candles[j].Low < extendedLow {
 					extendedLow = candles[j].Low
 					extendedIdx = j
 				} else {
 					break
+				}
+			}
+
+			// BOS Swing Validation: The extended BOS candle must be a valid swing low
+			if swingLookback > 0 {
+				if !core.IsValidSwingLow(candleSlice, extendedIdx, swingLookback) {
+					// Skip this BOS but continue searching
+					i = extendedIdx
+					continue
 				}
 			}
 

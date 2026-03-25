@@ -437,7 +437,15 @@ func (c *CHOCHExitCalculator) buildBullishBOSChain(
 
 			// BOS Swing Validation: The extended BOS candle must be a valid swing high
 			if c.cfg.SwingLookback > 0 {
-				if !core.IsValidSwingHigh(candleSlice, extendedIdx, c.cfg.SwingLookback) {
+				isValidSwing := core.IsValidSwingHigh(candleSlice, extendedIdx, c.cfg.SwingLookback)
+				c.log.Debug().
+					Int("candidate_idx", extendedIdx).
+					Float64("candidate_high", extendedHigh).
+					Int("swing_lookback", c.cfg.SwingLookback).
+					Bool("is_valid_swing", isValidSwing).
+					Msg("BOS swing validation check")
+
+				if !isValidSwing {
 					// Skip this BOS but continue searching
 					i = extendedIdx
 					continue
