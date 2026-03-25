@@ -84,8 +84,8 @@ strategy:
     # More candles = more history but slower API calls.
     #
     # Should be enough to capture the structure from the watchlist POI zone.
-    # 100 candles at 5m = 500 minutes = ~8 hours of data
-    ltf_candles: 300
+    # 720 candles at 1m = 720 minutes = ~12 hours of data
+    ltf_candles: 720  # Total minutes = 720 * 1m = 720 minutes = ~12 hours of data
     
     # =========================================================================
     # CHOCH DETECTION SETTINGS
