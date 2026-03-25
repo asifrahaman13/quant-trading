@@ -249,8 +249,8 @@ func TestOrderBlockResult_Age(t *testing.T) {
 // Helper Functions
 // =============================================================================
 
-func createOBTestCandlesN(n int) core.CandleSlice {
-	candles := make(core.CandleSlice, n)
+func createOBTestCandlesN(n int) models.CandleSlice {
+	candles := make(models.CandleSlice, n)
 	baseTime := time.Now()
 	price := 100.0
 
@@ -268,9 +268,9 @@ func createOBTestCandlesN(n int) core.CandleSlice {
 	return candles
 }
 
-func createBullishOBCandles() core.CandleSlice {
+func createBullishOBCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {
@@ -302,9 +302,9 @@ func createBullishOBCandles() core.CandleSlice {
 	return candles
 }
 
-func createBearishOBCandles() core.CandleSlice {
+func createBearishOBCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 150.0
 
 	for i := 0; i < 30; i++ {
@@ -336,9 +336,9 @@ func createBearishOBCandles() core.CandleSlice {
 	return candles
 }
 
-func createNoImpulsiveMoveCandles() core.CandleSlice {
+func createNoImpulsiveMoveCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {
@@ -356,9 +356,9 @@ func createNoImpulsiveMoveCandles() core.CandleSlice {
 	return candles
 }
 
-func createWeakDisplacementCandles() core.CandleSlice {
+func createWeakDisplacementCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {
@@ -389,9 +389,9 @@ func createWeakDisplacementCandles() core.CandleSlice {
 	return candles
 }
 
-func createMixedMoveCandles() core.CandleSlice {
+func createMixedMoveCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {
@@ -429,9 +429,9 @@ func createMixedMoveCandles() core.CandleSlice {
 	return candles
 }
 
-func createOBWithoutBOSCandles() core.CandleSlice {
+func createOBWithoutBOSCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {
@@ -462,9 +462,9 @@ func createOBWithoutBOSCandles() core.CandleSlice {
 	return candles
 }
 
-func createLargeWickOBCandles() core.CandleSlice {
+func createLargeWickOBCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {
@@ -495,9 +495,9 @@ func createLargeWickOBCandles() core.CandleSlice {
 	return candles
 }
 
-func createMultipleOBCandles() core.CandleSlice {
+func createMultipleOBCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 50)
+	candles := make(models.CandleSlice, 50)
 	price := 100.0
 
 	for i := 0; i < 50; i++ {

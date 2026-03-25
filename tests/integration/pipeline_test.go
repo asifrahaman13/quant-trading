@@ -285,7 +285,7 @@ func TestIntegration_InternalLevelsBetweenBOS(t *testing.T) {
 // =============================================================================
 
 func TestIntegration_EmptyCandles(t *testing.T) {
-	candles := core.CandleSlice{}
+	candles := models.CandleSlice{}
 
 	// All detectors should handle empty candles gracefully
 	swingHighs, swingLows := core.FindSwingPoints(candles, models.SwingConfig{Lookback: 2})
@@ -327,40 +327,42 @@ func TestIntegration_MinimalCandles(t *testing.T) {
 // Helper Functions
 // =============================================================================
 
-func createIntegrationCandles_CHOCHWithFVG() core.CandleSlice {
+func createIntegrationCandles_CHOCHWithFVG() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 60)
+	candles := make(models.CandleSlice, 60)
 	price := 100.0
 
 	for i := 0; i < 60; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		if i < 20 {
+		switch {
+		case i < 20:
 			// Bearish structure (lower lows)
 			if i%5 == 0 {
 				price -= 2.0
 			} else {
 				price += 0.3
 			}
-		} else if i < 35 {
+		case i < 35:
 			// Bullish CHOCH
 			price += 1.5
-		} else if i >= 40 && i <= 42 {
+		case i >= 40 && i <= 42:
 			// FVG pattern (C1, C2, C3)
-			if i == 40 {
+			switch i {
+			case 40:
 				candles[i].Open = price
 				candles[i].High = price + 1
 				candles[i].Low = price - 1
 				candles[i].Close = price + 0.5
-			} else if i == 41 {
+			case 41:
 				// Bullish impulse
 				price += 5
 				candles[i].Open = price - 4
 				candles[i].High = price + 1
 				candles[i].Low = price - 5
 				candles[i].Close = price
-			} else {
+			default:
 				// Gap candle
 				candles[i].Open = price
 				candles[i].High = price + 2
@@ -368,7 +370,7 @@ func createIntegrationCandles_CHOCHWithFVG() core.CandleSlice {
 				candles[i].Close = price + 1
 			}
 			continue
-		} else {
+		default:
 			price += 0.5
 		}
 
@@ -380,33 +382,34 @@ func createIntegrationCandles_CHOCHWithFVG() core.CandleSlice {
 	return candles
 }
 
-func createIntegrationCandles_CHOCHWithOB() core.CandleSlice {
+func createIntegrationCandles_CHOCHWithOB() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 60)
+	candles := make(models.CandleSlice, 60)
 	price := 100.0
 
 	for i := 0; i < 60; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		if i < 20 {
+		switch {
+		case i < 20:
 			// Bearish structure
 			if i%5 == 0 {
 				price -= 2.0
 			} else {
 				price += 0.3
 			}
-		} else if i < 35 {
+		case i < 35:
 			// Bullish CHOCH
 			price += 1.5
-		} else if i >= 40 && i <= 42 {
+		case i >= 40 && i <= 42:
 			// Opposite candles (potential OB)
 			candles[i].Open = price
 			candles[i].High = price + 1
 			candles[i].Low = price - 1
 			candles[i].Close = price - 0.5 // Bearish
 			continue
-		} else if i >= 43 && i <= 48 {
+		case i >= 43 && i <= 48:
 			// Impulsive move
 			price += 3.0
 			candles[i].Open = price - 2.5
@@ -414,7 +417,7 @@ func createIntegrationCandles_CHOCHWithOB() core.CandleSlice {
 			candles[i].Low = price - 3.0
 			candles[i].Close = price
 			continue
-		} else {
+		default:
 			price += 0.5
 		}
 
@@ -426,9 +429,9 @@ func createIntegrationCandles_CHOCHWithOB() core.CandleSlice {
 	return candles
 }
 
-func createIntegrationCandles_WithSwings() core.CandleSlice {
+func createIntegrationCandles_WithSwings() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 50)
+	candles := make(models.CandleSlice, 50)
 	price := 100.0
 
 	for i := 0; i < 50; i++ {
@@ -436,19 +439,20 @@ func createIntegrationCandles_WithSwings() core.CandleSlice {
 		candles[i].Volume = 1000
 
 		// Create clear swing pattern
-		if i%10 == 5 {
+		switch {
+		case i%10 == 5:
 			// Swing high
 			candles[i].Open = price
 			candles[i].High = price + 5
 			candles[i].Low = price - 1
 			candles[i].Close = price + 3
-		} else if i%10 == 0 && i > 0 {
+		case i%10 == 0 && i > 0:
 			// Swing low
 			candles[i].Open = price
 			candles[i].High = price + 1
 			candles[i].Low = price - 5
 			candles[i].Close = price - 3
-		} else {
+		default:
 			candles[i].Open = price
 			candles[i].High = price + 1
 			candles[i].Low = price - 1
@@ -459,75 +463,78 @@ func createIntegrationCandles_WithSwings() core.CandleSlice {
 	return candles
 }
 
-func createIntegrationCandles_FullPipeline() core.CandleSlice {
+func createIntegrationCandles_FullPipeline() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 80)
+	candles := make(models.CandleSlice, 80)
 	price := 100.0
 
 	for i := 0; i < 80; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		if i < 25 {
+		switch {
+		case i < 25:
 			// Bearish structure with clear swings
-			if i%7 == 0 {
+			switch i % 7 {
+			case 0:
 				price -= 3.0 // BOS
 				candles[i].Open = price + 2
 				candles[i].High = price + 3
 				candles[i].Low = price - 0.5
 				candles[i].Close = price
-			} else if i%7 == 3 {
+			case 3:
 				price += 1.5 // Pullback high
 				candles[i].Open = price - 1
 				candles[i].High = price + 0.5
 				candles[i].Low = price - 1.5
 				candles[i].Close = price
-			} else {
+			default:
 				price -= 0.3
 				candles[i].Open = price + 0.2
 				candles[i].High = price + 0.5
 				candles[i].Low = price - 0.5
 				candles[i].Close = price
 			}
-		} else if i < 40 {
+		case i < 40:
 			// Bullish CHOCH
 			price += 2.0
 			candles[i].Open = price - 1.5
 			candles[i].High = price + 0.5
 			candles[i].Low = price - 2.0
 			candles[i].Close = price
-		} else if i >= 45 && i <= 47 {
+		case i >= 45 && i <= 47:
 			// FVG pattern
-			if i == 45 {
+			switch i {
+			case 45:
 				candles[i].Open = price
 				candles[i].High = price + 1
 				candles[i].Low = price - 1
 				candles[i].Close = price + 0.5
-			} else if i == 46 {
+			case 46:
 				price += 6
 				candles[i].Open = price - 5
 				candles[i].High = price + 1
 				candles[i].Low = price - 6
 				candles[i].Close = price
-			} else {
+			default:
 				candles[i].Open = price
 				candles[i].High = price + 2
 				candles[i].Low = price - 0.5
 				candles[i].Close = price + 1
 			}
-		} else if i >= 50 && i <= 52 {
+		case i >= 50 && i <= 52:
 			// OB pattern
 			candles[i].Open = price
 			candles[i].High = price + 1
 			candles[i].Low = price - 1
 			candles[i].Close = price - 0.5
-		} else if i >= 53 && i <= 58 {
+		case i >= 53 && i <= 58:
 			price += 3.0
 			candles[i].Open = price - 2.5
 			candles[i].High = price + 0.5
 			candles[i].Low = price - 3.0
 			candles[i].Close = price
-		} else {
+		default:
 			price += 0.5
 			candles[i].Open = price - 0.3
 			candles[i].High = price + 0.5
@@ -538,8 +545,8 @@ func createIntegrationCandles_FullPipeline() core.CandleSlice {
 	return candles
 }
 
-func createMinimalCandles(n int) core.CandleSlice {
-	candles := make(core.CandleSlice, n)
+func createMinimalCandles(n int) models.CandleSlice {
+	candles := make(models.CandleSlice, n)
 	baseTime := time.Now()
 	price := 100.0
 

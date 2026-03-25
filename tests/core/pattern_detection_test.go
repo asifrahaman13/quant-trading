@@ -436,8 +436,8 @@ func TestDetectOrderBlocks_Wrapper(t *testing.T) {
 // Helper Functions
 // =============================================================================
 
-func createPatternTestCandles(n int) core.CandleSlice {
-	candles := make(core.CandleSlice, n)
+func createPatternTestCandles(n int) models.CandleSlice {
+	candles := make(models.CandleSlice, n)
 	baseTime := time.Now()
 	price := 100.0
 
@@ -455,9 +455,9 @@ func createPatternTestCandles(n int) core.CandleSlice {
 	return candles
 }
 
-func createBullishCHOCHCandles() core.CandleSlice {
+func createBullishCHOCHCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 60)
+	candles := make(models.CandleSlice, 60)
 	price := 100.0
 
 	for i := 0; i < 60; i++ {
@@ -498,9 +498,9 @@ func createBullishCHOCHCandles() core.CandleSlice {
 	return candles
 }
 
-func createBearishCHOCHCandles() core.CandleSlice {
+func createBearishCHOCHCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 60)
+	candles := make(models.CandleSlice, 60)
 	price := 150.0
 
 	for i := 0; i < 60; i++ {
@@ -541,9 +541,9 @@ func createBearishCHOCHCandles() core.CandleSlice {
 	return candles
 }
 
-func createOBPatternCandles() core.CandleSlice {
+func createOBPatternCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 50)
+	candles := make(models.CandleSlice, 50)
 	price := 100.0
 
 	for i := 0; i < 50; i++ {
@@ -574,9 +574,9 @@ func createOBPatternCandles() core.CandleSlice {
 	return candles
 }
 
-func createFVGPatternCandles() core.CandleSlice {
+func createFVGPatternCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 50)
+	candles := make(models.CandleSlice, 50)
 	price := 100.0
 
 	for i := 0; i < 50; i++ {

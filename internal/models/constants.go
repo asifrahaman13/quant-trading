@@ -62,12 +62,6 @@ const (
 	EntryZoneTypeCHOCHPOI = "choch_poi"
 )
 
-// PatternName constants for pattern names (lowercase for internal use)
-const (
-	PatternNameFVG        = "fvg"
-	PatternNameOrderBlock = "order_block"
-)
-
 // ZoneOrigin constants for zone origin/source
 const (
 	ZoneOriginOB      = "OB"
@@ -91,16 +85,6 @@ const (
 	LiquidityTypeLiquidityTarget = "liquidity_target"
 )
 
-// ZoneOriginPriority maps zone origins to their priority (lower = higher priority)
-var ZoneOriginPriority = map[string]int{
-	ZoneOriginOB:    1, // Highest priority
-	ZoneOriginFVG:   2,
-	ZoneOriginOTE:   3,
-	ZoneOriginEQH:   4,
-	ZoneOriginEQL:   5,
-	ZoneOriginSwing: 6,
-}
-
 // NormalizeZoneOrigin converts HTF zone origins to standard display names
 func NormalizeZoneOrigin(origin string) string {
 	switch origin {
@@ -116,18 +100,6 @@ func NormalizeZoneOrigin(origin string) string {
 		return origin
 	}
 }
-
-// FVGType constants for Fair Value Gap types
-const (
-	FVGTypeBullish = "bullish"
-	FVGTypeBearish = "bearish"
-)
-
-// BreakType constants for structure breaks
-const (
-	BreakTypeHigherHighBreak = "higher_high_break"
-	BreakTypeLowerLowBreak   = "lower_low_break"
-)
 
 // BOSChainType constants for BOS chain visualization
 const (
@@ -153,8 +125,6 @@ const (
 
 // CHOCHSwingType constants for CHOCH swing point types (used in CHOCH detection)
 const (
-	CHOCHSwingTypeHigherLow = "higher_low" // Bullish CHOCH - broke above a higher low
-	CHOCHSwingTypeLowerHigh = "lower_high" // Bearish CHOCH - broke below a lower high
 	CHOCHSwingTypeSwingHigh = "swing_high" // Generic swing high reference
 	CHOCHSwingTypeSwingLow  = "swing_low"  // Generic swing low reference
 )

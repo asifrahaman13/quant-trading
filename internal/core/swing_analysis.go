@@ -6,15 +6,11 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// SwingPoint is an alias for models.SwingPoint.
-// This alias is kept because SwingPoint is used extensively throughout the core package.
-type SwingPoint = models.SwingPoint
-
 // FindSwingPoints detects swing highs and swing lows in the candle data.
 // A swing high is a candle whose high is greater than all candles within lookback on both sides.
 // A swing low is a candle whose low is less than all candles within lookback on both sides.
 // Optional ATR validation: requires price movement of ATRSwingMultiplier * ATR from swing candle.
-func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, swingLows []SwingPoint) {
+func FindSwingPoints(candles models.CandleSlice, cfg models.SwingConfig) (swingHighs, swingLows []models.SwingPoint) {
 	n := len(candles)
 
 	// Need at least lookback*2 + 1 candles for swing detection
@@ -113,7 +109,7 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 		}
 
 		if isSwingHigh {
-			swingHighs = append(swingHighs, SwingPoint{Index: i, Price: currentHigh})
+			swingHighs = append(swingHighs, models.SwingPoint{Index: i, Price: currentHigh})
 		}
 
 		// Check for swing low
@@ -165,7 +161,7 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 		}
 
 		if isSwingLow {
-			swingLows = append(swingLows, SwingPoint{Index: i, Price: currentLow})
+			swingLows = append(swingLows, models.SwingPoint{Index: i, Price: currentLow})
 		}
 	}
 
@@ -175,7 +171,7 @@ func FindSwingPoints(candles CandleSlice, cfg models.SwingConfig) (swingHighs, s
 // IsValidSwingHigh checks if a specific candle index is a valid swing high.
 // A swing high must have its high greater than or equal to all candles within lookback on both sides.
 // If equal highs exist, the FIRST one (leftmost) is considered the swing high.
-func IsValidSwingHigh(candles CandleSlice, idx, lookback int) bool {
+func IsValidSwingHigh(candles models.CandleSlice, idx, lookback int) bool {
 	n := len(candles)
 	if idx < lookback || idx >= n-lookback {
 		return false
@@ -197,7 +193,7 @@ func IsValidSwingHigh(candles CandleSlice, idx, lookback int) bool {
 // IsValidSwingLow checks if a specific candle index is a valid swing low.
 // A swing low must have its low less than or equal to all candles within lookback on both sides.
 // If equal lows exist, the FIRST one (leftmost) is considered the swing low.
-func IsValidSwingLow(candles CandleSlice, idx, lookback int) bool {
+func IsValidSwingLow(candles models.CandleSlice, idx, lookback int) bool {
 	n := len(candles)
 	if idx < lookback || idx >= n-lookback {
 		return false
@@ -218,7 +214,7 @@ func IsValidSwingLow(candles CandleSlice, idx, lookback int) bool {
 
 // FindSwingLowInRange finds the lowest low price within a range (not necessarily a swing point).
 // Used for FVG stop loss calculation.
-func FindSwingLowInRange(candles CandleSlice, startIdx, endIdx int) float64 {
+func FindSwingLowInRange(candles models.CandleSlice, startIdx, endIdx int) float64 {
 	if startIdx < 0 {
 		startIdx = 0
 	}
@@ -240,7 +236,7 @@ func FindSwingLowInRange(candles CandleSlice, startIdx, endIdx int) float64 {
 
 // FindSwingHighInRange finds the highest high price within a range (not necessarily a swing point).
 // Used for FVG stop loss calculation.
-func FindSwingHighInRange(candles CandleSlice, startIdx, endIdx int) float64 {
+func FindSwingHighInRange(candles models.CandleSlice, startIdx, endIdx int) float64 {
 	if startIdx < 0 {
 		startIdx = 0
 	}

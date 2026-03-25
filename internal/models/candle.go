@@ -73,50 +73,10 @@ func (c *Candle) IsBearish() bool {
 // CandleSlice is a slice of candles with helper methods.
 type CandleSlice []Candle
 
-// Len returns the number of candles.
-func (cs CandleSlice) Len() int {
-	return len(cs)
-}
-
-// Tail returns the last n candles.
-func (cs CandleSlice) Tail(n int) CandleSlice {
-	if n >= len(cs) {
-		return cs
-	}
-	return cs[len(cs)-n:]
-}
-
 // Last returns the last candle, or nil if empty.
 func (cs CandleSlice) Last() *Candle {
 	if len(cs) == 0 {
 		return nil
 	}
 	return &cs[len(cs)-1]
-}
-
-// Highs returns a slice of all high prices.
-func (cs CandleSlice) Highs() []float64 {
-	result := make([]float64, len(cs))
-	for i, c := range cs {
-		result[i] = c.High
-	}
-	return result
-}
-
-// Lows returns a slice of all low prices.
-func (cs CandleSlice) Lows() []float64 {
-	result := make([]float64, len(cs))
-	for i, c := range cs {
-		result[i] = c.Low
-	}
-	return result
-}
-
-// Closes returns a slice of all close prices.
-func (cs CandleSlice) Closes() []float64 {
-	result := make([]float64, len(cs))
-	for i, c := range cs {
-		result[i] = c.Close
-	}
-	return result
 }

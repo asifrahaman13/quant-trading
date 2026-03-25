@@ -24,7 +24,7 @@ func isSwingAlreadyBroken(structureEvents []models.StructureEvent, swingIndex in
 // 4. BOS breaking swing LOW = bearish (continuation in downtrend)
 // 5. BOS breaking swing HIGH = bullish (continuation in uptrend)
 // 6. CHOCH = direction flip (break of internal structure)
-func AnalyzeMarketStructure(candles CandleSlice, cfg models.MarketStructureConfig) models.MarketStructureResult {
+func AnalyzeMarketStructure(candles models.CandleSlice, cfg models.MarketStructureConfig) models.MarketStructureResult {
 	result := models.MarketStructureResult{
 		Direction:         models.DirectionUnknown,
 		PreviousDirection: models.DirectionUnknown,

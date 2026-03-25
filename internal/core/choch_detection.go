@@ -13,7 +13,7 @@ import (
 //   - cfg: Pattern configuration
 //   - symbol: Symbol name for logging
 //   - startTimestamp: Optional timestamp to start analysis from (0 = find extreme point automatically)
-func DetectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, startTimestamp int64) models.CHOCHResult {
+func DetectCHOCH(candles models.CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, startTimestamp int64) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
 		PrevStructure:  models.DirectionRanged,
@@ -87,7 +87,7 @@ func DetectCHOCH(candles CandleSlice, htfDirection string, cfg models.PatternCon
 
 // detectBullishCHOCH detects bullish CHOCH by building a bearish BOS chain (lower lows)
 // and finding when price breaks above the internal high.
-func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
+func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
 		PrevStructure:  models.DirectionBearish,
@@ -287,7 +287,7 @@ func detectBullishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 
 // detectBearishCHOCH detects bearish CHOCH by building a bullish BOS chain (higher highs)
 // and finding when price breaks below the internal low.
-func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
+func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
 		PrevStructure:  models.DirectionBullish,
@@ -486,7 +486,7 @@ func detectBearishCHOCH(candles CandleSlice, startIdx, currentCandleIdx, maxAge,
 }
 
 // calculateInternalLevels calculates internal levels between consecutive BOS pairs
-func calculateInternalLevels(candles CandleSlice, allBOS []models.BOSInfo, findHigh bool) []models.InternalLevel {
+func calculateInternalLevels(candles models.CandleSlice, allBOS []models.BOSInfo, findHigh bool) []models.InternalLevel {
 	var internalLevels []models.InternalLevel
 
 	for i := 0; i < len(allBOS)-1; i++ {
@@ -538,7 +538,7 @@ func calculateInternalLevels(candles CandleSlice, allBOS []models.BOSInfo, findH
 }
 
 // findInternalHigh finds the highest HIGH between two indices (excluding boundaries)
-func findInternalHigh(candles CandleSlice, fromIdx, toIdx int) (float64, int) {
+func findInternalHigh(candles models.CandleSlice, fromIdx, toIdx int) (float64, int) {
 	internalHigh := candles[fromIdx+1].High
 	internalHighIdx := fromIdx + 1
 	for i := fromIdx + 1; i < toIdx; i++ {
@@ -551,7 +551,7 @@ func findInternalHigh(candles CandleSlice, fromIdx, toIdx int) (float64, int) {
 }
 
 // findInternalLow finds the lowest LOW between two indices (excluding boundaries)
-func findInternalLow(candles CandleSlice, fromIdx, toIdx int) (float64, int) {
+func findInternalLow(candles models.CandleSlice, fromIdx, toIdx int) (float64, int) {
 	internalLow := candles[fromIdx+1].Low
 	internalLowIdx := fromIdx + 1
 	for i := fromIdx + 1; i < toIdx; i++ {
@@ -564,7 +564,7 @@ func findInternalLow(candles CandleSlice, fromIdx, toIdx int) (float64, int) {
 }
 
 // findHighestHigh finds the candle with highest HIGH from startIdx to end of slice (inclusive)
-func findHighestHigh(candles CandleSlice, startIdx int) int {
+func findHighestHigh(candles models.CandleSlice, startIdx int) int {
 	highestIdx := startIdx
 	for i := startIdx + 1; i < len(candles); i++ {
 		if candles[i].High > candles[highestIdx].High {
@@ -575,7 +575,7 @@ func findHighestHigh(candles CandleSlice, startIdx int) int {
 }
 
 // findLowestLow finds the candle with lowest LOW from startIdx to end of slice (inclusive)
-func findLowestLow(candles CandleSlice, startIdx int) int {
+func findLowestLow(candles models.CandleSlice, startIdx int) int {
 	lowestIdx := startIdx
 	for i := startIdx + 1; i < len(candles); i++ {
 		if candles[i].Low < candles[lowestIdx].Low {
@@ -587,7 +587,7 @@ func findLowestLow(candles CandleSlice, startIdx int) int {
 
 // calculateBullishPOIZone calculates POI zone for bullish CHOCH
 // Draws fibs from lastBOS low to the highest high candle
-func calculateBullishPOIZone(candles CandleSlice, lastBOSIdx int, fibLevel float64) (low, high float64, startIdx, endIdx int) {
+func calculateBullishPOIZone(candles models.CandleSlice, lastBOSIdx int, fibLevel float64) (low, high float64, startIdx, endIdx int) {
 	highestIdx := findHighestHigh(candles, lastBOSIdx)
 	fibLow := candles[lastBOSIdx].Low
 	fibHigh := candles[highestIdx].High
@@ -598,7 +598,7 @@ func calculateBullishPOIZone(candles CandleSlice, lastBOSIdx int, fibLevel float
 
 // calculateBearishPOIZone calculates POI zone for bearish CHOCH
 // Draws fibs from lastBOS high to the lowest low candle
-func calculateBearishPOIZone(candles CandleSlice, lastBOSIdx int, fibLevel float64) (low, high float64, startIdx, endIdx int) {
+func calculateBearishPOIZone(candles models.CandleSlice, lastBOSIdx int, fibLevel float64) (low, high float64, startIdx, endIdx int) {
 	lowestIdx := findLowestLow(candles, lastBOSIdx)
 	fibHigh := candles[lastBOSIdx].High
 	fibLow := candles[lowestIdx].Low
@@ -609,7 +609,7 @@ func calculateBearishPOIZone(candles CandleSlice, lastBOSIdx int, fibLevel float
 
 // Swing validation helpers
 
-func isSwingHighWithLookback(candles CandleSlice, idx, lookback int) bool {
+func isSwingHighWithLookback(candles models.CandleSlice, idx, lookback int) bool {
 	if idx < lookback || idx >= len(candles)-lookback {
 		return false
 	}
@@ -621,7 +621,7 @@ func isSwingHighWithLookback(candles CandleSlice, idx, lookback int) bool {
 	return true
 }
 
-func isSwingLowWithLookback(candles CandleSlice, idx, lookback int) bool {
+func isSwingLowWithLookback(candles models.CandleSlice, idx, lookback int) bool {
 	if idx < lookback || idx >= len(candles)-lookback {
 		return false
 	}

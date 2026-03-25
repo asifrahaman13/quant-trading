@@ -81,7 +81,7 @@ func TestFindFairValueGaps_InsufficientCandles(t *testing.T) {
 }
 
 func TestFindFairValueGaps_EmptyCandles(t *testing.T) {
-	candles := core.CandleSlice{}
+	candles := models.CandleSlice{}
 	cfg := models.FVGConfig{}
 
 	zones := core.FindFairValueGaps(candles, models.DirectionBullish, cfg)
@@ -194,7 +194,6 @@ func TestFVGDetectionPipeline_DirectionFilter(t *testing.T) {
 func TestFVGDetectionPipeline_EntryCalculation(t *testing.T) {
 	cfg := models.PatternConfig{
 		FVGEntryLevelPct: 0.5, // 50% of gap
-		SLBufferPercent:  0.002,
 	}
 
 	calculator := &core.DefaultEntryCalculator{}
@@ -316,8 +315,8 @@ func TestBOSLeadsToFilter_NoBOSLevels(t *testing.T) {
 // Helper Functions
 // =============================================================================
 
-func createFVGTestCandlesN(n int) core.CandleSlice {
-	candles := make(core.CandleSlice, n)
+func createFVGTestCandlesN(n int) models.CandleSlice {
+	candles := make(models.CandleSlice, n)
 	baseTime := time.Now()
 	price := 100.0
 
@@ -335,34 +334,35 @@ func createFVGTestCandlesN(n int) core.CandleSlice {
 	return candles
 }
 
-func createBullishFVGCandles() core.CandleSlice {
+func createBullishFVGCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 20)
+	candles := make(models.CandleSlice, 20)
 
 	for i := 0; i < 20; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		if i == 8 {
+		switch i {
+		case 8:
 			// C1: Reference candle
 			candles[i].Open = 100
 			candles[i].High = 102
 			candles[i].Low = 98
 			candles[i].Close = 101
-		} else if i == 9 {
+		case 9:
 			// C2: Bullish impulse candle
 			candles[i].Open = 101
 			candles[i].High = 115
 			candles[i].Low = 100
 			candles[i].Close = 114 // Bullish
-		} else if i == 10 {
+		case 10:
 			// C3: Confirmation candle with gap
 			// Gap: C3.Low (108) > C1.High (102)
 			candles[i].Open = 114
 			candles[i].High = 118
 			candles[i].Low = 108 // Gap above C1.High (102)
 			candles[i].Close = 116
-		} else {
+		default:
 			// Normal candles
 			candles[i].Open = 100 + float64(i)*0.5
 			candles[i].High = 102 + float64(i)*0.5
@@ -373,34 +373,35 @@ func createBullishFVGCandles() core.CandleSlice {
 	return candles
 }
 
-func createBearishFVGCandles() core.CandleSlice {
+func createBearishFVGCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 20)
+	candles := make(models.CandleSlice, 20)
 
 	for i := 0; i < 20; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		if i == 8 {
+		switch i {
+		case 8:
 			// C1: Reference candle
 			candles[i].Open = 110
 			candles[i].High = 112
 			candles[i].Low = 108
 			candles[i].Close = 109
-		} else if i == 9 {
+		case 9:
 			// C2: Bearish impulse candle
 			candles[i].Open = 109
 			candles[i].High = 110
 			candles[i].Low = 95
 			candles[i].Close = 96 // Bearish
-		} else if i == 10 {
+		case 10:
 			// C3: Confirmation candle with gap
 			// Gap: C1.Low (108) > C3.High (102)
 			candles[i].Open = 96
 			candles[i].High = 102 // Gap below C1.Low (108)
 			candles[i].Low = 94
 			candles[i].Close = 95
-		} else {
+		default:
 			// Normal candles
 			candles[i].Open = 110 - float64(i)*0.5
 			candles[i].High = 112 - float64(i)*0.5
@@ -411,9 +412,9 @@ func createBearishFVGCandles() core.CandleSlice {
 	return candles
 }
 
-func createNoGapCandles() core.CandleSlice {
+func createNoGapCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 10)
+	candles := make(models.CandleSlice, 10)
 
 	for i := 0; i < 10; i++ {
 		candles[i] = models.Candle{
@@ -428,31 +429,32 @@ func createNoGapCandles() core.CandleSlice {
 	return candles
 }
 
-func createSmallGapCandles() core.CandleSlice {
+func createSmallGapCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 20)
+	candles := make(models.CandleSlice, 20)
 
 	for i := 0; i < 20; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		if i == 8 {
+		switch i {
+		case 8:
 			candles[i].Open = 100
 			candles[i].High = 102
 			candles[i].Low = 98
 			candles[i].Close = 101
-		} else if i == 9 {
+		case 9:
 			candles[i].Open = 101
 			candles[i].High = 104
 			candles[i].Low = 100
 			candles[i].Close = 103
-		} else if i == 10 {
+		case 10:
 			// Very small gap
 			candles[i].Open = 103
 			candles[i].High = 105
 			candles[i].Low = 102.5 // Only 0.5 gap from C1.High (102)
 			candles[i].Close = 104
-		} else {
+		default:
 			candles[i].Open = 100 + float64(i)*0.2
 			candles[i].High = 102 + float64(i)*0.2
 			candles[i].Low = 98 + float64(i)*0.2
@@ -462,39 +464,40 @@ func createSmallGapCandles() core.CandleSlice {
 	return candles
 }
 
-func createTestedFVGCandles() core.CandleSlice {
+func createTestedFVGCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 20)
+	candles := make(models.CandleSlice, 20)
 
 	for i := 0; i < 20; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		if i == 5 {
+		switch i {
+		case 5:
 			// C1
 			candles[i].Open = 100
 			candles[i].High = 102
 			candles[i].Low = 98
 			candles[i].Close = 101
-		} else if i == 6 {
+		case 6:
 			// C2: Bullish impulse
 			candles[i].Open = 101
 			candles[i].High = 115
 			candles[i].Low = 100
 			candles[i].Close = 114
-		} else if i == 7 {
+		case 7:
 			// C3: Gap
 			candles[i].Open = 114
 			candles[i].High = 118
 			candles[i].Low = 108
 			candles[i].Close = 116
-		} else if i == 12 {
+		case 12:
 			// Later candle that tests/invalidates the gap
 			candles[i].Open = 110
 			candles[i].High = 112
 			candles[i].Low = 100 // Goes below gap bottom (102)
 			candles[i].Close = 105
-		} else {
+		default:
 			candles[i].Open = 100 + float64(i)*0.3
 			candles[i].High = 102 + float64(i)*0.3
 			candles[i].Low = 98 + float64(i)*0.3
@@ -504,47 +507,48 @@ func createTestedFVGCandles() core.CandleSlice {
 	return candles
 }
 
-func createMixedFVGCandles() core.CandleSlice {
+func createMixedFVGCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 
 	for i := 0; i < 30; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		// Bullish FVG at indices 5-7
-		if i == 5 {
+		switch i {
+		case 5:
+			// Bullish FVG at indices 5-7
 			candles[i].Open = 100
 			candles[i].High = 102
 			candles[i].Low = 98
 			candles[i].Close = 101
-		} else if i == 6 {
+		case 6:
 			candles[i].Open = 101
 			candles[i].High = 115
 			candles[i].Low = 100
 			candles[i].Close = 114
-		} else if i == 7 {
+		case 7:
 			candles[i].Open = 114
 			candles[i].High = 118
 			candles[i].Low = 108
 			candles[i].Close = 116
+		case 15:
 			// Bearish FVG at indices 15-17
-		} else if i == 15 {
 			candles[i].Open = 120
 			candles[i].High = 122
 			candles[i].Low = 118
 			candles[i].Close = 119
-		} else if i == 16 {
+		case 16:
 			candles[i].Open = 119
 			candles[i].High = 120
 			candles[i].Low = 105
 			candles[i].Close = 106
-		} else if i == 17 {
+		case 17:
 			candles[i].Open = 106
 			candles[i].High = 112
 			candles[i].Low = 104
 			candles[i].Close = 105
-		} else {
+		default:
 			candles[i].Open = 100 + float64(i)*0.2
 			candles[i].High = 102 + float64(i)*0.2
 			candles[i].Low = 98 + float64(i)*0.2

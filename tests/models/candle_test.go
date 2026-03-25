@@ -2,7 +2,6 @@ package models_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/asifr/quant-trading/internal/models"
 )
@@ -334,81 +333,6 @@ func TestCandle_IsBearish(t *testing.T) {
 
 // CandleSlice tests
 
-func TestCandleSlice_Len(t *testing.T) {
-	tests := []struct {
-		name     string
-		slice    models.CandleSlice
-		expected int
-	}{
-		{
-			name:     "empty slice",
-			slice:    models.CandleSlice{},
-			expected: 0,
-		},
-		{
-			name:     "single candle",
-			slice:    models.CandleSlice{{Open: 100}},
-			expected: 1,
-		},
-		{
-			name:     "multiple candles",
-			slice:    models.CandleSlice{{Open: 100}, {Open: 101}, {Open: 102}},
-			expected: 3,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := tt.slice.Len()
-			if result != tt.expected {
-				t.Errorf("Len() = %v, want %v", result, tt.expected)
-			}
-		})
-	}
-}
-
-func TestCandleSlice_Tail(t *testing.T) {
-	candles := models.CandleSlice{
-		{Open: 100}, {Open: 101}, {Open: 102}, {Open: 103}, {Open: 104},
-	}
-
-	tests := []struct {
-		name     string
-		n        int
-		expected int
-	}{
-		{
-			name:     "tail 2",
-			n:        2,
-			expected: 2,
-		},
-		{
-			name:     "tail 5 (full slice)",
-			n:        5,
-			expected: 5,
-		},
-		{
-			name:     "tail 10 (more than available)",
-			n:        10,
-			expected: 5,
-		},
-		{
-			name:     "tail 0",
-			n:        0,
-			expected: 0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := candles.Tail(tt.n)
-			if len(result) != tt.expected {
-				t.Errorf("Tail(%d) length = %v, want %v", tt.n, len(result), tt.expected)
-			}
-		})
-	}
-}
-
 func TestCandleSlice_Last(t *testing.T) {
 	t.Run("empty slice returns nil", func(t *testing.T) {
 		slice := models.CandleSlice{}
@@ -432,80 +356,6 @@ func TestCandleSlice_Last(t *testing.T) {
 	})
 }
 
-func TestCandleSlice_Highs(t *testing.T) {
-	slice := models.CandleSlice{
-		{High: 100}, {High: 105}, {High: 103},
-	}
-
-	result := slice.Highs()
-
-	expected := []float64{100, 105, 103}
-	if len(result) != len(expected) {
-		t.Fatalf("Highs() length = %v, want %v", len(result), len(expected))
-	}
-
-	for i, v := range result {
-		if v != expected[i] {
-			t.Errorf("Highs()[%d] = %v, want %v", i, v, expected[i])
-		}
-	}
-}
-
-func TestCandleSlice_Lows(t *testing.T) {
-	slice := models.CandleSlice{
-		{Low: 90}, {Low: 95}, {Low: 93},
-	}
-
-	result := slice.Lows()
-
-	expected := []float64{90, 95, 93}
-	if len(result) != len(expected) {
-		t.Fatalf("Lows() length = %v, want %v", len(result), len(expected))
-	}
-
-	for i, v := range result {
-		if v != expected[i] {
-			t.Errorf("Lows()[%d] = %v, want %v", i, v, expected[i])
-		}
-	}
-}
-
-func TestCandleSlice_Closes(t *testing.T) {
-	slice := models.CandleSlice{
-		{Close: 100}, {Close: 102}, {Close: 101},
-	}
-
-	result := slice.Closes()
-
-	expected := []float64{100, 102, 101}
-	if len(result) != len(expected) {
-		t.Fatalf("Closes() length = %v, want %v", len(result), len(expected))
-	}
-
-	for i, v := range result {
-		if v != expected[i] {
-			t.Errorf("Closes()[%d] = %v, want %v", i, v, expected[i])
-		}
-	}
-}
-
-// Helper function to create test candles
-func createTestCandles(count int) models.CandleSlice {
-	candles := make(models.CandleSlice, count)
-	baseTime := time.Now()
-	for i := 0; i < count; i++ {
-		candles[i] = models.Candle{
-			Timestamp: baseTime.Add(time.Duration(i) * time.Minute),
-			Open:      100.0 + float64(i),
-			High:      105.0 + float64(i),
-			Low:       95.0 + float64(i),
-			Close:     102.0 + float64(i),
-			Volume:    1000.0,
-		}
-	}
-	return candles
-}
-
 // Benchmark tests
 func BenchmarkCandle_Range(b *testing.B) {
 	candle := models.Candle{High: 100.0, Low: 90.0}
@@ -518,13 +368,5 @@ func BenchmarkCandle_WickRatio(b *testing.B) {
 	candle := models.Candle{Open: 90.0, High: 105.0, Low: 85.0, Close: 100.0}
 	for i := 0; i < b.N; i++ {
 		candle.WickRatio()
-	}
-}
-
-func BenchmarkCandleSlice_Highs(b *testing.B) {
-	candles := createTestCandles(500)
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		candles.Highs()
 	}
 }

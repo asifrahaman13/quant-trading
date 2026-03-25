@@ -91,51 +91,8 @@ type TrailingSLCalculator interface {
 }
 
 // =============================================================================
-// Pattern Detection Interfaces
-// =============================================================================
-
-// PatternDetector defines the contract for pattern detection algorithms.
-type PatternDetector interface {
-	// DetectPatterns detects trading patterns in the given candle data.
-	DetectPatterns(candles models.CandleSlice, direction string, config models.PatternConfig) []models.PatternResult
-}
-
-// SwingAnalyzer defines the contract for swing point analysis.
-type SwingAnalyzer interface {
-	// FindSwingPoints detects swing highs and swing lows in the candle data.
-	FindSwingPoints(candles models.CandleSlice, config models.SwingConfig) (swingHighs, swingLows []models.SwingPoint)
-
-	// FilterSwingsByDirection filters swing points based on market direction.
-	FilterSwingsByDirection(candles models.CandleSlice, swingHighs, swingLows []models.SwingPoint, direction string) (filteredHighs, filteredLows []models.SwingPoint)
-}
-
-// MarketStructureAnalyzer defines the contract for market structure analysis.
-type MarketStructureAnalyzer interface {
-	// AnalyzeMarketStructure analyzes market structure to determine direction.
-	AnalyzeMarketStructure(candles models.CandleSlice, config models.MarketStructureConfig) *models.MarketStructureResult
-}
-
-// CHOCHDetector defines the contract for CHOCH (Change of Character) detection.
-type CHOCHDetector interface {
-	// DetectCHOCH detects Change of Character patterns in the candle data.
-	DetectCHOCH(candles models.CandleSlice, config models.PatternConfig) *models.CHOCHResult
-}
-
-// OrderBlockDetector defines the contract for Order Block detection.
-type OrderBlockDetector interface {
-	// DetectOrderBlocks detects Order Block patterns in the candle data.
-	DetectOrderBlocks(candles models.CandleSlice, direction string) []models.OrderBlockResult
-}
-
-// =============================================================================
 // FVG (Fair Value Gap) Interfaces
 // =============================================================================
-
-// FVGDetector defines the contract for FVG detection.
-type FVGDetector interface {
-	// DetectFVGs detects Fair Value Gap patterns in the candle data.
-	DetectFVGs(candles models.CandleSlice, direction string) []models.FVGZone
-}
 
 // FVGFilter filters FVG zones based on specific criteria.
 type FVGFilter interface {
@@ -187,47 +144,4 @@ type CompositeZoneGenerator interface {
 
 	// GenerateAllZones generates zones from all enabled generators.
 	GenerateAllZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone
-}
-
-// ConfirmationDetector defines the interface for LTF confirmation pattern detection.
-type ConfirmationDetector interface {
-	// DetectZoneRejection checks if a candle touched the zone and the next candle closed in trade direction.
-	DetectZoneRejection(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64) *models.ConfirmationResult
-
-	// DetectEngulfing checks for engulfing patterns in the candles.
-	DetectEngulfing(candles models.CandleSlice, direction string) *models.ConfirmationResult
-}
-
-// ZoneRejectionDetector defines the interface for zone rejection pattern detection.
-type ZoneRejectionDetector interface {
-	// Detect checks if a candle touched the zone and the next candle closed in trade direction.
-	Detect(candles models.CandleSlice, direction string, zoneLow, zoneHigh float64) *models.ConfirmationResult
-}
-
-// EngulfingDetector defines the interface for engulfing pattern detection.
-type EngulfingDetector interface {
-	// Detect checks for engulfing patterns in the candles.
-	Detect(candles models.CandleSlice, direction string) *models.ConfirmationResult
-
-	// CheckPair checks if a single candle pair forms an engulfing pattern.
-	CheckPair(current, previous *models.Candle, direction string, candleIdx int) *models.ConfirmationResult
-}
-
-// EntryZoneFinder defines the interface for finding entry zones.
-type EntryZoneFinder interface {
-	// FindZoneTouchedByCandles finds an entry zone that was touched by any of the candles.
-	FindZoneTouchedByCandles(watchlist *models.WatchlistCacheData, candles models.CandleSlice) *models.EntryZone
-
-	// DidCandleTouchZone checks if a candle touched/penetrated the zone based on direction.
-	DidCandleTouchZone(candle *models.Candle, zoneLow, zoneHigh float64, direction string) bool
-}
-
-// =============================================================================
-// ATR Calculator Interface
-// =============================================================================
-
-// ATRCalculator defines the interface for ATR (Average True Range) calculation.
-type ATRCalculator interface {
-	// Calculate calculates the ATR for the given candles.
-	Calculate(candles models.CandleSlice, period int) float64
 }

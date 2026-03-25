@@ -24,7 +24,6 @@ type Config struct {
 	OrderManager   OrderManagerConfig   `yaml:"order_manager"`
 	Exchanges      MultiExchangeConfig  `yaml:"exchanges"`
 	Logging        LoggingConfig        `yaml:"logging"`
-	TrailingStop   TrailingStopConfig   `yaml:"trailing_stop"`
 	Market         MarketConfig         `yaml:"market"`
 }
 
@@ -114,7 +113,6 @@ type RiskManagementConfig struct {
 	MaxTPDistancePct            float64 `yaml:"max_tp_distance_pct"`             // Max TP distance (0 = no limit)
 	TradingFeePercent           float64 `yaml:"trading_fee_percent"`             // Trading fee for net profit calc
 	SLBufferPercent             float64 `yaml:"sl_buffer_percent"`               // Buffer beyond swing point for SL
-	AllowNoLiquidityTarget      bool    `yaml:"allow_no_liquidity_target"`       // Allow trades when no liquidity target found
 	DefaultTPRiskRewardMultiple float64 `yaml:"default_tp_risk_reward_multiple"` // Default R:R multiplier when no liquidity target (e.g., 3.0)
 }
 
@@ -381,34 +379,9 @@ type LoggingConfig struct {
 	LokiFlushPeriod int    `yaml:"loki_flush_period_seconds"`
 }
 
-// TrailingStopConfig holds trailing stop settings.
-type TrailingStopConfig struct {
-	Enabled                    bool    `yaml:"enabled"`
-	ActivationProfitPct        float64 `yaml:"activation_profit_pct"`
-	TrailingDistancePct        float64 `yaml:"trailing_distance_pct"`
-	MinTrailingDistancePct     float64 `yaml:"min_trailing_distance_pct"`
-	MaxTrailingDistancePct     float64 `yaml:"max_trailing_distance_pct"`
-	TrailingTPEnabled          bool    `yaml:"trailing_tp_enabled"`
-	TPActivationProfitPct      float64 `yaml:"tp_activation_profit_pct"`
-	TPTrailingDistancePct      float64 `yaml:"tp_trailing_distance_pct"`
-	TPMinDistancePct           float64 `yaml:"tp_min_distance_pct"`
-	TPMaxDistancePct           float64 `yaml:"tp_max_distance_pct"`
-	BreakEvenEnabled           bool    `yaml:"break_even_enabled"`
-	BreakEvenProfitPct         float64 `yaml:"break_even_profit_pct"`
-	LeverageIncreaseEnabled    bool    `yaml:"leverage_increase_enabled"`
-	LeverageIncreaseProfitPct  float64 `yaml:"leverage_increase_profit_pct"`
-	LeverageIncreaseMultiplier float64 `yaml:"leverage_increase_multiplier"`
-	MaxLeverage                float64 `yaml:"max_leverage"`
-	PartialProfitEnabled       bool    `yaml:"partial_profit_enabled"`
-	PartialProfitPct           float64 `yaml:"partial_profit_pct"`
-	PartialProfitSize          float64 `yaml:"partial_profit_size"`
-}
-
 // MarketConfig holds market-related settings.
 type MarketConfig struct {
-	Timeframe    string   `yaml:"timeframe"`
-	Symbols      []string `yaml:"symbols"`
-	MinTradeSize float64  `yaml:"min_trade_size"`
+	Symbols []string `yaml:"symbols"`
 }
 
 // ExchangeCredentials holds API credentials for a specific exchange.

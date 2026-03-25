@@ -145,13 +145,6 @@ type PatternConfig struct {
 	Logger zerolog.Logger
 }
 
-// MarketStructure represents current market structure state for CHOCH analysis
-type MarketStructure struct {
-	Direction      string  // "bullish", "bearish", "ranged"
-	ProtectedSwing float64 // The swing that needs to be broken for CHOCH
-	SwingIndex     int     // Index of the protected swing candle
-}
-
 // BOSLevel represents a Break of Structure level
 type BOSLevel struct {
 	Index     int     `json:"index"`     // Candle index where BOS occurred
@@ -195,30 +188,6 @@ type CHOCHResult struct {
 	BOSLevels []BOSLevel `json:"bos_levels,omitempty"`
 	// All internal levels between consecutive BOS pairs
 	InternalLevels []InternalLevel `json:"internal_levels,omitempty"`
-}
-
-// CHOCHConfirmationResult represents the result of Liquidity Sweep (Algorithm 2) detection
-type CHOCHConfirmationResult struct {
-	HasConfirmation    bool    // Whether liquidity sweep was detected
-	Direction          string  // "bullish" or "bearish" - the NEW direction after sweep
-	ExhaustedSwing1    float64 // First swing point (the one that was NOT taken out)
-	ExhaustedSwing2    float64 // Second swing point (failed to take out the first)
-	ExhaustedSwing1Idx int     // Index of first swing
-	ExhaustedSwing2Idx int     // Index of second swing (failed attempt)
-	ExtremeSwingPrice  float64 // The extreme swing that penetrated the zone
-	ExtremeSwingIdx    int     // Index of the extreme swing
-	SLPrice            float64 // Stop loss price (at the extreme swing)
-	// Intermediate swing validation (price must take out swing between extreme and failed)
-	IntermediateSwingPrice float64 // Price of the intermediate swing that was taken out
-	IntermediateSwingIdx   int     // Index of the intermediate swing
-	IntermediateSwingTaken bool    // Whether the intermediate swing was taken out
-	// POI Zone: From extreme swing to CHOCH candle (failed swing)
-	POIZoneHigh     float64 // High of the POI zone
-	POIZoneLow      float64 // Low of the POI zone
-	POIZoneStartIdx int     // Start index (extreme swing candle)
-	POIZoneEndIdx   int     // End index (failed swing candle)
-	// BOS Levels for visualization
-	BOSLevels []BOSLevel // All BOS levels found during detection
 }
 
 // OrderBlock represents an Order Block structure
@@ -275,16 +244,6 @@ type ConfirmationResult struct {
 	CandleIdx int     // Index of the confirmation candle (last candle of the pattern)
 	Candle    *Candle // The confirmation candle
 	StopLoss  float64 // Stop loss price (extreme of last 5 candles - high for short, low for long)
-}
-
-// EntryZone represents a valid entry zone (FVG or Order Block).
-type EntryZone struct {
-	Type           string  // "fvg" or "order_block"
-	High           float64 // Zone high
-	Low            float64 // Zone low
-	EntryPrice     float64 // Suggested entry price
-	StopLoss       float64 // Suggested stop loss
-	TouchCandleIdx int     // Index of the candle that touched the zone
 }
 
 // EQHLResult holds the result of an equal highs/lows search.

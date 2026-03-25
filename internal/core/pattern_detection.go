@@ -17,11 +17,11 @@ func debug(cfg models.PatternConfig, msg string, fields map[string]any) {
 // DetectCHOCHPattern detects Change of Character (CHOCH) pattern.
 // This pattern identifies trend reversals in market structure using the Structure Break algorithm.
 func DetectCHOCHPattern(
-	candles CandleSlice,
+	candles models.CandleSlice,
 	direction string,
 	poiLow, poiHigh float64,
 	htfDirection string,
-	chochCandles CandleSlice,
+	chochCandles models.CandleSlice,
 	cfg models.PatternConfig,
 ) *models.PatternResult {
 	// Minimum candles needed for meaningful CHOCH analysis
@@ -169,7 +169,7 @@ func DetectCHOCHPattern(
 }
 
 // DetectCHOCHRaw exposes the raw CHOCH detection algorithm for timing validation
-func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string) models.CHOCHResult {
+func DetectCHOCHRaw(candles models.CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	return DetectCHOCH(candles, htfDirection, cfg, symbol, 0)
 }
 
@@ -177,7 +177,7 @@ func DetectCHOCHRaw(candles CandleSlice, htfDirection string, cfg models.Pattern
 // htfSwingPrice: The price of the HTF swing point (low for bearish, high for bullish) - unused, kept for API compatibility
 // htfSwingTimestamp: Unix timestamp of the HTF swing point
 // This finds the LTF candle closest to the HTF swing and starts BOS chain building from there.
-func DetectCHOCHRawWithHTFSwing(candles CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, htfSwingPrice float64, htfSwingTimestamp int64) models.CHOCHResult {
+func DetectCHOCHRawWithHTFSwing(candles models.CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, htfSwingPrice float64, htfSwingTimestamp int64) models.CHOCHResult {
 	return DetectCHOCH(candles, htfDirection, cfg, symbol, htfSwingTimestamp)
 }
 
@@ -187,7 +187,7 @@ func DetectCHOCHRawWithHTFSwing(candles CandleSlice, htfDirection string, cfg mo
 // - For bullish: OB must be in the price range between the internal level (highest high between last 2 BOS) and the latest BOS low
 // bosLevels: BOS levels from structure detection
 // internalLevels: Internal levels between consecutive BOS pairs
-func DetectAllOrderBlockPatternsWithBOS(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, swingCandles CandleSlice, bosLevels []models.BOSLevel, internalLevels []models.InternalLevel) []*models.PatternResult {
+func DetectAllOrderBlockPatternsWithBOS(candles models.CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, swingCandles models.CandleSlice, bosLevels []models.BOSLevel, internalLevels []models.InternalLevel) []*models.PatternResult {
 	debug(cfg, "Order Block (BOS-based) pattern detection started", map[string]any{
 		"direction":       direction,
 		"candles":         len(candles),
@@ -449,7 +449,7 @@ func DetectAllOrderBlockPatternsWithBOS(candles CandleSlice, direction string, p
 // Instead of requiring CHOCH, this validates FVGs based on their price position relative to:
 // - For bearish: FVG must be in the price range between the internal level (lowest low between last 2 BOS) and the latest BOS high
 // - For bullish: FVG must be in the price range between the internal level (highest high between last 2 BOS) and the latest BOS low
-func DetectAllFVGPatternsWithBOS(candles CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, symbol string, swingCandles CandleSlice, bosLevels []models.BOSLevel, internalLevels []models.InternalLevel) []*models.PatternResult {
+func DetectAllFVGPatternsWithBOS(candles models.CandleSlice, direction string, poiLow, poiHigh float64, cfg models.PatternConfig, symbol string, swingCandles models.CandleSlice, bosLevels []models.BOSLevel, internalLevels []models.InternalLevel) []*models.PatternResult {
 	debugLog := func(msg string, fields map[string]any) {
 		if cfg.DebugLog != nil {
 			fields["symbol"] = symbol
@@ -657,7 +657,7 @@ func normalizeDirection(direction string) string {
 
 // DetectOrderBlocks identifies Order Blocks in the candle data (exported for liquidation service).
 // Uses the shared OrderBlockDetector for consistent detection across all services.
-func DetectOrderBlocks(candles CandleSlice, direction string, cfg models.PatternConfig) []models.OrderBlock {
+func DetectOrderBlocks(candles models.CandleSlice, direction string, cfg models.PatternConfig) []models.OrderBlock {
 	detector := NewOrderBlockDetector(models.OrderBlockConfig{
 		MinImpulsive:      cfg.OrderBlockMinImpulsive,
 		MaxLookback:       cfg.OrderBlockMaxLookback,

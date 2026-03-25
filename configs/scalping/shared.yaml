@@ -488,7 +488,7 @@ market:
     - USTCUSDT
     - QNTUSDT
     - FETUSDT
-    # - FXSUSDT
+    - FXSUSDT
     - HOOKUSDT
     - COSUSDT
     - HBARUSDT
@@ -667,12 +667,3 @@ market:
     - XANUSDT
     - XAUUSDT
     - ZKPUSDT
-  
-  # =========================================================================
-  # MINIMUM TRADE SIZE
-  # =========================================================================
-  # Global safety minimum for trade sizing (in USDT).
-  # Trades smaller than this are rejected.
-  #
-  # Prevents dust trades that may fail due to exchange minimums.
-  min_trade_size: 6.0

@@ -8,7 +8,7 @@ import (
 
 // CalculateATR calculates the Average True Range for a slice of candles.
 // Uses simple moving average for ATR calculation.
-func CalculateATR(candles CandleSlice, period int) []float64 {
+func CalculateATR(candles models.CandleSlice, period int) []float64 {
 	n := len(candles)
 	if n == 0 {
 		return nil

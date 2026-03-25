@@ -14,7 +14,7 @@ import (
 // 2. BEARISH FVG (resistance): C1.low > C3.high (downward gap, price dropped DOWN)
 //   - C2 should be bearish (impulse candle)
 //   - Creates RESISTANCE zone (price may reject when retesting)
-func FindFairValueGaps(candles CandleSlice, direction string, cfg models.FVGConfig) []models.FVGZone {
+func FindFairValueGaps(candles models.CandleSlice, direction string, cfg models.FVGConfig) []models.FVGZone {
 	if len(candles) < 3 {
 		return nil
 	}
@@ -121,7 +121,7 @@ func FindFairValueGaps(candles CandleSlice, direction string, cfg models.FVGConf
 // isGapTestedBullish checks if a bullish FVG gap has been invalidated.
 // A bullish FVG is a SUPPORT zone - it's invalidated when support is BROKEN.
 // It's INVALIDATED if any subsequent candle's LOW goes BELOW the gap (below gapBottom).
-func isGapTestedBullish(candles CandleSlice, fvgCandleIdx int, gapBottom float64) bool {
+func isGapTestedBullish(candles models.CandleSlice, fvgCandleIdx int, gapBottom float64) bool {
 	for j := fvgCandleIdx + 1; j < len(candles); j++ {
 		// Invalidate only if candle LOW breaks BELOW the support zone
 		if candles[j].Low < gapBottom {
@@ -134,7 +134,7 @@ func isGapTestedBullish(candles CandleSlice, fvgCandleIdx int, gapBottom float64
 // isGapTestedBearish checks if a bearish FVG gap has been invalidated.
 // A bearish FVG is a RESISTANCE zone - it's invalidated when resistance is BROKEN.
 // It's INVALIDATED if any subsequent candle's HIGH goes ABOVE the gap (above gapTop).
-func isGapTestedBearish(candles CandleSlice, fvgCandleIdx int, gapTop float64) bool {
+func isGapTestedBearish(candles models.CandleSlice, fvgCandleIdx int, gapTop float64) bool {
 	for j := fvgCandleIdx + 1; j < len(candles); j++ {
 		// Invalidate only if candle HIGH breaks ABOVE the resistance zone
 		if candles[j].High > gapTop {
@@ -145,7 +145,7 @@ func isGapTestedBearish(candles CandleSlice, fvgCandleIdx int, gapTop float64) b
 }
 
 // CalculateATRSingle returns a single ATR value for the candles.
-func CalculateATRSingle(candles CandleSlice, period int) float64 {
+func CalculateATRSingle(candles models.CandleSlice, period int) float64 {
 	atrValues := CalculateATR(candles, period)
 	if len(atrValues) == 0 {
 		return 0.01

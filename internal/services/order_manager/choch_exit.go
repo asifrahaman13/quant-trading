@@ -345,7 +345,7 @@ func (c *CHOCHExitCalculator) buildBearishBOSChain(
 	currentBOSLow := candles[startIdx].Low
 
 	// Convert to CandleSlice for swing validation
-	candleSlice := core.CandleSlice(candles)
+	candleSlice := models.CandleSlice(candles)
 
 	// Find subsequent BOS - candles whose CLOSE goes below current BOS low (close required, not wick)
 	for i := startIdx + 1; i <= endIdx; i++ {
@@ -416,7 +416,7 @@ func (c *CHOCHExitCalculator) buildBullishBOSChain(
 	currentBOSHigh := candles[startIdx].High
 
 	// Convert to CandleSlice for swing validation
-	candleSlice := core.CandleSlice(candles)
+	candleSlice := models.CandleSlice(candles)
 
 	// Find subsequent BOS - candles whose CLOSE goes above current BOS high (close required, not wick)
 	for i := startIdx + 1; i <= endIdx; i++ {

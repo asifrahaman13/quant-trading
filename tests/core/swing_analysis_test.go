@@ -42,7 +42,7 @@ func TestFindSwingPoints_InsufficientCandles(t *testing.T) {
 }
 
 func TestFindSwingPoints_EmptyCandles(t *testing.T) {
-	candles := core.CandleSlice{}
+	candles := models.CandleSlice{}
 	cfg := models.SwingConfig{
 		Lookback: 2,
 	}
@@ -296,9 +296,9 @@ func TestFindSwingHighInRange_InvalidRange(t *testing.T) {
 // Helper Functions
 // =============================================================================
 
-func createSwingTestCandles() core.CandleSlice {
+func createSwingTestCandles() models.CandleSlice {
 	baseTime := time.Now()
-	return core.CandleSlice{
+	return models.CandleSlice{
 		{Timestamp: baseTime.Add(0 * time.Minute), Open: 100, High: 102, Low: 98, Close: 101, Volume: 1000},
 		{Timestamp: baseTime.Add(1 * time.Minute), Open: 101, High: 103, Low: 99, Close: 102, Volume: 1000},
 		{Timestamp: baseTime.Add(2 * time.Minute), Open: 102, High: 104, Low: 100, Close: 103, Volume: 1000},
@@ -317,8 +317,8 @@ func createSwingTestCandles() core.CandleSlice {
 	}
 }
 
-func createSwingTestCandlesN(n int) core.CandleSlice {
-	candles := make(core.CandleSlice, n)
+func createSwingTestCandlesN(n int) models.CandleSlice {
+	candles := make(models.CandleSlice, n)
 	baseTime := time.Now()
 	price := 100.0
 
@@ -344,9 +344,9 @@ func createSwingTestCandlesN(n int) core.CandleSlice {
 	return candles
 }
 
-func createClearSwingHighCandles() core.CandleSlice {
+func createClearSwingHighCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 11)
+	candles := make(models.CandleSlice, 11)
 
 	for i := 0; i < 11; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
@@ -369,9 +369,9 @@ func createClearSwingHighCandles() core.CandleSlice {
 	return candles
 }
 
-func createClearSwingLowCandles() core.CandleSlice {
+func createClearSwingLowCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 11)
+	candles := make(models.CandleSlice, 11)
 
 	for i := 0; i < 11; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
@@ -394,9 +394,9 @@ func createClearSwingLowCandles() core.CandleSlice {
 	return candles
 }
 
-func createEqualHighsCandles() core.CandleSlice {
+func createEqualHighsCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 11)
+	candles := make(models.CandleSlice, 11)
 
 	for i := 0; i < 11; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
@@ -418,9 +418,9 @@ func createEqualHighsCandles() core.CandleSlice {
 	return candles
 }
 
-func createEqualLowsCandles() core.CandleSlice {
+func createEqualLowsCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 11)
+	candles := make(models.CandleSlice, 11)
 
 	for i := 0; i < 11; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
@@ -442,9 +442,9 @@ func createEqualLowsCandles() core.CandleSlice {
 	return candles
 }
 
-func createManipulationCandles() core.CandleSlice {
+func createManipulationCandles() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 20)
+	candles := make(models.CandleSlice, 20)
 
 	for i := 0; i < 20; i++ {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)

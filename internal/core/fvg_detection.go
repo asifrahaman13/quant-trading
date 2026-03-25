@@ -6,6 +6,26 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
+// Filter implementations wrap models types and implement interfaces.
+// The data structs are in models, behavior is defined here.
+
+type (
+	// DirectionFilter wraps models.DirectionFilter and implements FVGFilter.
+	DirectionFilter models.DirectionFilter
+
+	// BOSRangeFilter wraps models.BOSRangeFilter and implements FVGFilter.
+	BOSRangeFilter models.BOSRangeFilter
+
+	// BOSLeadsToFilter wraps models.BOSLeadsToFilter and implements FVGFilter.
+	BOSLeadsToFilter models.BOSLeadsToFilter
+
+	// DefaultEntryCalculator wraps models.DefaultEntryCalculator and implements FVGEntryCalculator.
+	DefaultEntryCalculator models.DefaultEntryCalculator
+
+	// ZoneBasedStopLossCalculator wraps models.ZoneBasedStopLossCalculator and implements FVGStopLossCalculator.
+	ZoneBasedStopLossCalculator models.ZoneBasedStopLossCalculator
+)
+
 // Compile-time interface verification
 var (
 	_ interfaces.FVGFilter             = (*DirectionFilter)(nil)
@@ -16,11 +36,7 @@ var (
 
 // --- Filter Implementations ---
 
-// DirectionFilter filters FVGs that match the trade direction.
-type DirectionFilter struct {
-	Direction string
-}
-
+// Filter implements FVGFilter for DirectionFilter.
 func (f *DirectionFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	var valid []models.FVGZone
 	for _, fvg := range zones {
@@ -32,17 +48,11 @@ func (f *DirectionFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	return valid
 }
 
-// BOSRangeFilter keeps only FVGs within the price range defined by the two most
-// recent BOS levels.
-//
+// Filter implements FVGFilter for BOSRangeFilter.
+// Keeps only FVGs within the price range defined by the two most recent BOS levels.
 // The range is [lowest low between BOS candles] to [highest high between BOS candles]
 // EXCLUDING the BOS candles themselves.
-//
 // If fewer than 2 BOS levels are available or no candles between them, the filter is a no-op.
-type BOSRangeFilter struct {
-	models.BOSRangeFilterConfig
-}
-
 func (f *BOSRangeFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	if len(f.BOSLevels) < 2 || len(f.Candles) == 0 {
 		return zones
@@ -94,15 +104,10 @@ func (f *BOSRangeFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	return valid
 }
 
-// BOSLeadsToFilter validates that an FVG is part of valid market structure.
+// Filter implements FVGFilter for BOSLeadsToFilter.
+// Validates that an FVG is part of valid market structure.
 // FVGs that form AFTER the last BOS are valid (retracement opportunities after structure break).
 // The age limit is handled separately by the age filter.
-type BOSLeadsToFilter struct {
-	BOSLevels []models.BOSLevel
-	Candles   CandleSlice
-	Direction string
-}
-
 func (f *BOSLeadsToFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 	if len(f.BOSLevels) == 0 {
 		return nil // No BOS levels means no valid FVGs
@@ -124,21 +129,18 @@ func (f *BOSLeadsToFilter) Filter(zones []models.FVGZone) []models.FVGZone {
 
 // --- Calculator Implementations ---
 
-// DefaultEntryCalculator calculates entry at a percentage of the FVG gap.
-type DefaultEntryCalculator struct{}
-
+// Calculate implements FVGEntryCalculator for DefaultEntryCalculator.
+// Calculates entry at a percentage of the FVG gap.
 func (c *DefaultEntryCalculator) Calculate(fvg models.FVGZone, entryLevelPct float64) float64 {
 	return fvg.GapBottom + (fvg.GapTop-fvg.GapBottom)*entryLevelPct
 }
 
 // --- Stop Loss Implementations ---
 
-// ZoneBasedStopLossCalculator calculates SL at the opposite side of the FVG zone.
+// Calculate implements FVGStopLossCalculator for ZoneBasedStopLossCalculator.
+// Calculates SL at the opposite side of the FVG zone.
 // For Long: SL is placed at GapBottom (below entry)
 // For Short: SL is placed at GapTop (above entry)
-// This ensures SL is at the other end of the zone from which we enter.
-type ZoneBasedStopLossCalculator struct{}
-
 func (c *ZoneBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction string, entryPrice float64, buffer float64) float64 {
 	switch direction {
 	case models.DirectionBullish, models.TradeSideLong:
@@ -164,7 +166,7 @@ type FVGDetectionPipeline struct {
 // candles: timeframe candles for FVG detection (e.g., 15m)
 // swingCandles: timeframe candles for SL swing detection (e.g., 1m) - not used with zone-based SL
 // bosLevels: BOS levels from CHOCH detection for range filtering (nil to skip)
-func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swingCandles CandleSlice, direction string, zoneLow, zoneHigh float64, bosLevels []models.BOSLevel) *FVGDetectionPipeline {
+func NewFVGDetectionPipeline(cfg models.PatternConfig, candles models.CandleSlice, swingCandles models.CandleSlice, direction string, zoneLow, zoneHigh float64, bosLevels []models.BOSLevel) *FVGDetectionPipeline {
 	pipeline := &FVGDetectionPipeline{
 		EntryCalculator: &DefaultEntryCalculator{},
 		// Use zone-based SL: SL is placed at the opposite side of the FVG zone
@@ -196,11 +198,9 @@ func NewFVGDetectionPipeline(cfg models.PatternConfig, candles CandleSlice, swin
 	// Add BOS range filter: keep only FVGs formed between the last two BOS levels
 	if len(bosLevels) >= 2 {
 		pipeline.Filters = append(pipeline.Filters, &BOSRangeFilter{
-			BOSRangeFilterConfig: models.BOSRangeFilterConfig{
-				BOSLevels: bosLevels,
-				Candles:   candles,
-				Direction: internalDir,
-			},
+			BOSLevels: bosLevels,
+			Candles:   candles,
+			Direction: internalDir,
 		})
 	}
 

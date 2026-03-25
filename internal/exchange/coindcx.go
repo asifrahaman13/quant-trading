@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -199,14 +198,14 @@ func withRetry[T any](ctx context.Context, cfg models.RetryConfig, operation fun
 // GetKlines fetches historical kline/candlestick data with retry logic.
 // Uses public.coindcx.com/market_data/candlesticks endpoint.
 // If excludeDeveloping is true, the last (developing) candle is excluded from results.
-func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, limit int, excludeDeveloping bool) (core.CandleSlice, error) {
+func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, limit int, excludeDeveloping bool) (models.CandleSlice, error) {
 	// Fetch one extra candle if we need to exclude the developing one
 	fetchLimit := limit
 	if excludeDeveloping {
 		fetchLimit = limit + 1
 	}
 
-	candles, err := withRetry(ctx, DefaultRetryConfig(), func() (core.CandleSlice, error) {
+	candles, err := withRetry(ctx, DefaultRetryConfig(), func() (models.CandleSlice, error) {
 		return api.getKlinesOnce(ctx, symbol, interval, fetchLimit)
 	})
 	if err != nil {
@@ -222,7 +221,7 @@ func (api *CoinDCXAPI) GetKlines(ctx context.Context, symbol, interval string, l
 }
 
 // getKlinesOnce performs a single attempt to fetch kline data.
-func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval string, limit int) (core.CandleSlice, error) {
+func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval string, limit int) (models.CandleSlice, error) {
 	reqStart := time.Now()
 	pair := api.ConvertSymbolToPair(symbol)
 
@@ -293,9 +292,9 @@ func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval strin
 		return nil, fmt.Errorf("empty data in response")
 	}
 
-	candles := make(core.CandleSlice, len(response.Data))
+	candles := make(models.CandleSlice, len(response.Data))
 	for i, k := range response.Data {
-		candles[i] = core.Candle{
+		candles[i] = models.Candle{
 			Timestamp: parseCandleTime(k.Time),
 			Open:      k.Open,
 			High:      k.High,

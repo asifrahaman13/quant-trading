@@ -18,7 +18,7 @@ import (
 // - startIdx: index to start checking from (typically the candle after the zone formed)
 //
 // Returns true if BOS is validated (a candle closed beyond the swing point).
-func ValidateBOSAfterZone(direction string, swingLow, swingHigh float64, candles CandleSlice, startIdx int) bool {
+func ValidateBOSAfterZone(direction string, swingLow, swingHigh float64, candles models.CandleSlice, startIdx int) bool {
 	if startIdx < 0 {
 		startIdx = 0
 	}
@@ -52,7 +52,7 @@ func ValidateBOSAfterZone(direction string, swingLow, swingHigh float64, candles
 // - endIdx: index to stop checking at (typically len(candles)-2 to exclude developing candle)
 //
 // Returns the index of the invalidating candle, or -1 if not invalidated.
-func IsZoneInvalidatedByMidpoint(zoneLow, zoneHigh float64, direction string, candles CandleSlice, startIdx, endIdx int) int {
+func IsZoneInvalidatedByMidpoint(zoneLow, zoneHigh float64, direction string, candles models.CandleSlice, startIdx, endIdx int) int {
 	if startIdx < 0 {
 		startIdx = 0
 	}
@@ -105,7 +105,7 @@ func CheckLiquidityZoneInvalidation(
 	zoneLow, zoneHigh float64,
 	zoneType string, // models.ZoneTypeSupport, models.ZoneTypeResistance, "demand", "supply"
 	zoneCreatedTime time.Time,
-	candles CandleSlice,
+	candles models.CandleSlice,
 	config models.LiquidityInvalidationConfig,
 ) *models.LiquidityInvalidationResult {
 

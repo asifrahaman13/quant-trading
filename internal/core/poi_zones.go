@@ -14,8 +14,8 @@ import (
 //   - Resistance: Upper wick [max(open, close), high] - seller rejection
 //   - Support: Lower wick [low, min(open, close)] - buyer rejection
 func CreatePOIZonesFromSwings(
-	candles CandleSlice,
-	swingHighs, swingLows []SwingPoint,
+	candles models.CandleSlice,
+	swingHighs, swingLows []models.SwingPoint,
 	maxResistanceZones, maxSupportZones int,
 	direction string,
 ) []models.POIZone {
@@ -25,7 +25,7 @@ func CreatePOIZonesFromSwings(
 	// Select top N swing highs (highest prices) for resistance zones
 	if len(swingHighs) > 0 {
 		// Sort by price descending
-		sortedHighs := make([]SwingPoint, len(swingHighs))
+		sortedHighs := make([]models.SwingPoint, len(swingHighs))
 		copy(sortedHighs, swingHighs)
 		sort.Slice(sortedHighs, func(i, j int) bool {
 			return sortedHighs[i].Price > sortedHighs[j].Price
@@ -72,7 +72,7 @@ func CreatePOIZonesFromSwings(
 	// Select bottom N swing lows (lowest prices) for support zones
 	if len(swingLows) > 0 {
 		// Sort by price ascending
-		sortedLows := make([]SwingPoint, len(swingLows))
+		sortedLows := make([]models.SwingPoint, len(swingLows))
 		copy(sortedLows, swingLows)
 		sort.Slice(sortedLows, func(i, j int) bool {
 			return sortedLows[i].Price < sortedLows[j].Price

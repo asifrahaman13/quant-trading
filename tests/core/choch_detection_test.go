@@ -86,7 +86,7 @@ func TestDetectCHOCH_MaxAgeFilter(t *testing.T) {
 }
 
 func TestDetectCHOCH_EmptyCandles(t *testing.T) {
-	candles := core.CandleSlice{}
+	candles := models.CandleSlice{}
 	cfg := models.PatternConfig{}
 
 	result := core.DetectCHOCH(candles, models.DirectionBullish, cfg, "TEST", 0)
@@ -252,8 +252,8 @@ func TestDetectCHOCH_SwingValidation(t *testing.T) {
 // =============================================================================
 
 // createTestCandlesForCHOCH creates basic test candles
-func createTestCandlesForCHOCH(count int) core.CandleSlice {
-	candles := make(core.CandleSlice, count)
+func createTestCandlesForCHOCH(count int) models.CandleSlice {
+	candles := make(models.CandleSlice, count)
 	baseTime := time.Now()
 	for i := 0; i < count; i++ {
 		candles[i] = models.Candle{
@@ -271,9 +271,9 @@ func createTestCandlesForCHOCH(count int) core.CandleSlice {
 // createBearishStructureWithBullishCHOCH creates candles showing:
 // 1. Bearish structure (lower lows, lower highs)
 // 2. Then a bullish CHOCH (break above internal high)
-func createBearishStructureWithBullishCHOCH() core.CandleSlice {
+func createBearishStructureWithBullishCHOCH() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 50)
+	candles := make(models.CandleSlice, 50)
 
 	// Start with a high point
 	price := 100.0
@@ -331,9 +331,9 @@ func createBearishStructureWithBullishCHOCH() core.CandleSlice {
 // createBullishStructureWithBearishCHOCH creates candles showing:
 // 1. Bullish structure (higher highs, higher lows)
 // 2. Then a bearish CHOCH (break below internal low)
-func createBullishStructureWithBearishCHOCH() core.CandleSlice {
+func createBullishStructureWithBearishCHOCH() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 50)
+	candles := make(models.CandleSlice, 50)
 
 	price := 100.0
 
@@ -388,9 +388,9 @@ func createBullishStructureWithBearishCHOCH() core.CandleSlice {
 }
 
 // createTrendingCandlesForCHOCH creates candles in a clear trend without reversal
-func createTrendingCandlesForCHOCH(count int, bullish bool) core.CandleSlice {
+func createTrendingCandlesForCHOCH(count int, bullish bool) models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, count)
+	candles := make(models.CandleSlice, count)
 	price := 100.0
 
 	for i := 0; i < count; i++ {
@@ -413,9 +413,9 @@ func createTrendingCandlesForCHOCH(count int, bullish bool) core.CandleSlice {
 }
 
 // createBearishBOSChainForCHOCH creates a clear bearish BOS chain (lower lows)
-func createBearishBOSChainForCHOCH() core.CandleSlice {
+func createBearishBOSChainForCHOCH() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {
@@ -443,9 +443,9 @@ func createBearishBOSChainForCHOCH() core.CandleSlice {
 }
 
 // createBullishBOSChainForCHOCH creates a clear bullish BOS chain (higher highs)
-func createBullishBOSChainForCHOCH() core.CandleSlice {
+func createBullishBOSChainForCHOCH() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {
@@ -473,9 +473,9 @@ func createBullishBOSChainForCHOCH() core.CandleSlice {
 }
 
 // createBOSWithWickOnlyForCHOCH creates candles where wick breaks level but close doesn't
-func createBOSWithWickOnlyForCHOCH() core.CandleSlice {
+func createBOSWithWickOnlyForCHOCH() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 20)
+	candles := make(models.CandleSlice, 20)
 	price := 100.0
 
 	for i := 0; i < 20; i++ {
@@ -501,9 +501,9 @@ func createBOSWithWickOnlyForCHOCH() core.CandleSlice {
 
 // createCandlesWithInvalidInternalLevelForCHOCH creates candles where internal level
 // doesn't meet 50% retracement requirement
-func createCandlesWithInvalidInternalLevelForCHOCH() core.CandleSlice {
+func createCandlesWithInvalidInternalLevelForCHOCH() models.CandleSlice {
 	baseTime := time.Now()
-	candles := make(core.CandleSlice, 30)
+	candles := make(models.CandleSlice, 30)
 	price := 100.0
 
 	for i := 0; i < 30; i++ {

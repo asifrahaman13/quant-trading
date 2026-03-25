@@ -19,12 +19,12 @@ func TestCreatePOIZonesFromSwings(t *testing.T) {
 		{Timestamp: baseTime.Add(4 * time.Minute), Open: 118, High: 125, Low: 115, Close: 122, Volume: 1000},
 	}
 
-	swingHighs := []core.SwingPoint{
+	swingHighs := []models.SwingPoint{
 		{Index: 2, Price: 115},
 		{Index: 4, Price: 125},
 	}
 
-	swingLows := []core.SwingPoint{
+	swingLows := []models.SwingPoint{
 		{Index: 0, Price: 95},
 		{Index: 1, Price: 98},
 	}
@@ -98,8 +98,8 @@ func TestCreatePOIZonesFromSwings_ZoneProperties(t *testing.T) {
 		{Timestamp: baseTime.Add(1 * time.Minute), Open: 105, High: 115, Low: 95, Close: 110, Volume: 1000},
 	}
 
-	swingHighs := []core.SwingPoint{{Index: 1, Price: 115}}
-	swingLows := []core.SwingPoint{{Index: 0, Price: 90}}
+	swingHighs := []models.SwingPoint{{Index: 1, Price: 115}}
+	swingLows := []models.SwingPoint{{Index: 0, Price: 90}}
 
 	result := core.CreatePOIZonesFromSwings(candles, swingHighs, swingLows, 1, 1, models.DirectionBullish)
 
@@ -119,8 +119,8 @@ func TestCreatePOIZonesFromSwings_ZoneProperties(t *testing.T) {
 func TestCreatePOIZonesFromSwings_InvalidIndex(t *testing.T) {
 	candles := createTestCandles(5)
 
-	swingHighs := []core.SwingPoint{{Index: 10, Price: 150}}
-	swingLows := []core.SwingPoint{{Index: 0, Price: 95}}
+	swingHighs := []models.SwingPoint{{Index: 10, Price: 150}}
+	swingLows := []models.SwingPoint{{Index: 0, Price: 95}}
 
 	result := core.CreatePOIZonesFromSwings(candles, swingHighs, swingLows, 1, 1, models.DirectionBullish)
 
@@ -147,11 +147,11 @@ func TestCreatePOIZonesFromSwings_InvalidIndex(t *testing.T) {
 func BenchmarkCreatePOIZonesFromSwings(b *testing.B) {
 	candles := createTestCandles(100)
 
-	swingHighs := make([]core.SwingPoint, 20)
-	swingLows := make([]core.SwingPoint, 20)
+	swingHighs := make([]models.SwingPoint, 20)
+	swingLows := make([]models.SwingPoint, 20)
 	for i := 0; i < 20; i++ {
-		swingHighs[i] = core.SwingPoint{Index: i * 5, Price: 100 + float64(i)*5}
-		swingLows[i] = core.SwingPoint{Index: i*5 + 2, Price: 95 + float64(i)*5}
+		swingHighs[i] = models.SwingPoint{Index: i * 5, Price: 100 + float64(i)*5}
+		swingLows[i] = models.SwingPoint{Index: i*5 + 2, Price: 95 + float64(i)*5}
 	}
 
 	b.ResetTimer()

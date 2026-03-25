@@ -30,9 +30,27 @@ type FVGEntryResult struct {
 	StopLoss   float64
 }
 
-// BOSRangeFilterConfig holds the data needed for BOS-range-based FVG filtering.
-type BOSRangeFilterConfig struct {
+// DirectionFilter holds the data needed for direction-based FVG filtering.
+type DirectionFilter struct {
+	Direction string // "bullish" or "bearish"
+}
+
+// BOSRangeFilter holds the data needed for BOS-range-based FVG filtering.
+type BOSRangeFilter struct {
 	BOSLevels []BOSLevel
 	Candles   CandleSlice
 	Direction string // "bullish" or "bearish"
 }
+
+// BOSLeadsToFilter holds the data needed for BOS-leads-to FVG filtering.
+type BOSLeadsToFilter struct {
+	BOSLevels []BOSLevel
+	Candles   CandleSlice
+	Direction string // "bullish" or "bearish"
+}
+
+// DefaultEntryCalculator is a marker type for the default entry calculation strategy.
+type DefaultEntryCalculator struct{}
+
+// ZoneBasedStopLossCalculator is a marker type for zone-based stop loss calculation.
+type ZoneBasedStopLossCalculator struct{}

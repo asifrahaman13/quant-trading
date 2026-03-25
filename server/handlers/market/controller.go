@@ -484,7 +484,7 @@ func buildBullishBOSChainForViz(candles []models.Candle, startIdx int, swingLook
 	endIdx := len(candles) - 2 // Exclude developing candle
 
 	// Convert to CandleSlice for swing validation
-	candleSlice := core.CandleSlice(candles)
+	candleSlice := models.CandleSlice(candles)
 
 	// First BOS is the entry candle
 	bosChain = append(bosChain, map[string]interface{}{
@@ -569,7 +569,7 @@ func buildBearishBOSChainForViz(candles []models.Candle, startIdx int, swingLook
 	endIdx := len(candles) - 2 // Exclude developing candle
 
 	// Convert to CandleSlice for swing validation
-	candleSlice := core.CandleSlice(candles)
+	candleSlice := models.CandleSlice(candles)
 
 	// First BOS is the entry candle
 	bosChain = append(bosChain, map[string]interface{}{

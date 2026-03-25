@@ -2,7 +2,6 @@
 package core
 
 import (
-	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/rs/zerolog"
 )
@@ -12,9 +11,6 @@ type OrderBlockDetector struct {
 	config models.OrderBlockConfig
 	log    zerolog.Logger
 }
-
-// Compile-time interface verification
-var _ interfaces.OrderBlockDetector = (*OrderBlockDetector)(nil)
 
 // NewOrderBlockDetector creates a new Order Block detector.
 func NewOrderBlockDetector(cfg models.OrderBlockConfig, log zerolog.Logger) *OrderBlockDetector {
@@ -26,7 +22,7 @@ func NewOrderBlockDetector(cfg models.OrderBlockConfig, log zerolog.Logger) *Ord
 
 // DetectOrderBlocks finds all Order Blocks in the candle data for the given direction.
 // Returns a slice of detected Order Blocks, sorted by recency (most recent first).
-func (d *OrderBlockDetector) DetectOrderBlocks(candles CandleSlice, direction string) []models.OrderBlockResult {
+func (d *OrderBlockDetector) DetectOrderBlocks(candles models.CandleSlice, direction string) []models.OrderBlockResult {
 	if len(candles) < 5 {
 		return nil
 	}
@@ -48,7 +44,7 @@ func (d *OrderBlockDetector) getImpulsiveColor(direction string) string {
 // 2. Track consecutive impulsive candles (allowing up to MaxOppositeInMove opposite candles in between)
 // 3. When we hit MaxOppositeInMove+1 consecutive opposite candles, the FIRST opposite candle is the OB
 // 4. Validate with displacement check
-func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor, direction string) []models.OrderBlockResult {
+func (d *OrderBlockDetector) findOrderBlocks(candles models.CandleSlice, impulsiveColor, direction string) []models.OrderBlockResult {
 	var results []models.OrderBlockResult
 	foundOBIndices := make(map[int]bool) // Track which candle indices already have OBs
 
@@ -158,7 +154,7 @@ func (d *OrderBlockDetector) findOrderBlocks(candles CandleSlice, impulsiveColor
 // For bearish OB: At least one candle must CLOSE below the previous swing low
 // For bullish OB: At least one candle must CLOSE above the previous swing high
 // This is MANDATORY for valid Order Blocks - wick touches don't count, only CLOSES.
-func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx, moveEndIdx int, direction string) bool {
+func (d *OrderBlockDetector) validateBreakOfStructure(candles models.CandleSlice, obIdx, moveEndIdx int, direction string) bool {
 	// Use SwingLookback from config, default to 5 if not set
 	lookback := d.config.SwingLookback
 	if lookback == 0 {
@@ -302,7 +298,7 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles CandleSlice, obIdx
 // Consolidation Filtering:
 // - Any candle whose body is completely engulfed by the previous candle's body is ignored.
 // - This filters out noise/consolidation and focuses on true impulsive moves.
-func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, startIdx, earliestIdx int, impulsiveColor string) *models.ImpulsiveMove {
+func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles models.CandleSlice, startIdx, earliestIdx int, impulsiveColor string) *models.ImpulsiveMove {
 	// First, filter out consolidation candles to get a "clean" view of the move
 	filteredIndices := d.filterEngulfedCandles(candles, startIdx, earliestIdx)
 
@@ -368,7 +364,7 @@ func (d *OrderBlockDetector) trackImpulsiveMoveBackwards(candles CandleSlice, st
 
 // filterEngulfedCandles returns indices of "significant" candles, filtering out engulfed ones.
 // A candle is engulfed if its body is completely within the previous significant candle's body range.
-func (d *OrderBlockDetector) filterEngulfedCandles(candles CandleSlice, startIdx, earliestIdx int) []int {
+func (d *OrderBlockDetector) filterEngulfedCandles(candles models.CandleSlice, startIdx, earliestIdx int) []int {
 	var result []int
 	result = append(result, startIdx)
 
@@ -423,7 +419,7 @@ func (d *OrderBlockDetector) isBodyEngulfedByAnchor(candle, anchor models.Candle
 // For BEARISH market (opposite = green/bullish): find the candle with HIGHEST Close
 // For BULLISH market (opposite = red/bearish): find the candle with LOWEST Close
 // This ensures the OB zone is at the extreme of the retracement.
-func (d *OrderBlockDetector) findExtremeOppositeInRange(candles CandleSlice, startIdx, endIdx int, impulsiveColor string) int {
+func (d *OrderBlockDetector) findExtremeOppositeInRange(candles models.CandleSlice, startIdx, endIdx int, impulsiveColor string) int {
 	bestIdx := startIdx
 
 	if impulsiveColor == models.CandleColorBearish {
@@ -497,7 +493,7 @@ func (d *OrderBlockDetector) isDisplacementSufficient(displacement, obBody float
 // - If candle range > ATRMultiplier * ATR(ATRPeriod), use body (Open/Close) to avoid large wicks
 // - Otherwise, use full range (High/Low)
 func (d *OrderBlockDetector) createOrderBlockResult(
-	candles CandleSlice,
+	candles models.CandleSlice,
 	obCandle models.Candle,
 	obCandleIdx int,
 	move *models.ImpulsiveMove,
