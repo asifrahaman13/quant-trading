@@ -86,6 +86,7 @@ type Service struct {
 	api                  interfaces.MarketDataProvider // Use centralized interface
 	logger               *logger.Logger
 	positionLimitChecker *common.PositionLimitChecker
+	analysisCycleLock    *common.AnalysisCycleLock
 }
 
 // Compile-time interface verification
@@ -240,6 +241,10 @@ func NewServiceWithExchange(
 	// Create position limit checker using shared config
 	positionLimitChecker := common.NewPositionLimitChecker(accountAPI, cfg.PositionLimits.MaxOpenPositions, log)
 
+	// Create distributed lock for analysis cycle coordination
+	// Lock TTL should be longer than the longest expected cycle (2 minutes should be safe)
+	analysisCycleLock := common.NewAnalysisCycleLock(redis, "liquidation", 2*time.Minute, log)
+
 	return &Service{
 		config:               liqCfg,
 		exchangeName:         exchangeName,
@@ -248,6 +253,7 @@ func NewServiceWithExchange(
 		api:                  api,
 		logger:               log,
 		positionLimitChecker: positionLimitChecker,
+		analysisCycleLock:    analysisCycleLock,
 	}, nil
 }
 
@@ -866,6 +872,21 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		),
 	)
 	defer span.End()
+
+	// Try to acquire distributed lock - only one of direction/liquidation/watchlist can run
+	acquired, err := s.analysisCycleLock.TryAcquire(ctx)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("Failed to check analysis cycle lock")
+		// Continue on error to avoid blocking all services
+	} else if !acquired {
+		span.SetAttributes(attribute.Bool("skipped.lock_held", true))
+		return nil
+	}
+	defer func() {
+		if acquired {
+			_ = s.analysisCycleLock.Release(ctx)
+		}
+	}()
 
 	// Check max open positions limit early to avoid unnecessary processing
 	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {

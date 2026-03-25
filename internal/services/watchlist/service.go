@@ -56,6 +56,7 @@ type Service struct {
 	logger               *logger.Logger
 	rateLimiter          *rate.Limiter // API rate limiter shared across all goroutines
 	positionLimitChecker *common.PositionLimitChecker
+	analysisCycleLock    *common.AnalysisCycleLock
 }
 
 // Compile-time interface verification
@@ -213,6 +214,10 @@ func NewServiceForExchange(
 	// Create position limit checker using shared config
 	positionLimitChecker := common.NewPositionLimitChecker(api, cfg.PositionLimits.MaxOpenPositions, log)
 
+	// Create distributed lock for analysis cycle coordination
+	// Lock TTL should be longer than the longest expected cycle (2 minutes should be safe)
+	analysisCycleLock := common.NewAnalysisCycleLock(redis, "watchlist", 2*time.Minute, log)
+
 	return &Service{
 		config:               execCfg,
 		symbols:              cfg.Market.Symbols,
@@ -221,6 +226,7 @@ func NewServiceForExchange(
 		logger:               log,
 		rateLimiter:          rateLimiter,
 		positionLimitChecker: positionLimitChecker,
+		analysisCycleLock:    analysisCycleLock,
 	}, nil
 }
 
@@ -1140,6 +1146,21 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		),
 	)
 	defer span.End()
+
+	// Try to acquire distributed lock - only one of direction/liquidation/watchlist can run
+	acquired, err := s.analysisCycleLock.TryAcquire(ctx)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("Failed to check analysis cycle lock")
+		// Continue on error to avoid blocking all services
+	} else if !acquired {
+		span.SetAttributes(attribute.Bool("skipped.lock_held", true))
+		return nil
+	}
+	defer func() {
+		if acquired {
+			_ = s.analysisCycleLock.Release(ctx)
+		}
+	}()
 
 	s.logger.Info().Msg("🔄 Starting watchlist analysis cycle")
 
