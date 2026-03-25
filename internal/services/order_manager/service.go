@@ -578,19 +578,24 @@ func (s *Service) checkPartialProfit(ctx context.Context, job models.PositionJob
 func (s *Service) checkCHOCHExit(ctx context.Context, job models.PositionJob, symbol string, candles []models.Candle, currentPrice float64, cfg config.TrailingStopLossConfig, profitMultiple float64) *models.PositionResult {
 	chochCfg := cfg.CHOCHExit
 
-	// Get activation threshold from tier based on SL distance
-	var slDistancePct float64
-	if job.CurrentSL > 0 && job.AvgPrice > 0 {
-		if job.Side == models.TradeSideLong {
-			if job.CurrentSL < job.AvgPrice {
-				slDistancePct = ((job.AvgPrice - job.CurrentSL) / job.AvgPrice) * 100
-			}
-		} else {
-			if job.CurrentSL > job.AvgPrice {
-				slDistancePct = ((job.CurrentSL - job.AvgPrice) / job.AvgPrice) * 100
-			}
-		}
+	// Get original SL distance from Redis - REQUIRED for proper R:R calculation
+	// We must use the ORIGINAL SL placed at entry, not the current trailed SL
+	trailCalc := NewTrailingSLCalculator(cfg, s.api, s.redis, s.log)
+	trade := trailCalc.GetOriginalTrade(ctx, job.Pair)
+
+	if trade == nil || trade.OriginalSLDistancePct <= 0 {
+		s.log.Debug().
+			Str("symbol", symbol).
+			Str("pair", job.Pair).
+			Msg("CHOCH exit skipped - no original SL data in Redis")
+		return nil
 	}
+
+	slDistancePct := trade.OriginalSLDistancePct
+	s.log.Debug().
+		Str("symbol", symbol).
+		Float64("original_sl_distance_pct", slDistancePct).
+		Msg("CHOCH exit using original SL distance from Redis")
 
 	// Calculate current profit percentage
 	var profitPct float64

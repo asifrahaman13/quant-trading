@@ -58,7 +58,7 @@ func (c *TrailingSLCalculator) CheckMaxTPPayout(
 	// Try to get original SL distance from Redis by pair
 	var slDistancePct float64
 
-	trade := c.getOriginalTrade(ctx, pair)
+	trade := c.GetOriginalTrade(ctx, pair)
 	if trade != nil && trade.OriginalSLDistancePct > 0 {
 		slDistancePct = trade.OriginalSLDistancePct
 		c.log.Debug().
@@ -178,8 +178,8 @@ func (c *TrailingSLCalculator) calculateProfitDistance(
 	return (avgPrice - currentPrice) / avgPrice
 }
 
-// getOriginalTrade fetches the original trade data from Redis by pair.
-func (c *TrailingSLCalculator) getOriginalTrade(ctx context.Context, pair string) *models.Trade {
+// GetOriginalTrade fetches the original trade data from Redis by pair.
+func (c *TrailingSLCalculator) GetOriginalTrade(ctx context.Context, pair string) *models.Trade {
 	if c.redis == nil {
 		return nil
 	}
