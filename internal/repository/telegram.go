@@ -1,0 +1,360 @@
+// Package repository provides data storage and external service abstractions.
+package repository
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gotd/td/session"
+	"github.com/gotd/td/telegram"
+	"github.com/gotd/td/telegram/auth"
+	"github.com/gotd/td/telegram/message"
+	"github.com/gotd/td/telegram/uploader"
+	"github.com/gotd/td/tg"
+
+	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/logger"
+)
+
+// TelegramRepository provides Telegram MTProto operations.
+type TelegramRepository struct {
+	client        *telegram.Client
+	api           *tg.Client
+	sender        *message.Sender
+	uploader      *uploader.Uploader
+	config        config.TelegramConfig
+	logger        *logger.Logger
+	mu            sync.Mutex
+	connected     bool
+	chatInputPeer tg.InputPeerClass
+}
+
+// NewTelegramRepository creates a new Telegram repository.
+func NewTelegramRepository(cfg config.TelegramConfig, log *logger.Logger) (*TelegramRepository, error) {
+	if !cfg.Enabled {
+		return nil, fmt.Errorf("telegram is not enabled (missing credentials)")
+	}
+
+	// Create session storage
+	sessionStorage := &session.FileStorage{
+		Path: cfg.SessionFile,
+	}
+
+	// Create client
+	client := telegram.NewClient(cfg.APIID, cfg.APIHash, telegram.Options{
+		SessionStorage: sessionStorage,
+	})
+
+	repo := &TelegramRepository{
+		client: client,
+		config: cfg,
+		logger: log,
+	}
+
+	return repo, nil
+}
+
+// Connect establishes connection to Telegram and authenticates if needed.
+func (r *TelegramRepository) Connect(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.connected {
+		return nil
+	}
+
+	return r.client.Run(ctx, func(ctx context.Context) error {
+		// Get API client
+		r.api = r.client.API()
+
+		// Check if already authorized
+		status, err := r.client.Auth().Status(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to get auth status: %w", err)
+		}
+
+		if !status.Authorized {
+			// Need to authenticate
+			if err := r.authenticate(ctx); err != nil {
+				return fmt.Errorf("authentication failed: %w", err)
+			}
+		}
+
+		// Create sender and uploader
+		r.sender = message.NewSender(r.api)
+		r.uploader = uploader.NewUploader(r.api)
+
+		// Resolve chat peer
+		if err := r.resolveChatPeer(ctx); err != nil {
+			return fmt.Errorf("failed to resolve chat peer: %w", err)
+		}
+
+		r.connected = true
+		r.logger.Info().
+			Int64("chat_id", r.config.ChatID).
+			Msg("✅ Telegram connected and authenticated")
+
+		// Keep connection alive
+		<-ctx.Done()
+		return ctx.Err()
+	})
+}
+
+// authenticate performs phone-based authentication with OTP.
+func (r *TelegramRepository) authenticate(ctx context.Context) error {
+	r.logger.Info().Msg("🔐 Telegram authentication required")
+
+	// Create terminal code prompt
+	codePrompt := func(ctx context.Context, sentCode *tg.AuthSentCode) (string, error) {
+		fmt.Printf("\n📱 Enter the code sent to %s: ", r.config.Phone)
+		reader := bufio.NewReader(os.Stdin)
+		code, err := reader.ReadString('\n')
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(code), nil
+	}
+
+	// Create auth flow
+	flow := auth.NewFlow(
+		auth.Constant(r.config.Phone, "", auth.CodeAuthenticatorFunc(codePrompt)),
+		auth.SendCodeOptions{},
+	)
+
+	if err := r.client.Auth().IfNecessary(ctx, flow); err != nil {
+		return fmt.Errorf("auth flow failed: %w", err)
+	}
+
+	r.logger.Info().Msg("✅ Telegram authentication successful")
+	return nil
+}
+
+// resolveChatPeer resolves the chat ID to an InputPeer.
+func (r *TelegramRepository) resolveChatPeer(ctx context.Context) error {
+	chatID := r.config.ChatID
+
+	// Determine peer type based on ID format
+	if chatID > 0 {
+		// User chat
+		r.chatInputPeer = &tg.InputPeerUser{UserID: chatID}
+	} else if chatID < -1000000000000 {
+		// Channel/Supergroup (starts with -100)
+		channelID := -chatID - 1000000000000
+
+		// Get channel access hash
+		channels, err := r.api.ChannelsGetChannels(ctx, []tg.InputChannelClass{
+			&tg.InputChannel{ChannelID: channelID},
+		})
+		if err != nil {
+			return fmt.Errorf("failed to get channel: %w", err)
+		}
+
+		chats, ok := channels.(*tg.MessagesChats)
+		if !ok || len(chats.Chats) == 0 {
+			return fmt.Errorf("channel not found: %d", channelID)
+		}
+
+		channel, ok := chats.Chats[0].(*tg.Channel)
+		if !ok {
+			return fmt.Errorf("unexpected chat type")
+		}
+
+		r.chatInputPeer = &tg.InputPeerChannel{
+			ChannelID:  channel.ID,
+			AccessHash: channel.AccessHash,
+		}
+	} else {
+		// Regular group
+		r.chatInputPeer = &tg.InputPeerChat{ChatID: -chatID}
+	}
+
+	return nil
+}
+
+// SendMessage sends a text message to the configured chat.
+func (r *TelegramRepository) SendMessage(ctx context.Context, text string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.connected {
+		return 0, fmt.Errorf("telegram not connected")
+	}
+
+	updates, err := r.sender.To(r.chatInputPeer).Text(ctx, text)
+	if err != nil {
+		return 0, fmt.Errorf("failed to send message: %w", err)
+	}
+
+	// Extract message ID from updates
+	msgID := extractMessageID(updates)
+	return msgID, nil
+}
+
+// SendMarkdownMessage sends a formatted message with markdown styling.
+func (r *TelegramRepository) SendMarkdownMessage(ctx context.Context, text string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.connected {
+		return 0, fmt.Errorf("telegram not connected")
+	}
+
+	// Use plain text - Telegram will parse markdown automatically
+	updates, err := r.sender.To(r.chatInputPeer).Text(ctx, text)
+	if err != nil {
+		return 0, fmt.Errorf("failed to send message: %w", err)
+	}
+
+	msgID := extractMessageID(updates)
+	return msgID, nil
+}
+
+// SendPhoto sends a photo with optional caption.
+func (r *TelegramRepository) SendPhoto(ctx context.Context, photoData []byte, filename, caption string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.connected {
+		return 0, fmt.Errorf("telegram not connected")
+	}
+
+	// Upload the photo
+	file, err := r.uploader.FromBytes(ctx, filename, photoData)
+	if err != nil {
+		return 0, fmt.Errorf("failed to upload photo: %w", err)
+	}
+
+	// Send as photo using raw API
+	updates, err := r.api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+		Peer: r.chatInputPeer,
+		Media: &tg.InputMediaUploadedPhoto{
+			File: file,
+		},
+		Message:  caption,
+		RandomID: time.Now().UnixNano(),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to send photo: %w", err)
+	}
+
+	msgID := extractMessageID(updates)
+	return msgID, nil
+}
+
+// SendMediaGroup sends multiple photos as an album.
+func (r *TelegramRepository) SendMediaGroup(ctx context.Context, photos []PhotoInput) ([]int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.connected {
+		return nil, fmt.Errorf("telegram not connected")
+	}
+
+	if len(photos) == 0 {
+		return nil, fmt.Errorf("no photos to send")
+	}
+
+	// Upload all photos first
+	var mediaInputs []tg.InputSingleMedia
+	for i, photo := range photos {
+		file, err := r.uploader.FromBytes(ctx, photo.Filename, photo.Data)
+		if err != nil {
+			return nil, fmt.Errorf("failed to upload photo %d: %w", i, err)
+		}
+
+		inputMedia := &tg.InputMediaUploadedPhoto{
+			File: file,
+		}
+
+		media := tg.InputSingleMedia{
+			RandomID: time.Now().UnixNano() + int64(i),
+			Media:    inputMedia,
+			Message:  photo.Caption,
+		}
+		mediaInputs = append(mediaInputs, media)
+	}
+
+	// Send as album
+	updates, err := r.api.MessagesSendMultiMedia(ctx, &tg.MessagesSendMultiMediaRequest{
+		Peer:       r.chatInputPeer,
+		MultiMedia: mediaInputs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to send media group: %w", err)
+	}
+
+	// Extract message IDs
+	msgIDs := extractMessageIDs(updates)
+	return msgIDs, nil
+}
+
+// PhotoInput represents a photo to be sent.
+type PhotoInput struct {
+	Data     []byte
+	Filename string
+	Caption  string
+}
+
+// Close closes the Telegram connection.
+func (r *TelegramRepository) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.connected = false
+	r.logger.Info().Msg("🔌 Telegram connection closed")
+	return nil
+}
+
+// IsConnected returns whether the client is connected.
+func (r *TelegramRepository) IsConnected() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.connected
+}
+
+// extractMessageID extracts the message ID from updates.
+func extractMessageID(updates tg.UpdatesClass) int {
+	switch u := updates.(type) {
+	case *tg.Updates:
+		for _, update := range u.Updates {
+			if msg, ok := update.(*tg.UpdateMessageID); ok {
+				return msg.ID
+			}
+		}
+	case *tg.UpdateShortSentMessage:
+		return u.ID
+	}
+	return 0
+}
+
+// extractMessageIDs extracts multiple message IDs from updates.
+func extractMessageIDs(updates tg.UpdatesClass) []int {
+	var ids []int
+	switch u := updates.(type) {
+	case *tg.Updates:
+		for _, update := range u.Updates {
+			if msg, ok := update.(*tg.UpdateMessageID); ok {
+				ids = append(ids, msg.ID)
+			}
+		}
+	}
+	return ids
+}
+
+// SaveSession saves the current session to a file (for debugging).
+func (r *TelegramRepository) SaveSession() error {
+	data, err := json.MarshalIndent(map[string]interface{}{
+		"connected": r.connected,
+		"chat_id":   r.config.ChatID,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(r.config.SessionFile+".info", data, 0600)
+}

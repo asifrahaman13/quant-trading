@@ -4,7 +4,7 @@
 # TRADING_PROFILE: Set to 'scalping', 'intraday', or 'swing' to use profile-specific configs
 # Example: TRADING_PROFILE=scalping make direction
 
-.PHONY: help build test clean run-* stop kill logs server
+.PHONY: help build test clean run-* stop kill logs server telegram-test
 
 # Export TRADING_PROFILE if set
 ifdef TRADING_PROFILE
@@ -130,6 +130,10 @@ pprof-view: ## 📊 View profile in browser (FILE=profiles/xxx.prof)
 
 pprof-top: ## 📊 Show top from profile (FILE=profiles/xxx.prof)
 	@go run ./cmd/cli/pprof-top $(FILE)
+
+telegram-test: ## 📱 Test Telegram notification (SYMBOL=BTCUSDT)
+	@echo "📱 Testing Telegram integration..."
+	@go run ./cmd/cli/telegram-test --symbol $(or $(SYMBOL),BTCUSDT)
 
 profile-clean: ## 🧹 Clean profile files
 	@echo "🧹 Cleaning profile files..."

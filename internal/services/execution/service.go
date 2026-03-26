@@ -25,14 +25,22 @@ import (
 	"github.com/asifr/quant-trading/internal/services/common"
 )
 
+// NotificationService defines the interface for trade notifications.
+type NotificationService interface {
+	NotifyTradeExecution(ctx context.Context, trade models.TradeNotification) error
+	IsEnabled() bool
+}
+
 // ExecutionConfig holds configuration for the execution service.
 type ExecutionConfig struct {
 	Enabled          bool
 	ExecutionEnabled bool
 
-	// LTF settings for CHOCH detection
-	LTFTimeframe string
-	LTFCandles   int // Number of candles to fetch for CHOCH detection
+	// Timeframe settings
+	HTFTimeframe       string // Higher timeframe for liquidation zones (e.g., "4h")
+	WatchlistTimeframe string // Watchlist/POI timeframe (e.g., "5m")
+	LTFTimeframe       string // Entry/execution timeframe (e.g., "1m")
+	LTFCandles         int    // Number of candles to fetch for CHOCH detection
 
 	// CHOCH detection settings
 	CHOCHSwingLookback   int     // Swing lookback for BOS validation
@@ -69,6 +77,7 @@ type Service struct {
 	api                  interfaces.ExchangeAPI
 	logger               *logger.Logger
 	positionLimitChecker *common.PositionLimitChecker
+	notificationService  NotificationService
 }
 
 // NewServiceForExchange creates a new watcher service for a specific exchange.
@@ -109,6 +118,8 @@ func NewServiceForExchange(
 	execCfg := ExecutionConfig{
 		Enabled:                     watcher.Enabled,
 		ExecutionEnabled:            watcher.ExecutionEnabled,
+		HTFTimeframe:                cfg.Redis.AnalysisTimeframe,                   // From direction service config
+		WatchlistTimeframe:          cfg.Strategy.StrategyExecution.CHOCHTimeframe, // From watchlist service config
 		LTFTimeframe:                watcher.LTFTimeframe,
 		LTFCandles:                  watcher.LTFCandles,
 		CHOCHSwingLookback:          watcher.CHOCHSwingLookback,
@@ -140,6 +151,11 @@ func NewServiceForExchange(
 		logger:               log,
 		positionLimitChecker: positionLimitChecker,
 	}, nil
+}
+
+// SetNotificationService sets the notification service for trade alerts.
+func (s *Service) SetNotificationService(ns NotificationService) {
+	s.notificationService = ns
 }
 
 // Run executes the watcher service in a loop with the specified interval.
@@ -909,6 +925,9 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 	// Save trade to Redis
 	s.saveTradeToRedis(ctx, pair, symbol, orderID, direction, entry, sl, tp, slDistancePct, quantity, "ltf_choch", confirmation.Type, log)
 
+	// Send trade notification
+	s.sendTradeNotification(symbol, direction, entry, sl, tp, slDistancePct, tpDistance/entry*100, riskReward, quantity, watchlist, confirmation, log)
+
 	// Set trade cooldown
 	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
 		ttl := time.Duration(s.config.TradeCooldownMinutes) * time.Minute
@@ -1006,4 +1025,82 @@ func (s *Service) saveTradeToRedis(ctx context.Context, pair, symbol, orderID, d
 		Float64("original_sl", sl).
 		Float64("sl_distance_pct", slDistancePct).
 		Msg("💾 Trade saved to Redis")
+}
+
+// sendTradeNotification sends a trade notification via Telegram.
+func (s *Service) sendTradeNotification(symbol, direction string, entry, sl, tp, slDistancePct, tpDistancePct, riskReward, quantity float64, watchlist *models.WatchlistCacheData, confirmation *models.ConfirmationResult, log *logger.Logger) {
+	if s.notificationService == nil || !s.notificationService.IsEnabled() {
+		return
+	}
+
+	// Calculate amounts
+	amountUSDT := quantity * entry
+	riskAmountUSDT := quantity * (entry * slDistancePct / 100)
+	potentialProfit := quantity * (entry * tpDistancePct / 100)
+
+	// Build notification
+	notification := models.TradeNotification{
+		Symbol:             symbol,
+		Exchange:           s.exchangeName,
+		Timestamp:          time.Now().UTC(),
+		Side:               direction,
+		OrderType:          s.config.OrderType,
+		EntryPrice:         entry,
+		StopLoss:           sl,
+		TakeProfit:         tp,
+		CurrentPrice:       entry,
+		Quantity:           quantity,
+		AmountUSDT:         amountUSDT,
+		Leverage:           s.config.Leverage,
+		SLDistancePct:      slDistancePct,
+		TPDistancePct:      tpDistancePct,
+		RiskRewardRatio:    riskReward,
+		RiskAmountUSDT:     riskAmountUSDT,
+		PotentialProfit:    potentialProfit,
+		PatternType:        "CHOCH",
+		HTFTimeframe:       s.config.HTFTimeframe,       // 4h for liquidation
+		WatchlistTimeframe: s.config.WatchlistTimeframe, // 5m for POI zones
+		LTFTimeframe:       s.config.LTFTimeframe,       // 1m for entry
+	}
+
+	// Add market structure from watchlist
+	if watchlist.Direction != "" {
+		notification.MarketStructure = watchlist.Direction
+	}
+
+	// Add algorithm info from confirmation
+	if confirmation != nil {
+		notification.Algorithm = confirmation.Type
+	}
+
+	// Add POI zone info if available (from watchlist Zone)
+	if watchlist.Zone.Low > 0 || watchlist.Zone.High > 0 {
+		notification.POIZoneLow = watchlist.Zone.Low
+		notification.POIZoneHigh = watchlist.Zone.High
+	}
+
+	// Add liquidity target if available
+	if watchlist.LiquidityTargets != nil {
+		if direction == models.TradeSideShort || direction == models.DirectionBearish {
+			if len(watchlist.LiquidityTargets.BuySideLiquidity) > 0 {
+				notification.LiquidityTarget = watchlist.LiquidityTargets.BuySideLiquidity[0].Price
+				notification.LiquidityTargetType = watchlist.LiquidityTargets.BuySideLiquidity[0].Type
+			}
+		} else {
+			if len(watchlist.LiquidityTargets.SellSideLiquidity) > 0 {
+				notification.LiquidityTarget = watchlist.LiquidityTargets.SellSideLiquidity[0].Price
+				notification.LiquidityTargetType = watchlist.LiquidityTargets.SellSideLiquidity[0].Type
+			}
+		}
+	}
+
+	// Send notification in background to not block execution
+	go func() {
+		notifyCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+
+		if err := s.notificationService.NotifyTradeExecution(notifyCtx, notification); err != nil {
+			log.Warn().Err(err).Str("symbol", symbol).Msg("⚠️ Failed to send trade notification")
+		}
+	}()
 }
