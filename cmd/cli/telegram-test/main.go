@@ -16,6 +16,7 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/message"
+	"github.com/gotd/td/telegram/message/html"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 	"github.com/joho/godotenv"
@@ -178,22 +179,15 @@ func runTest(telegramCfg config.TelegramConfig, htfTimeframe, watchlistTimeframe
 
 		// Send test message
 		sender := message.NewSender(api)
-		testMsg := fmt.Sprintf("🧪 Telegram Integration Test\n\n"+
-			"Symbol: %s\n"+
-			"HTF (Liquidation): %s\n"+
-			"Watchlist (POI): %s\n"+
-			"LTF (Entry): %s\n"+
-			"Timestamp: %s\n"+
-			"Status: ✅ Connected successfully!",
-			*symbol, htfTimeframe, watchlistTimeframe, ltfTimeframe,
-			time.Now().Format("2006-01-02 15:04:05 MST"))
 
-		fmt.Println("📤 Sending test message...")
-		_, err = sender.To(peer).Text(ctx, testMsg)
+		// Send a full sample trade notification with HTML formatting
+		fmt.Println("📤 Sending sample trade notification...")
+		sampleTrade := formatSampleTradeMessage(*symbol, htfTimeframe, watchlistTimeframe, ltfTimeframe)
+		_, err = sender.To(peer).StyledText(ctx, html.String(nil, sampleTrade))
 		if err != nil {
 			return fmt.Errorf("failed to send message: %w", err)
 		}
-		fmt.Println("✅ Message sent successfully!")
+		fmt.Println("✅ Sample trade notification sent!")
 
 		// Test chart screenshots
 		fmt.Println("\n--- Testing Chart Screenshots ---")
@@ -365,4 +359,52 @@ func testChartScreenshots(ctx context.Context, api *tg.Client, peer tg.InputPeer
 
 	fmt.Printf("✅ Sent %d chart(s) to Telegram\n", sentCount)
 	return nil
+}
+
+// formatSampleTradeMessage creates a realistic sample trade notification message with HTML formatting.
+func formatSampleTradeMessage(symbol, htfTimeframe, watchlistTimeframe, ltfTimeframe string) string {
+	// Sample realistic values
+	entryPrice := 0.4523
+	stopLoss := 0.4412
+	takeProfit := 0.4856
+	slDistancePct := (entryPrice - stopLoss) / entryPrice * 100
+	tpDistancePct := (takeProfit - entryPrice) / entryPrice * 100
+	riskReward := tpDistancePct / slDistancePct
+	quantity := 221.5
+	amountUSDT := quantity * entryPrice
+	riskAmount := amountUSDT * slDistancePct / 100
+	potentialProfit := amountUSDT * tpDistancePct / 100
+
+	var sb strings.Builder
+
+	sb.WriteString("🟢 <b>LONG TRADE EXECUTED</b>\n")
+	sb.WriteString("━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n")
+
+	sb.WriteString(fmt.Sprintf("<b>%s</b> on CoinDCX\n", symbol))
+	sb.WriteString(fmt.Sprintf("⏰ %s\n\n", time.Now().UTC().Format("02 Jan 2006, 15:04:05 UTC")))
+
+	sb.WriteString("<b>📍 Entry Details</b>\n")
+	sb.WriteString(fmt.Sprintf("├ Entry: <code>%.4f</code>\n", entryPrice))
+	sb.WriteString(fmt.Sprintf("├ Stop Loss: <code>%.4f</code> (%.2f%%)\n", stopLoss, slDistancePct))
+	sb.WriteString(fmt.Sprintf("└ Take Profit: <code>%.4f</code> (%.2f%%)\n\n", takeProfit, tpDistancePct))
+
+	sb.WriteString("<b>💰 Position</b>\n")
+	sb.WriteString(fmt.Sprintf("├ Size: <code>%.4f</code>\n", quantity))
+	sb.WriteString(fmt.Sprintf("├ Value: <code>$%.2f</code>\n", amountUSDT))
+	sb.WriteString("└ Leverage: <code>1x</code>\n\n")
+
+	sb.WriteString("<b>📈 Risk Metrics</b>\n")
+	sb.WriteString(fmt.Sprintf("├ R:R Ratio: <code>1:%.2f</code>\n", riskReward))
+	sb.WriteString(fmt.Sprintf("├ Risk: <code>$%.2f</code>\n", riskAmount))
+	sb.WriteString(fmt.Sprintf("└ Target: <code>$%.2f</code>\n\n", potentialProfit))
+
+	sb.WriteString("<b>🔍 Context</b>\n")
+	sb.WriteString("├ Structure: bullish\n")
+	sb.WriteString("├ Pattern: CHOCH\n")
+	sb.WriteString("├ Algorithm: structure_break\n")
+	sb.WriteString(fmt.Sprintf("└ Timeframes: %s → %s → %s\n\n", htfTimeframe, watchlistTimeframe, ltfTimeframe))
+
+	sb.WriteString(fmt.Sprintf("🎯 <b>Target</b>: <code>%.4f</code> (swing_high)\n", 0.4950))
+
+	return sb.String()
 }

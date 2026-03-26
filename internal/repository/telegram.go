@@ -15,6 +15,7 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/message"
+	"github.com/gotd/td/telegram/message/html"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 
@@ -214,8 +215,8 @@ func (r *TelegramRepository) SendMessage(ctx context.Context, text string) (int,
 	return msgID, nil
 }
 
-// SendMarkdownMessage sends a formatted message with markdown styling.
-func (r *TelegramRepository) SendMarkdownMessage(ctx context.Context, text string) (int, error) {
+// SendHTMLMessage sends a formatted message with HTML styling.
+func (r *TelegramRepository) SendHTMLMessage(ctx context.Context, text string) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -223,8 +224,8 @@ func (r *TelegramRepository) SendMarkdownMessage(ctx context.Context, text strin
 		return 0, fmt.Errorf("telegram not connected")
 	}
 
-	// Use plain text - Telegram will parse markdown automatically
-	updates, err := r.sender.To(r.chatInputPeer).Text(ctx, text)
+	// Use HTML parser for formatting
+	updates, err := r.sender.To(r.chatInputPeer).StyledText(ctx, html.String(nil, text))
 	if err != nil {
 		return 0, fmt.Errorf("failed to send message: %w", err)
 	}

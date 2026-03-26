@@ -92,8 +92,8 @@ func (s *Service) NotifyTradeExecution(ctx context.Context, trade models.TradeNo
 	// Format the trade message
 	message := s.formatTradeMessage(trade)
 
-	// Send message first
-	_, err := s.telegram.SendMessage(ctx, message)
+	// Send message with HTML formatting
+	_, err := s.telegram.SendHTMLMessage(ctx, message)
 	if err != nil {
 		return fmt.Errorf("failed to send message: %w", err)
 	}
@@ -189,57 +189,52 @@ func (s *Service) generateCharts(ctx context.Context, trade models.TradeNotifica
 	return result
 }
 
-// formatTradeMessage formats the trade notification message.
+// formatTradeMessage formats the trade notification message with HTML for Telegram.
 func (s *Service) formatTradeMessage(trade models.TradeNotification) string {
 	var sb strings.Builder
 
 	// Header with emoji based on side
 	if strings.ToLower(trade.Side) == "long" {
-		sb.WriteString("🟢 LONG TRADE EXECUTED\n")
+		sb.WriteString("🟢 <b>LONG TRADE EXECUTED</b>\n")
 	} else {
-		sb.WriteString("🔴 SHORT TRADE EXECUTED\n")
+		sb.WriteString("🔴 <b>SHORT TRADE EXECUTED</b>\n")
 	}
-	sb.WriteString("━━━━━━━━━━━━━━━━━━━━━\n\n")
+	sb.WriteString("━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	// Symbol and exchange
-	sb.WriteString(fmt.Sprintf("📊 Symbol: %s\n", trade.Symbol))
-	sb.WriteString(fmt.Sprintf("🏦 Exchange: %s\n", trade.Exchange))
-	sb.WriteString(fmt.Sprintf("⏰ Time: %s\n\n", trade.Timestamp.Format("2006-01-02 15:04:05 UTC")))
+	sb.WriteString(fmt.Sprintf("<b>%s</b> on %s\n", trade.Symbol, trade.Exchange))
+	sb.WriteString(fmt.Sprintf("⏰ %s\n\n", trade.Timestamp.Format("02 Jan 2006, 15:04:05 UTC")))
 
-	// Entry details
-	sb.WriteString("📍 ENTRY DETAILS\n")
-	sb.WriteString(fmt.Sprintf("   Entry: %.4f\n", trade.EntryPrice))
-	sb.WriteString(fmt.Sprintf("   Stop Loss: %.4f (%.2f%%)\n", trade.StopLoss, trade.SLDistancePct))
-	sb.WriteString(fmt.Sprintf("   Take Profit: %.4f (%.2f%%)\n", trade.TakeProfit, trade.TPDistancePct))
-	sb.WriteString("\n")
+	// Entry details section
+	sb.WriteString("<b>📍 Entry Details</b>\n")
+	sb.WriteString(fmt.Sprintf("├ Entry: <code>%.4f</code>\n", trade.EntryPrice))
+	sb.WriteString(fmt.Sprintf("├ Stop Loss: <code>%.4f</code> (%.2f%%)\n", trade.StopLoss, trade.SLDistancePct))
+	sb.WriteString(fmt.Sprintf("└ Take Profit: <code>%.4f</code> (%.2f%%)\n\n", trade.TakeProfit, trade.TPDistancePct))
 
-	// Position sizing
-	sb.WriteString("💰 POSITION\n")
-	sb.WriteString(fmt.Sprintf("   Quantity: %.4f\n", trade.Quantity))
-	sb.WriteString(fmt.Sprintf("   Amount: $%.2f\n", trade.AmountUSDT))
-	sb.WriteString(fmt.Sprintf("   Leverage: %dx\n", trade.Leverage))
-	sb.WriteString("\n")
+	// Position sizing section
+	sb.WriteString("<b>💰 Position</b>\n")
+	sb.WriteString(fmt.Sprintf("├ Size: <code>%.4f</code>\n", trade.Quantity))
+	sb.WriteString(fmt.Sprintf("├ Value: <code>$%.2f</code>\n", trade.AmountUSDT))
+	sb.WriteString(fmt.Sprintf("└ Leverage: <code>%dx</code>\n\n", trade.Leverage))
 
-	// Risk metrics
-	sb.WriteString("📈 RISK METRICS\n")
-	sb.WriteString(fmt.Sprintf("   Risk/Reward: 1:%.2f\n", trade.RiskRewardRatio))
-	sb.WriteString(fmt.Sprintf("   Risk Amount: $%.2f\n", trade.RiskAmountUSDT))
-	sb.WriteString(fmt.Sprintf("   Potential Profit: $%.2f\n", trade.PotentialProfit))
-	sb.WriteString("\n")
+	// Risk metrics section
+	sb.WriteString("<b>📈 Risk Metrics</b>\n")
+	sb.WriteString(fmt.Sprintf("├ R:R Ratio: <code>1:%.2f</code>\n", trade.RiskRewardRatio))
+	sb.WriteString(fmt.Sprintf("├ Risk: <code>$%.2f</code>\n", trade.RiskAmountUSDT))
+	sb.WriteString(fmt.Sprintf("└ Target: <code>$%.2f</code>\n\n", trade.PotentialProfit))
 
-	// Market context
-	sb.WriteString("🔍 CONTEXT\n")
-	sb.WriteString(fmt.Sprintf("   Structure: %s\n", trade.MarketStructure))
-	sb.WriteString(fmt.Sprintf("   Pattern: %s\n", trade.PatternType))
+	// Market context section
+	sb.WriteString("<b>🔍 Context</b>\n")
+	sb.WriteString(fmt.Sprintf("├ Structure: %s\n", trade.MarketStructure))
+	sb.WriteString(fmt.Sprintf("├ Pattern: %s\n", trade.PatternType))
 	if trade.Algorithm != "" {
-		sb.WriteString(fmt.Sprintf("   Algorithm: %s\n", trade.Algorithm))
+		sb.WriteString(fmt.Sprintf("├ Algorithm: %s\n", trade.Algorithm))
 	}
-	sb.WriteString(fmt.Sprintf("   HTF: %s | Watchlist: %s | LTF: %s\n", trade.HTFTimeframe, trade.WatchlistTimeframe, trade.LTFTimeframe))
+	sb.WriteString(fmt.Sprintf("└ Timeframes: %s → %s → %s\n", trade.HTFTimeframe, trade.WatchlistTimeframe, trade.LTFTimeframe))
 
 	// Liquidity target if present
 	if trade.LiquidityTarget > 0 {
-		sb.WriteString(fmt.Sprintf("\n🎯 Liquidity Target: %.4f (%s)\n",
-			trade.LiquidityTarget, trade.LiquidityTargetType))
+		sb.WriteString(fmt.Sprintf("\n🎯 <b>Target</b>: <code>%.4f</code> (%s)\n", trade.LiquidityTarget, trade.LiquidityTargetType))
 	}
 
 	return sb.String()
