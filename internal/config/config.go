@@ -14,6 +14,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Telegram configuration defaults
+const (
+	DefaultTelegramSessionFile      = "secret/telegram_session.json"
+	DefaultTelegramChartBaseURL     = "http://localhost:3000"
+	DefaultTelegramHTFChartCandles  = 200
+	DefaultTelegramWatchlistCandles = 200
+	DefaultTelegramLTFChartCandles  = 100
+)
+
 // Config represents the complete application configuration.
 type Config struct {
 	Redis          RedisConfig          `yaml:"redis"`
@@ -25,6 +34,7 @@ type Config struct {
 	Exchanges      MultiExchangeConfig  `yaml:"exchanges"`
 	Logging        LoggingConfig        `yaml:"logging"`
 	Market         MarketConfig         `yaml:"market"`
+	Telegram       TelegramConfig       `yaml:"-"` // Loaded from env vars only
 }
 
 // PositionLimitsConfig holds position limit settings shared across all services.
@@ -384,6 +394,22 @@ type MarketConfig struct {
 	Symbols []string `yaml:"symbols"`
 }
 
+// TelegramConfig holds Telegram MTProto configuration.
+type TelegramConfig struct {
+	Enabled      bool   // Enable/disable Telegram notifications
+	APIID        int    // Telegram API ID from my.telegram.org
+	APIHash      string // Telegram API Hash from my.telegram.org
+	Phone        string // Phone number for authentication
+	ChatID       int64  // Chat/Channel ID to send messages to
+	SessionFile  string // Path to session file for persistent auth
+	ChartBaseURL string // Base URL for chart screenshots (e.g., "http://localhost:3000")
+
+	// Chart screenshot settings - number of candles to display
+	HTFChartCandles       int // Candles for HTF/liquidation chart (default: 200)
+	WatchlistChartCandles int // Candles for watchlist/POI chart (default: 200)
+	LTFChartCandles       int // Candles for LTF/execution chart (default: 100)
+}
+
 // ExchangeCredentials holds API credentials for a specific exchange.
 type ExchangeCredentials struct {
 	Name      string // Exchange name (matches ExchangeInstanceConfig.Name)
@@ -584,6 +610,78 @@ func (c *Config) setDefaults() {
 			c.PositionLimits.MaxOpenPositions = v
 		}
 	}
+
+	// Load Telegram configuration from environment
+	c.loadTelegramConfig()
+}
+
+// loadTelegramConfig loads Telegram MTProto configuration from environment variables.
+func (c *Config) loadTelegramConfig() {
+	// API ID
+	if apiID := os.Getenv("TELEGRAM_API_ID"); apiID != "" {
+		if v, err := strconv.Atoi(apiID); err == nil {
+			c.Telegram.APIID = v
+		}
+	}
+
+	// API Hash
+	c.Telegram.APIHash = os.Getenv("TELEGRAM_API_HASH")
+
+	// Phone number
+	c.Telegram.Phone = os.Getenv("TELEGRAM_PHONE")
+
+	// Chat ID
+	if chatID := os.Getenv("TELEGRAM_CHAT_ID"); chatID != "" {
+		if v, err := strconv.ParseInt(chatID, 10, 64); err == nil {
+			c.Telegram.ChatID = v
+		}
+	}
+
+	// Session file path
+	c.Telegram.SessionFile = os.Getenv("TELEGRAM_SESSION_FILE")
+	if c.Telegram.SessionFile == "" {
+		c.Telegram.SessionFile = DefaultTelegramSessionFile
+	}
+
+	// Chart base URL for screenshots
+	c.Telegram.ChartBaseURL = os.Getenv("TELEGRAM_CHART_BASE_URL")
+	if c.Telegram.ChartBaseURL == "" {
+		c.Telegram.ChartBaseURL = DefaultTelegramChartBaseURL
+	}
+
+	// Chart candle counts
+	if htfCandles := os.Getenv("TELEGRAM_HTF_CHART_CANDLES"); htfCandles != "" {
+		if v, err := strconv.Atoi(htfCandles); err == nil {
+			c.Telegram.HTFChartCandles = v
+		}
+	}
+	if c.Telegram.HTFChartCandles == 0 {
+		c.Telegram.HTFChartCandles = DefaultTelegramHTFChartCandles
+	}
+
+	if watchlistCandles := os.Getenv("TELEGRAM_WATCHLIST_CHART_CANDLES"); watchlistCandles != "" {
+		if v, err := strconv.Atoi(watchlistCandles); err == nil {
+			c.Telegram.WatchlistChartCandles = v
+		}
+	}
+	if c.Telegram.WatchlistChartCandles == 0 {
+		c.Telegram.WatchlistChartCandles = DefaultTelegramWatchlistCandles
+	}
+
+	if ltfCandles := os.Getenv("TELEGRAM_LTF_CHART_CANDLES"); ltfCandles != "" {
+		if v, err := strconv.Atoi(ltfCandles); err == nil {
+			c.Telegram.LTFChartCandles = v
+		}
+	}
+	if c.Telegram.LTFChartCandles == 0 {
+		c.Telegram.LTFChartCandles = DefaultTelegramLTFChartCandles
+	}
+
+	// Enable Telegram if all required fields are present
+	c.Telegram.Enabled = c.Telegram.APIID != 0 &&
+		c.Telegram.APIHash != "" &&
+		c.Telegram.Phone != "" &&
+		c.Telegram.ChatID != 0
 }
 
 // expandEnvVar expands ${VAR} or $VAR patterns in a string.
