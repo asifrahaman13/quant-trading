@@ -18,6 +18,7 @@ import (
 	"github.com/asifr/quant-trading/internal/multiexchange"
 	"github.com/asifr/quant-trading/internal/profiling"
 	"github.com/asifr/quant-trading/internal/services/execution"
+	"github.com/asifr/quant-trading/internal/services/notifications"
 	"github.com/asifr/quant-trading/internal/telemetry"
 )
 
@@ -96,6 +97,20 @@ func main() {
 	// Start pprof server for profiling
 	profiling.StartServer(6061, log)
 
+	// Initialize notification service (if Telegram is configured)
+	var notificationSvc *notifications.Service
+	if cfg.Telegram.Enabled {
+		var err error
+		notificationSvc, err = notifications.NewService(cfg.Telegram, log)
+		if err != nil {
+			log.Warn().Err(err).Msg("Failed to create notification service - notifications disabled")
+		} else {
+			log.Info().Msg("📱 Telegram notifications enabled")
+		}
+	} else {
+		log.Debug().Msg("Telegram notifications not configured")
+	}
+
 	// Create exchange registry
 	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
 	if err != nil {
@@ -118,6 +133,19 @@ func main() {
 		cancel()
 	}()
 
+	// Start notification service if available
+	if notificationSvc != nil {
+		if err := notificationSvc.Start(ctx); err != nil {
+			log.Warn().Err(err).Msg("Failed to start notification service")
+			notificationSvc = nil
+		}
+		defer func() {
+			if notificationSvc != nil {
+				_ = notificationSvc.Stop()
+			}
+		}()
+	}
+
 	// Create runner for multi-exchange operation
 	runner := multiexchange.NewRunner(registry, cfg)
 
@@ -139,7 +167,15 @@ func main() {
 		cfg *config.Config,
 	) (multiexchange.Runnable, error) {
 		exLog := log.WithField("exchange", exchangeName)
-		return execution.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+		svc, err := execution.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
+		if err != nil {
+			return nil, err
+		}
+		// Inject notification service
+		if notificationSvc != nil {
+			svc.SetNotificationService(notificationSvc)
+		}
+		return svc, nil
 	})
 	if err != nil {
 		log.Fatal().Err(err).Msg("Failed to register execution service")
