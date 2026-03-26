@@ -238,31 +238,43 @@ func resolvePeer(ctx context.Context, api *tg.Client, chatID int64) (tg.InputPee
 	if chatID > 0 {
 		return &tg.InputPeerUser{UserID: chatID}, nil
 	} else if chatID < -1000000000000 {
+		// This is a channel/supergroup
 		channelID := -chatID - 1000000000000
 
-		channels, err := api.ChannelsGetChannels(ctx, []tg.InputChannelClass{
-			&tg.InputChannel{ChannelID: channelID},
+		// Get dialogs to find the channel with its access hash
+		fmt.Printf("🔍 Looking for channel ID: %d in dialogs...\n", channelID)
+
+		dialogs, err := api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
+			OffsetPeer: &tg.InputPeerEmpty{},
+			Limit:      100,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("failed to get channel: %w", err)
+			return nil, fmt.Errorf("failed to get dialogs: %w", err)
 		}
 
-		chats, ok := channels.(*tg.MessagesChats)
-		if !ok || len(chats.Chats) == 0 {
-			return nil, fmt.Errorf("channel not found: %d", channelID)
+		// Extract chats from dialogs response
+		var chats []tg.ChatClass
+		switch d := dialogs.(type) {
+		case *tg.MessagesDialogs:
+			chats = d.Chats
+		case *tg.MessagesDialogsSlice:
+			chats = d.Chats
 		}
 
-		channel, ok := chats.Chats[0].(*tg.Channel)
-		if !ok {
-			return nil, fmt.Errorf("unexpected chat type")
+		// Find our channel
+		for _, chat := range chats {
+			if channel, ok := chat.(*tg.Channel); ok {
+				if channel.ID == channelID {
+					fmt.Printf("📢 Channel: %s (ID: %d)\n", channel.Title, channel.ID)
+					return &tg.InputPeerChannel{
+						ChannelID:  channel.ID,
+						AccessHash: channel.AccessHash,
+					}, nil
+				}
+			}
 		}
 
-		fmt.Printf("📢 Channel: %s (ID: %d)\n", channel.Title, channel.ID)
-
-		return &tg.InputPeerChannel{
-			ChannelID:  channel.ID,
-			AccessHash: channel.AccessHash,
-		}, nil
+		return nil, fmt.Errorf("channel %d not found in dialogs - make sure you've joined/opened the channel in Telegram first", channelID)
 	} else {
 		return &tg.InputPeerChat{ChatID: -chatID}, nil
 	}

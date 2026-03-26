@@ -60,3 +60,6 @@ old_config.yaml
 tmp/
 
 profiles/
+# Telegram session files
+telegram_session.json
+secret/
