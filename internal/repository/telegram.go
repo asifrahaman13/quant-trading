@@ -64,11 +64,11 @@ func NewTelegramRepository(cfg config.TelegramConfig, log *logger.Logger) (*Tele
 // Connect establishes connection to Telegram and authenticates if needed.
 func (r *TelegramRepository) Connect(ctx context.Context) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	if r.connected {
+		r.mu.Unlock()
 		return nil
 	}
+	r.mu.Unlock()
 
 	return r.client.Run(ctx, func(ctx context.Context) error {
 		// Get API client
@@ -96,13 +96,21 @@ func (r *TelegramRepository) Connect(ctx context.Context) error {
 			return fmt.Errorf("failed to resolve chat peer: %w", err)
 		}
 
+		r.mu.Lock()
 		r.connected = true
+		r.mu.Unlock()
+
 		r.logger.Info().
 			Int64("chat_id", r.config.ChatID).
 			Msg("✅ Telegram connected and authenticated")
 
 		// Keep connection alive
 		<-ctx.Done()
+
+		r.mu.Lock()
+		r.connected = false
+		r.mu.Unlock()
+
 		return ctx.Err()
 	})
 }

@@ -1029,7 +1029,12 @@ func (s *Service) saveTradeToRedis(ctx context.Context, pair, symbol, orderID, d
 
 // sendTradeNotification sends a trade notification via Telegram.
 func (s *Service) sendTradeNotification(symbol, direction string, entry, sl, tp, slDistancePct, tpDistancePct, riskReward, quantity float64, watchlist *models.WatchlistCacheData, confirmation *models.ConfirmationResult, log *logger.Logger) {
-	if s.notificationService == nil || !s.notificationService.IsEnabled() {
+	if s.notificationService == nil {
+		log.Debug().Str("symbol", symbol).Msg("Notification service is nil, skipping notification")
+		return
+	}
+	if !s.notificationService.IsEnabled() {
+		log.Debug().Str("symbol", symbol).Msg("Notification service is disabled, skipping notification")
 		return
 	}
 
