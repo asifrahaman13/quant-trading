@@ -71,3 +71,10 @@ type NotificationResult struct {
 	Error     error
 	Timestamp time.Time
 }
+
+// PhotoInput represents a photo to be sent via Telegram.
+type PhotoInput struct {
+	Data     []byte
+	Filename string
+	Caption  string
+}

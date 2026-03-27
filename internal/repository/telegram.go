@@ -21,6 +21,7 @@ import (
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/logger"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // TelegramRepository provides Telegram MTProto operations.
@@ -275,7 +276,7 @@ func (r *TelegramRepository) SendPhoto(ctx context.Context, photoData []byte, fi
 }
 
 // SendMediaGroup sends multiple photos as an album.
-func (r *TelegramRepository) SendMediaGroup(ctx context.Context, photos []PhotoInput) ([]int, error) {
+func (r *TelegramRepository) SendMediaGroup(ctx context.Context, photos []models.PhotoInput) ([]int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -287,45 +288,54 @@ func (r *TelegramRepository) SendMediaGroup(ctx context.Context, photos []PhotoI
 		return nil, fmt.Errorf("no photos to send")
 	}
 
-	// Upload all photos first
-	var mediaInputs []tg.InputSingleMedia
+	// Log photo sizes for debugging
 	for i, photo := range photos {
+		r.logger.Debug().
+			Int("index", i).
+			Str("filename", photo.Filename).
+			Int("data_size", len(photo.Data)).
+			Msg("Uploading photo to Telegram")
+	}
+
+	// Send photos individually (more reliable than media group)
+	var msgIDs []int
+	for i, photo := range photos {
+		// Skip empty photos
+		if len(photo.Data) == 0 {
+			r.logger.Warn().Int("index", i).Str("filename", photo.Filename).Msg("Skipping empty photo")
+			continue
+		}
+
+		// Upload the photo
 		file, err := r.uploader.FromBytes(ctx, photo.Filename, photo.Data)
 		if err != nil {
-			return nil, fmt.Errorf("failed to upload photo %d: %w", i, err)
+			r.logger.Warn().Err(err).Int("index", i).Msg("Failed to upload photo")
+			continue
 		}
 
-		inputMedia := &tg.InputMediaUploadedPhoto{
-			File: file,
-		}
-
-		media := tg.InputSingleMedia{
-			RandomID: time.Now().UnixNano() + int64(i),
-			Media:    inputMedia,
+		// Send as individual photo
+		updates, err := r.api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+			Peer: r.chatInputPeer,
+			Media: &tg.InputMediaUploadedPhoto{
+				File: file,
+			},
 			Message:  photo.Caption,
+			RandomID: time.Now().UnixNano() + int64(i),
+		})
+		if err != nil {
+			r.logger.Warn().Err(err).Int("index", i).Str("filename", photo.Filename).Msg("Failed to send photo")
+			continue
 		}
-		mediaInputs = append(mediaInputs, media)
+
+		msgID := extractMessageID(updates)
+		msgIDs = append(msgIDs, msgID)
 	}
 
-	// Send as album
-	updates, err := r.api.MessagesSendMultiMedia(ctx, &tg.MessagesSendMultiMediaRequest{
-		Peer:       r.chatInputPeer,
-		MultiMedia: mediaInputs,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to send media group: %w", err)
+	if len(msgIDs) == 0 {
+		return nil, fmt.Errorf("failed to send any photos")
 	}
 
-	// Extract message IDs
-	msgIDs := extractMessageIDs(updates)
 	return msgIDs, nil
-}
-
-// PhotoInput represents a photo to be sent.
-type PhotoInput struct {
-	Data     []byte
-	Filename string
-	Caption  string
 }
 
 // Close closes the Telegram connection.
@@ -358,20 +368,6 @@ func extractMessageID(updates tg.UpdatesClass) int {
 		return u.ID
 	}
 	return 0
-}
-
-// extractMessageIDs extracts multiple message IDs from updates.
-func extractMessageIDs(updates tg.UpdatesClass) []int {
-	var ids []int
-	switch u := updates.(type) {
-	case *tg.Updates:
-		for _, update := range u.Updates {
-			if msg, ok := update.(*tg.UpdateMessageID); ok {
-				ids = append(ids, msg.ID)
-			}
-		}
-	}
-	return ids
 }
 
 // SaveSession saves the current session to a file (for debugging).

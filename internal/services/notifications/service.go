@@ -101,9 +101,9 @@ func (s *Service) NotifyTradeExecution(ctx context.Context, trade models.TradeNo
 	// Generate and send chart images
 	chartScreenshots := s.generateCharts(ctx, trade)
 	if len(chartScreenshots) > 0 {
-		photos := make([]repository.PhotoInput, len(chartScreenshots))
+		photos := make([]models.PhotoInput, len(chartScreenshots))
 		for i, ss := range chartScreenshots {
-			photos[i] = repository.PhotoInput{
+			photos[i] = models.PhotoInput{
 				Data:     ss.Data,
 				Filename: ss.Filename,
 				Caption:  ss.Caption,
@@ -140,6 +140,16 @@ func (s *Service) generateCharts(ctx context.Context, trade models.TradeNotifica
 		LTF:       s.config.LTFChartCandles,
 	}
 
+	s.logger.Debug().
+		Str("symbol", trade.Symbol).
+		Str("htf_tf", trade.HTFTimeframe).
+		Str("watchlist_tf", trade.WatchlistTimeframe).
+		Str("ltf_tf", trade.LTFTimeframe).
+		Int("htf_candles", candles.HTF).
+		Int("watchlist_candles", candles.Watchlist).
+		Int("ltf_candles", candles.LTF).
+		Msg("Starting chart capture")
+
 	// Capture all three chart types with correct timeframes
 	htf, watchlist, execution, err := s.screenshotCapturer.CaptureTradeCharts(
 		ctx,
@@ -154,34 +164,40 @@ func (s *Service) generateCharts(ctx context.Context, trade models.TradeNotifica
 		s.logger.Warn().Err(err).Msg("Chart capture had errors")
 	}
 
+	s.logger.Debug().
+		Int("htf_bytes", len(htf)).
+		Int("watchlist_bytes", len(watchlist)).
+		Int("execution_bytes", len(execution)).
+		Msg("Chart capture complete")
+
 	timestamp := time.Now().Format("20060102_150405")
 
 	if len(htf) > 0 {
 		result = append(result, models.ChartScreenshot{
-			Type:     "htf",
+			Type:     models.ChartTypeHTF,
 			Symbol:   trade.Symbol,
 			Data:     htf,
-			Filename: fmt.Sprintf("%s_htf_%s.png", trade.Symbol, timestamp),
+			Filename: fmt.Sprintf("%s_%s_%s.png", trade.Symbol, models.ChartTypeHTF, timestamp),
 			Caption:  fmt.Sprintf("📊 %s - %s (Liquidation Zones)", trade.Symbol, trade.HTFTimeframe),
 		})
 	}
 
 	if len(watchlist) > 0 {
 		result = append(result, models.ChartScreenshot{
-			Type:     "watchlist",
+			Type:     models.ChartTypeWatchlist,
 			Symbol:   trade.Symbol,
 			Data:     watchlist,
-			Filename: fmt.Sprintf("%s_watchlist_%s.png", trade.Symbol, timestamp),
+			Filename: fmt.Sprintf("%s_%s_%s.png", trade.Symbol, models.ChartTypeWatchlist, timestamp),
 			Caption:  fmt.Sprintf("📍 %s - %s (POI Zones)", trade.Symbol, trade.WatchlistTimeframe),
 		})
 	}
 
 	if len(execution) > 0 {
 		result = append(result, models.ChartScreenshot{
-			Type:     "execution",
+			Type:     models.ChartTypeExecution,
 			Symbol:   trade.Symbol,
 			Data:     execution,
-			Filename: fmt.Sprintf("%s_execution_%s.png", trade.Symbol, timestamp),
+			Filename: fmt.Sprintf("%s_%s_%s.png", trade.Symbol, models.ChartTypeExecution, timestamp),
 			Caption:  fmt.Sprintf("🎯 %s - %s (BOS & Entry)", trade.Symbol, trade.LTFTimeframe),
 		})
 	}

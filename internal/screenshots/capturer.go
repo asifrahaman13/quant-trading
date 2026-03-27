@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // Capturer captures chart screenshots using headless Chrome.
@@ -106,19 +108,19 @@ func (c *Capturer) CaptureTradeCharts(ctx context.Context, symbol, htfTimeframe,
 	}
 
 	// HTF with liquidation zones
-	htf, err = c.CaptureChart(ctx, symbol, "liquidation", htfTimeframe, candles.HTF)
+	htf, err = c.CaptureChart(ctx, symbol, models.ChartTypeLiquidation, htfTimeframe, candles.HTF)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("HTF capture failed: %w", err)
 	}
 
 	// Watchlist with POI zones (uses watchlist timeframe, not HTF)
-	watchlist, err = c.CaptureChart(ctx, symbol, "watchlist", watchlistTimeframe, candles.Watchlist)
+	watchlist, err = c.CaptureChart(ctx, symbol, models.ChartTypeWatchlist, watchlistTimeframe, candles.Watchlist)
 	if err != nil {
 		return htf, nil, nil, fmt.Errorf("watchlist capture failed: %w", err)
 	}
 
 	// LTF execution
-	execution, err = c.CaptureChart(ctx, symbol, "execution", ltfTimeframe, candles.LTF)
+	execution, err = c.CaptureChart(ctx, symbol, models.ChartTypeExecution, ltfTimeframe, candles.LTF)
 	if err != nil {
 		return htf, watchlist, nil, fmt.Errorf("execution capture failed: %w", err)
 	}

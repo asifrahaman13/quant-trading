@@ -140,3 +140,11 @@ const (
 	LiquidityTargetSwingHigh = "swing_high"
 	LiquidityTargetSwingLow  = "swing_low"
 )
+
+// ChartType constants for chart screenshot types
+const (
+	ChartTypeHTF         = "htf"
+	ChartTypeWatchlist   = "watchlist"
+	ChartTypeExecution   = "execution"
+	ChartTypeLiquidation = "liquidation"
+)
