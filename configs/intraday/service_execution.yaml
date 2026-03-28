@@ -100,6 +100,11 @@ strategy:
     # 3 = requires 3 candles on each side to confirm swing
     choch_swing_lookback: 3
     
+    # CHOCH_INTERNAL_RETRACEMENT_PCT
+    # Minimum retracement percentage required for an internal level to be valid for CHOCH.
+    # 0.5 = 50% retracement required (default)
+    choch_internal_retracement_pct: 0.5
+    
     # CHOCH_MAX_AGE_CANDLES
     # Maximum age (in LTF candles) for the CHOCH to be valid.
     # CHOCHs older than this are rejected.

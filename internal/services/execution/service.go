@@ -43,9 +43,10 @@ type ExecutionConfig struct {
 	LTFCandles         int    // Number of candles to fetch for CHOCH detection
 
 	// CHOCH detection settings
-	CHOCHSwingLookback   int     // Swing lookback for BOS validation
-	CHOCHMaxAgeCandles   int     // Max age of CHOCH to be valid
-	CHOCHPOIZoneFibLevel float64 // POI Zone Fibonacci level (0.382 = 38.2%)
+	CHOCHSwingLookback          int     // Swing lookback for BOS validation
+	CHOCHInternalRetracementPct float64 // Min retracement % for valid internal level (0.5 = 50%)
+	CHOCHMaxAgeCandles          int     // Max age of CHOCH to be valid
+	CHOCHPOIZoneFibLevel        float64 // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// Order execution
 	OrderType            string
@@ -123,6 +124,7 @@ func NewServiceForExchange(
 		LTFTimeframe:                watcher.LTFTimeframe,
 		LTFCandles:                  watcher.LTFCandles,
 		CHOCHSwingLookback:          watcher.CHOCHSwingLookback,
+		CHOCHInternalRetracementPct: watcher.CHOCHInternalRetracementPct,
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
 		CHOCHPOIZoneFibLevel:        watcher.CHOCHPOIZoneFibLevel,
 		OrderType:                   watcher.OrderType,
@@ -677,10 +679,11 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 
 	// Build pattern config for CHOCH detection
 	cfg := models.PatternConfig{
-		CHOCHAnalysisCandles: len(slicedCandles),
-		CHOCHSwingLookback:   s.config.CHOCHSwingLookback,
-		CHOCHMaxAgeCandles:   s.config.CHOCHMaxAgeCandles,
-		CHOCHPOIZoneFibLevel: s.config.CHOCHPOIZoneFibLevel,
+		CHOCHAnalysisCandles:        len(slicedCandles),
+		CHOCHSwingLookback:          s.config.CHOCHSwingLookback,
+		CHOCHInternalRetracementPct: s.config.CHOCHInternalRetracementPct,
+		CHOCHMaxAgeCandles:          s.config.CHOCHMaxAgeCandles,
+		CHOCHPOIZoneFibLevel:        s.config.CHOCHPOIZoneFibLevel,
 	}
 
 	// For CHOCH detection direction:

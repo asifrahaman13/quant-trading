@@ -46,10 +46,12 @@ type StructureEventCacheData struct {
 
 // BOSLevelData represents a BOS level for cache storage.
 type BOSLevelData struct {
-	Index     int     `json:"index"`
-	Price     float64 `json:"price"`
-	BOSPrice  float64 `json:"bos_price"`
-	Timestamp int64   `json:"timestamp"`
+	Index         int     `json:"index"`
+	Price         float64 `json:"price"`
+	BOSPrice      float64 `json:"bos_price"`
+	Timestamp     int64   `json:"timestamp"`
+	IsValid       bool    `json:"is_valid"`
+	InvalidatedBy int     `json:"invalidated_by"`
 }
 
 // CandleCacheData represents OHLCV candle data for cache storage.

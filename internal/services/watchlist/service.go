@@ -112,6 +112,7 @@ func NewServiceForExchange(
 		CHOCHTimeframe:                    strategyCfg.CHOCHTimeframe,
 		CHOCHAnalysisCandles:              strategyCfg.CHOCHAnalysisCandles,
 		CHOCHSwingLookback:                strategyCfg.CHOCHSwingLookback,
+		CHOCHInternalRetracementPct:       strategyCfg.CHOCHInternalRetracementPct,
 		CHOCHRequireLiquidationZoneTouch:  strategyCfg.CHOCHRequireLiquidationZoneTouch,
 		CHOCHPOIZoneFibLevel:              strategyCfg.CHOCHPOIZoneFibLevel,
 		CHOCHMaxAgeCandles:                strategyCfg.CHOCHMaxAgeCandles,

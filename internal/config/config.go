@@ -267,7 +267,8 @@ type StrategyExecutionConfig struct {
 	FVGATRPeriod                     int     `yaml:"fvg_atr_period"`     // Used by liquidation service
 	CHOCHTimeframe                   string  `yaml:"choch_timeframe"`
 	CHOCHAnalysisCandles             int     `yaml:"choch_analysis_candles"`
-	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"` // Also used for BOS swing validation
+	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"`           // Also used for BOS swing validation
+	CHOCHInternalRetracementPct      float64 `yaml:"choch_internal_retracement_pct"` // Min retracement % for valid internal level (0.5 = 50%)
 	CHOCHRequireLiquidationZoneTouch bool    `yaml:"choch_require_liquidation_zone_touch"`
 	CHOCHPOIZoneFibLevel             float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
 
@@ -346,9 +347,10 @@ type WatcherConfig struct {
 	LTFCandles   int    `yaml:"ltf_candles"` // Number of candles to fetch for CHOCH detection
 
 	// CHOCH detection settings
-	CHOCHSwingLookback   int     `yaml:"choch_swing_lookback"`     // Swing lookback for BOS validation
-	CHOCHMaxAgeCandles   int     `yaml:"choch_max_age_candles"`    // Max age of CHOCH to be valid
-	CHOCHPOIZoneFibLevel float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
+	CHOCHSwingLookback          int     `yaml:"choch_swing_lookback"`           // Swing lookback for BOS validation
+	CHOCHInternalRetracementPct float64 `yaml:"choch_internal_retracement_pct"` // Min retracement % for valid internal level (0.5 = 50%)
+	CHOCHMaxAgeCandles          int     `yaml:"choch_max_age_candles"`          // Max age of CHOCH to be valid
+	CHOCHPOIZoneFibLevel        float64 `yaml:"choch_poi_zone_fib_level"`       // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// Order Execution
 	OrderType            string `yaml:"order_type"`

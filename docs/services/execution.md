@@ -43,8 +43,32 @@ The Execution Service uses the same **Structure Break algorithm** as the Watchli
    - Extend while making new extremes
    - Validate each BOS is a valid swing (using choch_swing_lookback)
 6. Calculate internal levels between consecutive BOS pairs
-7. Detect CHOCH when candle CLOSES beyond internal level
-8. Enter trade on CHOCH confirmation
+7. Validate internal levels:
+   - Retracement check: Must retrace 50% into previous BOS-to-Internal range
+   - Structure check: Later internal breaking earlier invalidates the earlier
+8. Find the LAST VALID internal level
+9. Detect CHOCH when candle CLOSES beyond the valid internal level
+10. Enter trade on CHOCH confirmation
+```
+
+### Internal Level Validation
+
+Not all internal levels are valid for CHOCH detection:
+
+```text
+1. Retracement Validation (50% Rule):
+   - For bearish CHOCH: Internal LOW must retrace 50% down into the range
+   - For bullish CHOCH: Internal HIGH must retrace 50% up into the range
+   - Invalid internals are marked gray on the chart
+
+2. Structure Invalidation:
+   - If I7 < I6 (for bearish CHOCH): I6 and B6 become invalid
+   - If I7 > I6 (for bullish CHOCH): I6 and B6 become invalid
+   - The later internal (I7) remains valid as the new structure
+
+3. CHOCH Detection:
+   - Only the LAST VALID internal level can trigger CHOCH
+   - Invalid internal levels are ignored
 ```
 
 ### BOS Chain Building
@@ -57,7 +81,8 @@ For Bullish HTF (looking for Bullish CHOCH on LTF):
 - Validate B2 is a valid swing low (lookback = 3)
 - Continue building chain: B2 → B3 → ...
 - Internal HIGH = highest point between last two BOS
-- CHOCH = candle CLOSES above internal HIGH
+- Validate internal levels (retracement + structure checks)
+- CHOCH = candle CLOSES above VALID internal HIGH
 
 For Bearish HTF (looking for Bearish CHOCH on LTF):
 - B1 = Lowest point (the LOW)
@@ -66,7 +91,8 @@ For Bearish HTF (looking for Bearish CHOCH on LTF):
 - Validate B2 is a valid swing high (lookback = 3)
 - Continue building chain: B2 → B3 → ...
 - Internal LOW = lowest point between last two BOS
-- CHOCH = candle CLOSES below internal LOW
+- Validate internal levels (retracement + structure checks)
+- CHOCH = candle CLOSES below VALID internal LOW
 ```
 
 ---
@@ -116,8 +142,9 @@ strategy:
     ltf_candles: 100
     
     # CHOCH detection settings
-    choch_swing_lookback: 3      # Swing lookback for BOS validation
-    choch_max_age_candles: 50    # Max age of CHOCH to be valid
+    choch_swing_lookback: 3              # Swing lookback for BOS validation
+    choch_internal_retracement_pct: 0.5  # Min retracement % for valid internal (50%)
+    choch_max_age_candles: 50            # Max age of CHOCH to be valid
     
     # Order execution
     order_type: "market"
@@ -180,11 +207,35 @@ The Execution Service publishes CHOCH data to Redis for frontend visualization:
   "has_choch": true,
   "choch_direction": "bullish",
   "bos_levels": [
-    {"index": 45, "price": 65000, "bos_price": 64800, "timestamp": 1710000000},
-    {"index": 52, "price": 64800, "bos_price": 64500, "timestamp": 1710003600}
+    {
+      "index": 45,
+      "price": 65000,
+      "bos_price": 64800,
+      "timestamp": 1710000000,
+      "is_valid": true,
+      "invalidated_by": -1
+    },
+    {
+      "index": 52,
+      "price": 64800,
+      "bos_price": 64500,
+      "timestamp": 1710003600,
+      "is_valid": true,
+      "invalidated_by": -1
+    }
   ],
   "internal_levels": [
-    {"price": 64900, "index": 48, "timestamp": 1710001800, "from_bos": 0, "to_bos": 1}
+    {
+      "price": 64900,
+      "index": 48,
+      "timestamp": 1710001800,
+      "from_bos": 0,
+      "to_bos": 1,
+      "is_valid": true,
+      "retracement_pct": 0.65,
+      "invalid_reason": "",
+      "invalidated_by": -1
+    }
   ],
   "protected_swing": 64500,
   "choch_break_price": 64950,
@@ -192,6 +243,15 @@ The Execution Service publishes CHOCH data to Redis for frontend visualization:
   "updated_at": "2024-03-14T12:00:00Z"
 }
 ```
+
+### Validity Fields
+
+| Field | Description |
+|-------|-------------|
+| `is_valid` | Whether this BOS/internal level is valid for CHOCH detection |
+| `retracement_pct` | Actual retracement percentage achieved (0.0 to 1.0) |
+| `invalid_reason` | `"no_retracement"` or `"structure_broken"` or `""` |
+| `invalidated_by` | Candle index that invalidated this level (-1 if valid) |
 
 ---
 
@@ -226,10 +286,19 @@ The Execution Service data can be visualized on the chart page:
 - **URL**: `http://localhost:3000/chart?symbol=BTCUSDT`
 - **Button**: "Execution" toggle
 - **Displays**:
-  - BOS levels (B1, B2, B3, ...)
-  - Internal levels
+  - BOS levels (B1, B2, B3, ...) - valid in amber, invalid in gray
+  - Internal levels (I1, I2, ...) - valid in pink, invalid in gray
   - CHOCH entry point
   - Protected swing (SL level)
+
+### Color Coding
+
+| Element | Valid | Invalid |
+|---------|-------|---------|
+| BOS | Amber (#f59e0b) | Gray (#6b7280) |
+| Internal | Pink (#ec4899) | Gray (#6b7280) |
+
+Invalid levels show an asterisk (*) suffix or retracement percentage (e.g., `I2(35%)`).
 
 ---
 

@@ -112,6 +112,12 @@ type PatternConfig struct {
 	// **CHOCH Algorithm 2: Liquidity Sweep Settings**
 	CHOCHLiquiditySweepMinWickPct float64 // Minimum wick percentage for liquidity sweep (default: 0.60 = 60%)
 
+	// **Internal Level Retracement Validation**
+	// For an internal level to be valid for CHOCH, price must retrace at least this percentage
+	// into the range between the previous BOS and previous internal level.
+	// 0.5 = 50% retracement required (default)
+	CHOCHInternalRetracementPct float64
+
 	// Order Block Entry - ENABLED
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled           bool
@@ -147,19 +153,25 @@ type PatternConfig struct {
 
 // BOSLevel represents a Break of Structure level
 type BOSLevel struct {
-	Index     int     `json:"index"`     // Candle index where BOS occurred
-	Price     float64 `json:"price"`     // Price level of the BOS (swing high/low that was broken)
-	BOSPrice  float64 `json:"bos_price"` // Close price of the BOS candle
-	Timestamp int64   `json:"timestamp"` // Unix timestamp of the BOS candle
+	Index         int     `json:"index"`          // Candle index where BOS occurred
+	Price         float64 `json:"price"`          // Price level of the BOS (swing high/low that was broken)
+	BOSPrice      float64 `json:"bos_price"`      // Close price of the BOS candle
+	Timestamp     int64   `json:"timestamp"`      // Unix timestamp of the BOS candle
+	IsValid       bool    `json:"is_valid"`       // Whether this BOS is still valid (not invalidated by later structure)
+	InvalidatedBy int     `json:"invalidated_by"` // Candle index that invalidated this BOS (-1 if valid)
 }
 
 // InternalLevel represents the internal level between two consecutive BOS
 type InternalLevel struct {
-	Price     float64 `json:"price"`     // The internal low (bearish) or high (bullish) between two BOS
-	Index     int     `json:"index"`     // Candle index where the internal level was found
-	Timestamp int64   `json:"timestamp"` // Unix timestamp of the internal level candle
-	FromBOS   int     `json:"from_bos"`  // Index of the prior BOS (0-based)
-	ToBOS     int     `json:"to_bos"`    // Index of the next BOS (0-based)
+	Price          float64 `json:"price"`           // The internal low (bearish) or high (bullish) between two BOS
+	Index          int     `json:"index"`           // Candle index where the internal level was found
+	Timestamp      int64   `json:"timestamp"`       // Unix timestamp of the internal level candle
+	FromBOS        int     `json:"from_bos"`        // Index of the prior BOS (0-based)
+	ToBOS          int     `json:"to_bos"`          // Index of the next BOS (0-based)
+	IsValid        bool    `json:"is_valid"`        // Whether this internal level is valid for CHOCH
+	RetracementPct float64 `json:"retracement_pct"` // Actual retracement percentage achieved (0.0 to 1.0)
+	InvalidReason  string  `json:"invalid_reason"`  // "no_retracement" or "structure_broken" or ""
+	InvalidatedBy  int     `json:"invalidated_by"`  // Candle index that invalidated this level (-1 if valid)
 }
 
 // CHOCHResult represents the result of CHOCH detection

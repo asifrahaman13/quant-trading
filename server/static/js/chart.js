@@ -374,26 +374,43 @@ async function loadChart() {
             const direction = watchData.direction;
             const isShort = direction === 'short';
             
-            // Draw BOS markers
+            // Draw BOS markers with validity coloring
             watchData.choch.bos_levels.forEach((bos, idx) => {
                 if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
-                    swingMarkers.push({ time: bos.timestamp, position: isShort ? 'aboveBar' : 'belowBar', color: '#f472b6', shape: isShort ? 'arrowDown' : 'arrowUp', text: `B${idx + 1}` });
+                    // Gray for invalid BOS, pink for valid
+                    const isValid = bos.is_valid !== false; // Default to valid if not specified
+                    const color = isValid ? '#f472b6' : '#6b7280';
+                    swingMarkers.push({ 
+                        time: bos.timestamp, 
+                        position: isShort ? 'aboveBar' : 'belowBar', 
+                        color: color, 
+                        shape: isShort ? 'arrowDown' : 'arrowUp', 
+                        text: isValid ? `B${idx + 1}` : `B${idx + 1}*`
+                    });
                     bosCount++;
                 }
             });
             
-            // Draw internal levels between BOS pairs as markers
+            // Draw internal levels between BOS pairs as markers with validity coloring
             if (watchData.choch.internal_levels && watchData.choch.internal_levels.length > 0) {
                 watchData.choch.internal_levels.forEach((il, idx) => {
                     if (il.price && il.price > 0) {
+                        // Gray for invalid internal levels, cyan for valid
+                        const isValid = il.is_valid !== false; // Default to valid if not specified
+                        const color = isValid ? '#22d3ee' : '#6b7280';
                         // For bearish (short), internal level is the LOW between BOS - mark below bar
                         // For bullish (long), internal level is the HIGH between BOS - mark above bar
+                        let text = isValid ? `I${idx + 1}` : `I${idx + 1}*`;
+                        // Add retracement percentage if available and invalid due to no retracement
+                        if (!isValid && il.invalid_reason === 'no_retracement' && il.retracement_pct !== undefined) {
+                            text = `I${idx + 1}(${Math.round(il.retracement_pct * 100)}%)`;
+                        }
                         swingMarkers.push({
                             time: il.timestamp,
                             position: isShort ? 'belowBar' : 'aboveBar',
-                            color: '#22d3ee',
+                            color: color,
                             shape: 'square',
-                            text: `L${idx + 1}`
+                            text: text
                         });
                     }
                 });
@@ -480,30 +497,41 @@ async function loadChart() {
                 if (execData && execData.bos_levels && execData.bos_levels.length > 0) {
                     const isBearish = execData.htf_direction === 'bearish' || execData.choch_direction === 'bearish';
                     
-                    // Draw BOS markers
+                    // Draw BOS markers with validity coloring
                     execData.bos_levels.forEach((bos, idx) => {
                         if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
+                            // Gray for invalid BOS, amber for valid
+                            const isValid = bos.is_valid !== false;
+                            const color = isValid ? '#f59e0b' : '#6b7280';
                             swingMarkers.push({
                                 time: bos.timestamp,
                                 position: isBearish ? 'aboveBar' : 'belowBar',
-                                color: '#f59e0b',
+                                color: color,
                                 shape: isBearish ? 'arrowDown' : 'arrowUp',
-                                text: `B${idx + 1}`
+                                text: isValid ? `B${idx + 1}` : `B${idx + 1}*`
                             });
                             execBosCount++;
                         }
                     });
                     
-                    // Draw internal levels
+                    // Draw internal levels with validity coloring
                     if (execData.internal_levels && execData.internal_levels.length > 0) {
                         execData.internal_levels.forEach((il, idx) => {
                             if (il.timestamp >= firstTime && il.timestamp <= lastTime) {
+                                // Gray for invalid internal levels, pink for valid
+                                const isValid = il.is_valid !== false;
+                                const color = isValid ? '#ec4899' : '#6b7280';
+                                let text = isValid ? `I${idx + 1}` : `I${idx + 1}*`;
+                                // Add retracement percentage if available and invalid due to no retracement
+                                if (!isValid && il.invalid_reason === 'no_retracement' && il.retracement_pct !== undefined) {
+                                    text = `I${idx + 1}(${Math.round(il.retracement_pct * 100)}%)`;
+                                }
                                 swingMarkers.push({
                                     time: il.timestamp,
                                     position: isBearish ? 'belowBar' : 'aboveBar',
-                                    color: '#ec4899',
+                                    color: color,
                                     shape: 'square',
-                                    text: `I${idx + 1}`
+                                    text: text
                                 });
                                 execInternalCount++;
                             }
