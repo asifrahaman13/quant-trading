@@ -1,5 +1,6 @@
 let chart = null;
 let candleSeries = null;
+let volumeSeries = null;
 let liquidationZones = [];
 let zoneSeriesList = [];
 
@@ -152,7 +153,7 @@ function initChart() {
         layout: { background: { type: 'solid', color: '#0a0a0a' }, textColor: '#a1a1a1', fontFamily: 'Inter, sans-serif' },
         grid: { vertLines: { color: '#1a1a1a' }, horzLines: { color: '#1a1a1a' } },
         crosshair: { mode: LightweightCharts.CrosshairMode.Normal, vertLine: { color: '#525252', labelBackgroundColor: '#262626' }, horzLine: { color: '#525252', labelBackgroundColor: '#262626' } },
-        rightPriceScale: { borderColor: '#262626', scaleMargins: { top: 0.1, bottom: 0.1 } },
+        rightPriceScale: { borderColor: '#262626', scaleMargins: { top: 0.1, bottom: 0.2 } },
         timeScale: { borderColor: '#262626', timeVisible: true, secondsVisible: false },
         localization: { timeFormatter: (timestamp) => {
             const date = new Date(timestamp * 1000);
@@ -171,16 +172,39 @@ function initChart() {
         upColor: '#22c55e', downColor: '#ef4444', borderDownColor: '#ef4444', borderUpColor: '#22c55e', wickDownColor: '#ef4444', wickUpColor: '#22c55e',
     });
 
+    // Add volume histogram series at the bottom
+    volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: 'volume' },
+        priceScaleId: 'volume',
+    });
+    
+    // Configure volume scale to be at the bottom (20% of chart height)
+    chart.priceScale('volume').applyOptions({
+        scaleMargins: { top: 0.85, bottom: 0 },
+        borderVisible: false,
+    });
+
     window.addEventListener('resize', () => { chart.applyOptions({ width: container.clientWidth, height: container.clientHeight }); });
 
     chart.subscribeCrosshairMove((param) => {
         const priceInfo = document.getElementById('price-info');
         if (param.time) {
             const data = param.seriesData.get(candleSeries);
+            const volData = param.seriesData.get(volumeSeries);
             if (data) {
                 const prec = window.currentPrecision || 2;
                 const fp = (p) => p.toFixed(prec);
-                priceInfo.innerHTML = `<span><span class="label">O</span> ${fp(data.open)}</span><span><span class="label">H</span> ${fp(data.high)}</span><span><span class="label">L</span> ${fp(data.low)}</span><span><span class="label">C</span> ${fp(data.close)}</span>`;
+                const fv = (v) => {
+                    if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+                    if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+                    if (v >= 1e3) return (v / 1e3).toFixed(2) + 'K';
+                    return v.toFixed(2);
+                };
+                let html = `<span><span class="label">O</span> ${fp(data.open)}</span><span><span class="label">H</span> ${fp(data.high)}</span><span><span class="label">L</span> ${fp(data.low)}</span><span><span class="label">C</span> ${fp(data.close)}</span>`;
+                if (volData && volData.value) {
+                    html += `<span><span class="label">V</span> ${fv(volData.value)}</span>`;
+                }
+                priceInfo.innerHTML = html;
             }
         } else { priceInfo.innerHTML = ''; }
     });
@@ -245,6 +269,15 @@ async function loadChart() {
         zoneSeriesList = [];
 
         candleSeries.setData(candles);
+        
+        // Set volume data with colors based on candle direction
+        const volumeData = candles.map(c => ({
+            time: c.time,
+            value: c.volume,
+            color: c.close >= c.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+        }));
+        volumeSeries.setData(volumeData);
+        
         lastCandleTime = candles.length > 0 ? candles[candles.length - 1].time : 0;
         
         const firstTime = candles.length > 0 ? candles[0].time : 0;
@@ -683,9 +716,22 @@ async function updateCandles() {
         if (latestCandle.time === lastCandleTime) {
             // Same candle, just update it (price might have changed)
             candleSeries.update(latestCandle);
+            // Update volume for current candle
+            volumeSeries.update({
+                time: latestCandle.time,
+                value: latestCandle.volume,
+                color: latestCandle.close >= latestCandle.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+            });
         } else {
             // New candle - do full data update
             candleSeries.setData(candles);
+            // Update volume data
+            const volumeData = candles.map(c => ({
+                time: c.time,
+                value: c.volume,
+                color: c.close >= c.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+            }));
+            volumeSeries.setData(volumeData);
             lastCandleTime = latestCandle.time;
         }
     } catch (err) {

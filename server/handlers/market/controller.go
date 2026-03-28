@@ -100,11 +100,12 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 	result := make([]dto.ChartCandle, 0, len(candles))
 	for _, candle := range candles {
 		result = append(result, dto.ChartCandle{
-			Time:  candle.Timestamp.Unix(),
-			Open:  candle.Open,
-			High:  candle.High,
-			Low:   candle.Low,
-			Close: candle.Close,
+			Time:   candle.Timestamp.Unix(),
+			Open:   candle.Open,
+			High:   candle.High,
+			Low:    candle.Low,
+			Close:  candle.Close,
+			Volume: candle.Volume,
 		})
 	}
 

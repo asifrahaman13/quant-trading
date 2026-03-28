@@ -34,7 +34,7 @@ redis:
   # Swing: 60s - check every minute (setups don't expire quickly)
   # Intraday: 30s - more frequent checks
   # Scalping: 10-15s - very frequent for quick entries
-  watcher_interval_seconds: 60
+  watcher_interval_seconds: 180
 
 strategy:
   watcher:
@@ -77,7 +77,7 @@ strategy:
     # Swing: "5m" - 5-minute candles for entry timing
     # Intraday: "1m" or "3m" - faster confirmation
     # Scalping: "1m" - immediate confirmation
-    ltf_timeframe: "1m"
+    ltf_timeframe: "5m"
     
     # LTF_CANDLES
     # Number of LTF candles to fetch for CHOCH analysis.
@@ -85,7 +85,7 @@ strategy:
     #
     # Should be enough to capture the structure from the watchlist POI zone.
     # 720 candles at 1m = 720 minutes = ~12 hours of data
-    ltf_candles: 720  # Total minutes = 720 * 1m = 720 minutes = ~12 hours of data
+    ltf_candles: 144  # Total minutes = 144 * 5m = 720 minutes = ~12 hours of data
     
     # =========================================================================
     # CHOCH DETECTION SETTINGS
@@ -98,14 +98,14 @@ strategy:
     #
     # For LTF, use smaller values than HTF since moves are smaller.
     # 3 = requires 3 candles on each side to confirm swing
-    choch_swing_lookback: 10
+    choch_swing_lookback: 7
     
     # CHOCH_MAX_AGE_CANDLES
     # Maximum age (in LTF candles) for the CHOCH to be valid.
     # CHOCHs older than this are rejected.
     #
     # 50 candles at 5m = 250 minutes = ~4 hours
-    choch_max_age_candles: 200
+    choch_max_age_candles: 100
     
     # =========================================================================
     # ORDER SETTINGS

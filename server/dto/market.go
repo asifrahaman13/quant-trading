@@ -12,13 +12,14 @@ type LiquidationZone struct {
 }
 
 // ChartCandle represents a candlestick for chart display.
-// @Description OHLC candlestick data for charting
+// @Description OHLCV candlestick data for charting
 type ChartCandle struct {
-	Time  int64   `json:"time" example:"1710000000"`
-	Open  float64 `json:"open" example:"45000.00"`
-	High  float64 `json:"high" example:"45500.00"`
-	Low   float64 `json:"low" example:"44800.00"`
-	Close float64 `json:"close" example:"45200.00"`
+	Time   int64   `json:"time" example:"1710000000"`
+	Open   float64 `json:"open" example:"45000.00"`
+	High   float64 `json:"high" example:"45500.00"`
+	Low    float64 `json:"low" example:"44800.00"`
+	Close  float64 `json:"close" example:"45200.00"`
+	Volume float64 `json:"volume" example:"1234.56"`
 }
 
 // PrecisionResponse represents the precision response for a symbol.
