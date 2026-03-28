@@ -362,7 +362,7 @@ async function loadChart() {
                 for (let t = firstTime; t <= lastTime; t += step) poiData.push({ time: Math.floor(t), value: poi.high });
                 if (poiData.length > 0 && poiData[poiData.length - 1].time < lastTime) poiData.push({ time: lastTime, value: poi.high });
                 if (poiData.length > 1) { poiSeries.setData(poiData); zoneSeriesList.push(poiSeries); }
-                liquidationZones.push({ priceLine: candleSeries.createPriceLine({ price: poi.high, color: 'rgba(147, 51, 234, 0.9)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: `POI-${poi.algorithm === 'structure_break' ? 'SB' : 'EX'}` }) });
+                liquidationZones.push({ priceLine: candleSeries.createPriceLine({ price: poi.high, color: 'rgba(147, 51, 234, 0.9)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: `POI-${poi.algorithm === 'structure_break' ? 'SB' : 'LS'}` }) });
                 liquidationZones.push({ priceLine: candleSeries.createPriceLine({ price: poi.low, color: 'rgba(147, 51, 234, 0.9)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: false, title: '' }) });
                 poiZoneCount = 1;
             }
@@ -568,6 +568,8 @@ async function loadChart() {
                     
                     // Draw CHOCH entry point if detected
                     if (execData.has_choch && execData.break_price && execData.break_price > 0) {
+                        // Use different title based on algorithm
+                        const algoTitle = execData.algorithm === 'liquidity_sweep' ? 'LS-CHOCH' : 'CHOCH';
                         liquidationZones.push({
                             priceLine: candleSeries.createPriceLine({
                                 price: execData.break_price,
@@ -575,9 +577,28 @@ async function loadChart() {
                                 lineWidth: 2,
                                 lineStyle: LightweightCharts.LineStyle.Dashed,
                                 axisLabelVisible: true,
-                                title: 'CHOCH'
+                                title: algoTitle
                             })
                         });
+                        
+                        // For liquidity sweep, also mark the sweep candle
+                        if (execData.algorithm === 'liquidity_sweep' && execData.sweep_candle_idx >= 0) {
+                            // Find the sweep candle timestamp from candles array
+                            // The sweep_candle_idx is relative to the sliced candles, so we need to find it
+                            // For now, we'll use sweep_high/sweep_low to draw a marker
+                            if (execData.sweep_high && execData.sweep_high > 0) {
+                                liquidationZones.push({
+                                    priceLine: candleSeries.createPriceLine({
+                                        price: execData.sweep_high,
+                                        color: '#a855f7',
+                                        lineWidth: 1,
+                                        lineStyle: LightweightCharts.LineStyle.Dotted,
+                                        axisLabelVisible: true,
+                                        title: 'SWEEP'
+                                    })
+                                });
+                            }
+                        }
                     }
                 }
             } catch (e) {

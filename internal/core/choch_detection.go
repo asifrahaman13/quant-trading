@@ -16,6 +16,7 @@ import (
 func DetectCHOCH(candles models.CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, startTimestamp int64) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
+		Algorithm:      models.CHOCHAlgorithmStructureBreak,
 		PrevStructure:  models.DirectionRanged,
 		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
@@ -90,6 +91,7 @@ func DetectCHOCH(candles models.CandleSlice, htfDirection string, cfg models.Pat
 func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
+		Algorithm:      models.CHOCHAlgorithmStructureBreak,
 		PrevStructure:  models.DirectionBearish,
 		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
@@ -326,6 +328,7 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
+		Algorithm:      models.CHOCHAlgorithmStructureBreak,
 		PrevStructure:  models.DirectionBullish,
 		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
@@ -554,21 +557,6 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 	}
 
 	return result
-}
-
-// calculateInternalLevels calculates internal levels between consecutive BOS pairs
-// with retracement validation and structure invalidation checks.
-//
-// Parameters:
-//   - candles: The candle data
-//   - allBOS: All BOS points found
-//   - bosLevels: BOS level details (will be updated with validity)
-//   - findHigh: true for bullish CHOCH (find internal highs), false for bearish CHOCH (find internal lows)
-//   - retracementPct: Minimum retracement percentage required (0.5 = 50%)
-//
-// Returns internal levels with validity flags set.
-func calculateInternalLevels(candles models.CandleSlice, allBOS []models.BOSInfo, findHigh bool) []models.InternalLevel {
-	return calculateInternalLevelsWithValidation(candles, allBOS, nil, findHigh, 0.0)
 }
 
 // calculateInternalLevelsWithValidation calculates internal levels with full validation.
@@ -811,32 +799,6 @@ func applyStructureInvalidation(internalLevels []models.InternalLevel, bosLevels
 			}
 		}
 	}
-}
-
-// findInternalHigh finds the highest HIGH between two indices (excluding boundaries)
-func findInternalHigh(candles models.CandleSlice, fromIdx, toIdx int) (float64, int) {
-	internalHigh := candles[fromIdx+1].High
-	internalHighIdx := fromIdx + 1
-	for i := fromIdx + 1; i < toIdx; i++ {
-		if candles[i].High > internalHigh {
-			internalHigh = candles[i].High
-			internalHighIdx = i
-		}
-	}
-	return internalHigh, internalHighIdx
-}
-
-// findInternalLow finds the lowest LOW between two indices (excluding boundaries)
-func findInternalLow(candles models.CandleSlice, fromIdx, toIdx int) (float64, int) {
-	internalLow := candles[fromIdx+1].Low
-	internalLowIdx := fromIdx + 1
-	for i := fromIdx + 1; i < toIdx; i++ {
-		if candles[i].Low < internalLow {
-			internalLow = candles[i].Low
-			internalLowIdx = i
-		}
-	}
-	return internalLow, internalLowIdx
 }
 
 // findHighestHigh finds the candle with highest HIGH from startIdx to end of slice (inclusive)

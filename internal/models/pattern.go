@@ -174,9 +174,18 @@ type InternalLevel struct {
 	InvalidatedBy  int     `json:"invalidated_by"`  // Candle index that invalidated this level (-1 if valid)
 }
 
+// CHOCHAlgorithm represents the algorithm used for CHOCH detection
+type CHOCHAlgorithm string
+
+const (
+	CHOCHAlgorithmStructureBreak CHOCHAlgorithm = "structure_break"
+	CHOCHAlgorithmLiquiditySweep CHOCHAlgorithm = "liquidity_sweep"
+)
+
 // CHOCHResult represents the result of CHOCH detection
 type CHOCHResult struct {
 	HasCHOCH        bool
+	Algorithm       CHOCHAlgorithm // "structure_break" or "liquidity_sweep"
 	PrevStructure   string
 	NewStructure    string
 	ProtectedSwing  float64
@@ -200,6 +209,11 @@ type CHOCHResult struct {
 	BOSLevels []BOSLevel `json:"bos_levels,omitempty"`
 	// All internal levels between consecutive BOS pairs
 	InternalLevels []InternalLevel `json:"internal_levels,omitempty"`
+
+	// Liquidity Sweep specific fields
+	SweepCandleIdx int     // Index of the sweep candle (for liquidity_sweep algorithm)
+	SweepHigh      float64 // High of the sweep candle
+	SweepLow       float64 // Low of the sweep candle
 }
 
 // OrderBlock represents an Order Block structure
