@@ -109,8 +109,9 @@ strategy:
     # Maximum age (in LTF candles) for the CHOCH to be valid.
     # CHOCHs older than this are rejected.
     #
-    # 50 candles at 1m = 50 minutes
-    choch_max_age_candles: 50
+    # Keep this small - we want to enter immediately after CHOCH confirmation.
+    # 5 candles at 1m = 5 minutes max delay
+    choch_max_age_candles: 5
     
     # =========================================================================
     # ORDER SETTINGS
