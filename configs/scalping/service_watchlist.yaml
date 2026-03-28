@@ -172,6 +172,21 @@ strategy:
     # Swing: 10 (requires 10 candles on each side = very significant swings)
     choch_swing_lookback: 5
     
+    # CHOCH_INTERNAL_RETRACEMENT_PCT
+    # Minimum retracement percentage required for an internal level to be valid for CHOCH.
+    # For an internal level (I_n) to be valid, price must retrace at least this percentage
+    # into the range between the previous BOS (B_n) and previous internal level (I_{n-1}).
+    #
+    # Example with 0.5 (50%):
+    # - For bearish CHOCH: Internal LOW must retrace at least 50% down into the B_n to I_{n-1} range
+    # - For bullish CHOCH: Internal HIGH must retrace at least 50% up into the B_n to I_{n-1} range
+    #
+    # Invalid internal levels are shown in gray on the chart and cannot trigger CHOCH.
+    # 0.5 = 50% retracement required (default, recommended)
+    # 0.382 = 38.2% retracement (more lenient)
+    # 0.618 = 61.8% retracement (more strict)
+    choch_internal_retracement_pct: 0.5
+    
     # CHOCH_POI_ZONE_FIB_LEVEL
     # Fibonacci retracement level for calculating the POI (Point of Interest) zone.
     # The POI zone is where we expect price to retrace before continuing.

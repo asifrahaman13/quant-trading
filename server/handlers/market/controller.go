@@ -249,7 +249,12 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 			} else if len(wd.OrderBlocks) > 0 {
 				entry = models.EntryZoneTypeOB
 			} else if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
-				entry = models.EntryZoneTypeCHOCH
+				// Use the algorithm type (structure_break or liquidity_sweep) instead of generic "CHOCH"
+				if wd.CHOCH.POIZone != nil && wd.CHOCH.POIZone.Algorithm != "" {
+					entry = wd.CHOCH.POIZone.Algorithm
+				} else {
+					entry = "structure_break" // Default to structure_break
+				}
 			}
 			// Set HasCHOCH if watchlist has valid CHOCH data
 			if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {

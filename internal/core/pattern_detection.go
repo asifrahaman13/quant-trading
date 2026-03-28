@@ -15,7 +15,9 @@ func debug(cfg models.PatternConfig, msg string, fields map[string]any) {
 }
 
 // DetectCHOCHPattern detects Change of Character (CHOCH) pattern.
-// This pattern identifies trend reversals in market structure using the Structure Break algorithm.
+// This pattern identifies trend reversals in market structure using either:
+// 1. Structure Break algorithm (primary)
+// 2. Liquidity Sweep algorithm (fallback if structure break not found)
 func DetectCHOCHPattern(
 	candles models.CandleSlice,
 	direction string,
@@ -40,11 +42,19 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
-	// Detect CHOCH using Structure Break algorithm
+	// Try Structure Break algorithm first
 	chochResult := DetectCHOCH(closedCandles, htfDirection, cfg, "", 0)
 
+	// If Structure Break didn't find CHOCH, try Liquidity Sweep algorithm
 	if !chochResult.HasCHOCH {
-		debug(cfg, "CHOCH rejected: no valid structure change", map[string]any{
+		debug(cfg, "Structure Break: no CHOCH found, trying Liquidity Sweep", map[string]any{
+			"htf_direction": htfDirection,
+		})
+		chochResult = DetectLiquiditySweepCHOCH(closedCandles, htfDirection, cfg, "", 0)
+	}
+
+	if !chochResult.HasCHOCH {
+		debug(cfg, "CHOCH rejected: no valid structure change from either algorithm", map[string]any{
 			"htf_direction": htfDirection,
 		})
 		return nil
@@ -57,6 +67,7 @@ func DetectCHOCHPattern(
 		debug(cfg, "CHOCH REJECTED: bearish CHOCH in bullish HTF - only trade with HTF bias", map[string]any{
 			"htf_direction":   htfDirection,
 			"choch_direction": chochResult.NewStructure,
+			"algorithm":       chochResult.Algorithm,
 		})
 		return nil
 	}
@@ -64,6 +75,7 @@ func DetectCHOCHPattern(
 		debug(cfg, "CHOCH REJECTED: bullish CHOCH in bearish HTF - only trade with HTF bias", map[string]any{
 			"htf_direction":   htfDirection,
 			"choch_direction": chochResult.NewStructure,
+			"algorithm":       chochResult.Algorithm,
 		})
 		return nil
 	}
@@ -80,7 +92,7 @@ func DetectCHOCHPattern(
 	}
 
 	debug(cfg, "CHOCH accepted", map[string]any{
-		"algorithm":        "structure_break",
+		"algorithm":        string(chochResult.Algorithm),
 		"prev_structure":   chochResult.PrevStructure,
 		"new_structure":    chochResult.NewStructure,
 		"protected_swing":  chochResult.ProtectedSwing,
@@ -96,8 +108,15 @@ func DetectCHOCHPattern(
 			"prev_structure": chochResult.PrevStructure,
 			"new_structure":  chochResult.NewStructure,
 			"break_price":    chochResult.BreakPrice,
+			"algorithm":      chochResult.Algorithm,
 		})
 		return nil
+	}
+
+	// Determine algorithm string for POI zone
+	algorithmStr := "structure_break"
+	if chochResult.Algorithm == models.CHOCHAlgorithmLiquiditySweep {
+		algorithmStr = "liquidity_sweep"
 	}
 
 	return &models.PatternResult{
@@ -162,7 +181,7 @@ func DetectCHOCHPattern(
 				EndIdx:         chochResult.POIZoneEndIdx,
 				StartTimestamp: startTs,
 				EndTimestamp:   endTs,
-				Algorithm:      "structure_break",
+				Algorithm:      algorithmStr,
 			}
 		}(),
 	}

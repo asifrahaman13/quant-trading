@@ -362,7 +362,7 @@ async function loadChart() {
                 for (let t = firstTime; t <= lastTime; t += step) poiData.push({ time: Math.floor(t), value: poi.high });
                 if (poiData.length > 0 && poiData[poiData.length - 1].time < lastTime) poiData.push({ time: lastTime, value: poi.high });
                 if (poiData.length > 1) { poiSeries.setData(poiData); zoneSeriesList.push(poiSeries); }
-                liquidationZones.push({ priceLine: candleSeries.createPriceLine({ price: poi.high, color: 'rgba(147, 51, 234, 0.9)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: `POI-${poi.algorithm === 'structure_break' ? 'SB' : 'EX'}` }) });
+                liquidationZones.push({ priceLine: candleSeries.createPriceLine({ price: poi.high, color: 'rgba(147, 51, 234, 0.9)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: `POI-${poi.algorithm === 'structure_break' ? 'SB' : 'LS'}` }) });
                 liquidationZones.push({ priceLine: candleSeries.createPriceLine({ price: poi.low, color: 'rgba(147, 51, 234, 0.9)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: false, title: '' }) });
                 poiZoneCount = 1;
             }
@@ -374,26 +374,43 @@ async function loadChart() {
             const direction = watchData.direction;
             const isShort = direction === 'short';
             
-            // Draw BOS markers
+            // Draw BOS markers with validity coloring
             watchData.choch.bos_levels.forEach((bos, idx) => {
                 if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
-                    swingMarkers.push({ time: bos.timestamp, position: isShort ? 'aboveBar' : 'belowBar', color: '#f472b6', shape: isShort ? 'arrowDown' : 'arrowUp', text: `B${idx + 1}` });
+                    // Gray for invalid BOS, pink for valid
+                    const isValid = bos.is_valid !== false; // Default to valid if not specified
+                    const color = isValid ? '#f472b6' : '#6b7280';
+                    swingMarkers.push({ 
+                        time: bos.timestamp, 
+                        position: isShort ? 'aboveBar' : 'belowBar', 
+                        color: color, 
+                        shape: isShort ? 'arrowDown' : 'arrowUp', 
+                        text: isValid ? `B${idx + 1}` : `B${idx + 1}*`
+                    });
                     bosCount++;
                 }
             });
             
-            // Draw internal levels between BOS pairs as markers
+            // Draw internal levels between BOS pairs as markers with validity coloring
             if (watchData.choch.internal_levels && watchData.choch.internal_levels.length > 0) {
                 watchData.choch.internal_levels.forEach((il, idx) => {
                     if (il.price && il.price > 0) {
+                        // Gray for invalid internal levels, cyan for valid
+                        const isValid = il.is_valid !== false; // Default to valid if not specified
+                        const color = isValid ? '#22d3ee' : '#6b7280';
                         // For bearish (short), internal level is the LOW between BOS - mark below bar
                         // For bullish (long), internal level is the HIGH between BOS - mark above bar
+                        let text = isValid ? `I${idx + 1}` : `I${idx + 1}*`;
+                        // Add retracement percentage if available and invalid due to no retracement
+                        if (!isValid && il.invalid_reason === 'no_retracement' && il.retracement_pct !== undefined) {
+                            text = `I${idx + 1}(${Math.round(il.retracement_pct * 100)}%)`;
+                        }
                         swingMarkers.push({
                             time: il.timestamp,
                             position: isShort ? 'belowBar' : 'aboveBar',
-                            color: '#22d3ee',
+                            color: color,
                             shape: 'square',
-                            text: `L${idx + 1}`
+                            text: text
                         });
                     }
                 });
@@ -480,30 +497,41 @@ async function loadChart() {
                 if (execData && execData.bos_levels && execData.bos_levels.length > 0) {
                     const isBearish = execData.htf_direction === 'bearish' || execData.choch_direction === 'bearish';
                     
-                    // Draw BOS markers
+                    // Draw BOS markers with validity coloring
                     execData.bos_levels.forEach((bos, idx) => {
                         if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
+                            // Gray for invalid BOS, amber for valid
+                            const isValid = bos.is_valid !== false;
+                            const color = isValid ? '#f59e0b' : '#6b7280';
                             swingMarkers.push({
                                 time: bos.timestamp,
                                 position: isBearish ? 'aboveBar' : 'belowBar',
-                                color: '#f59e0b',
+                                color: color,
                                 shape: isBearish ? 'arrowDown' : 'arrowUp',
-                                text: `B${idx + 1}`
+                                text: isValid ? `B${idx + 1}` : `B${idx + 1}*`
                             });
                             execBosCount++;
                         }
                     });
                     
-                    // Draw internal levels
+                    // Draw internal levels with validity coloring
                     if (execData.internal_levels && execData.internal_levels.length > 0) {
                         execData.internal_levels.forEach((il, idx) => {
                             if (il.timestamp >= firstTime && il.timestamp <= lastTime) {
+                                // Gray for invalid internal levels, pink for valid
+                                const isValid = il.is_valid !== false;
+                                const color = isValid ? '#ec4899' : '#6b7280';
+                                let text = isValid ? `I${idx + 1}` : `I${idx + 1}*`;
+                                // Add retracement percentage if available and invalid due to no retracement
+                                if (!isValid && il.invalid_reason === 'no_retracement' && il.retracement_pct !== undefined) {
+                                    text = `I${idx + 1}(${Math.round(il.retracement_pct * 100)}%)`;
+                                }
                                 swingMarkers.push({
                                     time: il.timestamp,
                                     position: isBearish ? 'belowBar' : 'aboveBar',
-                                    color: '#ec4899',
+                                    color: color,
                                     shape: 'square',
-                                    text: `I${idx + 1}`
+                                    text: text
                                 });
                                 execInternalCount++;
                             }
@@ -540,6 +568,8 @@ async function loadChart() {
                     
                     // Draw CHOCH entry point if detected
                     if (execData.has_choch && execData.break_price && execData.break_price > 0) {
+                        // Use different title based on algorithm
+                        const algoTitle = execData.algorithm === 'liquidity_sweep' ? 'LS-CHOCH' : 'CHOCH';
                         liquidationZones.push({
                             priceLine: candleSeries.createPriceLine({
                                 price: execData.break_price,
@@ -547,9 +577,28 @@ async function loadChart() {
                                 lineWidth: 2,
                                 lineStyle: LightweightCharts.LineStyle.Dashed,
                                 axisLabelVisible: true,
-                                title: 'CHOCH'
+                                title: algoTitle
                             })
                         });
+                        
+                        // For liquidity sweep, also mark the sweep candle
+                        if (execData.algorithm === 'liquidity_sweep' && execData.sweep_candle_idx >= 0) {
+                            // Find the sweep candle timestamp from candles array
+                            // The sweep_candle_idx is relative to the sliced candles, so we need to find it
+                            // For now, we'll use sweep_high/sweep_low to draw a marker
+                            if (execData.sweep_high && execData.sweep_high > 0) {
+                                liquidationZones.push({
+                                    priceLine: candleSeries.createPriceLine({
+                                        price: execData.sweep_high,
+                                        color: '#a855f7',
+                                        lineWidth: 1,
+                                        lineStyle: LightweightCharts.LineStyle.Dotted,
+                                        axisLabelVisible: true,
+                                        title: 'SWEEP'
+                                    })
+                                });
+                            }
+                        }
                     }
                 }
             } catch (e) {

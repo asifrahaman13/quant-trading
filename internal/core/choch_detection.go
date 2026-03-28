@@ -16,6 +16,7 @@ import (
 func DetectCHOCH(candles models.CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, startTimestamp int64) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
+		Algorithm:      models.CHOCHAlgorithmStructureBreak,
 		PrevStructure:  models.DirectionRanged,
 		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
@@ -90,6 +91,7 @@ func DetectCHOCH(candles models.CandleSlice, htfDirection string, cfg models.Pat
 func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
+		Algorithm:      models.CHOCHAlgorithmStructureBreak,
 		PrevStructure:  models.DirectionBearish,
 		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
@@ -115,10 +117,12 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 	// (for bearish structure, we track lower lows, so B1's low is the first reference)
 	allBOS = append(allBOS, models.BOSInfo{Idx: highestIdx, Level: candles[highestIdx].Low})
 	bosLevels = append(bosLevels, models.BOSLevel{
-		Index:     highestIdx,
-		Price:     candles[highestIdx].Low,
-		BOSPrice:  candles[highestIdx].Low,
-		Timestamp: candles[highestIdx].Timestamp.Unix(),
+		Index:         highestIdx,
+		Price:         candles[highestIdx].Low,
+		BOSPrice:      candles[highestIdx].Low,
+		Timestamp:     candles[highestIdx].Timestamp.Unix(),
+		IsValid:       true,
+		InvalidatedBy: -1,
 	})
 
 	// Find subsequent BOS - candles that CLOSE below the LOW of previous BOS
@@ -188,10 +192,12 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 
 		allBOS = append(allBOS, models.BOSInfo{Idx: bosIdx, Level: currentLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
-			Index:     bosIdx,
-			Price:     currentLevel,
-			BOSPrice:  candles[bosIdx].Close,
-			Timestamp: candles[bosIdx].Timestamp.Unix(),
+			Index:         bosIdx,
+			Price:         currentLevel,
+			BOSPrice:      candles[bosIdx].Close,
+			Timestamp:     candles[bosIdx].Timestamp.Unix(),
+			IsValid:       true,
+			InvalidatedBy: -1,
 		})
 
 		debug(cfg, "📍 BOS found", map[string]any{
@@ -206,8 +212,12 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 		searchFrom = bosIdx + 1
 	}
 
-	// Calculate internal levels (highest HIGH between consecutive BOS)
-	internalLevels := calculateInternalLevels(candles, allBOS, true)
+	// Calculate internal levels with validation (highest HIGH between consecutive BOS)
+	retracementPct := cfg.CHOCHInternalRetracementPct
+	if retracementPct <= 0 {
+		retracementPct = 0.5 // Default to 50%
+	}
+	internalLevels := calculateInternalLevelsWithValidation(candles, allBOS, bosLevels, true, retracementPct)
 
 	result.BOSLevels = bosLevels
 	result.InternalLevels = internalLevels
@@ -223,27 +233,55 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 		return result
 	}
 
-	// Get last two BOS
-	lastBOS := allBOS[len(allBOS)-1]
-	priorBOS := allBOS[len(allBOS)-2]
+	// Find the LAST VALID internal level for CHOCH detection
+	// Only valid internal levels can trigger CHOCH
+	var validInternalHigh float64
+	var validInternalHighIdx int
+	var validInternalFound bool
 
-	if lastBOS.Idx-priorBOS.Idx < 2 {
-		debug(cfg, "❌ No candles between BOS", map[string]any{"symbol": symbol})
+	for i := len(internalLevels) - 1; i >= 0; i-- {
+		if internalLevels[i].IsValid {
+			validInternalHigh = internalLevels[i].Price
+			validInternalHighIdx = internalLevels[i].Index
+			validInternalFound = true
+			break
+		}
+	}
+
+	if !validInternalFound {
+		debug(cfg, "❌ No valid internal level for CHOCH", map[string]any{
+			"symbol":          symbol,
+			"internal_count":  len(internalLevels),
+			"all_invalidated": true,
+		})
 		return result
 	}
 
-	// Find internal HIGH between prior and last BOS
-	internalHigh, internalHighIdx := findInternalHigh(candles, priorBOS.Idx, lastBOS.Idx)
+	// Get the BOS after the valid internal level
+	// We need to find which BOS pair this internal belongs to
+	var lastValidBOSIdx int
+	for i := len(internalLevels) - 1; i >= 0; i-- {
+		if internalLevels[i].IsValid {
+			lastValidBOSIdx = internalLevels[i].ToBOS
+			break
+		}
+	}
 
-	debug(cfg, "📊 Internal structure", map[string]any{
-		"symbol":            symbol,
-		"internal_high":     internalHigh,
-		"internal_high_idx": internalHighIdx,
+	if lastValidBOSIdx >= len(allBOS) {
+		lastValidBOSIdx = len(allBOS) - 1
+	}
+	lastBOS := allBOS[lastValidBOSIdx]
+
+	debug(cfg, "📊 Internal structure (valid only)", map[string]any{
+		"symbol":             symbol,
+		"valid_internal":     validInternalHigh,
+		"valid_internal_idx": validInternalHighIdx,
+		"last_valid_bos_idx": lastValidBOSIdx,
 	})
 
-	// Check for CHOCH: candle CLOSES above internal high
+	// Check for CHOCH: candle CLOSES above valid internal high
 	for i := lastBOS.Idx + 1; i < len(candles); i++ {
-		if candles[i].Close > internalHigh {
+		if candles[i].Close > validInternalHigh {
 			// Found CHOCH - now check if it's within maxAge
 			if maxAge > 0 && currentCandleIdx-i > maxAge {
 				debug(cfg, "⏰ CHOCH too old, rejecting", map[string]any{
@@ -266,8 +304,8 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 			result.BreakCandleIdxs = []int{i}
 			result.LatestSwingPrice = candles[lastBOS.Idx].Low
 			result.LatestSwingIndex = lastBOS.Idx
-			result.InternalLevel = internalHigh
-			result.InternalLevelIdx = internalHighIdx
+			result.InternalLevel = validInternalHigh
+			result.InternalLevelIdx = validInternalHighIdx
 
 			result.POIZoneLow, result.POIZoneHigh, result.POIZoneStartIdx, result.POIZoneEndIdx =
 				calculateBullishPOIZone(candles, lastBOS.Idx, cfg.CHOCHPOIZoneFibLevel)
@@ -290,6 +328,7 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, maxAge, swingLookback int, cfg models.PatternConfig, symbol string) models.CHOCHResult {
 	result := models.CHOCHResult{
 		HasCHOCH:       false,
+		Algorithm:      models.CHOCHAlgorithmStructureBreak,
 		PrevStructure:  models.DirectionBullish,
 		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
@@ -315,10 +354,12 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 	// (for bullish structure, we track higher highs, so B1's high is the first reference)
 	allBOS = append(allBOS, models.BOSInfo{Idx: lowestIdx, Level: candles[lowestIdx].High})
 	bosLevels = append(bosLevels, models.BOSLevel{
-		Index:     lowestIdx,
-		Price:     candles[lowestIdx].High,
-		BOSPrice:  candles[lowestIdx].High,
-		Timestamp: candles[lowestIdx].Timestamp.Unix(),
+		Index:         lowestIdx,
+		Price:         candles[lowestIdx].High,
+		BOSPrice:      candles[lowestIdx].High,
+		Timestamp:     candles[lowestIdx].Timestamp.Unix(),
+		IsValid:       true,
+		InvalidatedBy: -1,
 	})
 
 	// Find subsequent BOS - candles that CLOSE above the HIGH of previous BOS
@@ -388,10 +429,12 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 
 		allBOS = append(allBOS, models.BOSInfo{Idx: bosIdx, Level: currentLevel})
 		bosLevels = append(bosLevels, models.BOSLevel{
-			Index:     bosIdx,
-			Price:     currentLevel,
-			BOSPrice:  candles[bosIdx].Close,
-			Timestamp: candles[bosIdx].Timestamp.Unix(),
+			Index:         bosIdx,
+			Price:         currentLevel,
+			BOSPrice:      candles[bosIdx].Close,
+			Timestamp:     candles[bosIdx].Timestamp.Unix(),
+			IsValid:       true,
+			InvalidatedBy: -1,
 		})
 
 		debug(cfg, "📍 BOS found", map[string]any{
@@ -406,8 +449,12 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 		searchFrom = bosIdx + 1
 	}
 
-	// Calculate internal levels (lowest LOW between consecutive BOS)
-	internalLevels := calculateInternalLevels(candles, allBOS, false)
+	// Calculate internal levels with validation (lowest LOW between consecutive BOS)
+	retracementPct := cfg.CHOCHInternalRetracementPct
+	if retracementPct <= 0 {
+		retracementPct = 0.5 // Default to 50%
+	}
+	internalLevels := calculateInternalLevelsWithValidation(candles, allBOS, bosLevels, false, retracementPct)
 
 	result.BOSLevels = bosLevels
 	result.InternalLevels = internalLevels
@@ -423,27 +470,54 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 		return result
 	}
 
-	// Get last two BOS
-	lastBOS := allBOS[len(allBOS)-1]
-	priorBOS := allBOS[len(allBOS)-2]
+	// Find the LAST VALID internal level for CHOCH detection
+	// Only valid internal levels can trigger CHOCH
+	var validInternalLow float64
+	var validInternalLowIdx int
+	var validInternalFound bool
 
-	if lastBOS.Idx-priorBOS.Idx < 2 {
-		debug(cfg, "❌ No candles between BOS", map[string]any{"symbol": symbol})
+	for i := len(internalLevels) - 1; i >= 0; i-- {
+		if internalLevels[i].IsValid {
+			validInternalLow = internalLevels[i].Price
+			validInternalLowIdx = internalLevels[i].Index
+			validInternalFound = true
+			break
+		}
+	}
+
+	if !validInternalFound {
+		debug(cfg, "❌ No valid internal level for CHOCH", map[string]any{
+			"symbol":          symbol,
+			"internal_count":  len(internalLevels),
+			"all_invalidated": true,
+		})
 		return result
 	}
 
-	// Find internal LOW between prior and last BOS
-	internalLow, internalLowIdx := findInternalLow(candles, priorBOS.Idx, lastBOS.Idx)
+	// Get the BOS after the valid internal level
+	var lastValidBOSIdx int
+	for i := len(internalLevels) - 1; i >= 0; i-- {
+		if internalLevels[i].IsValid {
+			lastValidBOSIdx = internalLevels[i].ToBOS
+			break
+		}
+	}
 
-	debug(cfg, "📊 Internal structure", map[string]any{
-		"symbol":           symbol,
-		"internal_low":     internalLow,
-		"internal_low_idx": internalLowIdx,
+	if lastValidBOSIdx >= len(allBOS) {
+		lastValidBOSIdx = len(allBOS) - 1
+	}
+	lastBOS := allBOS[lastValidBOSIdx]
+
+	debug(cfg, "📊 Internal structure (valid only)", map[string]any{
+		"symbol":             symbol,
+		"valid_internal":     validInternalLow,
+		"valid_internal_idx": validInternalLowIdx,
+		"last_valid_bos_idx": lastValidBOSIdx,
 	})
 
-	// Check for CHOCH: candle CLOSES below internal low
+	// Check for CHOCH: candle CLOSES below valid internal low
 	for i := lastBOS.Idx + 1; i < len(candles); i++ {
-		if candles[i].Close < internalLow {
+		if candles[i].Close < validInternalLow {
 			// Found CHOCH - now check if it's within maxAge
 			if maxAge > 0 && currentCandleIdx-i > maxAge {
 				debug(cfg, "⏰ CHOCH too old, rejecting", map[string]any{
@@ -466,8 +540,8 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 			result.BreakCandleIdxs = []int{i}
 			result.LatestSwingPrice = candles[lastBOS.Idx].High
 			result.LatestSwingIndex = lastBOS.Idx
-			result.InternalLevel = internalLow
-			result.InternalLevelIdx = internalLowIdx
+			result.InternalLevel = validInternalLow
+			result.InternalLevelIdx = validInternalLowIdx
 
 			result.POIZoneLow, result.POIZoneHigh, result.POIZoneStartIdx, result.POIZoneEndIdx =
 				calculateBearishPOIZone(candles, lastBOS.Idx, cfg.CHOCHPOIZoneFibLevel)
@@ -485,10 +559,14 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 	return result
 }
 
-// calculateInternalLevels calculates internal levels between consecutive BOS pairs
-func calculateInternalLevels(candles models.CandleSlice, allBOS []models.BOSInfo, findHigh bool) []models.InternalLevel {
+// calculateInternalLevelsWithValidation calculates internal levels with full validation.
+// This is the main function that implements:
+// 1. Retracement validation: Internal level must retrace at least retracementPct into the previous range
+// 2. Structure invalidation: If a later internal breaks beyond an earlier one, the earlier becomes invalid
+func calculateInternalLevelsWithValidation(candles models.CandleSlice, allBOS []models.BOSInfo, bosLevels []models.BOSLevel, findHigh bool, retracementPct float64) []models.InternalLevel {
 	var internalLevels []models.InternalLevel
 
+	// Step 1: Calculate all internal levels
 	for i := 0; i < len(allBOS)-1; i++ {
 		priorIdx := allBOS[i].Idx
 		nextIdx := allBOS[i+1].Idx
@@ -497,8 +575,14 @@ func calculateInternalLevels(candles models.CandleSlice, allBOS []models.BOSInfo
 			continue
 		}
 
+		var internal models.InternalLevel
+		internal.FromBOS = i
+		internal.ToBOS = i + 1
+		internal.IsValid = true // Default to valid
+		internal.InvalidatedBy = -1
+
 		if findHigh {
-			// Find highest HIGH between BOS
+			// Find highest HIGH between BOS (for bullish CHOCH - bearish BOS chain tracking lower lows)
 			internalHigh := candles[priorIdx+1].High
 			internalHighIdx := priorIdx + 1
 			for j := priorIdx + 1; j < nextIdx; j++ {
@@ -507,15 +591,11 @@ func calculateInternalLevels(candles models.CandleSlice, allBOS []models.BOSInfo
 					internalHighIdx = j
 				}
 			}
-			internalLevels = append(internalLevels, models.InternalLevel{
-				Price:     internalHigh,
-				Index:     internalHighIdx,
-				Timestamp: candles[internalHighIdx].Timestamp.Unix(),
-				FromBOS:   i,
-				ToBOS:     i + 1,
-			})
+			internal.Price = internalHigh
+			internal.Index = internalHighIdx
+			internal.Timestamp = candles[internalHighIdx].Timestamp.Unix()
 		} else {
-			// Find lowest LOW between BOS
+			// Find lowest LOW between BOS (for bearish CHOCH - bullish BOS chain tracking higher highs)
 			internalLow := candles[priorIdx+1].Low
 			internalLowIdx := priorIdx + 1
 			for j := priorIdx + 1; j < nextIdx; j++ {
@@ -524,43 +604,201 @@ func calculateInternalLevels(candles models.CandleSlice, allBOS []models.BOSInfo
 					internalLowIdx = j
 				}
 			}
-			internalLevels = append(internalLevels, models.InternalLevel{
-				Price:     internalLow,
-				Index:     internalLowIdx,
-				Timestamp: candles[internalLowIdx].Timestamp.Unix(),
-				FromBOS:   i,
-				ToBOS:     i + 1,
-			})
+			internal.Price = internalLow
+			internal.Index = internalLowIdx
+			internal.Timestamp = candles[internalLowIdx].Timestamp.Unix()
+		}
+
+		internalLevels = append(internalLevels, internal)
+	}
+
+	// Step 2: Validate retracement for each internal level
+	if retracementPct > 0 {
+		for i := range internalLevels {
+			validateInternalRetracement(candles, allBOS, internalLevels, i, findHigh, retracementPct)
 		}
 	}
+
+	// Step 3: Check for structure invalidation (later internal breaks earlier)
+	// Process from end to start to properly cascade invalidations
+	applyStructureInvalidation(internalLevels, bosLevels, findHigh)
 
 	return internalLevels
 }
 
-// findInternalHigh finds the highest HIGH between two indices (excluding boundaries)
-func findInternalHigh(candles models.CandleSlice, fromIdx, toIdx int) (float64, int) {
-	internalHigh := candles[fromIdx+1].High
-	internalHighIdx := fromIdx + 1
-	for i := fromIdx + 1; i < toIdx; i++ {
-		if candles[i].High > internalHigh {
-			internalHigh = candles[i].High
-			internalHighIdx = i
+// validateInternalRetracement checks if an internal level has sufficient retracement
+// into the range between the previous BOS and previous internal level.
+//
+// For bearish CHOCH (findHigh=false, tracking higher highs, internal = lowest LOW):
+//   - Range: from B_n.High (top) to I_{n-1}.Low (bottom), or B1.Low for first internal
+//   - 50% level = bottom + 0.5 * (top - bottom)
+//   - Valid if: internal.Price (the low) <= 50% level (retraced down into the range)
+//
+// For bullish CHOCH (findHigh=true, tracking lower lows, internal = highest HIGH):
+//   - Range: from B_n.Low (bottom) to I_{n-1}.High (top), or B1.High for first internal
+//   - 50% level = top - 0.5 * (top - bottom)
+//   - Valid if: internal.Price (the high) >= 50% level (retraced up into the range)
+func validateInternalRetracement(candles models.CandleSlice, allBOS []models.BOSInfo, internalLevels []models.InternalLevel, idx int, findHigh bool, retracementPct float64) {
+	internal := &internalLevels[idx]
+	bosIdx := internal.FromBOS // The BOS before this internal
+
+	if bosIdx >= len(allBOS) {
+		return
+	}
+
+	var rangeTop, rangeBottom float64
+
+	if findHigh {
+		// Bullish CHOCH: tracking lower lows, internal = highest HIGH
+		// Range is from current BOS low to previous internal high (or B1 high)
+		rangeBottom = candles[allBOS[bosIdx].Idx].Low
+
+		if idx == 0 {
+			// First internal: compare against B1's high
+			rangeTop = candles[allBOS[0].Idx].High
+		} else {
+			// Subsequent internals: compare against previous internal's high
+			rangeTop = internalLevels[idx-1].Price
+		}
+
+		// Calculate 50% retracement level (from bottom going up)
+		rangeSize := rangeTop - rangeBottom
+		if rangeSize <= 0 {
+			internal.IsValid = true
+			internal.RetracementPct = 1.0
+			return
+		}
+
+		retracementLevel := rangeBottom + retracementPct*rangeSize
+
+		// For bullish CHOCH, internal is a HIGH - it must reach UP to the retracement level
+		// Actually, we need to check if price retraced INTO the range
+		// The internal HIGH should be >= retracement level (price went up into the range)
+		actualRetracement := (internal.Price - rangeBottom) / rangeSize
+		internal.RetracementPct = actualRetracement
+
+		if internal.Price < retracementLevel {
+			internal.IsValid = false
+			internal.InvalidReason = "no_retracement"
+		}
+	} else {
+		// Bearish CHOCH: tracking higher highs, internal = lowest LOW
+		// Range is from current BOS high to previous internal low (or B1 low)
+		rangeTop = candles[allBOS[bosIdx].Idx].High
+
+		if idx == 0 {
+			// First internal: compare against B1's low
+			rangeBottom = candles[allBOS[0].Idx].Low
+		} else {
+			// Subsequent internals: compare against previous internal's low
+			rangeBottom = internalLevels[idx-1].Price
+		}
+
+		// Calculate 50% retracement level (from top going down)
+		rangeSize := rangeTop - rangeBottom
+		if rangeSize <= 0 {
+			internal.IsValid = true
+			internal.RetracementPct = 1.0
+			return
+		}
+
+		retracementLevel := rangeTop - retracementPct*rangeSize
+
+		// For bearish CHOCH, internal is a LOW - it must reach DOWN to the retracement level
+		// The internal LOW should be <= retracement level (price went down into the range)
+		actualRetracement := (rangeTop - internal.Price) / rangeSize
+		internal.RetracementPct = actualRetracement
+
+		if internal.Price > retracementLevel {
+			internal.IsValid = false
+			internal.InvalidReason = "no_retracement"
 		}
 	}
-	return internalHigh, internalHighIdx
 }
 
-// findInternalLow finds the lowest LOW between two indices (excluding boundaries)
-func findInternalLow(candles models.CandleSlice, fromIdx, toIdx int) (float64, int) {
-	internalLow := candles[fromIdx+1].Low
-	internalLowIdx := fromIdx + 1
-	for i := fromIdx + 1; i < toIdx; i++ {
-		if candles[i].Low < internalLow {
-			internalLow = candles[i].Low
-			internalLowIdx = i
+// applyStructureInvalidation marks internal levels and BOS as invalid when
+// a later internal level breaks beyond an earlier one.
+//
+// For bearish CHOCH (findHigh=false, internal = lowest LOW):
+//   - If I_{n+1}.Low < I_n.Low: I_n and B_{n} become invalid (structure broken)
+//
+// For bullish CHOCH (findHigh=true, internal = highest HIGH):
+//   - If I_{n+1}.High > I_n.High: I_n and B_{n} become invalid (structure broken)
+//
+// Note: I_n is between B_n (FromBOS) and B_{n+1} (ToBOS).
+// When I_n is invalidated, we invalidate B_{n+1} (ToBOS) because that's the BOS
+// that was supposed to be protected by I_n.
+//
+// Example: B1 → I1 → B2 → I2 → B3 → I3 → B4 → I4 → B5 → I5 → B6 → I6 → B7 → I7 → B8
+// If I7 < I6: I6 is invalidated, and B7 (I6.ToBOS) should be invalidated
+// Wait - user says B6 should be grey, not B7.
+//
+// Re-reading: I6 is between B6 and B7. If I7 breaks below I6, then:
+//   - I6 is no longer protecting the structure
+//   - B6 (the BOS before I6) should be invalidated because the internal that was
+//     supposed to hold after B6 (which is I6) got broken
+//
+// So we invalidate FromBOS+1 which is the BOS index in the array.
+// Actually, FromBOS is already the index of the prior BOS in the array.
+// I6.FromBOS = 5 means B6 is at index 5 in bosLevels (0-indexed).
+// So we should invalidate bosLevels[prev.FromBOS+1] = bosLevels[6] = B7... no that's wrong.
+//
+// Let me think again with 1-indexed for clarity:
+// - B1 (idx 0), I1 (FromBOS=0, ToBOS=1), B2 (idx 1), I2 (FromBOS=1, ToBOS=2), ...
+// - B6 (idx 5), I6 (FromBOS=5, ToBOS=6), B7 (idx 6), I7 (FromBOS=6, ToBOS=7), B8 (idx 7)
+//
+// If I7 < I6, user wants B6 (idx 5) to be grey.
+// I6.FromBOS = 5, so we should invalidate bosLevels[I6.FromBOS] = bosLevels[5] = B6. But wait,
+// that's the BOS BEFORE I6, not after.
+//
+// Actually I think the user means: when I7 breaks I6, the BOS that I6 was protecting
+// (which is B6, the one that came before I6) becomes invalid because its protection (I6) failed.
+func applyStructureInvalidation(internalLevels []models.InternalLevel, bosLevels []models.BOSLevel, findHigh bool) {
+	if len(internalLevels) < 2 {
+		return
+	}
+
+	// Process from second-to-last to first
+	// If a later internal breaks an earlier one, mark the earlier as invalid
+	for i := len(internalLevels) - 1; i > 0; i-- {
+		current := internalLevels[i]
+		prev := &internalLevels[i-1]
+
+		if findHigh {
+			// Bullish CHOCH: tracking lower lows, internal = highest HIGH
+			// If current HIGH > previous HIGH, previous structure is broken
+			if current.Price > prev.Price {
+				prev.IsValid = false
+				prev.InvalidReason = "structure_broken"
+				prev.InvalidatedBy = current.Index
+
+				// Invalidate the BOS that the previous internal was protecting
+				// I_n is between B_n (FromBOS) and B_{n+1} (ToBOS)
+				// When I_n fails, B_n (FromBOS) becomes invalid - it's no longer protected
+				// But we skip B1 (index 0) as it's the starting point
+				if bosLevels != nil && prev.FromBOS > 0 && prev.FromBOS < len(bosLevels) {
+					bosLevels[prev.FromBOS].IsValid = false
+					bosLevels[prev.FromBOS].InvalidatedBy = current.Index
+				}
+			}
+		} else {
+			// Bearish CHOCH: tracking higher highs, internal = lowest LOW
+			// If current LOW < previous LOW, previous structure is broken
+			if current.Price < prev.Price {
+				prev.IsValid = false
+				prev.InvalidReason = "structure_broken"
+				prev.InvalidatedBy = current.Index
+
+				// Invalidate the BOS that the previous internal was protecting
+				// When I6 fails (I7 < I6), B6 (I6.FromBOS) becomes invalid
+				// But we skip B1 (index 0) as it's the starting point
+				if bosLevels != nil && prev.FromBOS > 0 && prev.FromBOS < len(bosLevels) {
+					bosLevels[prev.FromBOS].IsValid = false
+					bosLevels[prev.FromBOS].InvalidatedBy = current.Index
+				}
+			}
 		}
 	}
-	return internalLow, internalLowIdx
 }
 
 // findHighestHigh finds the candle with highest HIGH from startIdx to end of slice (inclusive)

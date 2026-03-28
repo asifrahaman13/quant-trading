@@ -46,10 +46,12 @@ type StructureEventCacheData struct {
 
 // BOSLevelData represents a BOS level for cache storage.
 type BOSLevelData struct {
-	Index     int     `json:"index"`
-	Price     float64 `json:"price"`
-	BOSPrice  float64 `json:"bos_price"`
-	Timestamp int64   `json:"timestamp"`
+	Index         int     `json:"index"`
+	Price         float64 `json:"price"`
+	BOSPrice      float64 `json:"bos_price"`
+	Timestamp     int64   `json:"timestamp"`
+	IsValid       bool    `json:"is_valid"`
+	InvalidatedBy int     `json:"invalidated_by"`
 }
 
 // CandleCacheData represents OHLCV candle data for cache storage.
@@ -296,6 +298,7 @@ type LTFCHOCHCacheData struct {
 	HTFDirection    string          `json:"htf_direction"`     // HTF direction from watchlist: long, short
 	CHOCHDirection  string          `json:"choch_direction"`   // CHOCH direction we're looking for: bullish, bearish
 	HasCHOCH        bool            `json:"has_choch"`         // Whether CHOCH was detected
+	Algorithm       string          `json:"algorithm"`         // "structure_break" or "liquidity_sweep"
 	BreakPrice      float64         `json:"break_price"`       // Price at which CHOCH occurred
 	BreakCandleIdx  int             `json:"break_candle_idx"`  // Index of the break candle
 	BreakCandleTime int64           `json:"break_candle_time"` // Timestamp of the break candle
@@ -308,4 +311,8 @@ type LTFCHOCHCacheData struct {
 	StartTimestamp  int64           `json:"start_timestamp"`   // Timestamp we started CHOCH detection from
 	CandlesAnalyzed int             `json:"candles_analyzed"`  // Number of candles analyzed
 	Timestamp       string          `json:"timestamp"`         // When this data was generated
+	// Liquidity Sweep specific fields
+	SweepCandleIdx int     `json:"sweep_candle_idx,omitempty"` // Index of the sweep candle (for liquidity_sweep)
+	SweepHigh      float64 `json:"sweep_high,omitempty"`       // High of the sweep candle
+	SweepLow       float64 `json:"sweep_low,omitempty"`        // Low of the sweep candle
 }

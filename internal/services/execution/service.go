@@ -43,9 +43,10 @@ type ExecutionConfig struct {
 	LTFCandles         int    // Number of candles to fetch for CHOCH detection
 
 	// CHOCH detection settings
-	CHOCHSwingLookback   int     // Swing lookback for BOS validation
-	CHOCHMaxAgeCandles   int     // Max age of CHOCH to be valid
-	CHOCHPOIZoneFibLevel float64 // POI Zone Fibonacci level (0.382 = 38.2%)
+	CHOCHSwingLookback          int     // Swing lookback for BOS validation
+	CHOCHInternalRetracementPct float64 // Min retracement % for valid internal level (0.5 = 50%)
+	CHOCHMaxAgeCandles          int     // Max age of CHOCH to be valid
+	CHOCHPOIZoneFibLevel        float64 // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// Order execution
 	OrderType            string
@@ -123,6 +124,7 @@ func NewServiceForExchange(
 		LTFTimeframe:                watcher.LTFTimeframe,
 		LTFCandles:                  watcher.LTFCandles,
 		CHOCHSwingLookback:          watcher.CHOCHSwingLookback,
+		CHOCHInternalRetracementPct: watcher.CHOCHInternalRetracementPct,
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
 		CHOCHPOIZoneFibLevel:        watcher.CHOCHPOIZoneFibLevel,
 		OrderType:                   watcher.OrderType,
@@ -471,6 +473,17 @@ func (s *Service) parseTimeframeDuration(tf string) time.Duration {
 func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	log := s.logger.WithSymbol(symbol)
 
+	// Check if there's already an open position for this symbol - skip if so
+	hasPosition, err := s.hasOpenPosition(ctx, symbol)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to check open positions, skipping symbol")
+		return
+	}
+	if hasPosition {
+		log.Debug().Msg("Already have open position for this symbol, skipping")
+		return
+	}
+
 	// Get watchlist data
 	watchlistData, err := s.getWatchlist(ctx, symbol)
 	if err != nil || watchlistData == nil {
@@ -649,6 +662,7 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 // detectLTFCHOCHFromTimestamp detects CHOCH on LTF candles starting from a specific timestamp.
 // This is used to start CHOCH detection from the watchlist POI start candle (the extreme swing = B1).
 // From that candle, it finds the extreme (lowest for bearish, highest for bullish) as B1.
+// Tries Structure Break algorithm first, then Liquidity Sweep if no CHOCH found.
 func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDirection string, startTimestamp int64, symbol string, log *logger.Logger) models.CHOCHResult {
 	// Find the candle index at or after the start timestamp
 	startIdx := 0
@@ -677,10 +691,11 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 
 	// Build pattern config for CHOCH detection
 	cfg := models.PatternConfig{
-		CHOCHAnalysisCandles: len(slicedCandles),
-		CHOCHSwingLookback:   s.config.CHOCHSwingLookback,
-		CHOCHMaxAgeCandles:   s.config.CHOCHMaxAgeCandles,
-		CHOCHPOIZoneFibLevel: s.config.CHOCHPOIZoneFibLevel,
+		CHOCHAnalysisCandles:        len(slicedCandles),
+		CHOCHSwingLookback:          s.config.CHOCHSwingLookback,
+		CHOCHInternalRetracementPct: s.config.CHOCHInternalRetracementPct,
+		CHOCHMaxAgeCandles:          s.config.CHOCHMaxAgeCandles,
+		CHOCHPOIZoneFibLevel:        s.config.CHOCHPOIZoneFibLevel,
 	}
 
 	// For CHOCH detection direction:
@@ -697,7 +712,29 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 	// Pass the first sliced candle's timestamp to ensure CHOCH detection starts from the beginning
 	// of the sliced candles (i.e., from the watchlist CHOCH break candle)
 	firstCandleTimestamp := slicedCandles[0].Timestamp.Unix()
-	return core.DetectCHOCHRawWithHTFSwing(slicedCandles, chochDirection, cfg, symbol, 0, firstCandleTimestamp)
+
+	// Try Structure Break algorithm first
+	result := core.DetectCHOCHRawWithHTFSwing(slicedCandles, chochDirection, cfg, symbol, 0, firstCandleTimestamp)
+
+	// If Structure Break didn't find CHOCH, try Liquidity Sweep algorithm
+	if !result.HasCHOCH {
+		log.Debug().Msg("Structure Break: no CHOCH found, trying Liquidity Sweep")
+		result = core.DetectLiquiditySweepCHOCH(slicedCandles, chochDirection, cfg, symbol, firstCandleTimestamp)
+		if result.HasCHOCH {
+			log.Info().
+				Str("algorithm", "liquidity_sweep").
+				Float64("break_price", result.BreakPrice).
+				Int("sweep_candle_idx", result.SweepCandleIdx).
+				Msg("🔄 Liquidity Sweep CHOCH detected")
+		}
+	} else {
+		log.Debug().
+			Str("algorithm", "structure_break").
+			Float64("break_price", result.BreakPrice).
+			Msg("Structure Break CHOCH detected")
+	}
+
+	return result
 }
 
 // saveLTFCHOCHToRedis saves the LTF CHOCH detection result to Redis for frontend display.
@@ -728,6 +765,7 @@ func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection 
 		HTFDirection:    htfDirection,
 		CHOCHDirection:  chochDirection,
 		HasCHOCH:        result.HasCHOCH,
+		Algorithm:       string(result.Algorithm),
 		BreakPrice:      result.BreakPrice,
 		BreakCandleIdx:  result.BreakCandleIdx,
 		BreakCandleTime: breakCandleTime,
@@ -739,6 +777,10 @@ func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection 
 		Timeframe:       s.config.LTFTimeframe,
 		CandlesAnalyzed: len(candles),
 		Timestamp:       time.Now().Format(time.RFC3339),
+		// Liquidity Sweep specific fields
+		SweepCandleIdx: result.SweepCandleIdx,
+		SweepHigh:      result.SweepHigh,
+		SweepLow:       result.SweepLow,
 	}
 
 	key := s.redis.BuildKey("execution", symbol)
@@ -1108,4 +1150,32 @@ func (s *Service) sendTradeNotification(symbol, direction string, entry, sl, tp,
 			log.Warn().Err(err).Str("symbol", symbol).Msg("⚠️ Failed to send trade notification")
 		}
 	}()
+}
+
+// hasOpenPosition checks if there's already an open position for the given symbol.
+func (s *Service) hasOpenPosition(ctx context.Context, symbol string) (bool, error) {
+	positions, err := s.api.GetOpenPositions(ctx)
+	if err != nil {
+		return false, fmt.Errorf("failed to get open positions: %w", err)
+	}
+
+	// Convert symbol to pair format for comparison (e.g., BTCUSDT -> B-BTC_USDT)
+	pair := s.api.ConvertSymbolToPair(symbol)
+
+	for _, pos := range positions {
+		// Check by pair
+		posPair, _ := pos["pair"].(string)
+		if posPair == pair {
+			// Check if there's an active position (non-zero)
+			activePos := 0.0
+			if v, ok := pos["active_pos"].(float64); ok {
+				activePos = v
+			}
+			if activePos != 0 {
+				return true, nil
+			}
+		}
+	}
+
+	return false, nil
 }

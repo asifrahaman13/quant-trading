@@ -25,3 +25,14 @@ type WatchlistAnalysisJob struct {
 	ZoneData    *LiquidationCacheDataFull
 	MarketPrice float64
 }
+
+// PublishedSymbolInfo represents a symbol entry published to the watchlist for logging.
+type PublishedSymbolInfo struct {
+	Symbol      string
+	OrderType   string // long or short
+	ZoneLow     float64
+	ZoneHigh    float64
+	ZoneType    string  // FVG, OB, SB (Structure Break), LS (Liquidity Sweep)
+	BrokenLevel float64 // The swing level that was broken
+	CandleCount int     // Number of candles used for detection
+}

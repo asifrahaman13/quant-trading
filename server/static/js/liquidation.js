@@ -34,11 +34,11 @@ function updateStats() {
     const bullish = allData.filter(d => getDirection(d) === 'bullish').length;
     const bearish = allData.filter(d => getDirection(d) === 'bearish').length;
     const ranged = allData.filter(d => getDirection(d) === 'ranged').length;
-    const choch = allData.filter(d => d.has_choch).length;
+    const watchlist = allData.filter(d => d.has_choch).length;
     const inzone = allData.filter(d => isPriceInZone(d)).length;
 
     document.getElementById('total-count').textContent = allData.length;
-    document.getElementById('choch-count').textContent = choch;
+    document.getElementById('watchlist-count').textContent = watchlist;
     document.getElementById('inzone-count').textContent = inzone;
     document.getElementById('bullish-count').textContent = bullish;
     document.getElementById('bearish-count').textContent = bearish;
@@ -60,7 +60,7 @@ function isPriceInZone(data) {
 
 function switchTab(tab) {
     document.getElementById('tab-all').classList.toggle('active', tab === 'all');
-    document.getElementById('tab-choch').classList.toggle('active', tab === 'choch');
+    document.getElementById('tab-watchlist').classList.toggle('active', tab === 'watchlist');
     document.getElementById('tab-inzone').classList.toggle('active', tab === 'inzone');
     renderCards();
 }
@@ -77,13 +77,13 @@ function getDirection(data) {
 function renderCards() {
     const filter = document.getElementById('direction-filter').value;
     const search = document.getElementById('search-input').value.toUpperCase().trim();
-    const chochOnly = document.getElementById('tab-choch').classList.contains('active');
+    const watchlistOnly = document.getElementById('tab-watchlist').classList.contains('active');
     const inzoneOnly = document.getElementById('tab-inzone').classList.contains('active');
     const content = document.getElementById('content');
 
     let filtered = allData;
 
-    if (chochOnly) {
+    if (watchlistOnly) {
         filtered = filtered.filter(d => d.has_choch);
     }
     
@@ -120,7 +120,7 @@ function renderCards() {
                     <th>Support</th>
                     <th>Resistance</th>
                     <th>Zones</th>
-                    <th>CHOCH</th>
+                    <th>Watchlist</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -139,7 +139,7 @@ function renderRow(data) {
     const price = data.current_price || 0;
     const nearestSupport = data.nearest_support;
     const nearestResistance = data.nearest_resistance;
-    const hasCHOCH = data.has_choch || false;
+    const hasWatchlist = data.has_choch || false;
     const watchlistEntry = data.watchlist_entry || '';
 
     let supportDist = '--';
@@ -152,12 +152,27 @@ function renderRow(data) {
         resistanceDist = nearestResistance.distance_pct.toFixed(2) + '%';
     }
 
-    let chochBadge = '-';
-    if (hasCHOCH && watchlistEntry) {
-        const badgeClass = watchlistEntry === 'FVG' ? 'fvg' : watchlistEntry === 'OB' ? 'ob' : 'choch';
-        chochBadge = `<span class="entry-badge ${badgeClass}">${watchlistEntry}</span>`;
-    } else if (hasCHOCH) {
-        chochBadge = '<span class="table-value positive symbol">✓</span>';
+    let watchlistBadge = '-';
+    if (hasWatchlist && watchlistEntry) {
+        // Show the entry type (FVG, OB, or algorithm like structure_break/liquidity_sweep)
+        let displayText = watchlistEntry;
+        let badgeClass = 'watchlist';
+        
+        if (watchlistEntry === 'FVG') {
+            badgeClass = 'fvg';
+        } else if (watchlistEntry === 'OB') {
+            badgeClass = 'ob';
+        } else if (watchlistEntry === 'CHOCH' || watchlistEntry === 'structure_break' || watchlistEntry === 'Change of Character') {
+            displayText = 'CHOCH';
+            badgeClass = 'structure-break';
+        } else if (watchlistEntry === 'liquidity_sweep' || watchlistEntry === 'Liquidity Sweep') {
+            displayText = 'Liq Sweep';
+            badgeClass = 'liquidity-sweep';
+        }
+        
+        watchlistBadge = `<span class="entry-badge ${badgeClass}">${displayText}</span>`;
+    } else if (hasWatchlist) {
+        watchlistBadge = '<span class="table-value positive symbol">✓</span>';
     }
 
     return `
@@ -173,7 +188,7 @@ function renderRow(data) {
             <td><span class="table-value positive">${supportDist}</span></td>
             <td><span class="table-value negative">${resistanceDist}</span></td>
             <td><span class="table-value">${zones.length}</span></td>
-            <td>${chochBadge}</td>
+            <td>${watchlistBadge}</td>
             <td>
                 <div class="table-actions">
                     <button class="btn-table" onclick="openChart('${data.symbol}')">Chart</button>
