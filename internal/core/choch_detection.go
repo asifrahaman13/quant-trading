@@ -726,77 +726,50 @@ func validateInternalRetracement(candles models.CandleSlice, allBOS []models.BOS
 // a later internal level breaks beyond an earlier one.
 //
 // For bearish CHOCH (findHigh=false, internal = lowest LOW):
-//   - If I_{n+1}.Low < I_n.Low: I_n and B_{n} become invalid (structure broken)
+//   - If I11 < I10, I9, I8: ALL of I10, I9, I8 and B10, B9, B8 become invalid
 //
 // For bullish CHOCH (findHigh=true, internal = highest HIGH):
-//   - If I_{n+1}.High > I_n.High: I_n and B_{n} become invalid (structure broken)
+//   - If I11 > I10, I9, I8: ALL of I10, I9, I8 and B10, B9, B8 become invalid
 //
-// Note: I_n is between B_n (FromBOS) and B_{n+1} (ToBOS).
-// When I_n is invalidated, we invalidate B_{n+1} (ToBOS) because that's the BOS
-// that was supposed to be protected by I_n.
-//
-// Example: B1 → I1 → B2 → I2 → B3 → I3 → B4 → I4 → B5 → I5 → B6 → I6 → B7 → I7 → B8
-// If I7 < I6: I6 is invalidated, and B7 (I6.ToBOS) should be invalidated
-// Wait - user says B6 should be grey, not B7.
-//
-// Re-reading: I6 is between B6 and B7. If I7 breaks below I6, then:
-//   - I6 is no longer protecting the structure
-//   - B6 (the BOS before I6) should be invalidated because the internal that was
-//     supposed to hold after B6 (which is I6) got broken
-//
-// So we invalidate FromBOS+1 which is the BOS index in the array.
-// Actually, FromBOS is already the index of the prior BOS in the array.
-// I6.FromBOS = 5 means B6 is at index 5 in bosLevels (0-indexed).
-// So we should invalidate bosLevels[prev.FromBOS+1] = bosLevels[6] = B7... no that's wrong.
-//
-// Let me think again with 1-indexed for clarity:
-// - B1 (idx 0), I1 (FromBOS=0, ToBOS=1), B2 (idx 1), I2 (FromBOS=1, ToBOS=2), ...
-// - B6 (idx 5), I6 (FromBOS=5, ToBOS=6), B7 (idx 6), I7 (FromBOS=6, ToBOS=7), B8 (idx 7)
-//
-// If I7 < I6, user wants B6 (idx 5) to be grey.
-// I6.FromBOS = 5, so we should invalidate bosLevels[I6.FromBOS] = bosLevels[5] = B6. But wait,
-// that's the BOS BEFORE I6, not after.
-//
-// Actually I think the user means: when I7 breaks I6, the BOS that I6 was protecting
-// (which is B6, the one that came before I6) becomes invalid because its protection (I6) failed.
+// The logic checks each internal against ALL previous internals, not just the immediate one.
 func applyStructureInvalidation(internalLevels []models.InternalLevel, bosLevels []models.BOSLevel, findHigh bool) {
 	if len(internalLevels) < 2 {
 		return
 	}
 
-	// Process from second-to-last to first
-	// If a later internal breaks an earlier one, mark the earlier as invalid
-	for i := len(internalLevels) - 1; i > 0; i-- {
+	// For each internal level (starting from the second one)
+	// Check if it breaks ANY of the previous internal levels
+	for i := 1; i < len(internalLevels); i++ {
 		current := internalLevels[i]
-		prev := &internalLevels[i-1]
 
-		if findHigh {
-			// Bullish CHOCH: tracking lower lows, internal = highest HIGH
-			// If current HIGH > previous HIGH, previous structure is broken
-			if current.Price > prev.Price {
+		// Check against ALL previous internal levels
+		for j := 0; j < i; j++ {
+			prev := &internalLevels[j]
+
+			// Skip if already invalidated
+			if !prev.IsValid {
+				continue
+			}
+
+			var broken bool
+			if findHigh {
+				// Bullish CHOCH: tracking lower lows, internal = highest HIGH
+				// If current HIGH > previous HIGH, previous structure is broken
+				broken = current.Price > prev.Price
+			} else {
+				// Bearish CHOCH: tracking higher highs, internal = lowest LOW
+				// If current LOW < previous LOW, previous structure is broken
+				broken = current.Price < prev.Price
+			}
+
+			if broken {
 				prev.IsValid = false
 				prev.InvalidReason = "structure_broken"
 				prev.InvalidatedBy = current.Index
 
 				// Invalidate the BOS that the previous internal was protecting
 				// I_n is between B_n (FromBOS) and B_{n+1} (ToBOS)
-				// When I_n fails, B_n (FromBOS) becomes invalid - it's no longer protected
-				// But we skip B1 (index 0) as it's the starting point
-				if bosLevels != nil && prev.FromBOS > 0 && prev.FromBOS < len(bosLevels) {
-					bosLevels[prev.FromBOS].IsValid = false
-					bosLevels[prev.FromBOS].InvalidatedBy = current.Index
-				}
-			}
-		} else {
-			// Bearish CHOCH: tracking higher highs, internal = lowest LOW
-			// If current LOW < previous LOW, previous structure is broken
-			if current.Price < prev.Price {
-				prev.IsValid = false
-				prev.InvalidReason = "structure_broken"
-				prev.InvalidatedBy = current.Index
-
-				// Invalidate the BOS that the previous internal was protecting
-				// When I6 fails (I7 < I6), B6 (I6.FromBOS) becomes invalid
+				// When I_n fails, B_n (FromBOS) becomes invalid
 				// But we skip B1 (index 0) as it's the starting point
 				if bosLevels != nil && prev.FromBOS > 0 && prev.FromBOS < len(bosLevels) {
 					bosLevels[prev.FromBOS].IsValid = false

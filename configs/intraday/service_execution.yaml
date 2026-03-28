@@ -155,18 +155,9 @@ strategy:
     sl_buffer_percent: 0.001
     
     # USE_WATCHLIST_TP
-    # If true, uses the take profit level from the watchlist entry.
-    # If false, calculates TP based on default_tp_risk_reward_multiple.
+    # If true, uses the take profit level from the watchlist entry (liquidity targets).
+    # Trades without liquidity targets will be skipped.
     use_watchlist_tp: true
-    
-    # DEFAULT_TP_RISK_REWARD_MULTIPLE
-    # Default risk-reward ratio for take profit calculation.
-    # TP distance = SL distance × this multiple
-    #
-    # Intraday: 4.0 = target 4× the risk
-    # Swing: 5.0 = target 5× the risk (e.g., risk 1% to make 5%)
-    # Scalping: 3.0
-    default_tp_risk_reward_multiple: 4.0
 
 # =============================================================================
 # RISK MANAGEMENT

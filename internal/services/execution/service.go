@@ -54,9 +54,8 @@ type ExecutionConfig struct {
 	TradeCooldownMinutes int
 
 	// SL/TP
-	SLBufferPercent             float64
-	UseWatchlistTP              bool
-	DefaultTPRiskRewardMultiple float64
+	SLBufferPercent float64
+	UseWatchlistTP  bool
 
 	// Risk management
 	Leverage           int
@@ -132,7 +131,6 @@ func NewServiceForExchange(
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
 		SLBufferPercent:             watcher.SLBufferPercent,
 		UseWatchlistTP:              watcher.UseWatchlistTP,
-		DefaultTPRiskRewardMultiple: watcher.DefaultTPRiskRewardMultiple,
 		Leverage:                    cfg.RiskManagement.Leverage,
 		MaxRiskPerTradePct:          cfg.RiskManagement.MaxRiskPerTradePct,
 		MinRiskRewardRatio:          cfg.RiskManagement.MinRiskRewardRatio,
@@ -854,14 +852,10 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 		}
 	}
 
-	// Fallback TP calculation
+	// No liquidity target found - skip trade
 	if tp == 0 {
-		if direction == models.TradeSideShort || direction == models.DirectionBearish {
-			tp = entry - (slDistance * s.config.DefaultTPRiskRewardMultiple)
-		} else {
-			tp = entry + (slDistance * s.config.DefaultTPRiskRewardMultiple)
-		}
-		tpSource = fmt.Sprintf("fallback_%.0fx", s.config.DefaultTPRiskRewardMultiple)
+		log.Info().Msg("❌ Trade rejected: No liquidity target found for TP")
+		return
 	}
 
 	// Calculate risk metrics

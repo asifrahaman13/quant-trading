@@ -118,12 +118,11 @@ type RiskManagementConfig struct {
 	MaxRiskPerTradePct float64 `yaml:"max_risk_per_trade_pct"` // Max risk per trade as % of account equity (e.g., 1.0 = 1%)
 
 	// TP calculation using liquidity targets
-	MinRiskRewardRatio          float64 `yaml:"min_risk_reward_ratio"`           // Minimum R:R to take trade
-	MinSLDistancePct            float64 `yaml:"min_sl_distance_pct"`             // Min SL distance (skip if too tight)
-	MaxTPDistancePct            float64 `yaml:"max_tp_distance_pct"`             // Max TP distance (0 = no limit)
-	TradingFeePercent           float64 `yaml:"trading_fee_percent"`             // Trading fee for net profit calc
-	SLBufferPercent             float64 `yaml:"sl_buffer_percent"`               // Buffer beyond swing point for SL
-	DefaultTPRiskRewardMultiple float64 `yaml:"default_tp_risk_reward_multiple"` // Default R:R multiplier when no liquidity target (e.g., 3.0)
+	MinRiskRewardRatio float64 `yaml:"min_risk_reward_ratio"` // Minimum R:R to take trade
+	MinSLDistancePct   float64 `yaml:"min_sl_distance_pct"`   // Min SL distance (skip if too tight)
+	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit)
+	TradingFeePercent  float64 `yaml:"trading_fee_percent"`   // Trading fee for net profit calc
+	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer beyond swing point for SL
 }
 
 // StrategyConfig holds strategy parameters.
@@ -358,9 +357,8 @@ type WatcherConfig struct {
 	TradeCooldownMinutes int    `yaml:"trade_cooldown_minutes"`
 
 	// Stop Loss & Take Profit
-	SLBufferPercent             float64 `yaml:"sl_buffer_percent"`
-	UseWatchlistTP              bool    `yaml:"use_watchlist_tp"`
-	DefaultTPRiskRewardMultiple float64 `yaml:"default_tp_risk_reward_multiple"`
+	SLBufferPercent float64 `yaml:"sl_buffer_percent"`
+	UseWatchlistTP  bool    `yaml:"use_watchlist_tp"`
 }
 
 // MultiExchangeConfig holds configuration for multiple exchanges.
