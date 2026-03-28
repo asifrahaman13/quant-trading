@@ -713,25 +713,25 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 	// of the sliced candles (i.e., from the watchlist CHOCH break candle)
 	firstCandleTimestamp := slicedCandles[0].Timestamp.Unix()
 
-	// Try Structure Break algorithm first
-	result := core.DetectCHOCHRawWithHTFSwing(slicedCandles, chochDirection, cfg, symbol, 0, firstCandleTimestamp)
+	// Try Liquidity Sweep algorithm first (higher priority - more specific pattern)
+	result := core.DetectLiquiditySweepCHOCH(slicedCandles, chochDirection, cfg, symbol, firstCandleTimestamp)
 
-	// If Structure Break didn't find CHOCH, try Liquidity Sweep algorithm
+	// If Liquidity Sweep didn't find CHOCH, try Structure Break algorithm
 	if !result.HasCHOCH {
-		log.Debug().Msg("Structure Break: no CHOCH found, trying Liquidity Sweep")
-		result = core.DetectLiquiditySweepCHOCH(slicedCandles, chochDirection, cfg, symbol, firstCandleTimestamp)
+		log.Debug().Msg("Liquidity Sweep: no CHOCH found, trying Structure Break")
+		result = core.DetectCHOCHRawWithHTFSwing(slicedCandles, chochDirection, cfg, symbol, 0, firstCandleTimestamp)
 		if result.HasCHOCH {
-			log.Info().
-				Str("algorithm", "liquidity_sweep").
+			log.Debug().
+				Str("algorithm", "structure_break").
 				Float64("break_price", result.BreakPrice).
-				Int("sweep_candle_idx", result.SweepCandleIdx).
-				Msg("🔄 Liquidity Sweep CHOCH detected")
+				Msg("Structure Break CHOCH detected")
 		}
 	} else {
-		log.Debug().
-			Str("algorithm", "structure_break").
+		log.Info().
+			Str("algorithm", "liquidity_sweep").
 			Float64("break_price", result.BreakPrice).
-			Msg("Structure Break CHOCH detected")
+			Int("sweep_candle_idx", result.SweepCandleIdx).
+			Msg("🔄 Liquidity Sweep CHOCH detected")
 	}
 
 	return result

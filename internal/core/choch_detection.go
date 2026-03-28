@@ -307,8 +307,11 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 			result.InternalLevel = validInternalHigh
 			result.InternalLevelIdx = validInternalHighIdx
 
+			// Use the ACTUAL last BOS in the chain for POI zone (not the one from valid internal)
+			// This ensures fibs are drawn from the most recent BOS (e.g., B13 not B12)
+			actualLastBOS := allBOS[len(allBOS)-1]
 			result.POIZoneLow, result.POIZoneHigh, result.POIZoneStartIdx, result.POIZoneEndIdx =
-				calculateBullishPOIZone(candles, lastBOS.Idx, cfg.CHOCHPOIZoneFibLevel)
+				calculateBullishPOIZone(candles, actualLastBOS.Idx, cfg.CHOCHPOIZoneFibLevel)
 
 			debug(cfg, "🔥 BULLISH CHOCH CONFIRMED", map[string]any{
 				"symbol":         symbol,
@@ -543,8 +546,11 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 			result.InternalLevel = validInternalLow
 			result.InternalLevelIdx = validInternalLowIdx
 
+			// Use the ACTUAL last BOS in the chain for POI zone (not the one from valid internal)
+			// This ensures fibs are drawn from the most recent BOS (e.g., B13 not B12)
+			actualLastBOS := allBOS[len(allBOS)-1]
 			result.POIZoneLow, result.POIZoneHigh, result.POIZoneStartIdx, result.POIZoneEndIdx =
-				calculateBearishPOIZone(candles, lastBOS.Idx, cfg.CHOCHPOIZoneFibLevel)
+				calculateBearishPOIZone(candles, actualLastBOS.Idx, cfg.CHOCHPOIZoneFibLevel)
 
 			debug(cfg, "🔥 BEARISH CHOCH CONFIRMED", map[string]any{
 				"symbol":         symbol,

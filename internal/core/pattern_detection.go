@@ -42,15 +42,15 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
-	// Try Structure Break algorithm first
-	chochResult := DetectCHOCH(closedCandles, htfDirection, cfg, "", 0)
+	// Try Liquidity Sweep algorithm first (higher priority - more specific pattern)
+	chochResult := DetectLiquiditySweepCHOCH(closedCandles, htfDirection, cfg, "", 0)
 
-	// If Structure Break didn't find CHOCH, try Liquidity Sweep algorithm
+	// If Liquidity Sweep didn't find CHOCH, try Structure Break algorithm
 	if !chochResult.HasCHOCH {
-		debug(cfg, "Structure Break: no CHOCH found, trying Liquidity Sweep", map[string]any{
+		debug(cfg, "Liquidity Sweep: no CHOCH found, trying Structure Break", map[string]any{
 			"htf_direction": htfDirection,
 		})
-		chochResult = DetectLiquiditySweepCHOCH(closedCandles, htfDirection, cfg, "", 0)
+		chochResult = DetectCHOCH(closedCandles, htfDirection, cfg, "", 0)
 	}
 
 	if !chochResult.HasCHOCH {
