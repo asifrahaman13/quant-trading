@@ -140,6 +140,30 @@
     color: var(--success);
 }
 
+.entry-badge.structure-break {
+    background: rgba(34, 197, 94, 0.15);
+    color: var(--success);
+}
+
+.entry-badge.liquidity-sweep {
+    background: rgba(168, 85, 247, 0.15);
+    color: #a855f7;
+}
+
+.entry-badge.watchlist {
+    background: rgba(34, 197, 94, 0.15);
+    color: var(--success);
+}
+
+.stat-pill.watchlist {
+    background: rgba(34, 197, 94, 0.1);
+    border-color: rgba(34, 197, 94, 0.3);
+}
+
+.stat-pill.watchlist .count {
+    color: var(--success);
+}
+
 .zone-range {
     font-family: 'JetBrains Mono', monospace;
     color: var(--text-secondary);

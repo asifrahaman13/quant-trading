@@ -182,6 +182,16 @@ const (
 	CHOCHAlgorithmLiquiditySweep CHOCHAlgorithm = "liquidity_sweep"
 )
 
+// DisplayName returns the human-readable display name for the algorithm
+func (a CHOCHAlgorithm) DisplayName() string {
+	switch a {
+	case CHOCHAlgorithmLiquiditySweep:
+		return EntryZoneTypeLiquiditySweep
+	default:
+		return EntryZoneTypeChangeOfChar
+	}
+}
+
 // CHOCHResult represents the result of CHOCH detection
 type CHOCHResult struct {
 	HasCHOCH        bool
