@@ -71,6 +71,11 @@ type CHOCHSwingPointInfo struct {
 	InternalLevelIdx int             `json:"internal_level_idx"`        // Index of the candle with the internal level
 	BOSLevels        []BOSLevel      `json:"bos_levels,omitempty"`      // All BOS levels found during analysis
 	InternalLevels   []InternalLevel `json:"internal_levels,omitempty"` // Internal levels between consecutive BOS pairs
+	// Liquidity Sweep specific fields
+	SweepCandleIdx  int     `json:"sweep_candle_idx,omitempty"`  // Index of the sweep candle
+	SweepCandleTime int64   `json:"sweep_candle_time,omitempty"` // Timestamp of the sweep candle
+	SweepHigh       float64 `json:"sweep_high,omitempty"`        // High of the sweep candle
+	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
 }
 
 // PatternConfig holds configuration for pattern detection.

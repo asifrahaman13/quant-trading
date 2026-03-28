@@ -758,6 +758,18 @@ func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection 
 		breakCandleTime = candles[result.BreakCandleIdx].Timestamp.Unix()
 	}
 
+	// Get sweep candle time (for liquidity sweep)
+	var sweepCandleTime int64
+	if result.SweepCandleIdx >= 0 && result.SweepCandleIdx < len(candles) {
+		sweepCandleTime = candles[result.SweepCandleIdx].Timestamp.Unix()
+	}
+
+	// Get internal level time (for liquidity sweep confirmation level)
+	var internalLevelTime int64
+	if result.InternalLevelIdx >= 0 && result.InternalLevelIdx < len(candles) {
+		internalLevelTime = candles[result.InternalLevelIdx].Timestamp.Unix()
+	}
+
 	cacheData := models.LTFCHOCHCacheData{
 		Symbol:          symbol,
 		HTFDirection:    htfDirection,
@@ -776,9 +788,11 @@ func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection 
 		CandlesAnalyzed: len(candles),
 		Timestamp:       time.Now().Format(time.RFC3339),
 		// Liquidity Sweep specific fields
-		SweepCandleIdx: result.SweepCandleIdx,
-		SweepHigh:      result.SweepHigh,
-		SweepLow:       result.SweepLow,
+		SweepCandleIdx:    result.SweepCandleIdx,
+		SweepCandleTime:   sweepCandleTime,
+		SweepHigh:         result.SweepHigh,
+		SweepLow:          result.SweepLow,
+		InternalLevelTime: internalLevelTime,
 	}
 
 	key := s.redis.BuildKey("execution", symbol)

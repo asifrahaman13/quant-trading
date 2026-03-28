@@ -251,6 +251,11 @@ type WatchlistCHOCHData struct {
 	BOSLevels []BOSLevel `json:"bos_levels,omitempty"`
 	// Internal levels between consecutive BOS pairs
 	InternalLevels []InternalLevel `json:"internal_levels,omitempty"`
+	// Liquidity Sweep specific fields
+	SweepCandleIdx  int     `json:"sweep_candle_idx,omitempty"`  // Index of the sweep candle
+	SweepCandleTime int64   `json:"sweep_candle_time,omitempty"` // Timestamp of the sweep candle
+	SweepHigh       float64 `json:"sweep_high,omitempty"`        // High of the sweep candle
+	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
 }
 
 // WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.
@@ -312,7 +317,10 @@ type LTFCHOCHCacheData struct {
 	CandlesAnalyzed int             `json:"candles_analyzed"`  // Number of candles analyzed
 	Timestamp       string          `json:"timestamp"`         // When this data was generated
 	// Liquidity Sweep specific fields
-	SweepCandleIdx int     `json:"sweep_candle_idx,omitempty"` // Index of the sweep candle (for liquidity_sweep)
-	SweepHigh      float64 `json:"sweep_high,omitempty"`       // High of the sweep candle
-	SweepLow       float64 `json:"sweep_low,omitempty"`        // Low of the sweep candle
+	SweepCandleIdx  int     `json:"sweep_candle_idx,omitempty"`  // Index of the sweep candle (for liquidity_sweep)
+	SweepCandleTime int64   `json:"sweep_candle_time,omitempty"` // Timestamp of the sweep candle
+	SweepHigh       float64 `json:"sweep_high,omitempty"`        // High of the sweep candle
+	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
+	// Internal level that was broken for confirmation (for liquidity_sweep)
+	InternalLevelTime int64 `json:"internal_level_time,omitempty"` // Timestamp of the internal level candle
 }

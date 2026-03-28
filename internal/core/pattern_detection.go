@@ -159,6 +159,16 @@ func DetectCHOCHPattern(
 			InternalLevelIdx: chochResult.InternalLevelIdx,
 			BOSLevels:        chochResult.BOSLevels,
 			InternalLevels:   chochResult.InternalLevels,
+			// Liquidity Sweep specific fields
+			SweepCandleIdx: chochResult.SweepCandleIdx,
+			SweepCandleTime: func() int64 {
+				if chochResult.SweepCandleIdx >= 0 && chochResult.SweepCandleIdx < len(closedCandles) {
+					return closedCandles[chochResult.SweepCandleIdx].Timestamp.Unix()
+				}
+				return 0
+			}(),
+			SweepHigh: chochResult.SweepHigh,
+			SweepLow:  chochResult.SweepLow,
 		},
 
 		// CHOCH POI Zone: Area from extreme swing to CHOCH break candle

@@ -1353,6 +1353,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 						InternalLevelIdx: pattern.CHOCHSwingPoint.InternalLevelIdx,
 						BOSLevels:        pattern.CHOCHSwingPoint.BOSLevels,
 						InternalLevels:   pattern.CHOCHSwingPoint.InternalLevels,
+						// Liquidity Sweep specific fields
+						SweepCandleIdx:  pattern.CHOCHSwingPoint.SweepCandleIdx,
+						SweepCandleTime: pattern.CHOCHSwingPoint.SweepCandleTime,
+						SweepHigh:       pattern.CHOCHSwingPoint.SweepHigh,
+						SweepLow:        pattern.CHOCHSwingPoint.SweepLow,
 					}
 					// Add POI zone if available
 					if pattern.CHOCHPOIZone != nil {

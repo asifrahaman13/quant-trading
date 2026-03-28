@@ -78,6 +78,8 @@ function toggleOverlay(type) {
         document.getElementById('legend-execution-internal').style.display = showExecution ? 'flex' : 'none';
         document.getElementById('legend-execution-choch').style.display = showExecution ? 'flex' : 'none';
         document.getElementById('legend-execution-sl').style.display = showExecution ? 'flex' : 'none';
+        document.getElementById('legend-execution-sweep').style.display = showExecution ? 'flex' : 'none';
+        document.getElementById('legend-execution-ls-int').style.display = showExecution ? 'flex' : 'none';
     }
     loadChart();
 }
@@ -415,6 +417,53 @@ async function loadChart() {
                     }
                 });
             }
+            
+            // Draw Liquidity Sweep markers if this is a liquidity sweep CHOCH
+            if (watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm === 'liquidity_sweep') {
+                // Draw sweep candle marker
+                if (watchData.choch.sweep_candle_time && watchData.choch.sweep_candle_time > 0) {
+                    const sweepTime = watchData.choch.sweep_candle_time;
+                    const sweepPrice = isShort ? watchData.choch.sweep_high : watchData.choch.sweep_low;
+                    
+                    if (sweepTime >= firstTime && sweepTime <= lastTime) {
+                        swingMarkers.push({
+                            time: sweepTime,
+                            position: isShort ? 'aboveBar' : 'belowBar',
+                            color: '#a855f7',
+                            shape: 'circle',
+                            text: 'SWEEP'
+                        });
+                        
+                        // Draw sweep level as price line
+                        if (sweepPrice && sweepPrice > 0) {
+                            liquidationZones.push({
+                                priceLine: candleSeries.createPriceLine({
+                                    price: sweepPrice,
+                                    color: '#a855f7',
+                                    lineWidth: 1,
+                                    lineStyle: LightweightCharts.LineStyle.Dotted,
+                                    axisLabelVisible: true,
+                                    title: 'SWEEP'
+                                })
+                            });
+                        }
+                    }
+                }
+                
+                // Draw internal level (confirmation level) for liquidity sweep
+                if (watchData.choch.internal_level && watchData.choch.internal_level > 0) {
+                    liquidationZones.push({
+                        priceLine: candleSeries.createPriceLine({
+                            price: watchData.choch.internal_level,
+                            color: '#f97316',
+                            lineWidth: 2,
+                            lineStyle: LightweightCharts.LineStyle.Dashed,
+                            axisLabelVisible: true,
+                            title: 'LS-INT'
+                        })
+                    });
+                }
+            }
         }
 
         // Order Manager BOS visualization
@@ -581,22 +630,63 @@ async function loadChart() {
                             })
                         });
                         
-                        // For liquidity sweep, also mark the sweep candle
-                        if (execData.algorithm === 'liquidity_sweep' && execData.sweep_candle_idx >= 0) {
-                            // Find the sweep candle timestamp from candles array
-                            // The sweep_candle_idx is relative to the sliced candles, so we need to find it
-                            // For now, we'll use sweep_high/sweep_low to draw a marker
-                            if (execData.sweep_high && execData.sweep_high > 0) {
+                        // For liquidity sweep, mark the sweep candle and internal level
+                        if (execData.algorithm === 'liquidity_sweep') {
+                            // Draw sweep candle marker using timestamp
+                            if (execData.sweep_candle_time && execData.sweep_candle_time > 0) {
+                                const sweepTime = execData.sweep_candle_time;
+                                const isBearish = execData.choch_direction === 'bearish';
+                                const sweepPrice = isBearish ? execData.sweep_high : execData.sweep_low;
+                                
+                                if (sweepPrice && sweepPrice > 0) {
+                                    // Add marker at sweep candle
+                                    swingMarkers.push({
+                                        time: sweepTime,
+                                        position: isBearish ? 'aboveBar' : 'belowBar',
+                                        color: '#a855f7',
+                                        shape: 'circle',
+                                        text: 'SWEEP'
+                                    });
+                                    
+                                    // Draw sweep level as price line
+                                    liquidationZones.push({
+                                        priceLine: candleSeries.createPriceLine({
+                                            price: sweepPrice,
+                                            color: '#a855f7',
+                                            lineWidth: 1,
+                                            lineStyle: LightweightCharts.LineStyle.Dotted,
+                                            axisLabelVisible: true,
+                                            title: 'SWEEP'
+                                        })
+                                    });
+                                }
+                            }
+                            
+                            // Draw internal level (confirmation level) with marker
+                            if (execData.internal_level && execData.internal_level > 0) {
+                                // Draw internal level as price line with distinct color
                                 liquidationZones.push({
                                     priceLine: candleSeries.createPriceLine({
-                                        price: execData.sweep_high,
-                                        color: '#a855f7',
-                                        lineWidth: 1,
-                                        lineStyle: LightweightCharts.LineStyle.Dotted,
+                                        price: execData.internal_level,
+                                        color: '#f97316',
+                                        lineWidth: 2,
+                                        lineStyle: LightweightCharts.LineStyle.Dashed,
                                         axisLabelVisible: true,
-                                        title: 'SWEEP'
+                                        title: 'LS-INT'
                                     })
                                 });
+                                
+                                // Add marker at internal level candle if timestamp available
+                                if (execData.internal_level_time && execData.internal_level_time > 0) {
+                                    const isBearish = execData.choch_direction === 'bearish';
+                                    swingMarkers.push({
+                                        time: execData.internal_level_time,
+                                        position: isBearish ? 'belowBar' : 'aboveBar',
+                                        color: '#f97316',
+                                        shape: 'square',
+                                        text: 'INT'
+                                    });
+                                }
                             }
                         }
                     }
