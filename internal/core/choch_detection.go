@@ -294,6 +294,12 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 				// CHOCH is too old, don't accept it
 				break
 			}
+			debug(cfg, "✅ CHOCH found!", map[string]any{
+				"symbol":         symbol,
+				"choch_idx":      i,
+				"close_price":    candles[i].Close,
+				"internal_level": validInternalHigh,
+			})
 			result.HasCHOCH = true
 			result.NewStructure = models.DirectionBullish
 			result.SwingIndex = lastBOS.Idx

@@ -111,7 +111,7 @@ strategy:
     #
     # Keep this small - we want to enter immediately after CHOCH confirmation.
     # 5 candles at 1m = 5 minutes max delay
-    choch_max_age_candles: 5
+    choch_max_age_candles: 5 
     
     # =========================================================================
     # ORDER SETTINGS

@@ -110,7 +110,7 @@ strategy:
     # CHOCHs older than this are rejected.
     #
     # Keep this small - we want to enter immediately after CHOCH confirmation.
-    # 5 candles at 15m = 75 minutes max delay
+    # 5 candles at 5m = 25 minutes max delay
     choch_max_age_candles: 5
     
     # =========================================================================

@@ -694,6 +694,9 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 		CHOCHInternalRetracementPct: s.config.CHOCHInternalRetracementPct,
 		CHOCHMaxAgeCandles:          s.config.CHOCHMaxAgeCandles,
 		CHOCHPOIZoneFibLevel:        s.config.CHOCHPOIZoneFibLevel,
+		DebugLog: func(msg string, fields map[string]any) {
+			log.Debug().Fields(fields).Msg(msg)
+		},
 	}
 
 	// For CHOCH detection direction:
@@ -723,6 +726,14 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 				Str("algorithm", "structure_break").
 				Float64("break_price", result.BreakPrice).
 				Msg("Structure Break CHOCH detected")
+		} else {
+			// Log why CHOCH wasn't found
+			log.Debug().
+				Int("bos_count", len(result.BOSLevels)).
+				Int("internal_count", len(result.InternalLevels)).
+				Float64("internal_level", result.InternalLevel).
+				Int("candles_len", len(slicedCandles)).
+				Msg("Structure Break: no CHOCH found")
 		}
 	} else {
 		log.Info().
