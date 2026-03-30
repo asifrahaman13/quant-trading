@@ -22,6 +22,12 @@ let sessionSeriesList = [];
 let autoRefreshInterval = null;
 let lastCandleTime = 0;
 
+// Historical data loading state
+let isLoadingHistory = false;
+let oldestCandleTime = 0;
+let allCandles = [];
+let hasMoreHistory = true;
+
 function toggleFilterPill(btn) {
     btn.classList.toggle('active');
     const group = btn.dataset.filter;
@@ -318,6 +324,18 @@ function initChart() {
             }
         } else { priceInfo.innerHTML = ''; }
     });
+
+    // Subscribe to visible range changes to load more history when scrolling back
+    chart.timeScale().subscribeVisibleLogicalRangeChange(async (logicalRange) => {
+        if (!logicalRange || isLoadingHistory || !hasMoreHistory) return;
+        
+        // logicalRange.from can be negative when scrolled past the first candle
+        // Load more when the visible range includes or is near the first candle
+        if (logicalRange.from < 50) {
+            console.log('Triggering history load, logicalRange:', logicalRange);
+            await loadMoreHistory();
+        }
+    });
 }
 
 async function loadSymbols() {
@@ -348,6 +366,92 @@ async function loadChartConfig() {
     } catch (err) { console.error('Failed to load chart config:', err); return null; }
 }
 
+// Load more historical candles when scrolling back
+async function loadMoreHistory() {
+    if (isLoadingHistory || !hasMoreHistory || oldestCandleTime === 0) {
+        console.log('loadMoreHistory skipped:', { isLoadingHistory, hasMoreHistory, oldestCandleTime });
+        return;
+    }
+    
+    isLoadingHistory = true;
+    const statusMsg = document.getElementById('status-message');
+    const originalStatus = statusMsg.textContent;
+    statusMsg.textContent = 'Loading more history...';
+    
+    try {
+        const symbol = document.getElementById('symbol').value.toUpperCase();
+        const timeframe = document.getElementById('timeframe').value;
+        const batchSize = 500; // Load 500 candles at a time
+        
+        // Fetch candles before the oldest one we have
+        const endTime = oldestCandleTime - 1;
+        console.log('Fetching history before:', new Date(endTime * 1000), 'endTime:', endTime);
+        const res = await fetchWithExchange(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}&limit=${batchSize}&end_time=${endTime}`);
+        
+        if (!res.ok) {
+            console.log('API response not ok:', res.status);
+            hasMoreHistory = false;
+            return;
+        }
+        
+        const newCandles = await res.json();
+        console.log('Received candles:', newCandles?.length || 0);
+        
+        if (!newCandles || newCandles.length === 0) {
+            hasMoreHistory = false;
+            statusMsg.textContent = originalStatus + ' (no more history)';
+            return;
+        }
+        
+        // Filter out any duplicates and merge
+        const existingTimes = new Set(allCandles.map(c => c.time));
+        const uniqueNewCandles = newCandles.filter(c => !existingTimes.has(c.time));
+        console.log('Unique new candles:', uniqueNewCandles.length);
+        
+        if (uniqueNewCandles.length === 0) {
+            hasMoreHistory = false;
+            return;
+        }
+        
+        // Prepend new candles to our array
+        allCandles = [...uniqueNewCandles, ...allCandles];
+        oldestCandleTime = allCandles[0].time;
+        console.log('Total candles now:', allCandles.length, 'oldest:', new Date(oldestCandleTime * 1000));
+        
+        // Update the chart with all candles
+        candleSeries.setData(allCandles);
+        
+        // Update volume data
+        const volumeData = allCandles.map(c => ({
+            time: c.time,
+            value: c.volume,
+            color: c.close >= c.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+        }));
+        volumeSeries.setData(volumeData);
+        
+        // Update sessions if enabled
+        if (showSessions) {
+            sessionSeriesList.forEach(s => chart.removeSeries(s));
+            sessionSeriesList = [];
+            const firstTime = allCandles[0].time;
+            const lastTime = allCandles[allCandles.length - 1].time;
+            drawTradingSessions(allCandles, firstTime, lastTime);
+        }
+        
+        statusMsg.textContent = `${allCandles.length} candles loaded`;
+        
+        // If we got fewer candles than requested, we've reached the end
+        if (newCandles.length < batchSize) {
+            hasMoreHistory = false;
+        }
+    } catch (err) {
+        console.error('Failed to load history:', err);
+        statusMsg.textContent = originalStatus;
+    } finally {
+        isLoadingHistory = false;
+    }
+}
+
 async function loadChart() {
     const symbol = document.getElementById('symbol').value.toUpperCase();
     const timeframe = document.getElementById('timeframe').value;
@@ -358,6 +462,12 @@ async function loadChart() {
     loading.classList.add('visible');
     statusMsg.textContent = `Loading ${symbol} ${timeframe}...`;
 
+    // Reset history state for new chart load
+    allCandles = [];
+    oldestCandleTime = 0;
+    hasMoreHistory = true;
+    isLoadingHistory = false;
+
     try {
         const [candleRes, precisionRes] = await Promise.all([
             fetchWithExchange(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}&limit=${candleCount}`),
@@ -366,6 +476,10 @@ async function loadChart() {
         
         if (!candleRes.ok) throw new Error('Failed to fetch candles');
         const candles = await candleRes.json();
+
+        // Store candles for history tracking
+        allCandles = [...candles];
+        oldestCandleTime = candles.length > 0 ? candles[0].time : 0;
 
         let precision = 2;
         if (precisionRes.ok) { const pd = await precisionRes.json(); precision = pd.precision || 2; }
@@ -976,11 +1090,24 @@ async function updateCandles() {
                 value: latestCandle.volume,
                 color: latestCandle.close >= latestCandle.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
             });
+            // Update the last candle in allCandles too
+            if (allCandles.length > 0) {
+                allCandles[allCandles.length - 1] = latestCandle;
+            }
         } else {
-            // New candle - do full data update
-            candleSeries.setData(candles);
+            // New candle - append to allCandles and update chart
+            if (allCandles.length > 0) {
+                // Find new candles that aren't in allCandles
+                const existingTimes = new Set(allCandles.map(c => c.time));
+                const newCandles = candles.filter(c => !existingTimes.has(c.time));
+                if (newCandles.length > 0) {
+                    allCandles = [...allCandles, ...newCandles];
+                }
+            }
+            candleSeries.setData(allCandles.length > 0 ? allCandles : candles);
             // Update volume data
-            const volumeData = candles.map(c => ({
+            const volumeSource = allCandles.length > 0 ? allCandles : candles;
+            const volumeData = volumeSource.map(c => ({
                 time: c.time,
                 value: c.volume,
                 color: c.close >= c.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'

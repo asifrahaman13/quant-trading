@@ -34,6 +34,14 @@ type MarketDataProvider interface {
 	// excludeDeveloping: If true, excludes the last (developing) candle from results
 	GetKlines(ctx context.Context, symbol, interval string, limit int, excludeDeveloping bool) (models.CandleSlice, error)
 
+	// GetKlinesWithEndTime fetches historical kline/candlestick data ending at a specific time.
+	// This is useful for loading historical data when scrolling back on charts.
+	// symbol: Trading pair symbol (e.g., "BTCUSDT")
+	// interval: Timeframe (e.g., "1m", "5m", "1h", "4h", "1d")
+	// limit: Number of candles to fetch
+	// endTime: Unix timestamp (seconds) for the end of the data range
+	GetKlinesWithEndTime(ctx context.Context, symbol, interval string, limit int, endTime int64) (models.CandleSlice, error)
+
 	// GetTicker fetches the current ticker price for a symbol.
 	GetTicker(ctx context.Context, symbol string) (TickerResult, error)
 

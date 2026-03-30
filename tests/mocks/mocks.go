@@ -114,6 +114,15 @@ func (m *MockExchangeAPI) GetAllTickers(ctx context.Context) (map[string]float64
 	}, nil
 }
 
+// GetKlinesWithEndTime implements MarketDataProvider.
+func (m *MockExchangeAPI) GetKlinesWithEndTime(ctx context.Context, symbol, interval string, limit int, endTime int64) (models.CandleSlice, error) {
+	// Reuse GetKlines logic for mocking
+	if m.GetKlinesFunc != nil {
+		return m.GetKlinesFunc(ctx, symbol, interval, limit)
+	}
+	return nil, nil
+}
+
 // PlaceOrder implements TradingOperations.
 func (m *MockExchangeAPI) PlaceOrder(ctx context.Context, symbol string, price float64, side string, orderType string, quantity float64, stopLoss float64, takeProfit float64, leverage int) (interfaces.OrderResult, error) {
 	m.mu.Lock()

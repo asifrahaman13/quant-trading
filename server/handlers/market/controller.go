@@ -65,6 +65,7 @@ func (c *Controller) SetProfileConfig(cfg *ProfileConfig) {
 // @Param symbol query string false "Trading symbol" default(BTCUSDT)
 // @Param timeframe query string false "Candle timeframe" default(15m) Enums(1m, 5m, 15m, 30m, 1h, 4h, 1d)
 // @Param limit query int false "Number of candles" default(300) minimum(1) maximum(3000)
+// @Param end_time query int false "End timestamp (unix seconds) for historical data"
 // @Param exchange query string false "Exchange name" default(coindcx)
 // @Success 200 {array} dto.ChartCandle
 // @Router /chart/candles [get]
@@ -72,13 +73,7 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
 	timeframe := r.URL.Query().Get("timeframe")
 	limitStr := r.URL.Query().Get("limit")
-
-	if symbol == "" {
-		symbol = "BTCUSDT"
-	}
-	if timeframe == "" {
-		timeframe = "15m"
-	}
+	endTimeStr := r.URL.Query().Get("end_time")
 
 	limit := 300
 	if limitStr != "" {
@@ -90,7 +85,21 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	candles, err := c.api.GetKlines(ctx, symbol, timeframe, limit, false)
+	var candles models.CandleSlice
+	var err error
+
+	// If end_time is provided, fetch historical data ending at that time
+	if endTimeStr != "" {
+		endTime, parseErr := strconv.ParseInt(endTimeStr, 10, 64)
+		if parseErr == nil && endTime > 0 {
+			candles, err = c.api.GetKlinesWithEndTime(ctx, symbol, timeframe, limit, endTime)
+		} else {
+			candles, err = c.api.GetKlines(ctx, symbol, timeframe, limit, false)
+		}
+	} else {
+		candles, err = c.api.GetKlines(ctx, symbol, timeframe, limit, false)
+	}
+
 	if err != nil {
 		log.Printf("Failed to fetch candles for %s %s: %v", symbol, timeframe, err)
 		handlers.Empty(w)

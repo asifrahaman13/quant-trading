@@ -311,6 +311,104 @@ func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval strin
 	return candles, nil
 }
 
+// GetKlinesWithEndTime fetches historical kline/candlestick data ending at a specific time.
+// This is useful for loading historical data when scrolling back on charts.
+func (api *CoinDCXAPI) GetKlinesWithEndTime(ctx context.Context, symbol, interval string, limit int, endTime int64) (models.CandleSlice, error) {
+	return withRetry(ctx, DefaultRetryConfig(), func() (models.CandleSlice, error) {
+		return api.getKlinesWithEndTimeOnce(ctx, symbol, interval, limit, endTime)
+	})
+}
+
+// getKlinesWithEndTimeOnce performs a single attempt to fetch kline data ending at a specific time.
+func (api *CoinDCXAPI) getKlinesWithEndTimeOnce(ctx context.Context, symbol, interval string, limit int, endTime int64) (models.CandleSlice, error) {
+	reqStart := time.Now()
+	pair := api.ConvertSymbolToPair(symbol)
+
+	// Convert interval to CoinDCX resolution format
+	resolutionMap := map[string]string{
+		"1m": "1", "5m": "5", "15m": "15", "30m": "30",
+		"1h": "60", "2h": "120", "4h": "240", "1d": "1D", "1w": "1W",
+	}
+
+	resolution, ok := resolutionMap[interval]
+	if !ok {
+		resolution = "1"
+	}
+
+	// Calculate start time based on limit and interval
+	intervalMinutes := map[string]int{
+		"1m": 1, "5m": 5, "15m": 15, "30m": 30,
+		"1h": 60, "2h": 120, "4h": 240, "1d": 1440, "1w": 10080,
+	}
+	minutes := intervalMinutes[interval]
+	if minutes == 0 {
+		minutes = 1
+	}
+	startTime := endTime - int64(limit*minutes*60)
+
+	url := fmt.Sprintf("https://public.coindcx.com/market_data/candlesticks?pair=%s&from=%d&to=%d&resolution=%s&pcode=f",
+		pair, startTime, endTime, resolution)
+
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := api.client.Do(req)
+	elapsed := time.Since(reqStart)
+
+	if elapsed > time.Second {
+		log.Warn().
+			Str("symbol", symbol).
+			Str("interval", interval).
+			Int("limit", limit).
+			Int64("end_time", endTime).
+			Int64("elapsed_ms", elapsed.Milliseconds()).
+			Msg("⚠️ SLOW API: GetKlinesWithEndTime")
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("request failed (took %dms): %w", elapsed.Milliseconds(), err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("API returned status %d (took %dms)", resp.StatusCode, elapsed.Milliseconds())
+	}
+
+	var response CandlestickResponse
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	if response.Status != "ok" {
+		return nil, fmt.Errorf("API returned error status: %s", response.Status)
+	}
+
+	if len(response.Data) == 0 {
+		return models.CandleSlice{}, nil // Return empty slice, not error - no more history
+	}
+
+	candles := make(models.CandleSlice, len(response.Data))
+	for i, k := range response.Data {
+		candles[i] = models.Candle{
+			Timestamp: parseCandleTime(k.Time),
+			Open:      k.Open,
+			High:      k.High,
+			Low:       k.Low,
+			Close:     k.Close,
+			Volume:    k.Volume,
+		}
+	}
+
+	sort.Slice(candles, func(i, j int) bool {
+		return candles[i].Timestamp.Before(candles[j].Timestamp)
+	})
+
+	return candles, nil
+}
+
 // TickerData represents ticker information.
 // Alias to models.TickerData for backward compatibility.
 type TickerData = models.TickerData
@@ -1107,6 +1205,11 @@ func (a *CoinDCXAPIAdapter) GetTicker(ctx context.Context, symbol string) (inter
 // GetAllTickers implements interfaces.MarketDataProvider.
 func (a *CoinDCXAPIAdapter) GetAllTickers(ctx context.Context) (map[string]float64, error) {
 	return a.CoinDCXAPI.GetAllTickers(ctx)
+}
+
+// GetKlinesWithEndTime implements interfaces.MarketDataProvider.
+func (a *CoinDCXAPIAdapter) GetKlinesWithEndTime(ctx context.Context, symbol, interval string, limit int, endTime int64) (models.CandleSlice, error) {
+	return a.CoinDCXAPI.GetKlinesWithEndTime(ctx, symbol, interval, limit, endTime)
 }
 
 // PlaceOrder implements interfaces.TradingOperations.
