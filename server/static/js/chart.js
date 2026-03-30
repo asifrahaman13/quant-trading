@@ -88,6 +88,11 @@ function toggleOverlay(type) {
         document.getElementById('legend-execution-sl').style.display = showExecution ? 'flex' : 'none';
         document.getElementById('legend-execution-sweep').style.display = showExecution ? 'flex' : 'none';
         document.getElementById('legend-execution-ls-int').style.display = showExecution ? 'flex' : 'none';
+        
+        // When execution is toggled ON, switch to the execution timeframe (LTF)
+        if (showExecution) {
+            switchToExecutionTimeframe();
+        }
     } else if (type === 'sessions') {
         showSessions = !showSessions;
         document.getElementById('toggle-sessions').classList.toggle('active', showSessions);
@@ -96,6 +101,31 @@ function toggleOverlay(type) {
         document.getElementById('legend-session-newyork').style.display = showSessions ? 'flex' : 'none';
     }
     loadChart();
+}
+
+// Switch chart to execution timeframe (LTF) when execution toggle is enabled
+async function switchToExecutionTimeframe() {
+    const symbol = document.getElementById('symbol').value;
+    if (!symbol) return;
+    
+    try {
+        const execRes = await fetchWithExchange(`/api/liquidation/execution?symbol=${symbol}`);
+        const execData = execRes.ok ? await execRes.json() : null;
+        
+        if (execData && execData.timeframe) {
+            const timeframeSelect = document.getElementById('timeframe');
+            const execTimeframe = execData.timeframe;
+            
+            // Check if the execution timeframe exists in the dropdown
+            const options = Array.from(timeframeSelect.options).map(o => o.value);
+            if (options.includes(execTimeframe) && timeframeSelect.value !== execTimeframe) {
+                console.log(`Switching to execution timeframe: ${execTimeframe}`);
+                timeframeSelect.value = execTimeframe;
+            }
+        }
+    } catch (e) {
+        console.error('Failed to fetch execution timeframe:', e);
+    }
 }
 
 // Trading Sessions in IST (India Standard Time = UTC+5:30)

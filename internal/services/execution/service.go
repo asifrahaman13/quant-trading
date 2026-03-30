@@ -563,6 +563,7 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		log.Debug().
 			Str("htf_direction", htfDirection).
 			Str("ltf_timeframe", s.config.LTFTimeframe).
+			Int("bos_count", len(chochResult.BOSLevels)).
 			Msg("No LTF CHOCH detected in HTF direction")
 		return
 	}
