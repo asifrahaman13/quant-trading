@@ -57,7 +57,7 @@ redis:
   # Swing: "4h" - 4-hour candles for multi-day trend
   # Intraday: "1h" - hourly candles
   # Scalping: "15m" - 15-minute candles
-  analysis_timeframe: "4h"
+  analysis_timeframe: "1d"
 
   # =========================================================================
   # SWING POINT DETECTION
