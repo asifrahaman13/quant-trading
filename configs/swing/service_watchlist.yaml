@@ -206,7 +206,7 @@ strategy:
     # CHOCH_EXHAUSTION_ENABLED (Currently unused)
     # If true, checks for exhaustion patterns at the CHOCH point.
     # Exhaustion = momentum slowing down, suggesting reversal is more likely.
-    choch_exhaustion_enabled: false
+    choch_exhaustion_enabled: true
     
     # CHOCH_LIQUIDITY_SWEEP_MIN_WICK_PCT
     # Minimum wick percentage for a candle to be considered a liquidity sweep.

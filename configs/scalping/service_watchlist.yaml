@@ -203,10 +203,10 @@ strategy:
     # Higher values = deeper retracement required = more conservative entries
     choch_poi_zone_fib_level: 0.618
     
-    # CHOCH_EXHAUSTION_ENABLED (Currently unused)
-    # If true, checks for exhaustion patterns at the CHOCH point.
-    # Exhaustion = momentum slowing down, suggesting reversal is more likely.
-    choch_exhaustion_enabled: false
+    # CHOCH_EXHAUSTION_ENABLED
+    # If true, enables the Liquidity Sweep CHOCH detection algorithm.
+    # Liquidity Sweep = price sweeps above/below a BOS level and rejects with a wick.
+    choch_exhaustion_enabled: true
     
     # CHOCH_LIQUIDITY_SWEEP_MIN_WICK_PCT
     # Minimum wick percentage for a candle to be considered a liquidity sweep.
