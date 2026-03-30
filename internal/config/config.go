@@ -243,10 +243,11 @@ type LiquidationStrategyConfig struct {
 	FVGMinGapATRPct float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR
 
 	// Equal Highs/Lows settings
-	EQHLMinCandles     int     `yaml:"eqhl_min_candles"`     // Minimum candles with equal highs/lows (default: 3)
-	EQHLTolerance      float64 `yaml:"eqhl_tolerance"`       // Price tolerance for "equal" (default: 0.001 = 0.1%)
-	EQHLZoneBuffer     float64 `yaml:"eqhl_zone_buffer"`     // Buffer above/below equal level (default: 0.02 = 2%)
-	EQHLLookbackWindow int     `yaml:"eqhl_lookback_window"` // How many candles to look back for matching highs/lows (default: 3)
+	EQHLMinCandles        int     `yaml:"eqhl_min_candles"`         // Minimum candles with equal highs/lows (default: 3)
+	EQHLTolerance         float64 `yaml:"eqhl_tolerance"`           // Price tolerance for "equal" (default: 0.001 = 0.1%)
+	EQHLZoneBuffer        float64 `yaml:"eqhl_zone_buffer"`         // Buffer above/below equal level (default: 0.02 = 2%)
+	EQHLLookbackWindow    int     `yaml:"eqhl_lookback_window"`     // How many candles to look back for matching highs/lows (default: 50)
+	EQHLSkipRecentCandles int     `yaml:"eqhl_skip_recent_candles"` // Skip this many recent candles when searching (default: 10)
 }
 
 // StrategyExecutionConfig holds execution settings.

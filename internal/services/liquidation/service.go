@@ -65,10 +65,11 @@ type LiquidationConfig struct {
 	HTFFVGMinGapATRPct float64
 
 	// Equal Highs/Lows settings
-	EQHLMinCandles     int     // Minimum candles with equal highs/lows
-	EQHLTolerance      float64 // Price tolerance for "equal" (e.g., 0.001 = 0.1%)
-	EQHLZoneBuffer     float64 // Buffer above/below equal level (e.g., 0.02 = 2%)
-	EQHLLookbackWindow int     // How many candles to look back for matching highs/lows
+	EQHLMinCandles        int     // Minimum candles with equal highs/lows
+	EQHLTolerance         float64 // Price tolerance for "equal" (e.g., 0.001 = 0.1%)
+	EQHLZoneBuffer        float64 // Buffer above/below equal level (e.g., 0.02 = 2%)
+	EQHLLookbackWindow    int     // How many candles to look back for matching highs/lows
+	EQHLSkipRecentCandles int     // Skip this many recent candles when searching
 }
 
 // Type aliases for backward compatibility - data structs are now in models package
@@ -199,10 +200,11 @@ func NewServiceWithExchange(
 		HTFFVGMinGapATRPct: cfg.Strategy.Liquidation.FVGMinGapATRPct,
 
 		// Equal Highs/Lows settings
-		EQHLMinCandles:     cfg.Strategy.Liquidation.EQHLMinCandles,
-		EQHLTolerance:      cfg.Strategy.Liquidation.EQHLTolerance,
-		EQHLZoneBuffer:     cfg.Strategy.Liquidation.EQHLZoneBuffer,
-		EQHLLookbackWindow: cfg.Strategy.Liquidation.EQHLLookbackWindow,
+		EQHLMinCandles:        cfg.Strategy.Liquidation.EQHLMinCandles,
+		EQHLTolerance:         cfg.Strategy.Liquidation.EQHLTolerance,
+		EQHLZoneBuffer:        cfg.Strategy.Liquidation.EQHLZoneBuffer,
+		EQHLLookbackWindow:    cfg.Strategy.Liquidation.EQHLLookbackWindow,
+		EQHLSkipRecentCandles: cfg.Strategy.Liquidation.EQHLSkipRecentCandles,
 	}
 
 	// Sanity: fib levels must be within (0,1) and low < high; otherwise fall back to defaults.
@@ -2045,6 +2047,7 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 	tolerance := s.config.EQHLTolerance
 	buffer := s.config.EQHLZoneBuffer
 	lookbackWindow := s.config.EQHLLookbackWindow
+	skipRecent := s.config.EQHLSkipRecentCandles
 
 	lastClosedIdx := len(candles) - 2 // Exclude the latest developing candle
 
@@ -2052,7 +2055,7 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 	case models.DirectionBearish:
 		// Find equal highs - liquidity above (buy stops)
 		// Keep searching until we find a valid (non-invalidated) one
-		eqHighResult := s.findEqualHighsWithInvalidation(candles, minCandles, tolerance, lookbackWindow, buffer, lastClosedIdx)
+		eqHighResult := s.findEqualHighsWithInvalidation(candles, minCandles, tolerance, lookbackWindow, buffer, lastClosedIdx, skipRecent)
 		if eqHighResult != nil {
 			zone := &RawPOIZone{
 				ZoneLow:         eqHighResult.Price,
@@ -2073,7 +2076,7 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 	case models.DirectionBullish:
 		// Find equal lows - liquidity below (sell stops)
 		// Keep searching until we find a valid (non-invalidated) one
-		eqLowResult := s.findEqualLowsWithInvalidation(candles, minCandles, tolerance, lookbackWindow, buffer, lastClosedIdx)
+		eqLowResult := s.findEqualLowsWithInvalidation(candles, minCandles, tolerance, lookbackWindow, buffer, lastClosedIdx, skipRecent)
 		if eqLowResult != nil {
 			zone := &RawPOIZone{
 				ZoneLow:         eqLowResult.Price * (1 - buffer),
@@ -2095,14 +2098,21 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 	return zones
 }
 
-// findEqualHighsWithInvalidation finds the MOST RECENT valid (non-invalidated) cluster of equal highs
-func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int) *models.EQHLResult {
+// findEqualHighsWithInvalidation finds a valid (non-invalidated) cluster of equal highs
+// Starts searching from skipRecent candles back to find older, untouched liquidity pools
+func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int, skipRecent int) *models.EQHLResult {
 	if len(candles) < minCandles {
 		return nil
 	}
 
-	// Scan from the END (most recent) looking for clusters of equal highs
-	for i := len(candles) - 1; i >= minCandles-1; i-- {
+	// Start searching from skipRecent candles back (skip recent price action)
+	startIdx := len(candles) - 1 - skipRecent
+	if startIdx < minCandles-1 {
+		startIdx = minCandles - 1
+	}
+
+	// Scan backwards looking for clusters of equal highs
+	for i := startIdx; i >= minCandles-1; i-- {
 		baseHigh := candles[i].High
 		matchCount := 1
 		sumHighs := baseHigh
@@ -2151,6 +2161,7 @@ func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, min
 				Int("candle_idx", i).
 				Int("oldest_match_idx", oldestMatchIdx).
 				Int("candles_from_end", len(candles)-1-i).
+				Int("skip_recent", skipRecent).
 				Msg("🎯 Found VALID equal highs cluster")
 			return &models.EQHLResult{Price: avgHigh, CandleIdx: oldestMatchIdx}
 		}
@@ -2159,14 +2170,21 @@ func (s *Service) findEqualHighsWithInvalidation(candles models.CandleSlice, min
 	return nil
 }
 
-// findEqualLowsWithInvalidation finds the MOST RECENT valid (non-invalidated) cluster of equal lows
-func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int) *models.EQHLResult {
+// findEqualLowsWithInvalidation finds a valid (non-invalidated) cluster of equal lows
+// Starts searching from skipRecent candles back to find older, untouched liquidity pools
+func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minCandles int, tolerance float64, lookbackWindow int, buffer float64, lastClosedIdx int, skipRecent int) *models.EQHLResult {
 	if len(candles) < minCandles {
 		return nil
 	}
 
-	// Scan from the END (most recent) looking for clusters of equal lows
-	for i := len(candles) - 1; i >= minCandles-1; i-- {
+	// Start searching from skipRecent candles back (skip recent price action)
+	startIdx := len(candles) - 1 - skipRecent
+	if startIdx < minCandles-1 {
+		startIdx = minCandles - 1
+	}
+
+	// Scan backwards looking for clusters of equal lows
+	for i := startIdx; i >= minCandles-1; i-- {
 		baseLow := candles[i].Low
 		matchCount := 1
 		sumLows := baseLow
@@ -2215,6 +2233,7 @@ func (s *Service) findEqualLowsWithInvalidation(candles models.CandleSlice, minC
 				Int("candle_idx", i).
 				Int("oldest_match_idx", oldestMatchIdx).
 				Int("candles_from_end", len(candles)-1-i).
+				Int("skip_recent", skipRecent).
 				Msg("🎯 Found VALID equal lows cluster")
 			return &models.EQHLResult{Price: avgLow, CandleIdx: oldestMatchIdx}
 		}
