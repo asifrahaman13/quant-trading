@@ -77,7 +77,7 @@ strategy:
     # Scalping: "5m" - 5-minute candles (not 1m to reduce noise)
     # Intraday: "5m" - 5-minute candles for entry timing
     # Swing: "5m" - faster confirmation than 15m watchlist
-    ltf_timeframe: "5m"
+    ltf_timeframe: "1m"
     
     # LTF_CANDLES
     # Number of LTF candles to fetch for CHOCH analysis.
