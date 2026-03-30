@@ -351,10 +351,8 @@ async function loadChartConfig() {
         const res = await fetchWithExchange('/api/config/chart');
         const config = await res.json();
         
-        const candleSelect = document.getElementById('candles');
-        const candleOptions = config.chart.candle_options || [100, 186, 200, 300, 400, 500, 1000, 1500, 2000];
-        const defaultCandles = config.chart.default_candles || 300;
-        candleSelect.innerHTML = candleOptions.map(c => `<option value="${c}" ${c === defaultCandles ? 'selected' : ''}>${c}</option>`).join('');
+        // Candle count is now fixed at 1000 (infinite scrolling handles history)
+        window.defaultCandleCount = 1000;
         
         const timeframeSelect = document.getElementById('timeframe');
         const timeframeOptions = config.chart.timeframe_options || ['1m', '5m', '15m', '1h', '4h', '1d'];
@@ -455,7 +453,7 @@ async function loadMoreHistory() {
 async function loadChart() {
     const symbol = document.getElementById('symbol').value.toUpperCase();
     const timeframe = document.getElementById('timeframe').value;
-    const candleCount = document.getElementById('candles').value;
+    const candleCount = window.defaultCandleCount || 1000;
     const loading = document.getElementById('loading');
     const statusMsg = document.getElementById('status-message');
 
@@ -700,7 +698,7 @@ async function loadChart() {
         let omInternalCount = 0;
         if (showOMBOS) {
             try {
-                const omRes = await fetchWithExchange(`/api/chart/ordermanager-bos?symbol=${symbol}&timeframe=${document.getElementById('timeframe').value}&limit=${document.getElementById('candles').value}`);
+                const omRes = await fetchWithExchange(`/api/chart/ordermanager-bos?symbol=${symbol}&timeframe=${document.getElementById('timeframe').value}&limit=${window.defaultCandleCount || 1000}`);
                 const omData = omRes.ok ? await omRes.json() : null;
                 
                 if (omData && omData.has_trade_data) {
@@ -1044,7 +1042,6 @@ function getUrlSymbol() {
 
 document.getElementById('symbol').addEventListener('change', () => { loadChart(); restartAutoRefresh(); });
 document.getElementById('timeframe').addEventListener('change', () => { loadChart(); restartAutoRefresh(); });
-document.getElementById('candles').addEventListener('change', loadChart);
 
 // Start auto-refresh
 function startAutoRefresh() {
@@ -1069,7 +1066,7 @@ function restartAutoRefresh() {
 async function updateCandles() {
     const symbol = document.getElementById('symbol').value.toUpperCase();
     const timeframe = document.getElementById('timeframe').value;
-    const candleCount = document.getElementById('candles').value;
+    const candleCount = window.defaultCandleCount || 1000;
     
     try {
         const candleRes = await fetchWithExchange(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}&limit=${candleCount}`);

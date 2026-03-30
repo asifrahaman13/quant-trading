@@ -19,7 +19,7 @@
         const symbol = params.get('symbol') || 'BTCUSDT';
         const timeframe = params.get('timeframe') || '15m';
         const type = params.get('type') || 'execution'; // liquidation, watchlist, execution
-        const candles = parseInt(params.get('candles') || '100');
+        const candles = parseInt(params.get('candles') || '1000');
         const callback = params.get('callback'); // Optional callback URL
 
         let chart = null;
