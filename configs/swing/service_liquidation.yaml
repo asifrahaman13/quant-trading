@@ -231,9 +231,15 @@ strategy:
     
     # EQHL_ZONE_BUFFER
     # Buffer above/below the equal level for the zone.
-    # 0.02 = 2% buffer
-    eqhl_zone_buffer: 0.02
+    # 0.01 = 1% buffer
+    eqhl_zone_buffer: 0.01
     
     # EQHL_LOOKBACK_WINDOW
     # How many candles to look back for matching highs/lows.
-    eqhl_lookback_window: 3
+    eqhl_lookback_window: 5
+    
+    # EQHL_SKIP_RECENT_CANDLES
+    # Skip this many recent candles when searching for equal highs/lows.
+    # This ensures we find older, untouched liquidity pools rather than recent price action.
+    # 10 = start searching from 10 candles back
+    eqhl_skip_recent_candles: 10
