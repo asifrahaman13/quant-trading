@@ -11,10 +11,12 @@ let showMarketStructure = false;
 let showBOS = false;
 let showOMBOS = false;
 let showExecution = false;
+let showSessions = false;
 let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
 let showFVG = true;
 let showOB = true;
 let showPOI = true;
+let sessionSeriesList = [];
 
 // Auto-refresh state
 let autoRefreshInterval = null;
@@ -80,8 +82,114 @@ function toggleOverlay(type) {
         document.getElementById('legend-execution-sl').style.display = showExecution ? 'flex' : 'none';
         document.getElementById('legend-execution-sweep').style.display = showExecution ? 'flex' : 'none';
         document.getElementById('legend-execution-ls-int').style.display = showExecution ? 'flex' : 'none';
+    } else if (type === 'sessions') {
+        showSessions = !showSessions;
+        document.getElementById('toggle-sessions').classList.toggle('active', showSessions);
+        document.getElementById('legend-session-asia').style.display = showSessions ? 'flex' : 'none';
+        document.getElementById('legend-session-london').style.display = showSessions ? 'flex' : 'none';
+        document.getElementById('legend-session-newyork').style.display = showSessions ? 'flex' : 'none';
     }
     loadChart();
+}
+
+// Trading Sessions in IST (India Standard Time = UTC+5:30)
+// Asia:     5:30 AM - 11:30 AM IST (00:00 - 06:00 UTC)
+// London:  11:30 AM - 14:30 PM IST (06:00 - 09:00 UTC)
+// New York: 17:30 PM - 20:30 PM IST (12:00 - 15:00 UTC)
+function drawTradingSessions(candles, firstTime, lastTime) {
+    // Session times in UTC hours
+    const sessions = [
+        { name: 'Asia', startHour: 0, endHour: 6, color: 'rgba(147, 197, 253, 0.2)', borderColor: 'rgba(147, 197, 253, 0.6)' },
+        { name: 'London', startHour: 6, endHour: 9, color: 'rgba(253, 224, 71, 0.2)', borderColor: 'rgba(253, 224, 71, 0.6)' },
+        { name: 'NY', startHour: 12, endHour: 15, color: 'rgba(134, 239, 172, 0.2)', borderColor: 'rgba(134, 239, 172, 0.6)' }
+    ];
+    
+    // Build a map of candle timestamps for quick lookup
+    const candleMap = new Map();
+    candles.forEach(c => candleMap.set(c.time, c));
+    
+    // Group candles by day and session
+    const sessionBoxes = [];
+    
+    // Iterate through each day in the data range
+    const startDate = new Date(firstTime * 1000);
+    const endDate = new Date(lastTime * 1000);
+    
+    // Start from the beginning of the first day
+    let currentDate = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()));
+    
+    while (currentDate <= endDate) {
+        sessions.forEach(session => {
+            const sessionStart = new Date(currentDate);
+            sessionStart.setUTCHours(session.startHour, 0, 0, 0);
+            
+            const sessionEnd = new Date(currentDate);
+            sessionEnd.setUTCHours(session.endHour, 0, 0, 0);
+            
+            const startTs = Math.floor(sessionStart.getTime() / 1000);
+            const endTs = Math.floor(sessionEnd.getTime() / 1000);
+            
+            // Only process if session overlaps with our data range
+            if (endTs >= firstTime && startTs <= lastTime) {
+                // Find candles within this session
+                const sessionCandles = candles.filter(c => c.time >= startTs && c.time < endTs);
+                
+                if (sessionCandles.length > 0) {
+                    // Calculate actual high/low for this session
+                    let sessionHigh = -Infinity;
+                    let sessionLow = Infinity;
+                    
+                    sessionCandles.forEach(c => {
+                        if (c.high > sessionHigh) sessionHigh = c.high;
+                        if (c.low < sessionLow) sessionLow = c.low;
+                    });
+                    
+                    // Get actual start and end times from candles
+                    const actualStart = sessionCandles[0].time;
+                    const actualEnd = sessionCandles[sessionCandles.length - 1].time;
+                    
+                    sessionBoxes.push({
+                        name: session.name,
+                        startTime: actualStart,
+                        endTime: actualEnd,
+                        high: sessionHigh,
+                        low: sessionLow,
+                        color: session.color,
+                        borderColor: session.borderColor
+                    });
+                }
+            }
+        });
+        
+        // Move to next day
+        currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+    }
+    
+    // Draw each session box using baseline series
+    sessionBoxes.forEach(box => {
+        // Create a baseline series for the session box (fills from low to high)
+        const sessionSeries = chart.addBaselineSeries({
+            baseValue: { type: 'price', price: box.low },
+            topLineColor: box.borderColor,
+            topFillColor1: box.color,
+            topFillColor2: box.color,
+            bottomLineColor: box.borderColor,
+            bottomFillColor1: box.color,
+            bottomFillColor2: box.color,
+            lineWidth: 1,
+            priceLineVisible: false,
+            lastValueVisible: false,
+        });
+        
+        // Create data points for the session box top line
+        const sessionData = [
+            { time: box.startTime, value: box.high },
+            { time: box.endTime, value: box.high }
+        ];
+        
+        sessionSeries.setData(sessionData);
+        sessionSeriesList.push(sessionSeries);
+    });
 }
 
 function formatPrice(price) {
@@ -269,6 +377,8 @@ async function loadChart() {
         liquidationZones = [];
         zoneSeriesList.forEach(s => chart.removeSeries(s));
         zoneSeriesList = [];
+        sessionSeriesList.forEach(s => chart.removeSeries(s));
+        sessionSeriesList = [];
 
         candleSeries.setData(candles);
         
@@ -284,6 +394,11 @@ async function loadChart() {
         
         const firstTime = candles.length > 0 ? candles[0].time : 0;
         const lastTime = candles.length > 0 ? candles[candles.length - 1].time : 0;
+
+        // Draw trading sessions if enabled
+        if (showSessions && candles.length > 0) {
+            drawTradingSessions(candles, firstTime, lastTime);
+        }
 
         const liqRes = await fetchWithExchange(`/api/chart/liquidation?symbol=${symbol}`);
         const allZones = liqRes.ok ? await liqRes.json() : [];
