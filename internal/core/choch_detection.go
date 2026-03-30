@@ -652,6 +652,14 @@ func calculateInternalLevelsWithValidation(candles models.CandleSlice, allBOS []
 //   - Valid if: internal.Price (the high) >= 50% level (retraced up into the range)
 func validateInternalRetracement(candles models.CandleSlice, allBOS []models.BOSInfo, internalLevels []models.InternalLevel, idx int, findHigh bool, retracementPct float64) {
 	internal := &internalLevels[idx]
+
+	// First internal skips retracement validation - it's the first retracement into structure
+	if idx == 0 {
+		internal.IsValid = true
+		internal.RetracementPct = 1.0
+		return
+	}
+
 	bosIdx := internal.FromBOS // The BOS before this internal
 
 	if bosIdx >= len(allBOS) {
@@ -662,16 +670,9 @@ func validateInternalRetracement(candles models.CandleSlice, allBOS []models.BOS
 
 	if findHigh {
 		// Bullish CHOCH: tracking lower lows, internal = highest HIGH
-		// Range is from current BOS low to previous internal high (or B1 high)
+		// Range is from current BOS low to previous internal high
 		rangeBottom = candles[allBOS[bosIdx].Idx].Low
-
-		if idx == 0 {
-			// First internal: compare against B1's high
-			rangeTop = candles[allBOS[0].Idx].High
-		} else {
-			// Subsequent internals: compare against previous internal's high
-			rangeTop = internalLevels[idx-1].Price
-		}
+		rangeTop = internalLevels[idx-1].Price
 
 		// Calculate 50% retracement level (from bottom going up)
 		rangeSize := rangeTop - rangeBottom
@@ -695,16 +696,9 @@ func validateInternalRetracement(candles models.CandleSlice, allBOS []models.BOS
 		}
 	} else {
 		// Bearish CHOCH: tracking higher highs, internal = lowest LOW
-		// Range is from current BOS high to previous internal low (or B1 low)
+		// Range is from current BOS high to previous internal low
 		rangeTop = candles[allBOS[bosIdx].Idx].High
-
-		if idx == 0 {
-			// First internal: compare against B1's low
-			rangeBottom = candles[allBOS[0].Idx].Low
-		} else {
-			// Subsequent internals: compare against previous internal's low
-			rangeBottom = internalLevels[idx-1].Price
-		}
+		rangeBottom = internalLevels[idx-1].Price
 
 		// Calculate 50% retracement level (from top going down)
 		rangeSize := rangeTop - rangeBottom
