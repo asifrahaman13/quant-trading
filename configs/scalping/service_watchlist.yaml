@@ -217,6 +217,13 @@ strategy:
     choch_liquidity_sweep_min_wick_pct: 0.20
 
     # =========================================================================
+    # PRICE MOVEMENT VALIDATION
+    # =========================================================================
+    # Skip publishing watchlist data if price has already moved significantly
+    # after the CHOCH break. This prevents stale entries.
+    max_price_movement_pct: 0.5
+
+    # =========================================================================
     # ORDER BLOCK CONFIGURATION
     # =========================================================================
     # Order Blocks (OB) are the last opposing candle before a strong move.

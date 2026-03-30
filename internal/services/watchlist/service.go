@@ -138,6 +138,7 @@ func NewServiceForExchange(
 		FVGMinGapATRPct:                   strategyCfg.FVGMinGapATRPct,
 		FVGSwingLookback:                  strategyCfg.FVGSwingLookback,
 		SLBufferPercent:                   strategyCfg.SLBufferPercent,
+		MaxPriceMovementPct:               strategyCfg.MaxPriceMovementPct,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
 			Enabled:                 strategyCfg.LiquidityInvalidationEnabled,
 			CloseBeyondEnabled:      strategyCfg.LiquidityCloseBeyondEnabled,
@@ -815,6 +816,83 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 				Str("pattern", string(chochPattern.PatternType)).
 				Str("signal_ts", chochPattern.PatternCandle.Timestamp.Format(time.RFC3339)).
 				Msg("🚀 CHOCH CONFIRMATION detected")
+
+			// Price Movement Validation: Skip if price has moved too much after the CHOCH break
+			// This prevents publishing stale watchlist data where price already moved significantly
+			if pcfg.MaxPriceMovementPct > 0 {
+				// Calculate the CHOCH range: from swing price to break price
+				swingPrice := chochPattern.CHOCHSwingPoint.SwingPrice
+				breakPrice := chochPattern.PatternCandle.Close
+				chochRange := swingPrice - breakPrice
+				if chochRange < 0 {
+					chochRange = -chochRange
+				}
+
+				if chochRange > 0 {
+					// Find max movement from break price through subsequent candles and current market price
+					var maxMovement float64
+					breakCandleIdx := -1
+
+					// Find the break candle index
+					for i, c := range closedCandles {
+						if c.Timestamp.Equal(chochPattern.PatternCandle.Timestamp) {
+							breakCandleIdx = i
+							break
+						}
+					}
+
+					if breakCandleIdx >= 0 {
+						// Check all candles after the break
+						for i := breakCandleIdx + 1; i < len(closedCandles); i++ {
+							c := closedCandles[i]
+							// For bearish CHOCH (short), check how much price moved DOWN from break
+							// For bullish CHOCH (long), check how much price moved UP from break
+							var movement float64
+							if chochPattern.Direction == models.DirectionBearish {
+								movement = breakPrice - c.Low // How far down from break
+							} else {
+								movement = c.High - breakPrice // How far up from break
+							}
+							if movement > maxMovement {
+								maxMovement = movement
+							}
+						}
+
+						// Also check current market price
+						var currentMovement float64
+						if chochPattern.Direction == models.DirectionBearish {
+							currentMovement = breakPrice - marketPriceValue
+						} else {
+							currentMovement = marketPriceValue - breakPrice
+						}
+						if currentMovement > maxMovement {
+							maxMovement = currentMovement
+						}
+
+						priceMovementPct := maxMovement / chochRange
+						if priceMovementPct > pcfg.MaxPriceMovementPct {
+							log.Info().
+								Float64("swing_price", swingPrice).
+								Float64("break_price", breakPrice).
+								Float64("choch_range", chochRange).
+								Float64("max_movement", maxMovement).
+								Float64("movement_pct", priceMovementPct*100).
+								Float64("max_allowed_pct", pcfg.MaxPriceMovementPct*100).
+								Msg("⏭️ CHOCH skipped: price moved too much after break")
+							chochConfirmed = false
+							chochPattern = nil
+						} else {
+							log.Debug().
+								Float64("swing_price", swingPrice).
+								Float64("break_price", breakPrice).
+								Float64("choch_range", chochRange).
+								Float64("max_movement", maxMovement).
+								Float64("movement_pct", priceMovementPct*100).
+								Msg("✅ Price movement within acceptable range")
+						}
+					}
+				}
+			}
 		}
 
 		// Collect ALL patterns for this zone

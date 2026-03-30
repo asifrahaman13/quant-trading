@@ -320,6 +320,11 @@ type StrategyExecutionConfig struct {
 	LiquiditySwingRetracementEnabled bool    `yaml:"liquidity_swing_retracement_enabled"`
 	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
 
+	// Price Movement Validation
+	// Skip publishing watchlist data if price has moved more than this % of the CHOCH range
+	// after the break. Prevents stale entries where price already moved significantly.
+	MaxPriceMovementPct float64 `yaml:"max_price_movement_pct"`
+
 	ExecutionTimeframe  string                `yaml:"execution_timeframe"`
 	SLBufferPercent     float64               `yaml:"sl_buffer_percent"`     // Buffer for SL calculation in pattern detection
 	WatchlistTTLSeconds int                   `yaml:"watchlist_ttl_seconds"` // Watchlist entry expiry (choch_max_age_candles × choch_timeframe)

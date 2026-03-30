@@ -217,6 +217,26 @@ strategy:
     choch_liquidity_sweep_min_wick_pct: 0.20
 
     # =========================================================================
+    # PRICE MOVEMENT VALIDATION
+    # =========================================================================
+    # Skip publishing watchlist data if price has already moved significantly
+    # after the CHOCH break. This prevents stale entries.
+    #
+    # Calculation:
+    # 1. CHOCH range = |swing_price - break_price|
+    # 2. Max movement = how far price moved from break_price (in the trade direction)
+    # 3. Movement % = max_movement / choch_range
+    #
+    # If movement % > max_price_movement_pct, the CHOCH is skipped.
+    # -------------------------------------------------------------------------
+    
+    # MAX_PRICE_MOVEMENT_PCT
+    # Maximum allowed price movement as a percentage of the CHOCH range.
+    # 0.5 = 50% - if price moved more than 50% of the CHOCH range, skip it
+    # 0.0 = disabled (no price movement validation)
+    max_price_movement_pct: 0.5
+
+    # =========================================================================
     # ORDER BLOCK CONFIGURATION
     # =========================================================================
     # Order Blocks (OB) are the last opposing candle before a strong move.

@@ -144,6 +144,11 @@ type PatternConfig struct {
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig
 
+	// Price Movement Validation
+	// Skip publishing watchlist data if price has moved more than this % of the CHOCH range
+	// after the break. Prevents stale entries where price already moved significantly.
+	MaxPriceMovementPct float64
+
 	// Risk Management Settings
 	SLBufferPercent float64 // Stop Loss buffer percentage (e.g., 0.002 = 0.2%)
 
