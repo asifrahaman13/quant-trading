@@ -257,7 +257,6 @@ type LiquidationStrategyConfig struct {
 	MaxWorkers int `yaml:"max_workers"`
 
 	// Zone Type Toggles - enable/disable each zone detection method
-	OTEZonesEnabled        bool `yaml:"ote_zones_enabled"`         // Fib retracement zones (0.618-0.786)
 	OrderBlockZonesEnabled bool `yaml:"order_block_zones_enabled"` // HTF Order Block zones
 	FVGZonesEnabled        bool `yaml:"fvg_zones_enabled"`         // HTF Fair Value Gap zones
 	SwingZonesEnabled      bool `yaml:"swing_zones_enabled"`       // Swing-based zones for ranged markets

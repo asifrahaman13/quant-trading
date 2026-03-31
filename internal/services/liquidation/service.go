@@ -47,7 +47,6 @@ type LiquidationConfig struct {
 	MaxWorkers                int
 
 	// Zone Type Toggles
-	OTEZonesEnabled        bool // Fib retracement zones (0.618-0.786)
 	OrderBlockZonesEnabled bool // HTF Order Block zones
 	HTFFVGZonesEnabled     bool // HTF Fair Value Gap zones
 	SwingZonesEnabled      bool // Swing-based zones for ranged markets
@@ -182,7 +181,6 @@ func NewServiceWithExchange(
 		MaxWorkers:                cfg.Strategy.Liquidation.MaxWorkers,
 
 		// Zone Type Toggles
-		OTEZonesEnabled:        cfg.Strategy.Liquidation.OTEZonesEnabled,
 		OrderBlockZonesEnabled: cfg.Strategy.Liquidation.OrderBlockZonesEnabled,
 		HTFFVGZonesEnabled:     cfg.Strategy.Liquidation.FVGZonesEnabled,
 		SwingZonesEnabled:      cfg.Strategy.Liquidation.SwingZonesEnabled,
@@ -216,10 +214,6 @@ func NewServiceWithExchange(
 	}
 
 	// Build zone type status strings
-	oteStatus := "❌"
-	if liqCfg.OTEZonesEnabled {
-		oteStatus = "✅"
-	}
 	obStatus := "❌"
 	if liqCfg.OrderBlockZonesEnabled {
 		obStatus = "✅"
@@ -235,7 +229,6 @@ func NewServiceWithExchange(
 		Int("symbols", len(symbols)).
 		Int("liquidation_ttl", liqCfg.LiquidationTTL).
 		Int("max_candles", liqCfg.MaxCandles).
-		Str("ote_zones", oteStatus).
 		Str("order_block_zones", obStatus).
 		Str("fvg_zones", fvgStatus).
 		Msg("🚀 Liquidation Service (Service B) initialized")
@@ -372,7 +365,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 // - Bearish market: resistance zones where zone.High >= current price (zone above/at current price)
 // - Bullish market: support zones where zone.Low <= current price (zone below/at current price)
 // - Ranged market: both resistance (above) and support (below) zones are valid
-// Returns all valid zones sorted by priority (OB > FVG > EQH/EQL > OTE > SWING).
+// Returns all valid zones sorted by priority (OB > FVG > EQH/EQL > SWING).
 func (s *Service) filterRelevantZones(zones []LiquidationZone, direction string, currentPrice float64, symbol string) []LiquidationZone {
 	log := s.logger.WithSymbol(symbol)
 
@@ -415,15 +408,14 @@ func (s *Service) filterRelevantZones(zones []LiquidationZone, direction string,
 		return nil
 	}
 
-	// Sort by priority: OB > FVG > EQH/EQL > OTE > SWING, then by distance
+	// Sort by priority: OB > FVG > EQH/EQL > SWING, then by distance
 	priorityOrder := map[string]int{
 		models.ZoneOriginOB:    1,
 		models.ZoneOriginFVG:   2,
 		models.ZoneOriginEQH:   3,
 		models.ZoneOriginEQL:   3,
-		models.ZoneOriginOTE:   4,
-		models.ZoneOriginSwing: 5,
-		"":                     6,
+		models.ZoneOriginSwing: 4,
+		"":                     5,
 	}
 
 	sort.Slice(validZones, func(i, j int) bool {
@@ -525,119 +517,6 @@ func (s *Service) findLiquidationZones(
 	if len(zones) == 0 {
 		// Fallback to normal zone generation if structure-aware returns nothing
 		zones = s.generateNormalLiquidationZonesFromDirectionData(candlesToUse, direction, directionData, symbol, currentPrice)
-	}
-
-	return zones
-}
-
-// buildFibonacciRetracementPOIZones builds fib retracement POI zones:
-// - Bullish: for each swing low, take next swing high => retracement zone [0.618, 0.786] of the move.
-// - Bearish: for each swing high, take next swing low => retracement zone [0.618, 0.786] of the move.
-//
-// Returns ONLY the MOST RECENT valid zone.
-//
-// Zone boundaries:
-// - Bullish (support): [high - range*0.786, high - range*0.618]
-// - Bearish (resistance): [low + range*0.618, low + range*0.786]
-func buildFibonacciRetracementPOIZones(
-	candles models.CandleSlice,
-	swingHighs []models.SwingPoint,
-	swingLows []models.SwingPoint,
-	direction string,
-	fibLow float64,
-	fibHigh float64,
-) []RawPOIZone {
-	if direction != models.DirectionBullish && direction != models.DirectionBearish {
-		return nil
-	}
-
-	// Ensure swings are processed chronologically.
-	highs := make([]models.SwingPoint, len(swingHighs))
-	copy(highs, swingHighs)
-	lows := make([]models.SwingPoint, len(swingLows))
-	copy(lows, swingLows)
-
-	sort.Slice(highs, func(i, j int) bool { return highs[i].Index < highs[j].Index })
-	sort.Slice(lows, func(i, j int) bool { return lows[i].Index < lows[j].Index })
-
-	var zones []RawPOIZone
-
-	if direction == models.DirectionBullish {
-		// Find ALL valid swing low -> swing high pairs
-		hi := 0
-		for _, lo := range lows {
-			for hi < len(highs) && highs[hi].Index <= lo.Index {
-				hi++
-			}
-			if hi >= len(highs) {
-				break
-			}
-			h := highs[hi]
-
-			// Range: swing low -> next swing high
-			if h.Price <= lo.Price {
-				continue
-			}
-			rng := h.Price - lo.Price
-			zoneHigh := h.Price - (rng * fibLow)
-			zoneLow := h.Price - (rng * fibHigh)
-			if zoneHigh <= zoneLow {
-				continue
-			}
-
-			var poi *models.Candle
-			if h.Index >= 0 && h.Index < len(candles) {
-				poi = &candles[h.Index]
-			}
-
-			zones = append(zones, RawPOIZone{
-				ZoneLow:         zoneLow,
-				ZoneHigh:        zoneHigh,
-				ZoneType:        models.ZoneTypeSupport,
-				POICandle:       poi,
-				Origin:          "OTE",
-				OriginCandleIdx: h.Index, // Use swing high index for dynamic CHOCH calculation
-			})
-		}
-
-		return zones
-	}
-
-	// Bearish - find ALL valid swing high -> swing low pairs
-	li := 0
-	for _, h := range highs {
-		for li < len(lows) && lows[li].Index <= h.Index {
-			li++
-		}
-		if li >= len(lows) {
-			break
-		}
-		lo := lows[li]
-
-		// Range: swing high -> next swing low
-		if h.Price <= lo.Price {
-			continue
-		}
-		rng := h.Price - lo.Price
-		zoneLow := lo.Price + (rng * fibLow)
-		zoneHigh := lo.Price + (rng * fibHigh)
-		if zoneHigh <= zoneLow {
-			continue
-		}
-
-		var poi *models.Candle
-		if lo.Index >= 0 && lo.Index < len(candles) {
-			poi = &candles[lo.Index]
-		}
-
-		zones = append(zones, RawPOIZone{
-			ZoneLow:         zoneLow,
-			ZoneHigh:        zoneHigh,
-			ZoneType:        models.ZoneTypeResistance,
-			POICandle:       poi,
-			Origin:          "OTE",
-			OriginCandleIdx: lo.Index, // Use swing low index for dynamic CHOCH calculation
-		})
 	}
 
 	return zones
@@ -1078,7 +957,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 	var rawZones []RawPOIZone
 
 	// Generate zones based on enabled zone types
-	// Priority order: Order Block → FVG → Equal Highs/Lows → OTE → Swing (ranged only)
+	// Priority order: Order Block → FVG → Equal Highs/Lows → Swing (ranged only)
 	// All algorithms work for all market directions (bullish, bearish, ranged)
 
 	// 1. Order Block zones (highest priority) - only if enabled
@@ -1135,30 +1014,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 		}
 	}
 
-	// 4. OTE (Fibonacci retracement) zones - only if enabled
-	if s.config.OTEZonesEnabled {
-		if direction == models.DirectionRanged {
-			// Get OTE zones for both directions
-			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
-				candles, validSwingHighs, validSwingLows,
-				models.DirectionBullish,
-				s.config.FibRetracementLow, s.config.FibRetracementHigh,
-			)...)
-			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
-				candles, validSwingHighs, validSwingLows,
-				models.DirectionBearish,
-				s.config.FibRetracementLow, s.config.FibRetracementHigh,
-			)...)
-		} else {
-			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
-				candles, validSwingHighs, validSwingLows,
-				direction,
-				s.config.FibRetracementLow, s.config.FibRetracementHigh,
-			)...)
-		}
-	}
-
-	// 5. Swing-based zones (lowest priority) - only if enabled
+	// 4. Swing-based zones (lowest priority) - only if enabled
 	// Primarily useful for ranged markets as fallback
 	if s.config.SwingZonesEnabled {
 		poiZones := core.CreatePOIZonesFromSwings(
@@ -1264,7 +1120,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 	return zones
 }
 
-// applyZoneLimits applies final zone limits respecting priority order: OB > FVG > EQH/EQL > OTE
+// applyZoneLimits applies final zone limits respecting priority order: OB > FVG > EQH/EQL > SWING
 func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []RawPOIZone {
 	if len(rawZones) == 0 {
 		return rawZones
@@ -1275,15 +1131,14 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 		Int("input_zones", len(rawZones)).
 		Msg("🔢 Applying zone limits with priority")
 
-	// Priority order: OB > FVG > EQH/EQL > OTE
+	// Priority order: OB > FVG > EQH/EQL > SWING
 	priorityOrder := map[string]int{
 		models.ZoneOriginOB:    1, // Highest priority
 		models.ZoneOriginFVG:   2,
 		models.ZoneOriginEQH:   3,
 		models.ZoneOriginEQL:   3, // Same priority as EQH
-		models.ZoneOriginOTE:   4,
-		models.ZoneOriginSwing: 5,
-		"":                     6, // Unknown/default lowest
+		models.ZoneOriginSwing: 4,
+		"":                     5, // Unknown/default lowest
 	}
 
 	// Separate zones by type (support/resistance)
@@ -1424,7 +1279,7 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 
 	// Find raw POI zones based on direction
 	// Generate zones based on enabled zone types
-	// Priority order: Order Block → FVG → Equal Highs/Lows → OTE → Swing
+	// Priority order: Order Block → FVG → Equal Highs/Lows → Swing
 	// All algorithms work for all market directions (bullish, bearish, ranged)
 	var rawZones []RawPOIZone
 
@@ -1482,29 +1337,7 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 		}
 	}
 
-	// 4. OTE (Fibonacci retracement) zones - only if enabled
-	if s.config.OTEZonesEnabled {
-		if direction == models.DirectionRanged {
-			// Get OTE zones for both directions
-			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
-				candles, swingHighs, swingLows,
-				models.DirectionBullish,
-				s.config.FibRetracementLow, s.config.FibRetracementHigh,
-			)...)
-			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
-				candles, swingHighs, swingLows,
-				models.DirectionBearish,
-				s.config.FibRetracementLow, s.config.FibRetracementHigh,
-			)...)
-		} else {
-			rawZones = append(rawZones, buildFibonacciRetracementPOIZones(
-				candles, swingHighs, swingLows, direction,
-				s.config.FibRetracementLow, s.config.FibRetracementHigh,
-			)...)
-		}
-	}
-
-	// 5. Swing-based zones (lowest priority) - only if enabled
+	// 4. Swing-based zones (lowest priority) - only if enabled
 	// Primarily useful for ranged markets as fallback
 	if s.config.SwingZonesEnabled {
 		poiZones := core.CreatePOIZonesFromSwings(

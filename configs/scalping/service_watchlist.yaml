@@ -247,10 +247,10 @@ strategy:
       structure_break:
         name: "Structure Break"
         priority: 2
-        aggressive_entry: false
+        aggressive_entry: true
         # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
-        max_age_candles: 100
+        max_age_candles: 20
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
@@ -259,7 +259,7 @@ strategy:
         aggressive_entry: true
         # Max age of pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
-        max_age_candles: 100
+        max_age_candles: 30
 
     # =========================================================================
     # ORDER BLOCK CONFIGURATION

@@ -69,7 +69,6 @@ const (
 const (
 	ZoneOriginOB      = "OB"
 	ZoneOriginFVG     = "FVG"
-	ZoneOriginOTE     = "OTE"
 	ZoneOriginEQH     = "EQH"
 	ZoneOriginEQL     = "EQL"
 	ZoneOriginSwing   = "SWING"
@@ -80,7 +79,6 @@ const (
 const (
 	ZoneOriginHTFFVG        = "htf_fvg"
 	ZoneOriginHTFOrderBlock = "htf_order_block"
-	ZoneOriginOTEFib        = "ote_fib"
 )
 
 // LiquidityType constants for liquidity zone types
@@ -95,8 +93,6 @@ func NormalizeZoneOrigin(origin string) string {
 		return ZoneOriginFVG
 	case ZoneOriginHTFOrderBlock:
 		return ZoneOriginOB
-	case ZoneOriginOTEFib:
-		return ZoneOriginOTE
 	case "":
 		return ZoneOriginUnknown
 	default:

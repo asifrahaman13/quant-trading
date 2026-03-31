@@ -10,7 +10,6 @@
 # ZONE TYPES:
 # - Order Blocks (OB): Last opposing candle before impulsive move
 # - Fair Value Gaps (FVG): Price imbalances/gaps between candles
-# - OTE Zones: Optimal Trade Entry using Fibonacci retracements
 # - Equal Highs/Lows: Liquidity pools where stops cluster
 # - Swing Zones: Support/resistance from swing points
 #
@@ -115,14 +114,6 @@ strategy:
     #
     # 0.005 = 0.5% tolerance
     zone_tolerance: 0.005
-    
-    # FIB_RETRACEMENT_LOW / FIB_RETRACEMENT_HIGH
-    # Fibonacci levels for OTE (Optimal Trade Entry) zones.
-    # OTE zone spans from fib_low to fib_high of the swing range.
-    #
-    # 0.618 - 0.786 = the "golden pocket" where price often reverses
-    fib_retracement_low: 0.618
-    fib_retracement_high: 0.786
 
     # =========================================================================
     # ZONE TYPE TOGGLES
@@ -130,15 +121,6 @@ strategy:
     # Enable/disable each zone detection method.
     # Disable unused zone types to improve performance.
     
-    # -------------------------------------------------------------------------
-    # OTE (Optimal Trade Entry) ZONES
-    # -------------------------------------------------------------------------
-    # Fibonacci retracement zones between 61.8% and 78.6%.
-    # Classic entry zone where price often reverses.
-    #
-    # Set to false if using other zone types (OB, FVG) instead.
-    ote_zones_enabled: false 
-
     # -------------------------------------------------------------------------
     # ORDER BLOCK ZONES
     # -------------------------------------------------------------------------
