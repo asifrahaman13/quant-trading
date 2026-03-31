@@ -306,12 +306,8 @@ type StrategyExecutionConfig struct {
 	// ============================================
 	// Age Validation Settings
 	// ============================================
-	// CHOCH Structure Break: Max candles from present candle to breaking candle
+	// CHOCH Structure Break: Max candles from present candle to breaking candle (legacy fallback)
 	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"`
-	// Liquidity Sweep: Min candles from present candle to sweep candle (range-bound requirement)
-	LiquiditySweepMinAgeCandles int `yaml:"liquidity_sweep_min_age_candles"`
-	// Liquidity Sweep: Max candles from present candle to sweep candle
-	LiquiditySweepMaxAgeCandles int `yaml:"liquidity_sweep_max_age_candles"`
 	// FVG: Max candles AFTER the CHOCH breaking candle (FVG before breaking candle is fine)
 	FVGMaxAgeAfterCHOCHCandles int `yaml:"fvg_max_age_after_choch_candles"`
 	// FVG: Max candles from CURRENT candle (absolute limit)

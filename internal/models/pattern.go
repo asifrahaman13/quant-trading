@@ -157,12 +157,8 @@ type PatternConfig struct {
 	// ============================================
 	// Age Validation Settings
 	// ============================================
-	// CHOCH Structure Break: Max candles from present candle to breaking candle
+	// CHOCH Structure Break: Max candles from present candle to breaking candle (legacy fallback)
 	CHOCHMaxAgeCandles int
-	// Liquidity Sweep: Min candles from present candle to sweep candle (range-bound requirement)
-	LiquiditySweepMinAgeCandles int
-	// Liquidity Sweep: Max candles from present candle to sweep candle
-	LiquiditySweepMaxAgeCandles int
 	// FVG: Max candles AFTER the CHOCH breaking candle (FVG before breaking candle is fine)
 	FVGMaxAgeAfterCHOCHCandles int
 	// FVG: Max candles from CURRENT candle (absolute limit)

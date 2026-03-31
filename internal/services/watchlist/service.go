@@ -116,8 +116,6 @@ func NewServiceForExchange(
 		CHOCHRequireLiquidationZoneTouch:  strategyCfg.CHOCHRequireLiquidationZoneTouch,
 		CHOCHPOIZoneFibLevel:              strategyCfg.CHOCHPOIZoneFibLevel,
 		CHOCHMaxAgeCandles:                strategyCfg.CHOCHMaxAgeCandles,
-		LiquiditySweepMinAgeCandles:       strategyCfg.LiquiditySweepMinAgeCandles,
-		LiquiditySweepMaxAgeCandles:       strategyCfg.LiquiditySweepMaxAgeCandles,
 		FVGMaxAgeAfterCHOCHCandles:        strategyCfg.FVGMaxAgeAfterCHOCHCandles,
 		FVGMaxAgeCandles:                  strategyCfg.FVGMaxAgeCandles,
 		OrderBlockMaxAgeAfterCHOCHCandles: strategyCfg.OrderBlockMaxAgeAfterCHOCHCandles,

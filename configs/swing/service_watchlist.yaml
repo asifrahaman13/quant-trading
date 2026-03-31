@@ -108,17 +108,6 @@ strategy:
     choch_require_liquidation_zone_touch: true
     
     # =========================================================================
-    # LIQUIDITY SWEEP SETTINGS (For future use)
-    # =========================================================================
-    # Liquidity sweeps occur when price briefly breaks a level to trigger
-    # stop losses before reversing. These settings control sweep detection.
-    #
-    # MIN_AGE: Minimum candles after sweep before it's considered valid
-    # MAX_AGE: Maximum candles after sweep before it becomes stale
-    liquidity_sweep_min_age_candles: 2
-    liquidity_sweep_max_age_candles: 200
-    
-    # =========================================================================
     # FVG (Fair Value Gap) AGE LIMITS
     # =========================================================================
     # FVGs are price imbalances (gaps) that often get "filled" later.

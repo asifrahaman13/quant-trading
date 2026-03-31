@@ -100,24 +100,13 @@ strategy:
     # Scalping: "1m" - 1-minute candles for quick scalps
     # Intraday: "5m" - 5-minute candles for intraday setups
     # Swing: "15m" - 15-minute candles for multi-hour setups
-    choch_timeframe: "1m"
+    choch_timeframe: "5m"
     
     # CHOCH_REQUIRE_LIQUIDATION_ZONE_TOUCH
     # If true, the CHOCH pattern must touch/interact with a liquidation zone
     # from the Liquidation Service. This adds confluence to the setup.
     # If false, CHOCH patterns are valid regardless of liquidation zones.
     choch_require_liquidation_zone_touch: true
-    
-    # =========================================================================
-    # LIQUIDITY SWEEP SETTINGS
-    # =========================================================================
-    # Liquidity sweeps occur when price briefly breaks a level to trigger
-    # stop losses before reversing. These settings control sweep detection.
-    #
-    # MIN_AGE: Minimum candles after sweep before it's considered valid
-    # MAX_AGE: Maximum candles after sweep before it becomes stale
-    liquidity_sweep_min_age_candles: 1
-    liquidity_sweep_max_age_candles: 20
     
     # =========================================================================
     # FVG (Fair Value Gap) AGE LIMITS
@@ -229,7 +218,7 @@ strategy:
         name: "Volume Rejection"
         priority: 0
         aggressive_entry: true
-        max_age_candles: 20
+        max_age_candles: 5
         # Volume multiplier for rejection candle (2.0 = 2x average volume)
         rejection_volume_mult: 2.0
         # Minimum wick percentage for rejection candle (0.30 = 30% of candle range)
@@ -250,7 +239,7 @@ strategy:
         aggressive_entry: true
         # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
-        max_age_candles: 20
+        max_age_candles: 5
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
@@ -259,7 +248,7 @@ strategy:
         aggressive_entry: true
         # Max age of pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
-        max_age_candles: 30
+        max_age_candles: 5
 
     # =========================================================================
     # ORDER BLOCK CONFIGURATION
