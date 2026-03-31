@@ -78,6 +78,20 @@ type CHOCHSwingPointInfo struct {
 	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
 }
 
+// PatternConfigs holds configuration for different pattern types.
+type PatternConfigs struct {
+	StructureBreak PatternConfigEntry
+	LiquiditySweep PatternConfigEntry
+}
+
+// PatternConfigEntry holds configuration for a single pattern type.
+type PatternConfigEntry struct {
+	Name            string // Display name for the pattern
+	Priority        int    // Lower number = higher priority
+	AggressiveEntry bool   // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    // Max age of pattern for aggressive entry
+}
+
 // PatternConfig holds configuration for pattern detection.
 type PatternConfig struct {
 	// CHOCH (Change of Character) - MANDATORY
@@ -148,6 +162,9 @@ type PatternConfig struct {
 	// Skip publishing watchlist data if price has moved more than this % of the CHOCH range
 	// after the break. Prevents stale entries where price already moved significantly.
 	MaxPriceMovementPct float64
+
+	// Pattern-specific configurations (entry behavior, priority)
+	Patterns PatternConfigs
 
 	// Risk Management Settings
 	SLBufferPercent float64 // Stop Loss buffer percentage (e.g., 0.002 = 0.2%)

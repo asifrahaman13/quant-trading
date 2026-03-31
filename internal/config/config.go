@@ -109,6 +109,20 @@ func (c *Config) GetHTTPConfigWithDefaults() HTTPConfig {
 	return cfg
 }
 
+// PatternConfigs holds configuration for different pattern types.
+type PatternConfigs struct {
+	StructureBreak PatternConfig `yaml:"structure_break"`
+	LiquiditySweep PatternConfig `yaml:"liquidity_sweep"`
+}
+
+// PatternConfig holds configuration for a single pattern type.
+type PatternConfig struct {
+	Name            string `yaml:"name"`             // Display name for the pattern
+	Priority        int    `yaml:"priority"`         // Lower number = higher priority
+	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+}
+
 // RiskManagementConfig holds risk management parameters.
 type RiskManagementConfig struct {
 	// Position sizing
@@ -299,6 +313,9 @@ type StrategyExecutionConfig struct {
 	CHOCHExhaustionEnabled        bool    `yaml:"choch_exhaustion_enabled"`
 	CHOCHLiquiditySweepMinWickPct float64 `yaml:"choch_liquidity_sweep_min_wick_pct"` // Minimum wick % for liquidity sweep (default: 0.40)
 
+	// Pattern-specific configurations
+	Patterns PatternConfigs `yaml:"patterns"`
+
 	// Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)
 	OrderBlockEnabled           bool    `yaml:"order_block_enabled"`
@@ -357,10 +374,6 @@ type WatcherConfig struct {
 	CHOCHInternalRetracementPct float64 `yaml:"choch_internal_retracement_pct"` // Min retracement % for valid internal level (0.5 = 50%)
 	CHOCHMaxAgeCandles          int     `yaml:"choch_max_age_candles"`          // Max age of CHOCH to be valid
 	CHOCHPOIZoneFibLevel        float64 `yaml:"choch_poi_zone_fib_level"`       // POI Zone Fibonacci level (0.382 = 38.2%)
-
-	// Direct entry on watchlist (skip LTF confirmation)
-	EnterOnWatchlist         bool `yaml:"enter_on_watchlist"`           // If true, enter immediately when watchlist CHOCH is detected
-	WatchlistMaxAgeCandlesHT int  `yaml:"watchlist_max_age_candles_ht"` // Max age of watchlist CHOCH in HTF candles (e.g., 5)
 
 	// Order Execution
 	OrderType            string `yaml:"order_type"`

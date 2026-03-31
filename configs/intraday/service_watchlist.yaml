@@ -223,6 +223,32 @@ strategy:
     max_price_movement_pct: 0.5
 
     # =========================================================================
+    # PATTERN CONFIGURATIONS
+    # =========================================================================
+    # Define pattern-specific settings including entry behavior.
+    # Each pattern can have:
+    # - name: Display name for the pattern
+    # - priority: Lower number = higher priority (used for sorting/selection)
+    # - aggressive_entry: If true, execution service enters immediately without LTF confirmation
+    # - max_age_candles: Maximum age of pattern in watchlist timeframe candles for aggressive entry
+    # -------------------------------------------------------------------------
+    
+    patterns:
+      # Structure Break CHOCH - Standard change of character pattern
+      structure_break:
+        name: "Structure Break"
+        priority: 2
+        aggressive_entry: false
+        max_age_candles: 5
+      
+      # Liquidity Sweep - Price sweeps liquidity then reverses
+      liquidity_sweep:
+        name: "Liquidity Sweep"
+        priority: 1
+        aggressive_entry: false
+        max_age_candles: 3
+
+    # =========================================================================
     # ORDER BLOCK CONFIGURATION
     # =========================================================================
     # Order Blocks (OB) are the last opposing candle before a strong move.

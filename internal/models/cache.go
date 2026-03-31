@@ -256,6 +256,11 @@ type WatchlistCHOCHData struct {
 	SweepCandleTime int64   `json:"sweep_candle_time,omitempty"` // Timestamp of the sweep candle
 	SweepHigh       float64 `json:"sweep_high,omitempty"`        // High of the sweep candle
 	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
+	// Pattern metadata for execution behavior
+	PatternName     string `json:"pattern_name,omitempty"`     // Display name (e.g., "Structure Break", "Liquidity Sweep")
+	PatternPriority int    `json:"pattern_priority,omitempty"` // Lower = higher priority
+	AggressiveEntry bool   `json:"aggressive_entry,omitempty"` // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    `json:"max_age_candles,omitempty"`  // Max age for aggressive entry
 }
 
 // WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.

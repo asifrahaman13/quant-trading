@@ -48,10 +48,6 @@ type ExecutionConfig struct {
 	CHOCHMaxAgeCandles          int     // Max age of CHOCH to be valid
 	CHOCHPOIZoneFibLevel        float64 // POI Zone Fibonacci level (0.382 = 38.2%)
 
-	// Direct entry on watchlist (skip LTF confirmation)
-	EnterOnWatchlist         bool // If true, enter immediately when watchlist CHOCH is detected
-	WatchlistMaxAgeCandlesHT int  // Max age of watchlist CHOCH in HTF candles (e.g., 5 = within last 5 HTF candles)
-
 	// Order execution
 	OrderType            string
 	TradeCooldownEnabled bool
@@ -131,8 +127,6 @@ func NewServiceForExchange(
 		CHOCHInternalRetracementPct: watcher.CHOCHInternalRetracementPct,
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
 		CHOCHPOIZoneFibLevel:        watcher.CHOCHPOIZoneFibLevel,
-		EnterOnWatchlist:            watcher.EnterOnWatchlist,
-		WatchlistMaxAgeCandlesHT:    watcher.WatchlistMaxAgeCandlesHT,
 		OrderType:                   watcher.OrderType,
 		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
@@ -534,7 +528,8 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	// ============================================================================
 	// DIRECT ENTRY ON WATCHLIST (skip LTF confirmation)
 	// ============================================================================
-	if s.config.EnterOnWatchlist {
+	// Check if the pattern has aggressive_entry enabled in watchlist config
+	if watchlistData.CHOCH.AggressiveEntry {
 		s.processDirectWatchlistEntry(ctx, symbol, watchlistData, log)
 		return
 	}
@@ -722,13 +717,17 @@ func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string
 	timeSinceBreak := time.Since(breakTimestamp)
 	candlesAgo := int(timeSinceBreak / htfTimeframeDuration)
 
-	// Check if CHOCH is too old
-	maxAge := s.config.WatchlistMaxAgeCandlesHT
-	if maxAge > 0 && candlesAgo > maxAge {
+	// Check if CHOCH is too old - use max_age_candles from pattern config
+	maxAge := chochData.MaxAgeCandles
+	if maxAge <= 0 {
+		maxAge = 5 // Default to 5 candles if not configured
+	}
+	if candlesAgo > maxAge {
 		log.Debug().
 			Int("candles_ago", candlesAgo).
 			Int("max_age", maxAge).
 			Time("break_time", breakTimestamp).
+			Str("pattern", chochData.PatternName).
 			Msg("⏭️ Watchlist CHOCH too old, skipping direct entry")
 		return
 	}
@@ -738,6 +737,7 @@ func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string
 		Int("max_age", maxAge).
 		Time("break_time", breakTimestamp).
 		Str("direction", htfDirection).
+		Str("pattern", chochData.PatternName).
 		Msg("🎯 Direct entry on watchlist CHOCH")
 
 	// Get current price

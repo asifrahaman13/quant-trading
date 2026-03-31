@@ -145,6 +145,20 @@ func NewServiceForExchange(
 			SwingRetracementEnabled: strategyCfg.LiquiditySwingRetracementEnabled,
 			SwingRetracementPct:     strategyCfg.LiquiditySwingRetracementPct,
 		},
+		Patterns: models.PatternConfigs{
+			StructureBreak: models.PatternConfigEntry{
+				Name:            strategyCfg.Patterns.StructureBreak.Name,
+				Priority:        strategyCfg.Patterns.StructureBreak.Priority,
+				AggressiveEntry: strategyCfg.Patterns.StructureBreak.AggressiveEntry,
+				MaxAgeCandles:   strategyCfg.Patterns.StructureBreak.MaxAgeCandles,
+			},
+			LiquiditySweep: models.PatternConfigEntry{
+				Name:            strategyCfg.Patterns.LiquiditySweep.Name,
+				Priority:        strategyCfg.Patterns.LiquiditySweep.Priority,
+				AggressiveEntry: strategyCfg.Patterns.LiquiditySweep.AggressiveEntry,
+				MaxAgeCandles:   strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
+			},
+		},
 		DebugLog: debugLogFunc,
 	}
 
@@ -1447,6 +1461,22 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 							StartTimestamp: pattern.CHOCHPOIZone.StartTimestamp,
 							EndTimestamp:   pattern.CHOCHPOIZone.EndTimestamp,
 							Algorithm:      pattern.CHOCHPOIZone.Algorithm,
+						}
+						// Add pattern metadata based on algorithm
+						algorithm := pattern.CHOCHPOIZone.Algorithm
+						if algorithm == "liquidity_sweep" {
+							patternCfg := s.config.PatternConfig.Patterns.LiquiditySweep
+							watchlistData.CHOCH.PatternName = patternCfg.Name
+							watchlistData.CHOCH.PatternPriority = patternCfg.Priority
+							watchlistData.CHOCH.AggressiveEntry = patternCfg.AggressiveEntry
+							watchlistData.CHOCH.MaxAgeCandles = patternCfg.MaxAgeCandles
+						} else {
+							// Default to structure_break
+							patternCfg := s.config.PatternConfig.Patterns.StructureBreak
+							watchlistData.CHOCH.PatternName = patternCfg.Name
+							watchlistData.CHOCH.PatternPriority = patternCfg.Priority
+							watchlistData.CHOCH.AggressiveEntry = patternCfg.AggressiveEntry
+							watchlistData.CHOCH.MaxAgeCandles = patternCfg.MaxAgeCandles
 						}
 					}
 				}
