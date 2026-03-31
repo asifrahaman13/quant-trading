@@ -108,16 +108,11 @@ strategy:
     # If false, CHOCH patterns are valid regardless of liquidation zones.
     choch_require_liquidation_zone_touch: true
 
-    # CHOCH_MAX_AGE_CANDLES
-    # Maximum age (in candles) for a CHOCH to be considered valid.
-    # CHOCHs older than this are rejected as "stale".
+    # CHOCH_MAX_AGE_CANDLES (LEGACY - Fallback only)
+    # This is now a fallback value. The primary max age is configured per-pattern
+    # in the patterns section below (structure_break.max_age_candles, liquidity_sweep.max_age_candles)
     # 
-    # Calculation: candles × timeframe = real time
-    # Example: 30 × 1m = 30 minutes
-    #
-    # Scalping: 30 candles (30 minutes at 1m)
-    # Intraday: 48 candles (4 hours at 5m)
-    # Swing: 64 candles (16 hours at 15m)
+    # Only used if pattern-specific max_age_candles is not set (0)
     choch_max_age_candles: 30
     
     # =========================================================================
@@ -260,14 +255,18 @@ strategy:
         name: "Structure Break"
         priority: 2
         aggressive_entry: false
-        max_age_candles: 5
+        # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
+        # 30 candles × 1 min = 30 min
+        max_age_candles: 30
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
         name: "Liquidity Sweep"
         priority: 1
         aggressive_entry: true
-        max_age_candles: 3
+        # Max age of pattern in candles (used for both detection and aggressive entry)
+        # 30 candles × 1 min = 30 min
+        max_age_candles: 30
 
     # =========================================================================
     # ORDER BLOCK CONFIGURATION

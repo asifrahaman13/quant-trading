@@ -1666,7 +1666,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				OrderType:   watchlistData.Direction,
 				ZoneLow:     watchlistData.VolumeRejection.RejectionLow,
 				ZoneHigh:    watchlistData.VolumeRejection.RejectionHigh,
-				ZoneType:    "VR", // Volume Rejection
+				ZoneType:    models.EntryZoneTypeVolumeRejection,
 				BrokenLevel: watchlistData.VolumeRejection.StopLoss,
 				CandleCount: watchlistData.VolumeRejection.ConfirmationCandleIdx - watchlistData.VolumeRejection.RejectionCandleIdx,
 			})
