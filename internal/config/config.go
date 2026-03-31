@@ -116,6 +116,7 @@ type RiskManagementConfig struct {
 
 	// Risk-based position sizing (professional approach)
 	MaxRiskPerTradePct float64 `yaml:"max_risk_per_trade_pct"` // Max risk per trade as % of account equity (e.g., 1.0 = 1%)
+	MaxPositionPct     float64 `yaml:"max_position_pct"`       // Max position size as % of equity (e.g., 0.95 = 95%)
 
 	// TP calculation using liquidity targets
 	MinRiskRewardRatio float64 `yaml:"min_risk_reward_ratio"` // Minimum R:R to take trade

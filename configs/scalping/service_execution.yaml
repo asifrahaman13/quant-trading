@@ -209,6 +209,14 @@ risk_management:
   # Wider stops = smaller position, tighter stops = larger position.
   max_risk_per_trade_pct: 1.0
   
+  # MAX_POSITION_PCT
+  # Maximum position size as percentage of account equity.
+  # Caps position size to prevent "Insufficient funds" errors.
+  #
+  # 0.95 = 95% of equity max (leaves 5% for fees/margin)
+  # 0.80 = 80% of equity max (more conservative)
+  max_position_pct: 0.95
+  
   # MIN_RISK_REWARD_RATIO
   # Minimum acceptable risk-reward ratio for a trade.
   # Trades with lower R:R are rejected.

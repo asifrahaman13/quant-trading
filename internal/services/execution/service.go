@@ -64,6 +64,7 @@ type ExecutionConfig struct {
 	// Risk management
 	Leverage           int
 	MaxRiskPerTradePct float64 // Max risk per trade as % of account equity (e.g., 1.0 = 1%)
+	MaxPositionPct     float64 // Max position size as % of equity (e.g., 0.95 = 95%)
 	MinRiskRewardRatio float64
 	MinSLDistancePct   float64
 	MaxTPDistancePct   float64
@@ -139,6 +140,7 @@ func NewServiceForExchange(
 		UseWatchlistTP:              watcher.UseWatchlistTP,
 		Leverage:                    cfg.RiskManagement.Leverage,
 		MaxRiskPerTradePct:          cfg.RiskManagement.MaxRiskPerTradePct,
+		MaxPositionPct:              cfg.RiskManagement.MaxPositionPct,
 		MinRiskRewardRatio:          cfg.RiskManagement.MinRiskRewardRatio,
 		MinSLDistancePct:            cfg.RiskManagement.MinSLDistancePct,
 		MaxTPDistancePct:            cfg.RiskManagement.MaxTPDistancePct,
@@ -423,8 +425,24 @@ func (s *Service) calculatePositionSize(ctx context.Context, entry, slDistance f
 		scaleFactor = maxRiskPct / slDistancePct
 	}
 
-	// Position size in USDT
+	// Position size in USDT (before margin cap)
 	positionSizeUSDT := accountEquity * scaleFactor
+
+	// Cap position size to configured percentage of equity to leave room for fees and margin
+	// This prevents "Insufficient funds" errors
+	maxPositionPct := s.config.MaxPositionPct
+	if maxPositionPct <= 0 {
+		maxPositionPct = 0.95 // Default to 95%
+	}
+	maxPositionUSDT := accountEquity * maxPositionPct
+	if positionSizeUSDT > maxPositionUSDT {
+		log.Debug().
+			Float64("original_position_usdt", positionSizeUSDT).
+			Float64("max_position_usdt", maxPositionUSDT).
+			Float64("max_position_pct", maxPositionPct*100).
+			Msg("Position size capped to max position %")
+		positionSizeUSDT = maxPositionUSDT
+	}
 
 	// Convert to base currency (e.g., BTC, ETH)
 	positionSizeBase := positionSizeUSDT / entry
