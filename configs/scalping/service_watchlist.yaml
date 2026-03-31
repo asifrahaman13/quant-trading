@@ -100,7 +100,7 @@ strategy:
     # Scalping: "1m" - 1-minute candles for quick scalps
     # Intraday: "5m" - 5-minute candles for intraday setups
     # Swing: "15m" - 15-minute candles for multi-hour setups
-    choch_timeframe: "5m"
+    choch_timeframe: "1m"
     
     # CHOCH_REQUIRE_LIQUIDATION_ZONE_TOUCH
     # If true, the CHOCH pattern must touch/interact with a liquidation zone
