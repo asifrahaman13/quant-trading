@@ -107,13 +107,6 @@ strategy:
     # from the Liquidation Service. This adds confluence to the setup.
     # If false, CHOCH patterns are valid regardless of liquidation zones.
     choch_require_liquidation_zone_touch: true
-
-    # CHOCH_MAX_AGE_CANDLES (LEGACY - Fallback only)
-    # This is now a fallback value. The primary max age is configured per-pattern
-    # in the patterns section below (structure_break.max_age_candles, liquidity_sweep.max_age_candles)
-    # 
-    # Only used if pattern-specific max_age_candles is not set (0)
-    choch_max_age_candles: 30
     
     # =========================================================================
     # LIQUIDITY SWEEP SETTINGS
@@ -236,7 +229,7 @@ strategy:
         name: "Volume Rejection"
         priority: 0
         aggressive_entry: true
-        max_age_candles: 5
+        max_age_candles: 20
         # Volume multiplier for rejection candle (2.0 = 2x average volume)
         rejection_volume_mult: 2.0
         # Minimum wick percentage for rejection candle (0.30 = 30% of candle range)
@@ -257,7 +250,7 @@ strategy:
         aggressive_entry: false
         # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
-        max_age_candles: 30
+        max_age_candles: 100
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
@@ -266,7 +259,7 @@ strategy:
         aggressive_entry: true
         # Max age of pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
-        max_age_candles: 30
+        max_age_candles: 100
 
     # =========================================================================
     # ORDER BLOCK CONFIGURATION

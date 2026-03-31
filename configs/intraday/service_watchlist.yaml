@@ -106,13 +106,6 @@ strategy:
     # from the Liquidation Service. This adds confluence to the setup.
     # If false, CHOCH patterns are valid regardless of liquidation zones.
     choch_require_liquidation_zone_touch: true
-
-    # CHOCH_MAX_AGE_CANDLES (LEGACY - Fallback only)
-    # This is now a fallback value. The primary max age is configured per-pattern
-    # in the patterns section below (structure_break.max_age_candles, liquidity_sweep.max_age_candles)
-    # 
-    # Only used if pattern-specific max_age_candles is not set (0)
-    choch_max_age_candles: 48
     
     # =========================================================================
     # LIQUIDITY SWEEP SETTINGS
