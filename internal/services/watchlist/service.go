@@ -158,6 +158,18 @@ func NewServiceForExchange(
 				AggressiveEntry: strategyCfg.Patterns.LiquiditySweep.AggressiveEntry,
 				MaxAgeCandles:   strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
 			},
+			VolumeRejection: models.VolumeRejectionPatternEntry{
+				Name:                   strategyCfg.Patterns.VolumeRejection.Name,
+				Priority:               strategyCfg.Patterns.VolumeRejection.Priority,
+				AggressiveEntry:        strategyCfg.Patterns.VolumeRejection.AggressiveEntry,
+				MaxAgeCandles:          strategyCfg.Patterns.VolumeRejection.MaxAgeCandles,
+				RejectionVolumeMult:    strategyCfg.Patterns.VolumeRejection.RejectionVolumeMult,
+				RejectionMinWickPct:    strategyCfg.Patterns.VolumeRejection.RejectionMinWickPct,
+				ConfirmationVolumeMult: strategyCfg.Patterns.VolumeRejection.ConfirmationVolumeMult,
+				ConfirmationMinBodyPct: strategyCfg.Patterns.VolumeRejection.ConfirmationMinBodyPct,
+				ConfirmationLookback:   strategyCfg.Patterns.VolumeRejection.ConfirmationLookback,
+				VolumeAvgPeriod:        strategyCfg.Patterns.VolumeRejection.VolumeAvgPeriod,
+			},
 		},
 		DebugLog: debugLogFunc,
 	}
@@ -434,14 +446,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.Wa
 		s.logger.WithSymbol(symbol).Error().Err(err).Msg("Failed to get market price")
 		return nil
 	}
-	trades, _ := s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
+	trades, _, _ := s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
 	return trades
 }
 
 // AnalyzeSymbolWithData analyzes a symbol with pre-fetched zone data and market price.
 // This is the optimized version that avoids redundant Redis reads and API calls.
 // Returns both trade candidates AND raw BOS result (for publishing even without trades).
-func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) ([]*models.WatchlistPotentialTrade, *models.CHOCHResult) {
+func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) ([]*models.WatchlistPotentialTrade, *models.CHOCHResult, *models.VolumeRejectionResult) {
 	log := s.logger.WithSymbol(symbol)
 
 	// Collect limit order trade candidates (FVG/OB)
@@ -449,12 +461,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 	if zoneData == nil {
 		log.Debug().Msg("No liquidation data (skipping)")
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	if marketPriceValue <= 0 {
 		log.Debug().Msg("Invalid market price (skipping)")
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Extract direction
@@ -463,7 +475,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	zones := zoneData.LiquidationZones
 	if len(zones) == 0 {
 		log.Debug().Msg("No liquidation zones (skipping)")
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Pre-fetch CHOCH candles once per symbol for BOS detection
@@ -485,7 +497,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			Str("choch_timeframe", pcfg.CHOCHTimeframe).
 			Int("choch_candles", chochCandlesToFetch).
 			Msg("CHOCH API call failed for symbol")
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Reuse the same 5m candles for FVG/OB detection (same timeframe as CHOCH)
@@ -496,7 +508,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		log.Debug().
 			Int("available", len(candles)).
 			Msg("Insufficient candles")
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Publish LFT BOS data for this symbol BEFORE any filtering
@@ -616,7 +628,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	if skipMarket {
 		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
 		// Still return the raw BOS result for publishing
-		return nil, &rawBOSResult
+		return nil, &rawBOSResult, nil
 	}
 
 	// Check verification requirement
@@ -626,12 +638,16 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 				Bool("locked", zoneData.Locked).
 				Msg("Skipping symbol: zones not verified (require_verified_zones=true)")
 			// Still return the raw BOS result for publishing
-			return nil, &rawBOSResult
+			return nil, &rawBOSResult, nil
 		}
 		log.Debug().Msg("✅ Symbol verified (locked=true)")
 	}
 
 	log.Info().Str("direction", marketStructure).Int("zones", len(zones)).Msg("Analyzing")
+
+	// Track volume rejection across zones (only keep first valid one)
+	var volumeRejectionResult *models.VolumeRejectionResult
+	vrCfg := pcfg.Patterns.VolumeRejection
 
 	// Check each zone for patterns
 	for zoneIdx, zone := range zones {
@@ -669,6 +685,39 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 					Interface("details", invalidationResult.Details).
 					Msg("🚫 ZONE INVALIDATED - Skipping")
 				continue
+			}
+		}
+
+		// ============================================================================
+		// VOLUME REJECTION DETECTION (within zone)
+		// ============================================================================
+		// Only detect if not already found in a previous zone
+		if volumeRejectionResult == nil && vrCfg.Name != "" && vrCfg.RejectionVolumeMult > 0 {
+			vrDetectionCfg := core.VolumeRejectionConfig{
+				RejectionVolumeMult:    vrCfg.RejectionVolumeMult,
+				RejectionMinWickPct:    vrCfg.RejectionMinWickPct,
+				ConfirmationVolumeMult: vrCfg.ConfirmationVolumeMult,
+				ConfirmationMinBodyPct: vrCfg.ConfirmationMinBodyPct,
+				ConfirmationLookback:   vrCfg.ConfirmationLookback,
+				VolumeAvgPeriod:        vrCfg.VolumeAvgPeriod,
+				MaxAgeCandles:          vrCfg.MaxAgeCandles,
+			}
+			vrResult := core.DetectVolumeRejectionInZone(candles, marketStructure, vrDetectionCfg, poiLow, poiHigh)
+			if vrResult.Found {
+				volumeRejectionResult = &vrResult
+				log.Info().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Str("direction", vrResult.Direction).
+					Int("rejection_idx", vrResult.RejectionCandleIdx).
+					Int("confirmation_idx", vrResult.ConfirmationCandleIdx).
+					Float64("rejection_volume", vrResult.RejectionVolume).
+					Float64("avg_volume", vrResult.AverageVolume).
+					Float64("rejection_wick_pct", vrResult.RejectionWickPct).
+					Float64("confirmation_body_pct", vrResult.ConfirmationBodyPct).
+					Msg("🔥 VOLUME REJECTION detected in zone")
 			}
 		}
 
@@ -1151,13 +1200,14 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		}
 	}
 
-	// Return collected trades and raw BOS result
+	// Return collected trades, raw BOS result, and volume rejection
 	log.Debug().
 		Str("market_structure", marketStructure).
 		Int("zones", len(zones)).
 		Int("limit_order_candidates", len(limitOrderTrades)).
+		Bool("volume_rejection", volumeRejectionResult != nil).
 		Msg("Symbol analysis complete")
-	return limitOrderTrades, &rawBOSResult
+	return limitOrderTrades, &rawBOSResult, volumeRejectionResult
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
@@ -1284,11 +1334,12 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	}
 
 	// Analyze all symbols - collect limit order candidates AND raw BOS results (pass pre-fetched zone data AND prices)
-	limitOrders, symbolBOSResults := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
+	limitOrders, symbolBOSResults, symbolVolumeRejections := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
 
 	s.logger.Info().
 		Int("limit_order_candidates", len(limitOrders)).
 		Int("symbols_with_bos_data", len(symbolBOSResults)).
+		Int("symbols_with_volume_rejection", len(symbolVolumeRejections)).
 		Msg("📋 Trade candidates collected")
 
 	// Group trades by symbol for publishing to Redis
@@ -1505,6 +1556,34 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			}
 		}
 
+		// Add Volume Rejection data if detected
+		if vrResult, ok := symbolVolumeRejections[symbol]; ok && vrResult != nil {
+			vrCfg := s.config.PatternConfig.Patterns.VolumeRejection
+			watchlistData.VolumeRejection = &models.WatchlistVolumeRejection{
+				Direction:              vrResult.Direction,
+				RejectionCandleIdx:     vrResult.RejectionCandleIdx,
+				RejectionCandleTime:    vrResult.RejectionCandleTime,
+				RejectionHigh:          vrResult.RejectionHigh,
+				RejectionLow:           vrResult.RejectionLow,
+				RejectionVolume:        vrResult.RejectionVolume,
+				RejectionWickPct:       vrResult.RejectionWickPct,
+				ConfirmationCandleIdx:  vrResult.ConfirmationCandleIdx,
+				ConfirmationCandleTime: vrResult.ConfirmationCandleTime,
+				ConfirmationHigh:       vrResult.ConfirmationHigh,
+				ConfirmationLow:        vrResult.ConfirmationLow,
+				ConfirmationVolume:     vrResult.ConfirmationVolume,
+				ConfirmationBodyPct:    vrResult.ConfirmationBodyPct,
+				AverageVolume:          vrResult.AverageVolume,
+				EntryPrice:             vrResult.EntryPrice,
+				StopLoss:               vrResult.StopLoss,
+				PatternName:            vrCfg.Name,
+				PatternPriority:        vrCfg.Priority,
+				AggressiveEntry:        vrCfg.AggressiveEntry,
+				MaxAgeCandles:          vrCfg.MaxAgeCandles,
+				Timeframe:              s.config.PatternConfig.CHOCHTimeframe,
+			}
+		}
+
 		// Prepare bulk write item
 		key := s.redis.BuildKey("watchlist", symbol)
 		jsonData, err := json.Marshal(watchlistData)
@@ -1577,6 +1656,19 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneType:    zoneType,
 				BrokenLevel: watchlistData.CHOCH.SwingPrice,
 				CandleCount: watchlistData.CHOCH.CandleCount,
+			})
+		}
+
+		// Add Volume Rejection to the summary if detected
+		if watchlistData.VolumeRejection != nil {
+			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
+				Symbol:      symbol,
+				OrderType:   watchlistData.Direction,
+				ZoneLow:     watchlistData.VolumeRejection.RejectionLow,
+				ZoneHigh:    watchlistData.VolumeRejection.RejectionHigh,
+				ZoneType:    "VR", // Volume Rejection
+				BrokenLevel: watchlistData.VolumeRejection.StopLoss,
+				CandleCount: watchlistData.VolumeRejection.ConfirmationCandleIdx - watchlistData.VolumeRejection.RejectionCandleIdx,
 			})
 		}
 	}
@@ -1671,7 +1763,7 @@ func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbo
 // analyzeAllSymbolsWithData analyzes all symbols concurrently with pre-fetched zone data and prices.
 // This avoids double Redis reads and per-symbol ticker API calls.
 // Returns both trade candidates AND a map of raw BOS results per symbol (for publishing even without trades).
-func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) ([]*models.WatchlistPotentialTrade, map[string]*models.CHOCHResult) {
+func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) ([]*models.WatchlistPotentialTrade, map[string]*models.CHOCHResult, map[string]*models.VolumeRejectionResult) {
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan models.WatchlistAnalysisJob, len(symbolsData))
 	resultsChan := make(chan models.WatchlistAnalysisResult, len(symbolsData))
@@ -1682,11 +1774,12 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				limitOrders, rawBOS := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
+				limitOrders, rawBOS, volumeRejection := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
 				resultsChan <- models.WatchlistAnalysisResult{
-					Symbol:       job.Symbol,
-					LimitOrders:  limitOrders,
-					RawBOSResult: rawBOS,
+					Symbol:          job.Symbol,
+					LimitOrders:     limitOrders,
+					RawBOSResult:    rawBOS,
+					VolumeRejection: volumeRejection,
 				}
 			}
 		}()
@@ -1709,14 +1802,18 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 
 	var allLimitOrders []*models.WatchlistPotentialTrade
 	symbolBOSResults := make(map[string]*models.CHOCHResult)
+	symbolVolumeRejections := make(map[string]*models.VolumeRejectionResult)
 	for ar := range resultsChan {
 		allLimitOrders = append(allLimitOrders, ar.LimitOrders...)
 		if ar.RawBOSResult != nil {
 			symbolBOSResults[ar.Symbol] = ar.RawBOSResult
 		}
+		if ar.VolumeRejection != nil {
+			symbolVolumeRejections[ar.Symbol] = ar.VolumeRejection
+		}
 	}
 
-	return allLimitOrders, symbolBOSResults
+	return allLimitOrders, symbolBOSResults, symbolVolumeRejections
 }
 
 // Run runs the watchlist service continuously.

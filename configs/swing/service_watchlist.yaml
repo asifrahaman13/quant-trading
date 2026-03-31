@@ -118,7 +118,7 @@ strategy:
     # Swing: 64 candles (16 hours at 15m)
     # Intraday: 48 candles (4 hours at 5m)
     # Scalping: 30 candles (30 minutes at 1m)
-    choch_max_age_candles: 600 # 100 * 5 minutes = 500 minutes = 8.33 hours
+    choch_max_age_candles: 150 # 150 * 5 minutes = 750 minutes = 12.5 hours
     
     # =========================================================================
     # LIQUIDITY SWEEP SETTINGS (For future use)
@@ -248,6 +248,26 @@ strategy:
     # -------------------------------------------------------------------------
     
     patterns:
+      # Volume Rejection - High volume candle with rejection wick + follow-through
+      # HIGHEST PRIORITY - enters immediately when detected
+      volume_rejection:
+        name: "Volume Rejection"
+        priority: 0
+        aggressive_entry: true
+        max_age_candles: 5
+        # Volume multiplier for rejection candle (2.0 = 2x average volume)
+        rejection_volume_mult: 2.0
+        # Minimum wick percentage for rejection candle (0.30 = 30% of candle range)
+        rejection_min_wick_pct: 0.30
+        # Volume multiplier for confirmation candle (1.5 = 1.5x average volume)
+        confirmation_volume_mult: 1.5
+        # Minimum body percentage for confirmation candle (0.80 = 80% body, 20% wick)
+        confirmation_min_body_pct: 0.80
+        # Max candles to look for confirmation after rejection
+        confirmation_lookback: 5
+        # Volume average period (number of candles to calculate average)
+        volume_avg_period: 20
+      
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
         name: "Structure Break"

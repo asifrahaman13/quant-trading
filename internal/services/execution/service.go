@@ -518,6 +518,15 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		}
 	}
 
+	// ============================================================================
+	// VOLUME REJECTION ENTRY (highest priority)
+	// ============================================================================
+	// Check if there's a volume rejection pattern - this takes priority over CHOCH
+	if watchlistData.VolumeRejection != nil && watchlistData.VolumeRejection.AggressiveEntry {
+		s.processVolumeRejectionEntry(ctx, symbol, watchlistData, log)
+		return
+	}
+
 	// Get the CHOCH break candle timestamp from watchlist
 	// This is the candle that led to the CHOCH in the watchlist service
 	if watchlistData.CHOCH == nil || watchlistData.CHOCH.POIZone == nil {
@@ -773,6 +782,84 @@ func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string
 		Float64("stop_loss", stopLoss).
 		Float64("swing_price", chochData.SwingPrice).
 		Msg("✅ DIRECT WATCHLIST ENTRY - executing trade")
+
+	// Execute trade using watchlist TP target
+	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)
+}
+
+// processVolumeRejectionEntry handles immediate entry based on volume rejection pattern.
+// This is the highest priority entry type - enters immediately when detected.
+func (s *Service) processVolumeRejectionEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	vrData := watchlistData.VolumeRejection
+	htfDirection := watchlistData.Direction
+
+	// Validate the pattern age
+	confirmationTime := time.Unix(vrData.ConfirmationCandleTime, 0)
+	timeframeDuration := s.parseTimeframeDuration(vrData.Timeframe)
+	if timeframeDuration == 0 {
+		log.Error().Str("timeframe", vrData.Timeframe).Msg("Invalid volume rejection timeframe")
+		return
+	}
+
+	timeSinceConfirmation := time.Since(confirmationTime)
+	candlesAgo := int(timeSinceConfirmation / timeframeDuration)
+
+	// Check if pattern is too old
+	maxAge := vrData.MaxAgeCandles
+	if maxAge <= 0 {
+		maxAge = 5 // Default to 5 candles
+	}
+	if candlesAgo > maxAge {
+		log.Debug().
+			Int("candles_ago", candlesAgo).
+			Int("max_age", maxAge).
+			Time("confirmation_time", confirmationTime).
+			Str("pattern", vrData.PatternName).
+			Msg("⏭️ Volume rejection too old, skipping")
+		return
+	}
+
+	log.Info().
+		Int("candles_ago", candlesAgo).
+		Int("max_age", maxAge).
+		Time("confirmation_time", confirmationTime).
+		Str("direction", vrData.Direction).
+		Str("pattern", vrData.PatternName).
+		Float64("rejection_volume", vrData.RejectionVolume).
+		Float64("avg_volume", vrData.AverageVolume).
+		Msg("🔥 Volume Rejection entry")
+
+	// Get current price
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to fetch ticker price")
+		return
+	}
+	currentPrice := ticker.GetLastPrice()
+
+	// Determine trade direction and stop loss from volume rejection data
+	var tradeSide string
+	stopLoss := vrData.StopLoss
+
+	if vrData.Direction == models.DirectionBullish || htfDirection == models.TradeSideLong {
+		tradeSide = models.TradeSideLong
+	} else {
+		tradeSide = models.TradeSideShort
+	}
+
+	// Create confirmation result for trade execution
+	confirmation := &models.ConfirmationResult{
+		Type:     "volume_rejection",
+		StopLoss: stopLoss,
+	}
+
+	log.Info().
+		Str("trade_side", tradeSide).
+		Float64("current_price", currentPrice).
+		Float64("stop_loss", stopLoss).
+		Float64("rejection_wick_pct", vrData.RejectionWickPct).
+		Float64("confirmation_body_pct", vrData.ConfirmationBodyPct).
+		Msg("✅ VOLUME REJECTION ENTRY - executing trade")
 
 	// Execute trade using watchlist TP target
 	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)

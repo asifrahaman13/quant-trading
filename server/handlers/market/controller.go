@@ -253,7 +253,10 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		entry := ""
 		hasCHOCH := false
 		if wd, ok := watchlistData[item.Symbol]; ok {
-			if len(wd.FVGs) > 0 {
+			// Priority order: Volume Rejection > FVG > OB > CHOCH
+			if wd.VolumeRejection != nil {
+				entry = "volume_rejection"
+			} else if len(wd.FVGs) > 0 {
 				entry = models.EntryZoneTypeFVG
 			} else if len(wd.OrderBlocks) > 0 {
 				entry = models.EntryZoneTypeOB
@@ -265,8 +268,8 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 					entry = "structure_break" // Default to structure_break
 				}
 			}
-			// Set HasCHOCH if watchlist has valid CHOCH data
-			if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
+			// Set HasCHOCH if watchlist has valid CHOCH data or volume rejection
+			if (wd.CHOCH != nil && wd.CHOCH.HasCHOCH) || wd.VolumeRejection != nil {
 				hasCHOCH = true
 			}
 		}

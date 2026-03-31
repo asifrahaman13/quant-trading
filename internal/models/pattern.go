@@ -7,9 +7,10 @@ type PatternType string
 
 const (
 	// Trading Patterns
-	PatternCHOCH      PatternType = "choch"       // MANDATORY: Change of Character (Confirmation)
-	PatternOrderBlock PatternType = "order_block" // OPTIONAL: Order Block Entry Tool
-	PatternFVG        PatternType = "fvg"         // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
+	PatternCHOCH           PatternType = "choch"            // MANDATORY: Change of Character (Confirmation)
+	PatternOrderBlock      PatternType = "order_block"      // OPTIONAL: Order Block Entry Tool
+	PatternFVG             PatternType = "fvg"              // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
+	PatternVolumeRejection PatternType = "volume_rejection" // Volume rejection with confirmation
 )
 
 // TradeDirection represents trade direction.
@@ -78,10 +79,44 @@ type CHOCHSwingPointInfo struct {
 	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
 }
 
+// VolumeRejectionResult holds the result of volume rejection pattern detection.
+type VolumeRejectionResult struct {
+	Found     bool   // Whether a valid pattern was found
+	Direction string // "bullish" or "bearish"
+
+	// Rejection candle info
+	RejectionCandleIdx  int     // Index of the rejection candle
+	RejectionCandleTime int64   // Timestamp of the rejection candle
+	RejectionHigh       float64 // High of the rejection candle
+	RejectionLow        float64 // Low of the rejection candle
+	RejectionOpen       float64 // Open of the rejection candle
+	RejectionClose      float64 // Close of the rejection candle
+	RejectionVolume     float64 // Volume of the rejection candle
+	RejectionWickPct    float64 // Wick percentage of the rejection candle
+
+	// Confirmation candle info
+	ConfirmationCandleIdx  int     // Index of the confirmation candle
+	ConfirmationCandleTime int64   // Timestamp of the confirmation candle
+	ConfirmationHigh       float64 // High of the confirmation candle
+	ConfirmationLow        float64 // Low of the confirmation candle
+	ConfirmationOpen       float64 // Open of the confirmation candle
+	ConfirmationClose      float64 // Close of the confirmation candle
+	ConfirmationVolume     float64 // Volume of the confirmation candle
+	ConfirmationBodyPct    float64 // Body percentage of the confirmation candle
+
+	// Volume stats
+	AverageVolume float64 // Average volume used for comparison
+
+	// Trade levels
+	EntryPrice float64 // Suggested entry price (confirmation candle close)
+	StopLoss   float64 // Stop loss level (beyond rejection candle wick)
+}
+
 // PatternConfigs holds configuration for different pattern types.
 type PatternConfigs struct {
-	StructureBreak PatternConfigEntry
-	LiquiditySweep PatternConfigEntry
+	VolumeRejection VolumeRejectionPatternEntry
+	StructureBreak  PatternConfigEntry
+	LiquiditySweep  PatternConfigEntry
 }
 
 // PatternConfigEntry holds configuration for a single pattern type.
@@ -90,6 +125,22 @@ type PatternConfigEntry struct {
 	Priority        int    // Lower number = higher priority
 	AggressiveEntry bool   // If true, enter immediately without LTF confirmation
 	MaxAgeCandles   int    // Max age of pattern for aggressive entry
+}
+
+// VolumeRejectionPatternEntry holds configuration for volume rejection pattern.
+type VolumeRejectionPatternEntry struct {
+	Name            string // Display name for the pattern
+	Priority        int    // Lower number = higher priority
+	AggressiveEntry bool   // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    // Max age of pattern for aggressive entry
+
+	// Volume Rejection specific settings
+	RejectionVolumeMult    float64 // Volume multiplier for rejection candle (2.0 = 2x avg)
+	RejectionMinWickPct    float64 // Min wick % for rejection candle (0.30 = 30%)
+	ConfirmationVolumeMult float64 // Volume multiplier for confirmation candle (1.5 = 1.5x avg)
+	ConfirmationMinBodyPct float64 // Min body % for confirmation candle (0.80 = 80%)
+	ConfirmationLookback   int     // Max candles to look for confirmation after rejection
+	VolumeAvgPeriod        int     // Number of candles to calculate average volume
 }
 
 // PatternConfig holds configuration for pattern detection.

@@ -111,8 +111,9 @@ func (c *Config) GetHTTPConfigWithDefaults() HTTPConfig {
 
 // PatternConfigs holds configuration for different pattern types.
 type PatternConfigs struct {
-	StructureBreak PatternConfig `yaml:"structure_break"`
-	LiquiditySweep PatternConfig `yaml:"liquidity_sweep"`
+	VolumeRejection VolumeRejectionPatternConfig `yaml:"volume_rejection"`
+	StructureBreak  PatternConfig                `yaml:"structure_break"`
+	LiquiditySweep  PatternConfig                `yaml:"liquidity_sweep"`
 }
 
 // PatternConfig holds configuration for a single pattern type.
@@ -121,6 +122,22 @@ type PatternConfig struct {
 	Priority        int    `yaml:"priority"`         // Lower number = higher priority
 	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
 	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+}
+
+// VolumeRejectionPatternConfig holds configuration for volume rejection pattern.
+type VolumeRejectionPatternConfig struct {
+	Name            string `yaml:"name"`             // Display name for the pattern
+	Priority        int    `yaml:"priority"`         // Lower number = higher priority
+	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+
+	// Volume Rejection specific settings
+	RejectionVolumeMult    float64 `yaml:"rejection_volume_mult"`     // Volume multiplier for rejection candle (2.0 = 2x avg)
+	RejectionMinWickPct    float64 `yaml:"rejection_min_wick_pct"`    // Min wick % for rejection candle (0.30 = 30%)
+	ConfirmationVolumeMult float64 `yaml:"confirmation_volume_mult"`  // Volume multiplier for confirmation candle (1.5 = 1.5x avg)
+	ConfirmationMinBodyPct float64 `yaml:"confirmation_min_body_pct"` // Min body % for confirmation candle (0.80 = 80%)
+	ConfirmationLookback   int     `yaml:"confirmation_lookback"`     // Max candles to look for confirmation after rejection
+	VolumeAvgPeriod        int     `yaml:"volume_avg_period"`         // Number of candles to calculate average volume
 }
 
 // RiskManagementConfig holds risk management parameters.

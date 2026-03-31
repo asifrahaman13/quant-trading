@@ -45,7 +45,7 @@ strategy:
     # ENABLED
     # Master switch for the watcher service.
     # If false, the service runs but doesn't process any symbols.
-    enabled: true
+    enabled: true 
     
     # EXECUTION_ENABLED
     # If true, actually places trades when conditions are met.

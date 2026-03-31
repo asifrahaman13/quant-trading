@@ -158,7 +158,10 @@ function renderRow(data) {
         let displayText = watchlistEntry;
         let badgeClass = 'watchlist';
         
-        if (watchlistEntry === 'FVG') {
+        if (watchlistEntry === 'volume_rejection' || watchlistEntry === 'Volume Rejection') {
+            displayText = 'Vol Reject';
+            badgeClass = 'volume-rejection';
+        } else if (watchlistEntry === 'FVG') {
             badgeClass = 'fvg';
         } else if (watchlistEntry === 'OB') {
             badgeClass = 'ob';
