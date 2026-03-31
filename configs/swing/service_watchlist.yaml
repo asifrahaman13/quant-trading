@@ -99,7 +99,7 @@ strategy:
     # Swing: "15m" - 15-minute candles for multi-hour setups
     # Intraday: "5m" - 5-minute candles for intraday setups
     # Scalping: "1m" - 1-minute candles for quick scalps
-    choch_timeframe: "15m"
+    choch_timeframe: "5m"
     
     # CHOCH_REQUIRE_LIQUIDATION_ZONE_TOUCH
     # If true, the CHOCH pattern must touch/interact with a liquidation zone
@@ -118,7 +118,7 @@ strategy:
     # Swing: 64 candles (16 hours at 15m)
     # Intraday: 48 candles (4 hours at 5m)
     # Scalping: 30 candles (30 minutes at 1m)
-    choch_max_age_candles: 120
+    choch_max_age_candles: 600 # 100 * 5 minutes = 500 minutes = 8.33 hours
     
     # =========================================================================
     # LIQUIDITY SWEEP SETTINGS (For future use)
@@ -129,7 +129,7 @@ strategy:
     # MIN_AGE: Minimum candles after sweep before it's considered valid
     # MAX_AGE: Maximum candles after sweep before it becomes stale
     liquidity_sweep_min_age_candles: 2
-    liquidity_sweep_max_age_candles: 48
+    liquidity_sweep_max_age_candles: 200
     
     # =========================================================================
     # FVG (Fair Value Gap) AGE LIMITS
@@ -338,7 +338,7 @@ strategy:
     # EXECUTION_TIMEFRAME
     # Timeframe used for entry zone calculations.
     # Should match choch_timeframe for consistency.
-    execution_timeframe: "15m"
+    execution_timeframe: "5m"
     
     # SL_BUFFER_PERCENT
     # Buffer added to stop loss to prevent premature stops.

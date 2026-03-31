@@ -218,7 +218,7 @@ strategy:
     #
     # Equal Highs = resistance (shorts have stops above)
     # Equal Lows = support (longs have stops below)
-    eqhl_zones_enabled: false 
+    eqhl_zones_enabled: true 
     
     # EQHL_MIN_CANDLES
     # Minimum candles with equal highs/lows to form a zone.
