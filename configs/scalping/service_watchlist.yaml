@@ -33,7 +33,7 @@ redis:
   # Scalping: 30s - frequent scans for quick entries
   # Intraday: 120s (2 min) - moderate frequency for day trading
   # Swing: 300s (5 min) - setups develop slowly
-  execution_interval_seconds: 30
+  execution_interval_seconds: 240
 
 strategy:
   strategy_execution:
