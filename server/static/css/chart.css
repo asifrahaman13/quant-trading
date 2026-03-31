@@ -342,3 +342,9 @@
     background: rgba(59, 130, 246, 0.2);
     color: #3b82f6;
 }
+
+.info-badge.volume-rejection {
+    background: rgba(239, 68, 68, 0.2);
+    color: #ef4444;
+    font-weight: 600;
+}

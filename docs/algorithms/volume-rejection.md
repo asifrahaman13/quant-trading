@@ -21,6 +21,7 @@ Step 1: Find a REJECTION CANDLE that:
         - Has volume >= 2x average volume (configurable)
         - Has upper wick >= 30% of candle range (rejection at top)
         - Upper wick TOUCHES the resistance zone (high >= zone_low)
+        - Is the HIGHEST candle in the lookback period (extreme point validation)
 
 Step 2: Within next 5 candles, find a CONFIRMATION CANDLE that:
         - Is a RED candle (close < open)
@@ -37,6 +38,7 @@ Step 1: Find a REJECTION CANDLE that:
         - Has volume >= 2x average volume (configurable)
         - Has lower wick >= 30% of candle range (rejection at bottom)
         - Lower wick TOUCHES the support zone (low <= zone_high)
+        - Is the LOWEST candle in the lookback period (extreme point validation)
 
 Step 2: Within next 5 candles, find a CONFIRMATION CANDLE that:
         - Is a GREEN candle (close > open)
@@ -77,6 +79,27 @@ For Bullish (Support Zone):
         │ Rejection candle's LOW must be <= Zone High
         │ (wick touches or enters the zone)
 ```
+
+---
+
+## Extreme Point Validation
+
+**IMPORTANT**: The rejection candle must be at an extreme point among ALL fetched candles.
+
+```text
+For Bearish:
+- Rejection candle's HIGH must be the HIGHEST high among ALL candles
+- This ensures we're catching the actual TOP of the move
+
+For Bullish:
+- Rejection candle's LOW must be the LOWEST low among ALL candles
+- This ensures we're catching the actual BOTTOM of the move
+
+The comparison uses ALL candles fetched for watchlist analysis (typically 500-2000 candles
+depending on configuration), not just a small lookback window.
+```
+
+This validation filters out false signals where a high-volume wick occurs during a trend continuation rather than at a true reversal point.
 
 ---
 

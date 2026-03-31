@@ -63,6 +63,10 @@ func DetectVolumeRejection(candles models.CandleSlice, htfDirection string, cfg 
 		searchStartIdx = cfg.VolumeAvgPeriod
 	}
 
+	// Use ALL candles to determine if rejection candle is at extreme point
+	// This ensures we catch the actual top/bottom of the entire move
+	extremeLookback := lastIdx // All candles from start to rejection candle
+
 	// Search from most recent backwards to find the freshest pattern
 	for rejIdx := lastIdx; rejIdx >= searchStartIdx; rejIdx-- {
 		rejCandle := candles[rejIdx]
@@ -87,12 +91,18 @@ func DetectVolumeRejection(candles models.CandleSlice, htfDirection string, cfg 
 
 		if lookForBearish && upperWickPct >= cfg.RejectionMinWickPct {
 			// Bearish rejection: upper wick >= 30% (rejection at top)
-			isRejectionCandle = true
-			direction = models.DirectionBearish
+			// Validate: rejection candle must be the HIGHEST point among ALL candles
+			if isHighestInRange(candles, rejIdx, extremeLookback) {
+				isRejectionCandle = true
+				direction = models.DirectionBearish
+			}
 		} else if lookForBullish && lowerWickPct >= cfg.RejectionMinWickPct {
 			// Bullish rejection: lower wick >= 30% (rejection at bottom)
-			isRejectionCandle = true
-			direction = models.DirectionBullish
+			// Validate: rejection candle must be the LOWEST point among ALL candles
+			if isLowestInRange(candles, rejIdx, extremeLookback) {
+				isRejectionCandle = true
+				direction = models.DirectionBullish
+			}
 		}
 
 		if !isRejectionCandle {
@@ -226,6 +236,10 @@ func DetectVolumeRejectionInZone(candles models.CandleSlice, htfDirection string
 		searchStartIdx = cfg.VolumeAvgPeriod
 	}
 
+	// Use ALL candles to determine if rejection candle is at extreme point
+	// This ensures we catch the actual top/bottom of the entire move
+	extremeLookback := lastIdx // All candles from start to rejection candle
+
 	// Search from most recent backwards to find the freshest pattern
 	for rejIdx := lastIdx; rejIdx >= searchStartIdx; rejIdx-- {
 		rejCandle := candles[rejIdx]
@@ -255,8 +269,12 @@ func DetectVolumeRejectionInZone(candles models.CandleSlice, htfDirection string
 			// The high of the candle should be >= zone low (touching or inside the zone)
 			touchesZone = rejCandle.High >= zoneLow
 			if touchesZone {
-				isRejectionCandle = true
-				direction = models.DirectionBearish
+				// Validate: rejection candle must be the HIGHEST point among ALL candles
+				isHighest := isHighestInRange(candles, rejIdx, extremeLookback)
+				if isHighest {
+					isRejectionCandle = true
+					direction = models.DirectionBearish
+				}
 			}
 		} else if lookForBullish && lowerWickPct >= cfg.RejectionMinWickPct {
 			// Bullish rejection: lower wick >= 30% (rejection at bottom)
@@ -264,8 +282,12 @@ func DetectVolumeRejectionInZone(candles models.CandleSlice, htfDirection string
 			// The low of the candle should be <= zone high (touching or inside the zone)
 			touchesZone = rejCandle.Low <= zoneHigh
 			if touchesZone {
-				isRejectionCandle = true
-				direction = models.DirectionBullish
+				// Validate: rejection candle must be the LOWEST point among ALL candles
+				isLowest := isLowestInRange(candles, rejIdx, extremeLookback)
+				if isLowest {
+					isRejectionCandle = true
+					direction = models.DirectionBullish
+				}
 			}
 		}
 
@@ -381,4 +403,48 @@ func abs(x float64) float64 {
 		return -x
 	}
 	return x
+}
+
+// isHighestInRange checks if the candle at idx has the highest HIGH among ALL candles.
+// This validates that the rejection candle is at the absolute highest point.
+func isHighestInRange(candles models.CandleSlice, idx int, _ int) bool {
+	if idx < 0 || idx >= len(candles) {
+		return false
+	}
+
+	targetHigh := candles[idx].High
+
+	// Check ALL candles in the dataset
+	for i := 0; i < len(candles); i++ {
+		if i == idx {
+			continue // Skip the target candle itself
+		}
+		if candles[i].High > targetHigh {
+			return false
+		}
+	}
+
+	return true
+}
+
+// isLowestInRange checks if the candle at idx has the lowest LOW among ALL candles.
+// This validates that the rejection candle is at the absolute lowest point.
+func isLowestInRange(candles models.CandleSlice, idx int, _ int) bool {
+	if idx < 0 || idx >= len(candles) {
+		return false
+	}
+
+	targetLow := candles[idx].Low
+
+	// Check ALL candles in the dataset
+	for i := 0; i < len(candles); i++ {
+		if i == idx {
+			continue // Skip the target candle itself
+		}
+		if candles[i].Low < targetLow {
+			return false
+		}
+	}
+
+	return true
 }
