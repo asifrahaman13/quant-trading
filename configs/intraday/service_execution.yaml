@@ -114,6 +114,25 @@ strategy:
     choch_max_age_candles: 5
     
     # =========================================================================
+    # DIRECT ENTRY ON WATCHLIST (Skip LTF Confirmation)
+    # =========================================================================
+    # When enabled, enters immediately when watchlist CHOCH is detected
+    # without waiting for LTF CHOCH confirmation.
+    
+    # ENTER_ON_WATCHLIST
+    # If true, enter immediately when watchlist CHOCH is detected.
+    # If false (default), wait for LTF CHOCH confirmation before entering.
+    enter_on_watchlist: false
+    
+    # WATCHLIST_MAX_AGE_CANDLES_HT
+    # Maximum age of watchlist CHOCH in HTF (watchlist timeframe) candles.
+    # Only used when enter_on_watchlist is true.
+    #
+    # 5 = CHOCH must have happened within the last 5 HTF candles
+    # At 15m timeframe: 5 candles = 75 minutes
+    watchlist_max_age_candles_ht: 5
+    
+    # =========================================================================
     # ORDER SETTINGS
     # =========================================================================
     

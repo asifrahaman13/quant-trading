@@ -48,6 +48,10 @@ type ExecutionConfig struct {
 	CHOCHMaxAgeCandles          int     // Max age of CHOCH to be valid
 	CHOCHPOIZoneFibLevel        float64 // POI Zone Fibonacci level (0.382 = 38.2%)
 
+	// Direct entry on watchlist (skip LTF confirmation)
+	EnterOnWatchlist         bool // If true, enter immediately when watchlist CHOCH is detected
+	WatchlistMaxAgeCandlesHT int  // Max age of watchlist CHOCH in HTF candles (e.g., 5 = within last 5 HTF candles)
+
 	// Order execution
 	OrderType            string
 	TradeCooldownEnabled bool
@@ -126,6 +130,8 @@ func NewServiceForExchange(
 		CHOCHInternalRetracementPct: watcher.CHOCHInternalRetracementPct,
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
 		CHOCHPOIZoneFibLevel:        watcher.CHOCHPOIZoneFibLevel,
+		EnterOnWatchlist:            watcher.EnterOnWatchlist,
+		WatchlistMaxAgeCandlesHT:    watcher.WatchlistMaxAgeCandlesHT,
 		OrderType:                   watcher.OrderType,
 		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
@@ -507,6 +513,18 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		return
 	}
 
+	// ============================================================================
+	// DIRECT ENTRY ON WATCHLIST (skip LTF confirmation)
+	// ============================================================================
+	if s.config.EnterOnWatchlist {
+		s.processDirectWatchlistEntry(ctx, symbol, watchlistData, log)
+		return
+	}
+
+	// ============================================================================
+	// STANDARD FLOW: Wait for LTF CHOCH confirmation
+	// ============================================================================
+
 	// Parse the POI zone START timestamp - this is where the extreme swing (B1) is located
 	// StartTimestamp = the swing/extreme candle (B1), EndTimestamp = the break candle
 	poiStartTimestamp, err := time.Parse(time.RFC3339, watchlistData.CHOCH.POIZone.StartTimestamp)
@@ -653,6 +671,90 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 		Float64("stop_loss", stopLoss).
 		Float64("protected_swing", chochResult.ProtectedSwing).
 		Msg("✅ LTF CHOCH ENTRY - executing trade")
+
+	// Execute trade using watchlist TP target
+	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)
+}
+
+// processDirectWatchlistEntry enters a trade directly based on watchlist CHOCH data
+// without waiting for LTF confirmation. Validates that the CHOCH is recent enough.
+func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	chochData := watchlistData.CHOCH
+	htfDirection := watchlistData.Direction
+
+	// Parse the CHOCH break timestamp (EndTimestamp = when the CHOCH break happened)
+	breakTimestamp, err := time.Parse(time.RFC3339, chochData.POIZone.EndTimestamp)
+	if err != nil {
+		log.Error().Err(err).Str("timestamp", chochData.POIZone.EndTimestamp).Msg("Failed to parse CHOCH break timestamp")
+		return
+	}
+
+	// Calculate how many HTF candles ago the CHOCH happened
+	// Use the timeframe from watchlist data (more reliable than config)
+	watchlistTimeframe := watchlistData.Timeframe
+	if watchlistTimeframe == "" {
+		watchlistTimeframe = s.config.WatchlistTimeframe
+	}
+	htfTimeframeDuration := s.parseTimeframeDuration(watchlistTimeframe)
+	if htfTimeframeDuration == 0 {
+		log.Error().Str("timeframe", watchlistTimeframe).Msg("Invalid watchlist timeframe")
+		return
+	}
+
+	timeSinceBreak := time.Since(breakTimestamp)
+	candlesAgo := int(timeSinceBreak / htfTimeframeDuration)
+
+	// Check if CHOCH is too old
+	maxAge := s.config.WatchlistMaxAgeCandlesHT
+	if maxAge > 0 && candlesAgo > maxAge {
+		log.Debug().
+			Int("candles_ago", candlesAgo).
+			Int("max_age", maxAge).
+			Time("break_time", breakTimestamp).
+			Msg("⏭️ Watchlist CHOCH too old, skipping direct entry")
+		return
+	}
+
+	log.Info().
+		Int("candles_ago", candlesAgo).
+		Int("max_age", maxAge).
+		Time("break_time", breakTimestamp).
+		Str("direction", htfDirection).
+		Msg("🎯 Direct entry on watchlist CHOCH")
+
+	// Get current price
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to fetch ticker price")
+		return
+	}
+	currentPrice := ticker.GetLastPrice()
+
+	// Determine trade direction and stop loss from watchlist data
+	var tradeSide string
+	var stopLoss float64
+
+	// Use watchlist's swing price as SL (the level that was broken for CHOCH)
+	if htfDirection == models.DirectionBullish || htfDirection == models.TradeSideLong {
+		tradeSide = models.TradeSideLong
+		stopLoss = chochData.SwingPrice // SL below the swing low that was broken
+	} else {
+		tradeSide = models.TradeSideShort
+		stopLoss = chochData.SwingPrice // SL above the swing high that was broken
+	}
+
+	// Create confirmation result for trade execution
+	confirmation := &models.ConfirmationResult{
+		Type:     "watchlist_direct",
+		StopLoss: stopLoss,
+	}
+
+	log.Info().
+		Str("trade_side", tradeSide).
+		Float64("current_price", currentPrice).
+		Float64("stop_loss", stopLoss).
+		Float64("swing_price", chochData.SwingPrice).
+		Msg("✅ DIRECT WATCHLIST ENTRY - executing trade")
 
 	// Execute trade using watchlist TP target
 	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)

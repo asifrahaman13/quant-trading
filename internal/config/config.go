@@ -357,6 +357,10 @@ type WatcherConfig struct {
 	CHOCHMaxAgeCandles          int     `yaml:"choch_max_age_candles"`          // Max age of CHOCH to be valid
 	CHOCHPOIZoneFibLevel        float64 `yaml:"choch_poi_zone_fib_level"`       // POI Zone Fibonacci level (0.382 = 38.2%)
 
+	// Direct entry on watchlist (skip LTF confirmation)
+	EnterOnWatchlist         bool `yaml:"enter_on_watchlist"`           // If true, enter immediately when watchlist CHOCH is detected
+	WatchlistMaxAgeCandlesHT int  `yaml:"watchlist_max_age_candles_ht"` // Max age of watchlist CHOCH in HTF candles (e.g., 5)
+
 	// Order Execution
 	OrderType            string `yaml:"order_type"`
 	TradeCooldownEnabled bool   `yaml:"trade_cooldown_enabled"`
