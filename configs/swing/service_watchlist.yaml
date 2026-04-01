@@ -236,7 +236,7 @@ strategy:
         # Minimum wick percentage for rejection candle (0.30 = 30% of candle range)
         rejection_min_wick_pct: 0.30
         # Volume multiplier for confirmation candle (1.5 = 1.5x average volume)
-        confirmation_volume_mult: 0.8
+        confirmation_volume_mult: 1.5
         # Minimum body percentage for confirmation candle (0.80 = 80% body, 20% wick)
         confirmation_min_body_pct: 0.65
         # Max candles to look for confirmation after rejection
