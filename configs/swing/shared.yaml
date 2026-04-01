@@ -116,7 +116,7 @@ exchanges:
     - name: coindcx
       # ENABLED
       # Set to true to enable trading on this exchange.
-      enabled: true
+      enabled: false
       
       # BASE_URL
       # API endpoint for the exchange.
@@ -132,6 +132,245 @@ exchanges:
       # Empty = use global market.symbols below.
       # Specify here to trade different symbols on different exchanges.
       symbols: []
+    
+    # -------------------------------------------------------------------------
+    # GROWW EXCHANGE (Indian Stock Futures)
+    # -------------------------------------------------------------------------
+    # Groww API for trading Indian stock futures (FNO segment).
+    # Uses TOTP-based authentication for automatic token refresh.
+    # 
+    # Required environment variables:
+    #   GROW_TOTP_API_KEY: JWT with role "auth-totp" (permanent, from Groww API Keys page)
+    #   GROW_TOTP_SECRET: TOTP secret for generating 6-digit codes
+    - name: groww
+      enabled: true
+      base_url: "https://api.groww.in"
+      use_futures: true
+      # Groww FNO underlying symbols - the system automatically resolves to current month futures
+      # Just use the underlying symbol (e.g., "RELIANCE" not "RELIANCE26APRFUT")
+      # The system will automatically convert to the near-month futures contract
+      # This means you NEVER need to update this list when contracts expire!
+      symbols:
+        - 360ONE
+        - ABB
+        - ABCAPITAL
+        - ADANIENSOL
+        - ADANIENT
+        - ADANIGREEN
+        - ADANIPORTS
+        - ADANIPOWER
+        - ALKEM
+        - AMBER
+        - AMBUJACEM
+        - ANGELONE
+        - APLAPOLLO
+        - APOLLOHOSP
+        - ASHOKLEY
+        - ASIANPAINT
+        - ASTRAL
+        - AUBANK
+        - AUROPHARMA
+        - AXISBANK
+        - BAJAJ-AUTO
+        - BAJAJFINSV
+        - BAJAJHLDNG
+        - BAJFINANCE
+        - BANDHANBNK
+        - BANKBARODA
+        # - BANKEX  # BSE index - not supported
+        - BANKINDIA
+        - BANKNIFTY
+        - BDL
+        - BEL
+        - BHARATFORG
+        - BHARTIARTL
+        - BHEL
+        - BIOCON
+        - BLUESTARCO
+        - BOSCHLTD
+        - BPCL
+        - BRITANNIA
+        - BSE
+        - CAMS
+        - CANBK
+        - CDSL
+        - CGPOWER
+        - CHOLAFIN
+        - CIPLA
+        - COALINDIA
+        - COCHINSHIP
+        - COFORGE
+        - COLPAL
+        - CONCOR
+        - CROMPTON
+        - CUMMINSIND
+        - DABUR
+        - DALBHARAT
+        - DELHIVERY
+        - DIVISLAB
+        - DIXON
+        - DLF
+        - DMART
+        - DRREDDY
+        - EICHERMOT
+        - ETERNAL
+        - EXIDEIND
+        - FEDERALBNK
+        - FINNIFTY
+        - FORCEMOT
+        - FORTIS
+        - GAIL
+        - GLENMARK
+        - GMRAIRPORT
+        - GODFRYPHLP
+        - GODREJCP
+        - GODREJPROP
+        - GRASIM
+        - HAL
+        - HAVELLS
+        - HCLTECH
+        - HDFCAMC
+        - HDFCBANK
+        - HDFCLIFE
+        - HEROMOTOCO
+        - HINDALCO
+        - HINDPETRO
+        - HINDUNILVR
+        - HINDZINC
+        - HUDCO
+        - HYUNDAI
+        - ICICIBANK
+        - ICICIGI
+        - ICICIPRULI
+        - IDEA
+        - IDFCFIRSTB
+        - IEX
+        - INDHOTEL
+        - INDIANB
+        - INDIGO
+        - INDUSINDBK
+        - INDUSTOWER
+        - INFY
+        - INOXWIND
+        - IOC
+        - IREDA
+        - IRFC
+        - ITC
+        - JINDALSTEL
+        - JIOFIN
+        - JSWENERGY
+        - JSWSTEEL
+        - JUBLFOOD
+        - KALYANKJIL
+        - KAYNES
+        - KEI
+        - KFINTECH
+        - KOTAKBANK
+        - KPITTECH
+        - LAURUSLABS
+        - LICHSGFIN
+        - LICI
+        - LODHA
+        - LT
+        - LTF
+        - LTM
+        - LUPIN
+        - MANAPPURAM
+        - MANKIND
+        - MARICO
+        - MARUTI
+        - MAXHEALTH
+        - MAZDOCK
+        - MCX
+        - MFSL
+        - MIDCPNIFTY
+        # - M&M  # Symbol contains &, use M_M or check correct format
+        - MOTHERSON
+        - MOTILALOFS
+        - MPHASIS
+        - MUTHOOTFIN
+        - NAM-INDIA
+        - NATIONALUM
+        - NAUKRI
+        - NBCC
+        - NESTLEIND
+        - NHPC
+        - NIFTY
+        - NIFTYNXT50
+        - NMDC
+        - NTPC
+        - NUVAMA
+        - NYKAA
+        - OBEROIRLTY
+        - OFSS
+        - OIL
+        - ONGC
+        - PAGEIND
+        - PATANJALI
+        - PAYTM
+        - PERSISTENT
+        - PETRONET
+        - PFC
+        - PGEL
+        - PHOENIXLTD
+        - PIDILITIND
+        - PIIND
+        - PNB
+        - PNBHOUSING
+        - POLICYBZR
+        - POLYCAB
+        - POWERGRID
+        - POWERINDIA
+        - PPLPHARMA
+        - PREMIERENE
+        - PRESTIGE
+        - RBLBANK
+        - RECLTD
+        - RELIANCE
+        - RVNL
+        - SAIL
+        - SAMMAANCAP
+        - SBICARD
+        - SBILIFE
+        - SBIN
+        # - SENSEX  # BSE index - not supported
+        - SHREECEM
+        - SHRIRAMFIN
+        - SIEMENS
+        - SOLARINDS
+        - SONACOMS
+        - SRF
+        - SUNPHARMA
+        - SUPREMEIND
+        - SUZLON
+        - SWIGGY
+        - TATACONSUM
+        - TATAELXSI
+        - TATAPOWER
+        - TATASTEEL
+        - TATATECH
+        - TCS
+        - TECHM
+        - TIINDIA
+        - TITAN
+        - TMPV
+        - TORNTPHARM
+        - TORNTPOWER
+        - TRENT
+        - TVSMOTOR
+        - ULTRACEMCO
+        - UNIONBANK
+        - UNITDSPR
+        - UNOMINDA
+        - UPL
+        - VBL
+        - VEDL
+        - VMM
+        - VOLTAS
+        - WAAREEENER
+        - WIPRO
+        - YESBANK
+        - ZYDUSLIFE
     
     # -------------------------------------------------------------------------
     # BINANCE EXCHANGE (Example - Uncomment to enable)
