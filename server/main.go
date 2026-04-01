@@ -24,6 +24,7 @@ import (
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
@@ -151,24 +152,52 @@ func main() {
 	// Create exchange registry for multi-exchange support
 	registry := routes.NewExchangeRegistry()
 
-	// Register CoinDCX exchange
-	if os.Getenv("COINDCX_API_KEY") != "" {
-		coindcxAPI, err := exchange.NewExchangeAPI(
-			"coindcx",
-			"https://api.coindcx.com",
-			os.Getenv("COINDCX_API_KEY"),
-			os.Getenv("COINDCX_API_SECRET"),
-			srvLog,
-			true,
-		)
-		if err != nil {
-			srvLog.Error().Err(err).Msg("Failed to create CoinDCX API")
-		} else {
-			registry.Register("coindcx", coindcxAPI, cfg.Market.Symbols)
-			srvLog.Info().Str("exchange", "coindcx").Msg("✓ Exchange registered")
+	// Register exchanges from config
+	for _, exConfig := range cfg.Exchanges.Exchanges {
+		if !exConfig.Enabled {
+			continue
 		}
-	} else {
-		srvLog.Warn().Str("exchange", "coindcx").Msg("⚠ CoinDCX API credentials not found")
+
+		var api interfaces.ExchangeAPI
+		var err error
+		var symbols []string
+
+		switch strings.ToLower(exConfig.Name) {
+		case "coindcx":
+			apiKey := os.Getenv("COINDCX_API_KEY")
+			apiSecret := os.Getenv("COINDCX_API_SECRET")
+			if apiKey == "" {
+				srvLog.Warn().Str("exchange", "coindcx").Msg("⚠ CoinDCX API credentials not found")
+				continue
+			}
+			api, err = exchange.NewExchangeAPI("coindcx", exConfig.BaseURL, apiKey, apiSecret, srvLog, exConfig.UseFutures)
+			symbols = exConfig.Symbols
+			if len(symbols) == 0 {
+				symbols = cfg.Market.Symbols
+			}
+
+		case "groww":
+			totpAPIKey := os.Getenv("GROW_TOTP_API_KEY")
+			totpSecret := os.Getenv("GROW_TOTP_SECRET")
+			if totpAPIKey == "" || totpSecret == "" {
+				srvLog.Warn().Str("exchange", "groww").Msg("⚠ Groww TOTP credentials not found (GROW_TOTP_API_KEY, GROW_TOTP_SECRET)")
+				continue
+			}
+			api, err = exchange.NewExchangeAPI("groww", exConfig.BaseURL, totpAPIKey, totpSecret, srvLog, exConfig.UseFutures)
+			symbols = exConfig.Symbols
+
+		default:
+			srvLog.Warn().Str("exchange", exConfig.Name).Msg("⚠ Unknown exchange type")
+			continue
+		}
+
+		if err != nil {
+			srvLog.Error().Err(err).Str("exchange", exConfig.Name).Msg("Failed to create exchange API")
+			continue
+		}
+
+		registry.Register(exConfig.Name, api, symbols)
+		srvLog.Info().Str("exchange", exConfig.Name).Int("symbols", len(symbols)).Msg("✓ Exchange registered")
 	}
 
 	// Load documentation

@@ -774,6 +774,10 @@ func (c *Config) validate() error {
 // Environment variable naming convention:
 //   - {EXCHANGE}_API_KEY (e.g., COINDCX_API_KEY, BINANCE_API_KEY, BYBIT_API_KEY)
 //   - {EXCHANGE}_API_SECRET (e.g., COINDCX_API_SECRET, BINANCE_API_SECRET, BYBIT_API_SECRET)
+//
+// Special case for Groww (TOTP-based authentication):
+//   - GROW_TOTP_API_KEY: JWT with role "auth-totp" (permanent)
+//   - GROW_TOTP_SECRET: TOTP secret for generating 6-digit codes
 func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*MultiExchangeCredentials, error) {
 	// Try to load .env file if it exists
 	if envPath != "" {
@@ -793,14 +797,24 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 	}
 
 	for _, name := range exchangeNames {
-		// Convert exchange name to uppercase for env var lookup
-		envPrefix := strings.ToUpper(name)
-		apiKey := os.Getenv(envPrefix + "_API_KEY")
-		apiSecret := os.Getenv(envPrefix + "_API_SECRET")
+		var apiKey, apiSecret string
 
-		if apiKey == "" || apiSecret == "" {
-			return nil, fmt.Errorf("%s_API_KEY and %s_API_SECRET must be set for exchange %s",
-				envPrefix, envPrefix, name)
+		// Special handling for Groww (TOTP-based authentication)
+		if strings.EqualFold(name, "groww") {
+			apiKey = os.Getenv("GROW_TOTP_API_KEY")
+			apiSecret = os.Getenv("GROW_TOTP_SECRET")
+			if apiKey == "" || apiSecret == "" {
+				return nil, fmt.Errorf("GROW_TOTP_API_KEY and GROW_TOTP_SECRET must be set for exchange %s", name)
+			}
+		} else {
+			// Standard credential loading for other exchanges
+			envPrefix := strings.ToUpper(name)
+			apiKey = os.Getenv(envPrefix + "_API_KEY")
+			apiSecret = os.Getenv(envPrefix + "_API_SECRET")
+			if apiKey == "" || apiSecret == "" {
+				return nil, fmt.Errorf("%s_API_KEY and %s_API_SECRET must be set for exchange %s",
+					envPrefix, envPrefix, name)
+			}
 		}
 
 		creds.Credentials = append(creds.Credentials, ExchangeCredentials{

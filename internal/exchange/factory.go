@@ -77,10 +77,11 @@ func NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret string, l
 		api := NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
 		return NewCoinDCXAPIAdapter(api), nil
 
-	// Future exchanges can be added here:
-	// case "binance":
-	//     api := NewBinanceAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
-	//     return NewBinanceAPIAdapter(api), nil
+	case "groww":
+		// For Groww, apiKey is the TOTP API Key (JWT with role auth-totp)
+		// and apiSecret is the TOTP secret for generating 6-digit codes
+		api := NewGrowwAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
+		return NewGrowwAPIAdapter(api), nil
 
 	default:
 		return nil, fmt.Errorf("unsupported exchange: %s", exchangeName)
