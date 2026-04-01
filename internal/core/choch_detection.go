@@ -69,7 +69,14 @@ func DetectCHOCH(candles models.CandleSlice, htfDirection string, cfg models.Pat
 	})
 
 	currentCandleIdx := len(candles) - 1
-	maxAge := cfg.CHOCHMaxAgeCandles
+	// Use pattern-specific max age from StructureBreak config
+	maxAge := cfg.Patterns.StructureBreak.MaxAgeCandles
+	if maxAge <= 0 {
+		maxAge = cfg.CHOCHMaxAgeCandles // Fallback to legacy config
+	}
+	if maxAge <= 0 {
+		maxAge = 100 // Default fallback
+	}
 	swingLookback := cfg.CHOCHSwingLookback
 
 	switch htfDirection {

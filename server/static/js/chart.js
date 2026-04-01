@@ -264,7 +264,11 @@ function updateInfoPanel(watchData, symbol) {
     document.getElementById('info-zone-range').textContent = watchData.zone ? `${formatPrice(watchData.zone.low)} - ${formatPrice(watchData.zone.high)}` : '--';
     
     const algoBadge = document.getElementById('info-algorithm');
-    if (watchData.choch && watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm) {
+    if (watchData.volume_rejection) {
+        algoBadge.style.display = 'inline-block';
+        algoBadge.textContent = 'Volume Rejection';
+        algoBadge.className = 'info-badge volume-rejection';
+    } else if (watchData.choch && watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm) {
         const algo = watchData.choch.poi_zone.algorithm;
         algoBadge.style.display = 'inline-block';
         algoBadge.textContent = algo === 'structure_break' ? 'Structure Break' : algo === 'liquidity_sweep' ? 'Liquidity Sweep' : algo;
@@ -723,6 +727,77 @@ async function loadChart() {
             }
         }
 
+        // Volume Rejection visualization
+        if (watchData.volume_rejection) {
+            const vr = watchData.volume_rejection;
+            const isShort = vr.direction === 'bearish' || watchData.direction === 'short';
+            
+            // Draw rejection candle marker
+            if (vr.rejection_candle_time && vr.rejection_candle_time > 0) {
+                const rejTime = vr.rejection_candle_time;
+                const rejPrice = isShort ? vr.rejection_high : vr.rejection_low;
+                
+                if (rejTime >= firstTime && rejTime <= lastTime) {
+                    // Marker on the rejection candle
+                    swingMarkers.push({
+                        time: rejTime,
+                        position: isShort ? 'aboveBar' : 'belowBar',
+                        color: '#ef4444',
+                        shape: 'circle',
+                        text: 'REJ'
+                    });
+                    
+                    // Draw rejection level (SL level)
+                    if (rejPrice && rejPrice > 0) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: rejPrice,
+                                color: '#ef4444',
+                                lineWidth: 2,
+                                lineStyle: LightweightCharts.LineStyle.Dotted,
+                                axisLabelVisible: true,
+                                title: 'VR-SL'
+                            })
+                        });
+                    }
+                }
+            }
+            
+            // Draw confirmation candle marker
+            if (vr.confirmation_candle_time && vr.confirmation_candle_time > 0) {
+                const confTime = vr.confirmation_candle_time;
+                
+                if (confTime >= firstTime && confTime <= lastTime) {
+                    swingMarkers.push({
+                        time: confTime,
+                        position: isShort ? 'belowBar' : 'aboveBar',
+                        color: '#22c55e',
+                        shape: 'square',
+                        text: 'CONF'
+                    });
+                    
+                    // Draw entry level
+                    if (vr.entry_price && vr.entry_price > 0) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: vr.entry_price,
+                                color: '#22c55e',
+                                lineWidth: 2,
+                                lineStyle: LightweightCharts.LineStyle.Dashed,
+                                axisLabelVisible: true,
+                                title: 'VR-Entry'
+                            })
+                        });
+                    }
+                }
+            }
+        }
+
+        // Show/hide volume rejection legend based on data
+        const hasVolumeRejection = watchData.volume_rejection != null;
+        document.getElementById('legend-vr-rejection').style.display = hasVolumeRejection ? 'flex' : 'none';
+        document.getElementById('legend-vr-confirmation').style.display = hasVolumeRejection ? 'flex' : 'none';
+
         // Order Manager BOS visualization
         let omBosCount = 0;
         let omInternalCount = 0;
@@ -1039,6 +1114,7 @@ async function loadChart() {
         if (showZones) statusParts.push(`${zoneCount} zones`);
         if (showTargets) statusParts.push(`${targetCount} targets`);
         if (showWatchlist) { statusParts.push(`${fvgCount} FVGs`, `${obCount} OBs`); if (poiZoneCount > 0) statusParts.push(`${poiZoneCount} POI`); }
+        if (watchData.volume_rejection) statusParts.push('VR');
         if (showBOS && bosCount > 0) {
             const ilCount = watchData?.choch?.internal_levels?.length || 0;
             statusParts.push(`${bosCount} BOS, ${ilCount} IL`);

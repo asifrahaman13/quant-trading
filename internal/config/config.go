@@ -109,6 +109,37 @@ func (c *Config) GetHTTPConfigWithDefaults() HTTPConfig {
 	return cfg
 }
 
+// PatternConfigs holds configuration for different pattern types.
+type PatternConfigs struct {
+	VolumeRejection VolumeRejectionPatternConfig `yaml:"volume_rejection"`
+	StructureBreak  PatternConfig                `yaml:"structure_break"`
+	LiquiditySweep  PatternConfig                `yaml:"liquidity_sweep"`
+}
+
+// PatternConfig holds configuration for a single pattern type.
+type PatternConfig struct {
+	Name            string `yaml:"name"`             // Display name for the pattern
+	Priority        int    `yaml:"priority"`         // Lower number = higher priority
+	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+}
+
+// VolumeRejectionPatternConfig holds configuration for volume rejection pattern.
+type VolumeRejectionPatternConfig struct {
+	Name            string `yaml:"name"`             // Display name for the pattern
+	Priority        int    `yaml:"priority"`         // Lower number = higher priority
+	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+
+	// Volume Rejection specific settings
+	RejectionVolumeMult    float64 `yaml:"rejection_volume_mult"`     // Volume multiplier for rejection candle (2.0 = 2x avg)
+	RejectionMinWickPct    float64 `yaml:"rejection_min_wick_pct"`    // Min wick % for rejection candle (0.30 = 30%)
+	ConfirmationVolumeMult float64 `yaml:"confirmation_volume_mult"`  // Volume multiplier for confirmation candle (1.5 = 1.5x avg)
+	ConfirmationMinBodyPct float64 `yaml:"confirmation_min_body_pct"` // Min body % for confirmation candle (0.80 = 80%)
+	ConfirmationLookback   int     `yaml:"confirmation_lookback"`     // Max candles to look for confirmation after rejection
+	VolumeAvgPeriod        int     `yaml:"volume_avg_period"`         // Number of candles to calculate average volume
+}
+
 // RiskManagementConfig holds risk management parameters.
 type RiskManagementConfig struct {
 	// Position sizing
@@ -226,7 +257,6 @@ type LiquidationStrategyConfig struct {
 	MaxWorkers int `yaml:"max_workers"`
 
 	// Zone Type Toggles - enable/disable each zone detection method
-	OTEZonesEnabled        bool `yaml:"ote_zones_enabled"`         // Fib retracement zones (0.618-0.786)
 	OrderBlockZonesEnabled bool `yaml:"order_block_zones_enabled"` // HTF Order Block zones
 	FVGZonesEnabled        bool `yaml:"fvg_zones_enabled"`         // HTF Fair Value Gap zones
 	SwingZonesEnabled      bool `yaml:"swing_zones_enabled"`       // Swing-based zones for ranged markets
@@ -276,12 +306,8 @@ type StrategyExecutionConfig struct {
 	// ============================================
 	// Age Validation Settings
 	// ============================================
-	// CHOCH Structure Break: Max candles from present candle to breaking candle
+	// CHOCH Structure Break: Max candles from present candle to breaking candle (legacy fallback)
 	CHOCHMaxAgeCandles int `yaml:"choch_max_age_candles"`
-	// Liquidity Sweep: Min candles from present candle to sweep candle (range-bound requirement)
-	LiquiditySweepMinAgeCandles int `yaml:"liquidity_sweep_min_age_candles"`
-	// Liquidity Sweep: Max candles from present candle to sweep candle
-	LiquiditySweepMaxAgeCandles int `yaml:"liquidity_sweep_max_age_candles"`
 	// FVG: Max candles AFTER the CHOCH breaking candle (FVG before breaking candle is fine)
 	FVGMaxAgeAfterCHOCHCandles int `yaml:"fvg_max_age_after_choch_candles"`
 	// FVG: Max candles from CURRENT candle (absolute limit)
@@ -298,6 +324,9 @@ type StrategyExecutionConfig struct {
 	// Uses the same CHOCHSwingLookback setting as Algorithm 1
 	CHOCHExhaustionEnabled        bool    `yaml:"choch_exhaustion_enabled"`
 	CHOCHLiquiditySweepMinWickPct float64 `yaml:"choch_liquidity_sweep_min_wick_pct"` // Minimum wick % for liquidity sweep (default: 0.40)
+
+	// Pattern-specific configurations
+	Patterns PatternConfigs `yaml:"patterns"`
 
 	// Order Block Entry Configuration
 	// Order Block = Last opposite candle before violent move (displacement)
@@ -357,10 +386,6 @@ type WatcherConfig struct {
 	CHOCHInternalRetracementPct float64 `yaml:"choch_internal_retracement_pct"` // Min retracement % for valid internal level (0.5 = 50%)
 	CHOCHMaxAgeCandles          int     `yaml:"choch_max_age_candles"`          // Max age of CHOCH to be valid
 	CHOCHPOIZoneFibLevel        float64 `yaml:"choch_poi_zone_fib_level"`       // POI Zone Fibonacci level (0.382 = 38.2%)
-
-	// Direct entry on watchlist (skip LTF confirmation)
-	EnterOnWatchlist         bool `yaml:"enter_on_watchlist"`           // If true, enter immediately when watchlist CHOCH is detected
-	WatchlistMaxAgeCandlesHT int  `yaml:"watchlist_max_age_candles_ht"` // Max age of watchlist CHOCH in HTF candles (e.g., 5)
 
 	// Order Execution
 	OrderType            string `yaml:"order_type"`

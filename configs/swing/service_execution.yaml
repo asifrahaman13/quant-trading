@@ -45,7 +45,7 @@ strategy:
     # ENABLED
     # Master switch for the watcher service.
     # If false, the service runs but doesn't process any symbols.
-    enabled: true
+    enabled: true 
     
     # EXECUTION_ENABLED
     # If true, actually places trades when conditions are met.
@@ -112,25 +112,6 @@ strategy:
     # Keep this small - we want to enter immediately after CHOCH confirmation.
     # 5 candles at 5m = 25 minutes max delay
     choch_max_age_candles: 5
-    
-    # =========================================================================
-    # DIRECT ENTRY ON WATCHLIST (Skip LTF Confirmation)
-    # =========================================================================
-    # When enabled, enters immediately when watchlist CHOCH is detected
-    # without waiting for LTF CHOCH confirmation.
-    
-    # ENTER_ON_WATCHLIST
-    # If true, enter immediately when watchlist CHOCH is detected.
-    # If false (default), wait for LTF CHOCH confirmation before entering.
-    enter_on_watchlist: false
-    
-    # WATCHLIST_MAX_AGE_CANDLES_HT
-    # Maximum age of watchlist CHOCH in HTF (watchlist timeframe) candles.
-    # Only used when enter_on_watchlist is true.
-    #
-    # 5 = CHOCH must have happened within the last 5 HTF candles
-    # At 1h timeframe: 5 candles = 5 hours
-    watchlist_max_age_candles_ht: 5
     
     # =========================================================================
     # ORDER SETTINGS

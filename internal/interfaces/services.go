@@ -122,11 +122,6 @@ type ZoneGenerator interface {
 	GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone
 }
 
-// OTEZoneGenerator generates OTE (Optimal Trade Entry) zones using Fib retracement.
-type OTEZoneGenerator interface {
-	ZoneGenerator
-}
-
 // OrderBlockZoneGenerator generates Order Block zones on the HTF.
 type OrderBlockZoneGenerator interface {
 	ZoneGenerator

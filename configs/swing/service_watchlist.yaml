@@ -106,30 +106,6 @@ strategy:
     # from the Liquidation Service. This adds confluence to the setup.
     # If false, CHOCH patterns are valid regardless of liquidation zones.
     choch_require_liquidation_zone_touch: true
-
-    # CHOCH_MAX_AGE_CANDLES
-    # Maximum age (in candles) for a CHOCH to be considered valid.
-    # CHOCHs older than this are rejected as "stale".
-    # 
-    # Calculation: candles × timeframe = real time
-    # Example: 64 × 15m = 960 minutes = 16 hours
-    #
-    # Swing: 90 candles (22.5 hours at 15m)
-    # Swing: 64 candles (16 hours at 15m)
-    # Intraday: 48 candles (4 hours at 5m)
-    # Scalping: 30 candles (30 minutes at 1m)
-    choch_max_age_candles: 600 # 100 * 5 minutes = 500 minutes = 8.33 hours
-    
-    # =========================================================================
-    # LIQUIDITY SWEEP SETTINGS (For future use)
-    # =========================================================================
-    # Liquidity sweeps occur when price briefly breaks a level to trigger
-    # stop losses before reversing. These settings control sweep detection.
-    #
-    # MIN_AGE: Minimum candles after sweep before it's considered valid
-    # MAX_AGE: Maximum candles after sweep before it becomes stale
-    liquidity_sweep_min_age_candles: 2
-    liquidity_sweep_max_age_candles: 200
     
     # =========================================================================
     # FVG (Fair Value Gap) AGE LIMITS
@@ -235,6 +211,52 @@ strategy:
     # 0.5 = 50% - if price moved more than 50% of the CHOCH range, skip it
     # 0.0 = disabled (no price movement validation)
     max_price_movement_pct: 0.5
+
+    # =========================================================================
+    # PATTERN CONFIGURATIONS
+    # =========================================================================
+    # Define pattern-specific settings including entry behavior.
+    # Each pattern can have:
+    # - name: Display name for the pattern
+    # - priority: Lower number = higher priority (used for sorting/selection)
+    # - aggressive_entry: If true, execution service enters immediately without LTF confirmation
+    # - max_age_candles: Maximum age of pattern in watchlist timeframe candles for aggressive entry
+    # -------------------------------------------------------------------------
+    
+    patterns:
+      # Volume Rejection - High volume candle with rejection wick + follow-through
+      # HIGHEST PRIORITY - enters immediately when detected
+      volume_rejection:
+        name: "Volume Rejection"
+        priority: 0
+        aggressive_entry: true
+        max_age_candles: 20
+        # Volume multiplier for rejection candle (2.0 = 2x average volume)
+        rejection_volume_mult: 1.5
+        # Minimum wick percentage for rejection candle (0.30 = 30% of candle range)
+        rejection_min_wick_pct: 0.30
+        # Volume multiplier for confirmation candle (1.5 = 1.5x average volume)
+        confirmation_volume_mult: 0.8
+        # Minimum body percentage for confirmation candle (0.80 = 80% body, 20% wick)
+        confirmation_min_body_pct: 0.65
+        # Max candles to look for confirmation after rejection
+        confirmation_lookback: 20
+        # Volume average period (number of candles to calculate average)
+        volume_avg_period: 20
+      
+      # Structure Break CHOCH - Standard change of character pattern
+      structure_break:
+        name: "Structure Break"
+        priority: 2
+        aggressive_entry: false
+        max_age_candles: 200
+      
+      # Liquidity Sweep - Price sweeps liquidity then reverses
+      liquidity_sweep:
+        name: "Liquidity Sweep"
+        priority: 1
+        aggressive_entry: true
+        max_age_candles: 200
 
     # =========================================================================
     # ORDER BLOCK CONFIGURATION

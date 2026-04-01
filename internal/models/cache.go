@@ -217,6 +217,7 @@ type WatchlistCacheData struct {
 	MarketStructure  string                     `json:"market_structure"`            // "bullish", "bearish", "ranged"
 	Zone             WatchlistZoneData          `json:"zone"`                        // HTF liquidation zone
 	CHOCH            *WatchlistCHOCHData        `json:"choch,omitempty"`             // CHOCH data if detected
+	VolumeRejection  *WatchlistVolumeRejection  `json:"volume_rejection,omitempty"`  // Volume rejection pattern if detected
 	FVGs             []WatchlistFVGData         `json:"fvgs"`                        // ALL valid FVGs (not just first/last)
 	OrderBlocks      []WatchlistOrderBlockData  `json:"order_blocks"`                // ALL valid Order Blocks
 	LiquidityTargets *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"` // TP targets
@@ -256,6 +257,11 @@ type WatchlistCHOCHData struct {
 	SweepCandleTime int64   `json:"sweep_candle_time,omitempty"` // Timestamp of the sweep candle
 	SweepHigh       float64 `json:"sweep_high,omitempty"`        // High of the sweep candle
 	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
+	// Pattern metadata for execution behavior
+	PatternName     string `json:"pattern_name,omitempty"`     // Display name (e.g., "Structure Break", "Liquidity Sweep")
+	PatternPriority int    `json:"pattern_priority,omitempty"` // Lower = higher priority
+	AggressiveEntry bool   `json:"aggressive_entry,omitempty"` // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    `json:"max_age_candles,omitempty"`  // Max age for aggressive entry
 }
 
 // WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.
@@ -294,6 +300,41 @@ type WatchlistOrderBlockData struct {
 	StopLoss     float64 `json:"stop_loss"`    // Calculated SL
 	Displacement float64 `json:"displacement"` // Price displacement after OB
 	Timestamp    string  `json:"timestamp"`    // When the OB candle was formed (for dynamic LTF candle calculation)
+}
+
+// WatchlistVolumeRejection represents a volume rejection pattern detected.
+type WatchlistVolumeRejection struct {
+	Direction string `json:"direction"` // "bullish" or "bearish"
+
+	// Rejection candle info
+	RejectionCandleIdx  int     `json:"rejection_candle_idx"`
+	RejectionCandleTime int64   `json:"rejection_candle_time"`
+	RejectionHigh       float64 `json:"rejection_high"`
+	RejectionLow        float64 `json:"rejection_low"`
+	RejectionVolume     float64 `json:"rejection_volume"`
+	RejectionWickPct    float64 `json:"rejection_wick_pct"`
+
+	// Confirmation candle info
+	ConfirmationCandleIdx  int     `json:"confirmation_candle_idx"`
+	ConfirmationCandleTime int64   `json:"confirmation_candle_time"`
+	ConfirmationHigh       float64 `json:"confirmation_high"`
+	ConfirmationLow        float64 `json:"confirmation_low"`
+	ConfirmationVolume     float64 `json:"confirmation_volume"`
+	ConfirmationBodyPct    float64 `json:"confirmation_body_pct"`
+
+	// Volume stats
+	AverageVolume float64 `json:"average_volume"`
+
+	// Trade levels
+	EntryPrice float64 `json:"entry_price"`
+	StopLoss   float64 `json:"stop_loss"`
+
+	// Pattern metadata
+	PatternName     string `json:"pattern_name"`
+	PatternPriority int    `json:"pattern_priority"`
+	AggressiveEntry bool   `json:"aggressive_entry"`
+	MaxAgeCandles   int    `json:"max_age_candles"`
+	Timeframe       string `json:"timeframe"`
 }
 
 // LTFCHOCHCacheData represents execution timeframe CHOCH data stored in cache.

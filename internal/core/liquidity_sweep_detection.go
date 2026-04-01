@@ -62,7 +62,14 @@ func DetectLiquiditySweepCHOCH(candles models.CandleSlice, htfDirection string, 
 	}
 
 	currentCandleIdx := len(candles) - 1
-	maxAge := cfg.CHOCHMaxAgeCandles
+	// Use pattern-specific max age from LiquiditySweep config
+	maxAge := cfg.Patterns.LiquiditySweep.MaxAgeCandles
+	if maxAge <= 0 {
+		maxAge = cfg.CHOCHMaxAgeCandles // Fallback to legacy config
+	}
+	if maxAge <= 0 {
+		maxAge = 100 // Default fallback
+	}
 	swingLookback := cfg.CHOCHSwingLookback
 
 	switch htfDirection {
