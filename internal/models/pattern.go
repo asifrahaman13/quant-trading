@@ -259,6 +259,7 @@ type CHOCHAlgorithm string
 const (
 	CHOCHAlgorithmStructureBreak CHOCHAlgorithm = "structure_break"
 	CHOCHAlgorithmLiquiditySweep CHOCHAlgorithm = "liquidity_sweep"
+	CHOCHAlgorithmOrderflow      CHOCHAlgorithm = "orderflow"
 )
 
 // DisplayName returns the human-readable display name for the algorithm
@@ -266,8 +267,10 @@ func (a CHOCHAlgorithm) DisplayName() string {
 	switch a {
 	case CHOCHAlgorithmLiquiditySweep:
 		return EntryZoneTypeLiquiditySweep
-	default:
+	case CHOCHAlgorithmStructureBreak:
 		return EntryZoneTypeChangeOfChar
+	default:
+		return string(a)
 	}
 }
 

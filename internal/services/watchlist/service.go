@@ -385,6 +385,29 @@ func (s *Service) createOrderflowPattern(
 	}
 }
 
+var orderflowAlgoNames = map[string]string{
+	"delta_exhaustion":          "Delta Exhaustion",
+	"absorption":                "Absorption",
+	"imbalance_flip":            "Imbalance Flip",
+	"volume_spike_no_progress":  "Vol Spike No Progress",
+	"stacked_imbalance_failure": "Stacked Imbalance Fail",
+}
+
+func orderflowAlgorithmDisplay(signals []string) string {
+	if len(signals) == 0 {
+		return "Orderflow"
+	}
+	var names []string
+	for _, s := range signals {
+		if name, ok := orderflowAlgoNames[s]; ok {
+			names = append(names, name)
+		} else {
+			names = append(names, s)
+		}
+	}
+	return strings.Join(names, " + ")
+}
+
 // AnalyzeSymbol analyzes a symbol and returns potential trades.
 // Does NOT execute trades - just collects valid candidates for prioritization.
 // calculateCHOCHCandles calculates CHOCH candles based on zone origin.
@@ -1684,6 +1707,26 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					obData.Timestamp = pattern.PatternCandle.Timestamp.Format(time.RFC3339)
 				}
 				watchlistData.OrderBlocks = append(watchlistData.OrderBlocks, obData)
+
+			case models.PatternOrderflow:
+				algoDisplay := orderflowAlgorithmDisplay(pattern.OrderflowSignals)
+				watchlistData.CHOCH = &models.WatchlistCHOCHData{
+					HasCHOCH:        true,
+					BreakPrice:      pattern.EntryPrice,
+					SwingPrice:      pattern.PatternSLPrice,
+					Timeframe:       s.config.PatternConfig.CHOCHTimeframe,
+					PatternName:     algoDisplay,
+					PatternPriority: 0,
+					AggressiveEntry: true,
+					MaxAgeCandles:   20,
+					POIZone: &models.WatchlistPOIZoneData{
+						High:           pattern.StructureHigh,
+						Low:            pattern.StructureLow,
+						StartTimestamp: pattern.PatternCandle.Timestamp.Format(time.RFC3339),
+						EndTimestamp:   pattern.PatternCandle.Timestamp.Format(time.RFC3339),
+						Algorithm:      algoDisplay,
+					},
+				}
 
 			case models.PatternCHOCH:
 				// Add CHOCH data

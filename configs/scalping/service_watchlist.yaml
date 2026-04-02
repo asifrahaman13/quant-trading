@@ -316,7 +316,7 @@ strategy:
       
       # Minimum combined score from algorithms to confirm
       # Each algorithm has a weight, scores are summed
-      min_combined_score: 2.0
+      min_combined_score: 1.0
       
       # If true, require at least 2 algorithms to trigger
       require_multiple_signals: false
