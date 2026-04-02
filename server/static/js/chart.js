@@ -1460,6 +1460,10 @@ function createFootprintChart() {
                 if (price >= 1) return price.toFixed(3);
                 return price.toFixed(5);
             },
+            timeFormatter: (timestamp) => {
+                const date = new Date(timestamp * 1000);
+                return date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+            },
         },
     });
     

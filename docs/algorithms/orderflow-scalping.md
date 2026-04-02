@@ -1,6 +1,28 @@
 # Orderflow Scalping Algorithms
 
-This document describes the orderflow-based scalping algorithms used for trade confirmation. These algorithms analyze Binance aggTrade data to identify high-probability reversal and continuation setups.
+This document describes the orderflow-based scalping algorithms used for **trade confirmation**. These algorithms analyze Binance aggTrade data to **confirm** the expected direction at liquidation zones.
+
+## Core Philosophy: Confirmation, Not Signal Generation
+
+**IMPORTANT**: Orderflow algorithms do NOT generate independent trading signals. They serve as **confirmation** of the HTF direction at a zone.
+
+### The Confirmation Logic
+
+```
+IF price at RESISTANCE zone AND HTF BEARISH:
+    Look for: absorption of buyers, delta exhaustion, sell imbalances appearing
+    = Confirms SHORT
+
+IF price at SUPPORT zone AND HTF BULLISH:
+    Look for: absorption of sellers, delta exhaustion, buy imbalances appearing
+    = Confirms LONG
+```
+
+### Why This Matters
+
+1. **Zone provides context**: We already know the expected direction from HTF analysis
+2. **Orderflow validates**: We check if market participants are behaving as expected
+3. **No contradictions**: If orderflow shows opposite behavior, we skip the trade
 
 ## Overview
 
@@ -21,24 +43,26 @@ All algorithms use Binance Futures `aggTrades` REST API:
 ## Algorithm 1: Delta Exhaustion
 
 ### Concept
-Delta exhaustion occurs when aggressive traders (buyers or sellers) push hard but price stops responding. This indicates trapped traders and an imminent reversal.
+Delta exhaustion occurs when aggressive traders (buyers or sellers) push hard but price stops responding. This indicates trapped traders and confirms reversal at the zone.
 
-### Bullish Reversal (Bottom)
-```
-Conditions:
-1. Price trending DOWN (lower lows)
-2. Delta strongly NEGATIVE (sellers aggressive)
-3. Price STOPS making new lows
-4. Candle closes with small body or bullish
-```
-
-### Bearish Reversal (Top)
+### At Resistance Zone (Confirms SHORT)
 ```
 Conditions:
 1. Price trending UP (higher highs)
 2. Delta strongly POSITIVE (buyers aggressive)
 3. Price STOPS making new highs
 4. Candle closes with small body or bearish
+= Buyers exhausted, confirms SHORT
+```
+
+### At Support Zone (Confirms LONG)
+```
+Conditions:
+1. Price trending DOWN (lower lows)
+2. Delta strongly NEGATIVE (sellers aggressive)
+3. Price STOPS making new lows
+4. Candle closes with small body or bullish
+= Sellers exhausted, confirms LONG
 ```
 
 ### Configuration Parameters
@@ -46,27 +70,19 @@ Conditions:
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `lookback_candles` | Number of candles to analyze for trend | 5 |
-| `min_delta_threshold` | Minimum absolute delta to consider "strong" | Configurable per symbol |
+| `min_delta_threshold_pct` | Minimum delta as % of volume | 60 |
 | `price_stall_atr_mult` | Price movement threshold as ATR multiplier | 0.3 |
 | `body_ratio_max` | Maximum body/range ratio for exhaustion candle | 0.4 |
-
-### Detection Logic
-```
-1. Calculate cumulative delta over lookback period
-2. Check if delta direction matches price direction
-3. Detect price stall (current candle range < ATR * multiplier)
-4. Confirm exhaustion candle characteristics
-5. Signal reversal in opposite direction
-```
+| `min_wick_ratio` | Minimum wick ratio for rejection | 0.3 |
 
 ---
 
 ## Algorithm 2: Absorption
 
 ### Concept
-Absorption is one of the strongest reversal signals. It occurs when a large limit order absorbs aggressive market orders without price moving. This indicates smart money positioning.
+Absorption is one of the strongest confirmation signals. It occurs when a large limit order absorbs aggressive market orders without price moving. This indicates smart money positioning at the zone.
 
-### Bearish Absorption (at Resistance)
+### At Resistance Zone (Confirms SHORT)
 ```
 Conditions:
 1. Price at resistance level
@@ -74,9 +90,10 @@ Conditions:
 3. Delta POSITIVE (more buying)
 4. But candle closes BEARISH
 5. Large volume at the high of candle
+= Sellers absorbing buyers, confirms SHORT
 ```
 
-### Bullish Absorption (at Support)
+### At Support Zone (Confirms LONG)
 ```
 Conditions:
 1. Price at support level
@@ -84,6 +101,7 @@ Conditions:
 3. Delta NEGATIVE (more selling)
 4. But candle closes BULLISH
 5. Large volume at the low of candle
+= Buyers absorbing sellers, confirms LONG
 ```
 
 ### Configuration Parameters
@@ -94,44 +112,37 @@ Conditions:
 | `min_volume_mult` | Minimum volume as multiple of average | 1.5 |
 | `absorption_zone_ticks` | Ticks from high/low to check for absorption | 3 |
 | `min_absorption_ratio` | Min ratio of volume at extreme vs total | 0.3 |
-| `opposite_close_required` | Require candle close opposite to delta | true |
-
-### Detection Logic
-```
-1. Identify high volume candle (> avg * multiplier)
-2. Calculate delta direction
-3. Check volume concentration at price extreme
-4. Verify candle close is opposite to delta
-5. Signal reversal
-```
+| `min_absorption_candles` | Minimum consecutive candles showing absorption | 1 |
 
 ---
 
 ## Algorithm 3: Imbalance Flip
 
 ### Concept
-Footprint imbalances show where one side dominated. A flip from buy imbalances to sell imbalances (or vice versa) signals a trend change.
+Footprint imbalances show where one side dominated. A flip from buy imbalances to sell imbalances (or vice versa) confirms the expected reversal at the zone.
 
-### Imbalance Definition
+### Imbalance Definition (Diagonal)
 ```
-Buy Imbalance:  buyVol > sellVol * imbalance_ratio at a price level
-Sell Imbalance: sellVol > buyVol * imbalance_ratio at a price level
+Buy Imbalance:  buyVol[N] > sellVol[N+1] * imbalance_ratio
+Sell Imbalance: sellVol[N] > buyVol[N-1] * imbalance_ratio
 ```
 
-### Bearish Flip (Top Reversal)
+### At Resistance Zone (Confirms SHORT)
 ```
 Sequence:
 1. Uptrend with buy imbalances
-2. At the top: sell imbalances appear
-3. Price reverses down
+2. At resistance: sell imbalances appear
+3. Confirms sellers taking control
+= Confirms SHORT
 ```
 
-### Bullish Flip (Bottom Reversal)
+### At Support Zone (Confirms LONG)
 ```
 Sequence:
 1. Downtrend with sell imbalances
-2. At the bottom: buy imbalances appear
-3. Price reverses up
+2. At support: buy imbalances appear
+3. Confirms buyers taking control
+= Confirms LONG
 ```
 
 ### Configuration Parameters
@@ -142,34 +153,31 @@ Sequence:
 | `imbalance_ratio` | Ratio threshold for imbalance (e.g., 3.0 = 3:1) | 3.0 |
 | `min_imbalances_trend` | Minimum imbalances in trend direction | 3 |
 | `min_flip_imbalances` | Minimum opposite imbalances for flip | 2 |
-| `stacked_imbalance_levels` | Consecutive levels for "stacked" imbalance | 3 |
-
-### Detection Logic
-```
-1. Count buy vs sell imbalances in lookback period
-2. Identify dominant imbalance direction (trend)
-3. Detect flip: opposite imbalances appearing
-4. Confirm with price action
-5. Signal reversal
-```
+| `min_imbalance_volume_mult` | Minimum volume multiplier vs average | 1.5 |
 
 ---
 
 ## Algorithm 4: Volume Spike No Progress
 
 ### Concept
-When there's a huge volume spike but price barely moves, it indicates absorption and an imminent reversal. Big players are accumulating/distributing.
+When there's a huge volume spike but price barely moves, it indicates absorption and confirms reversal at the zone. Big players are accumulating/distributing.
 
-### Pattern
+### At Resistance Zone (Confirms SHORT)
 ```
 What you see:
 - Huge volume (2x+ average)
 - Small candle body
-- Price doesn't progress
+- Price doesn't progress UP
+= Sellers absorbing buyers, confirms SHORT
+```
 
-What it means:
-- Big players absorbing
-- Reversal imminent
+### At Support Zone (Confirms LONG)
+```
+What you see:
+- Huge volume (2x+ average)
+- Small candle body
+- Price doesn't progress DOWN
+= Buyers absorbing sellers, confirms LONG
 ```
 
 ### Configuration Parameters
@@ -180,8 +188,6 @@ What it means:
 | `volume_spike_mult` | Minimum volume multiple for "spike" | 2.0 |
 | `max_body_atr_ratio` | Maximum body size as ATR ratio | 0.3 |
 | `max_range_atr_ratio` | Maximum range as ATR ratio | 0.5 |
-
-### Detection Logic
 ```
 1. Calculate average volume over lookback
 2. Detect volume spike (current > avg * multiplier)
@@ -195,24 +201,24 @@ What it means:
 ## Algorithm 5: Stacked Imbalance Failure
 
 ### Concept
-Stacked imbalances (3+ consecutive price levels with same imbalance) are strong signals. When price fails to follow through after stacked imbalances, it's a powerful reversal signal - breakout traders are trapped.
+Stacked imbalances (3+ consecutive price levels with same imbalance) are strong signals. When price fails to follow through after stacked imbalances, it confirms reversal at the zone - breakout traders are trapped.
 
-### Bearish Failure
+### At Resistance Zone (Confirms SHORT)
 ```
 Conditions:
 1. Stacked BUY imbalances appear (bullish signal)
 2. Price does NOT go up
 3. Price goes DOWN instead
-4. Trapped buyers = reversal down
+4. Trapped buyers = confirms SHORT
 ```
 
-### Bullish Failure
+### At Support Zone (Confirms LONG)
 ```
 Conditions:
 1. Stacked SELL imbalances appear (bearish signal)
 2. Price does NOT go down
 3. Price goes UP instead
-4. Trapped sellers = reversal up
+4. Trapped sellers = confirms LONG
 ```
 
 ### Configuration Parameters
@@ -223,137 +229,106 @@ Conditions:
 | `imbalance_ratio` | Ratio for imbalance detection | 3.0 |
 | `failure_candles` | Candles to wait for failure confirmation | 2 |
 | `failure_atr_mult` | Price move threshold for failure | 0.5 |
+| `min_imbalance_volume_mult` | Minimum volume multiplier vs average | 1.5 |
 
-### Detection Logic
+---
+
+## Execution Flow
+
+### When Orderflow Analysis Runs
+
+1. **Price reaches liquidation zone** (support or resistance)
+2. **HTF direction is known** (bullish or bearish)
+3. **Expected direction is determined**:
+   - Resistance + Bearish HTF → expect SHORT confirmation
+   - Support + Bullish HTF → expect LONG confirmation
+4. **Orderflow algorithms run** looking for patterns that CONFIRM expected direction
+5. **Only matching patterns count** - contradicting patterns are ignored
+
+### What Happens
+
 ```
-1. Detect stacked imbalances (3+ consecutive levels)
-2. Note the expected direction
-3. Wait for confirmation candles
-4. If price moves opposite to expected = failure
-5. Signal reversal in actual price direction
+Zone: Resistance
+HTF: Bearish
+Expected: SHORT
+
+Orderflow finds:
+- Delta Exhaustion → LONG signal → IGNORED (contradicts)
+- Absorption → SHORT signal → CONFIRMED ✓
+- Imbalance Flip → SHORT signal → CONFIRMED ✓
+
+Result: SHORT confirmed by 2 patterns
 ```
 
 ---
 
-## Combined Signal Scoring
+## Global Filters
 
-When multiple algorithms trigger, signals are combined with weights:
+### Max Age
+Patterns must be detected on the current or previous candle (max 2 candles old).
 
-| Algorithm | Weight | Reason |
-|-----------|--------|--------|
-| Delta Exhaustion | 1.0 | Common but reliable |
-| Absorption | 1.5 | Very strong signal |
-| Imbalance Flip | 1.2 | Clear trend change |
-| Volume Spike No Progress | 1.3 | Smart money activity |
-| Stacked Imbalance Failure | 1.5 | Trapped traders |
-
-### Minimum Score for Entry
-```yaml
-min_combined_score: 2.0  # At least 2 algorithms or 1 strong + 1 normal
-```
+### HTF Direction Alignment
+All patterns MUST align with the expected direction based on zone type and HTF bias. Contradicting patterns are ignored.
 
 ---
 
-## Configuration Structure
+## Configuration Example
 
 ```yaml
 orderflow:
   enabled: true
+  lookback_candles: 20
   
-  # Global settings
-  timeframe: "1m"  # Must match watchlist timeframe
-  lookback_candles: 20  # For volume averages
+  delta_exhaustion:
+    enabled: true
+    lookback_candles: 5
+    min_delta_threshold_pct: 60
+    price_stall_atr_mult: 0.3
+    body_ratio_max: 0.4
+    min_wick_ratio: 0.3
   
-  # Algorithm toggles
-  algorithms:
-    delta_exhaustion:
-      enabled: true
-      aggressive_entry: true
-      lookback_candles: 5
-      min_delta_threshold_pct: 60  # 60% of volume as delta
-      price_stall_atr_mult: 0.3
-      body_ratio_max: 0.4
-      weight: 1.0
-      
-    absorption:
-      enabled: true
-      aggressive_entry: true
-      lookback_candles: 3
-      min_volume_mult: 1.5
-      absorption_zone_ticks: 3
-      min_absorption_ratio: 0.3
-      opposite_close_required: true
-      weight: 1.5
-      
-    imbalance_flip:
-      enabled: true
-      aggressive_entry: true
-      lookback_candles: 5
-      imbalance_ratio: 3.0
-      min_imbalances_trend: 3
-      min_flip_imbalances: 2
-      stacked_imbalance_levels: 3
-      weight: 1.2
-      
-    volume_spike_no_progress:
-      enabled: true
-      aggressive_entry: true
-      lookback_candles: 20
-      volume_spike_mult: 2.0
-      max_body_atr_ratio: 0.3
-      max_range_atr_ratio: 0.5
-      weight: 1.3
-      
-    stacked_imbalance_failure:
-      enabled: true
-      aggressive_entry: true
-      min_stacked_levels: 3
-      imbalance_ratio: 3.0
-      failure_candles: 2
-      failure_atr_mult: 0.5
-      weight: 1.5
+  absorption:
+    enabled: true
+    lookback_candles: 3
+    min_volume_mult: 1.5
+    absorption_zone_ticks: 3
+    min_absorption_ratio: 0.3
+    min_absorption_candles: 1
   
-  # Combined scoring
-  min_combined_score: 2.0
-  require_multiple_signals: false  # If true, need 2+ algorithms
+  imbalance_flip:
+    enabled: true
+    lookback_candles: 5
+    imbalance_ratio: 3.0
+    min_imbalances_trend: 3
+    min_flip_imbalances: 2
+    min_imbalance_volume_mult: 1.5
+  
+  volume_spike_no_progress:
+    enabled: true
+    lookback_candles: 20
+    volume_spike_mult: 2.0
+    max_body_atr_ratio: 0.3
+    max_range_atr_ratio: 0.5
+  
+  stacked_imbalance_failure:
+    enabled: true
+    min_stacked_levels: 3
+    imbalance_ratio: 3.0
+    failure_candles: 2
+    failure_atr_mult: 0.5
+    min_imbalance_volume_mult: 1.5
 ```
 
 ---
 
-## Integration with Watchlist Service
+## Summary
 
-The orderflow algorithms integrate with the existing watchlist service as confirmation:
+| Algorithm | What It Detects | Confirms |
+|-----------|-----------------|----------|
+| Delta Exhaustion | Trapped aggressive traders | Reversal at zone |
+| Absorption | Smart money absorbing | Reversal at zone |
+| Imbalance Flip | Control changing hands | Reversal at zone |
+| Volume Spike No Progress | Hidden absorption | Reversal at zone |
+| Stacked Imbalance Failure | Trapped breakout traders | Reversal at zone |
 
-```
-1. Watchlist detects CHOCH pattern (market structure)
-2. Orderflow algorithms analyze recent candles
-3. If orderflow confirms direction → signal strength increases
-4. If orderflow contradicts → signal filtered out
-```
-
-### Confirmation Modes
-
-| Mode | Description |
-|------|-------------|
-| `required` | Orderflow must confirm, otherwise no signal |
-| `boost` | Orderflow confirmation boosts signal score |
-| `filter` | Orderflow contradiction filters out signal |
-| `independent` | Orderflow can generate signals without CHOCH |
-
----
-
-## Notes
-
-1. **Timeframe Alignment**: Orderflow analysis must use the same timeframe as the watchlist service for proper confirmation.
-
-2. **Symbol-Specific Thresholds**: High-volume symbols (BTC, ETH) need higher absolute thresholds than low-volume altcoins. Use percentage-based thresholds where possible.
-
-3. **Market Conditions**: These algorithms work best in:
-   - Trending markets with clear reversals
-   - High volume periods (not during low liquidity)
-   - Symbols with good orderflow data (major pairs)
-
-4. **False Signals**: No algorithm is perfect. Use proper risk management:
-   - Stop loss based on structure (below/above swing)
-   - Position sizing based on signal strength
-   - Maximum daily loss limits
+**Key Point**: These algorithms don't generate independent signals. They **confirm** the expected direction at a liquidation zone based on HTF analysis.

@@ -45,9 +45,134 @@ func (a *Analyzer) FetchFootprintCandles(ctx context.Context, symbol string, tim
 	return a.provider.FetchFootprintCandles(ctx, symbol, timeframe, limit, endTime)
 }
 
+// AnalyzeWithContext runs orderflow analysis with zone context.
+// This is the CORRECT way to use orderflow - as CONFIRMATION of HTF direction at a zone.
+//
+// Parameters:
+//   - candles: Footprint candles to analyze
+//   - atr: Average True Range for volatility-based thresholds
+//   - expectedDirection: The direction we EXPECT based on HTF + zone type
+//   - At RESISTANCE zone with BEARISH HTF → expect SHORT confirmation
+//   - At SUPPORT zone with BULLISH HTF → expect LONG confirmation
+//   - zoneType: "resistance" or "support"
+//
+// The algorithms will look for orderflow patterns that CONFIRM the expected direction.
+// If orderflow contradicts the expected direction, no signal is returned.
+func (a *Analyzer) AnalyzeWithContext(candles []models.FootprintCandle, atr float64, expectedDirection models.OrderflowDirection, zoneType string) *models.CombinedOrderflowSignal {
+	if !a.cfg.Enabled || len(candles) < 2 {
+		return nil
+	}
+
+	var confirmations []models.OrderflowSignal
+
+	// Get timestamps for max age check (last 2 candles)
+	prevCandle := candles[len(candles)-2]
+	minValidTime := prevCandle.Timestamp
+
+	// Helper to check if signal is recent enough
+	isRecentSignal := func(sig *models.OrderflowSignal) bool {
+		return sig != nil && !sig.Timestamp.Before(minValidTime)
+	}
+
+	// Helper to check if signal confirms expected direction
+	confirmsDirection := func(sig *models.OrderflowSignal) bool {
+		if sig == nil {
+			return false
+		}
+		return sig.Direction == expectedDirection
+	}
+
+	// Run algorithms and collect ONLY signals that confirm expected direction
+
+	// 1. Delta Exhaustion - trapped traders at the zone
+	if sig := DetectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); isRecentSignal(sig) && confirmsDirection(sig) {
+		confirmations = append(confirmations, *sig)
+		log.Debug().
+			Str("algorithm", string(sig.Algorithm)).
+			Str("direction", sig.Direction.String()).
+			Str("expected", expectedDirection.String()).
+			Str("zone_type", zoneType).
+			Str("description", sig.Description).
+			Msg("✅ Orderflow CONFIRMS expected direction")
+	}
+
+	// 2. Absorption - limit orders absorbing aggressive orders
+	if sig := DetectAbsorption(candles, atr, a.cfg.Absorption); isRecentSignal(sig) && confirmsDirection(sig) {
+		confirmations = append(confirmations, *sig)
+		log.Debug().
+			Str("algorithm", string(sig.Algorithm)).
+			Str("direction", sig.Direction.String()).
+			Str("expected", expectedDirection.String()).
+			Str("zone_type", zoneType).
+			Str("description", sig.Description).
+			Msg("✅ Orderflow CONFIRMS expected direction")
+	}
+
+	// 3. Imbalance Flip - imbalances switching direction
+	if sig := DetectImbalanceFlip(candles, a.cfg.ImbalanceFlip); isRecentSignal(sig) && confirmsDirection(sig) {
+		confirmations = append(confirmations, *sig)
+		log.Debug().
+			Str("algorithm", string(sig.Algorithm)).
+			Str("direction", sig.Direction.String()).
+			Str("expected", expectedDirection.String()).
+			Str("zone_type", zoneType).
+			Str("description", sig.Description).
+			Msg("✅ Orderflow CONFIRMS expected direction")
+	}
+
+	// 4. Volume Spike No Progress - absorption via volume
+	if sig := DetectVolumeSpikeNoProgress(candles, atr, a.cfg.VolumeSpikeNoProgress); isRecentSignal(sig) && confirmsDirection(sig) {
+		confirmations = append(confirmations, *sig)
+		log.Debug().
+			Str("algorithm", string(sig.Algorithm)).
+			Str("direction", sig.Direction.String()).
+			Str("expected", expectedDirection.String()).
+			Str("zone_type", zoneType).
+			Str("description", sig.Description).
+			Msg("✅ Orderflow CONFIRMS expected direction")
+	}
+
+	// 5. Stacked Imbalance Failure - trapped traders
+	if sig := DetectStackedImbalanceFailure(candles, atr, a.cfg.StackedImbalanceFailure); isRecentSignal(sig) && confirmsDirection(sig) {
+		confirmations = append(confirmations, *sig)
+		log.Debug().
+			Str("algorithm", string(sig.Algorithm)).
+			Str("direction", sig.Direction.String()).
+			Str("expected", expectedDirection.String()).
+			Str("zone_type", zoneType).
+			Str("description", sig.Description).
+			Msg("✅ Orderflow CONFIRMS expected direction")
+	}
+
+	// No confirmations found
+	if len(confirmations) == 0 {
+		return &models.CombinedOrderflowSignal{
+			Direction:    models.OrderflowDirectionNone,
+			TotalScore:   0,
+			Signals:      nil,
+			IsValid:      false,
+			Confirmation: fmt.Sprintf("No orderflow confirmation for %s at %s zone", expectedDirection.String(), zoneType),
+		}
+	}
+
+	// Build confirmation message
+	var algoNames []string
+	for _, sig := range confirmations {
+		algoNames = append(algoNames, string(sig.Algorithm))
+	}
+
+	return &models.CombinedOrderflowSignal{
+		Direction:    expectedDirection,
+		TotalScore:   float64(len(confirmations)),
+		Signals:      confirmations,
+		IsValid:      true,
+		Confirmation: fmt.Sprintf("%s confirmed by %d pattern(s) at %s zone", expectedDirection.String(), len(confirmations), zoneType),
+	}
+}
+
 // Analyze runs all enabled algorithms and returns a combined signal.
-// If ANY pattern is detected on the last 2 candles, it returns a valid signal.
-// Max age = 2 candles (current forming candle + previous closed candle)
+// DEPRECATED: Use AnalyzeWithContext instead for proper confirmation-based analysis.
+// This method is kept for backward compatibility but generates independent signals.
 func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *models.CombinedOrderflowSignal {
 	if !a.cfg.Enabled || len(candles) < 2 {
 		return nil
@@ -187,25 +312,15 @@ func (a *Analyzer) combineSignals(signals []models.OrderflowSignal) *models.Comb
 	}
 }
 
-// AnalyzeWithDirection checks if orderflow pattern matches HTF direction.
-// Pattern is only valid if it aligns with the HTF direction.
-func (a *Analyzer) AnalyzeWithDirection(candles []models.FootprintCandle, atr float64, expectedDirection models.OrderflowDirection) *models.CombinedOrderflowSignal {
-	result := a.Analyze(candles, atr)
-	if result == nil {
-		return nil
-	}
-
-	// Direction MUST match HTF - no exceptions
-	if expectedDirection != models.OrderflowDirectionNone && result.Direction != models.OrderflowDirectionNone {
-		if result.Direction != expectedDirection {
-			result.IsValid = false
-			result.Confirmation = fmt.Sprintf("Pattern %s contradicts HTF direction %s - rejected", result.Direction, expectedDirection)
-		} else {
-			result.Confirmation = fmt.Sprintf("Pattern %s confirms HTF direction", result.Direction)
-		}
-	}
-
-	return result
+// AnalyzeWithDirection checks if orderflow confirms the expected direction at a zone.
+// This is the proper confirmation-based approach:
+//   - At RESISTANCE zone with BEARISH HTF → look for SHORT confirmation
+//   - At SUPPORT zone with BULLISH HTF → look for LONG confirmation
+//
+// Pattern is only valid if orderflow CONFIRMS the expected direction.
+func (a *Analyzer) AnalyzeWithDirection(candles []models.FootprintCandle, atr float64, expectedDirection models.OrderflowDirection, zoneType string) *models.CombinedOrderflowSignal {
+	// Use the new context-aware analysis
+	return a.AnalyzeWithContext(candles, atr, expectedDirection, zoneType)
 }
 
 // CalculateATR calculates ATR from footprint candles.

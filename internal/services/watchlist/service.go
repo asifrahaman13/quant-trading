@@ -936,8 +936,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 					// Calculate ATR from footprint candles
 					atr := orderflow.CalculateATR(footprintCandles, 14)
 
-					// Run orderflow analysis with expected direction
-					orderflowSignal = s.orderflowAnalyzer.AnalyzeWithDirection(footprintCandles, atr, expectedDirection)
+					// Run orderflow analysis with expected direction and zone type
+					orderflowSignal = s.orderflowAnalyzer.AnalyzeWithDirection(footprintCandles, atr, expectedDirection, zoneType)
 
 					if orderflowSignal != nil && orderflowSignal.IsValid {
 						orderflowConfirmed = true

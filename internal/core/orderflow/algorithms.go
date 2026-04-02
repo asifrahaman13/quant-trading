@@ -189,68 +189,93 @@ func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg Absorpt
 // - Sell Imbalance: SellVol[N] vs BuyVol[N-1] (sellers overwhelming buyers below)
 //
 // Bearish flip (at resistance zone):
-//   - Previous candles had buy imbalances (buyers aggressive)
-//   - Current candle shows DOMINANT sell imbalances (more sell than buy imbalances)
+//   - TREND: Multiple candles showing buy imbalances (buyers aggressive, pushing up)
+//   - FLIP: Current candle shows DOMINANT sell imbalances (sellers stepping in)
 //   - Delta confirms (negative delta for bearish flip)
-//   - Sellers stepping in = reversal down
+//   - Sellers stepping in at resistance = reversal down
 //
 // Bullish flip (at support zone):
-//   - Previous candles had sell imbalances (sellers aggressive)
-//   - Current candle shows DOMINANT buy imbalances (more buy than sell imbalances)
+//   - TREND: Multiple candles showing sell imbalances (sellers aggressive, pushing down)
+//   - FLIP: Current candle shows DOMINANT buy imbalances (buyers stepping in)
 //   - Delta confirms (positive delta for bullish flip)
-//   - Buyers stepping in = reversal up
+//   - Buyers stepping in at support = reversal up
 func DetectImbalanceFlip(candles []models.FootprintCandle, cfg ImbalanceFlipConfig) *models.OrderflowSignal {
-	if !cfg.Enabled || len(candles) < 2 {
+	if !cfg.Enabled || len(candles) < cfg.LookbackCandles {
 		return nil
 	}
 
-	// Only check last 2 candles (max age = 2)
-	current := candles[len(candles)-1]
-	previous := candles[len(candles)-2]
+	// Use configured lookback for trend analysis
+	lookback := cfg.LookbackCandles
+	if lookback < 4 {
+		lookback = 4 // Minimum 4 candles: 3 for trend + 1 for flip
+	}
+	if lookback > len(candles) {
+		lookback = len(candles)
+	}
+
+	// Get the candles we're analyzing
+	analysisCandles := candles[len(candles)-lookback:]
+	current := analysisCandles[len(analysisCandles)-1]
+	trendCandles := analysisCandles[:len(analysisCandles)-1] // All except current
 
 	// Minimum volume threshold for imbalance (avoid noise)
-	minVolume := current.TotalVolume() * 0.01 // 1% of candle volume
+	// Use average volume across all candles for consistency
+	var totalVol float64
+	for _, c := range analysisCandles {
+		totalVol += c.TotalVolume()
+	}
+	avgVol := totalVol / float64(len(analysisCandles))
+	minVolume := avgVol * 0.01 // 1% of average candle volume
 
-	// Count diagonal imbalances in previous candle (establishes the trend)
-	prevBuyImb, prevSellImb := previous.CountDiagonalImbalances(cfg.ImbalanceRatio, minVolume)
+	// Count imbalances across TREND candles (establishes the trend direction)
+	var trendBuyImb, trendSellImb int
+	for _, c := range trendCandles {
+		buyImb, sellImb := c.CountDiagonalImbalances(cfg.ImbalanceRatio, minVolume)
+		trendBuyImb += buyImb
+		trendSellImb += sellImb
+	}
 
 	// Count diagonal imbalances in current candle (the flip)
 	currBuyImb, currSellImb := current.CountDiagonalImbalances(cfg.ImbalanceRatio, minVolume)
 
-	// Detect bullish flip: previous had sell imbalances, now buy imbalances DOMINATE
+	// Detect bullish flip: trend had sell imbalances, now buy imbalances DOMINATE
 	// Requirements:
-	// 1. Previous candle had enough sell imbalances (trend)
-	// 2. Current candle has enough buy imbalances (flip)
-	// 3. Current buy imbalances > current sell imbalances (dominance)
-	// 4. Current delta is positive (buyers winning)
-	if prevSellImb >= cfg.MinImbalancesTrend &&
+	// 1. Trend candles had enough sell imbalances (downward pressure)
+	// 2. Trend was dominated by sell imbalances (more sell than buy)
+	// 3. Current candle has enough buy imbalances (flip)
+	// 4. Current buy imbalances > current sell imbalances (dominance)
+	// 5. Current delta is positive (buyers winning)
+	if trendSellImb >= cfg.MinImbalancesTrend &&
+		trendSellImb > trendBuyImb && // Trend must be sell-dominated
 		currBuyImb >= cfg.MinFlipImbalances &&
-		currBuyImb > currSellImb && // Buy imbalances must dominate
+		currBuyImb > currSellImb && // Buy imbalances must dominate in flip
 		current.Delta > 0 { // Delta must confirm
 
 		return &models.OrderflowSignal{
 			Direction:   models.OrderflowDirectionLong,
 			Algorithm:   models.AlgoImbalanceFlip,
-			Description: fmt.Sprintf("Bullish diagonal imbalance flip: %d sell→%d buy (delta +%.0f)", prevSellImb, currBuyImb, current.Delta),
+			Description: fmt.Sprintf("Bullish imbalance flip: %d sell over %d candles → %d buy (delta +%.0f)", trendSellImb, len(trendCandles), currBuyImb, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
 	}
 
-	// Detect bearish flip: previous had buy imbalances, now sell imbalances DOMINATE
+	// Detect bearish flip: trend had buy imbalances, now sell imbalances DOMINATE
 	// Requirements:
-	// 1. Previous candle had enough buy imbalances (trend)
-	// 2. Current candle has enough sell imbalances (flip)
-	// 3. Current sell imbalances > current buy imbalances (dominance)
-	// 4. Current delta is negative (sellers winning)
-	if prevBuyImb >= cfg.MinImbalancesTrend &&
+	// 1. Trend candles had enough buy imbalances (upward pressure)
+	// 2. Trend was dominated by buy imbalances (more buy than sell)
+	// 3. Current candle has enough sell imbalances (flip)
+	// 4. Current sell imbalances > current buy imbalances (dominance)
+	// 5. Current delta is negative (sellers winning)
+	if trendBuyImb >= cfg.MinImbalancesTrend &&
+		trendBuyImb > trendSellImb && // Trend must be buy-dominated
 		currSellImb >= cfg.MinFlipImbalances &&
-		currSellImb > currBuyImb && // Sell imbalances must dominate
+		currSellImb > currBuyImb && // Sell imbalances must dominate in flip
 		current.Delta < 0 { // Delta must confirm
 
 		return &models.OrderflowSignal{
 			Direction:   models.OrderflowDirectionShort,
 			Algorithm:   models.AlgoImbalanceFlip,
-			Description: fmt.Sprintf("Bearish diagonal imbalance flip: %d buy→%d sell (delta %.0f)", prevBuyImb, currSellImb, current.Delta),
+			Description: fmt.Sprintf("Bearish imbalance flip: %d buy over %d candles → %d sell (delta %.0f)", trendBuyImb, len(trendCandles), currSellImb, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
 	}
@@ -356,28 +381,56 @@ func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64
 	}
 
 	// Calculate price movement after stacked imbalances
-	var priceMove float64
-	for _, c := range confirmationCandles {
-		priceMove += c.Close - c.Open
-	}
+	// Use high-low range, not just close-open, to capture the full move
+	startPrice := signalCandle.Close
+	var highestHigh, lowestLow float64 = confirmationCandles[0].High, confirmationCandles[0].Low
+	lastClose := confirmationCandles[len(confirmationCandles)-1].Close
 
-	// Detect bullish failure (stacked sell imbalances but price went up)
-	if stackedSell && priceMove > atr*cfg.FailureATRMult {
-		return &models.OrderflowSignal{
-			Direction:   models.OrderflowDirectionLong,
-			Algorithm:   models.AlgoStackedImbalanceFailure,
-			Description: fmt.Sprintf("Bullish stacked imbalance failure: sellers trapped, price +%.2f", priceMove),
-			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
+	for _, c := range confirmationCandles {
+		if c.High > highestHigh {
+			highestHigh = c.High
+		}
+		if c.Low < lowestLow {
+			lowestLow = c.Low
 		}
 	}
 
-	// Detect bearish failure (stacked buy imbalances but price went down)
-	if stackedBuy && priceMove < -atr*cfg.FailureATRMult {
-		return &models.OrderflowSignal{
-			Direction:   models.OrderflowDirectionShort,
-			Algorithm:   models.AlgoStackedImbalanceFailure,
-			Description: fmt.Sprintf("Bearish stacked imbalance failure: buyers trapped, price %.2f", priceMove),
-			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
+	// Minimum price movement threshold (must be significant, not noise)
+	// Use both ATR multiplier AND minimum percentage of price
+	minMoveATR := atr * cfg.FailureATRMult
+	minMovePct := startPrice * 0.003 // At least 0.3% move
+	minMove := minMoveATR
+	if minMovePct > minMove {
+		minMove = minMovePct
+	}
+
+	// Detect bullish failure (stacked SELL imbalances but price went UP)
+	// Stacked sells should push price down, but if price goes up instead = sellers trapped
+	if stackedSell {
+		upMove := highestHigh - startPrice
+		// Price must have moved UP significantly (opposite to expected)
+		if upMove > minMove && lastClose > startPrice {
+			return &models.OrderflowSignal{
+				Direction:   models.OrderflowDirectionLong,
+				Algorithm:   models.AlgoStackedImbalanceFailure,
+				Description: fmt.Sprintf("Bullish stacked imbalance failure: sellers trapped, price +%.4f (%.2f%%)", upMove, (upMove/startPrice)*100),
+				Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
+			}
+		}
+	}
+
+	// Detect bearish failure (stacked BUY imbalances but price went DOWN)
+	// Stacked buys should push price up, but if price goes down instead = buyers trapped
+	if stackedBuy {
+		downMove := startPrice - lowestLow
+		// Price must have moved DOWN significantly (opposite to expected)
+		if downMove > minMove && lastClose < startPrice {
+			return &models.OrderflowSignal{
+				Direction:   models.OrderflowDirectionShort,
+				Algorithm:   models.AlgoStackedImbalanceFailure,
+				Description: fmt.Sprintf("Bearish stacked imbalance failure: buyers trapped, price -%.4f (%.2f%%)", downMove, (downMove/startPrice)*100),
+				Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
+			}
 		}
 	}
 

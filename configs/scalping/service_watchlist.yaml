@@ -397,8 +397,8 @@ strategy:
         lookback_candles: 12
         
         # Ratio threshold for imbalance detection
-        # 5.0 = one side must be 5x the other (was 3.0) - MUCH STRONGER
-        imbalance_ratio: 5.0
+        # 3.0 = one side must be 3x the other
+        imbalance_ratio: 3.0
         
         # Minimum imbalances in trend direction before flip
         # 5 = need at least 5 imbalances showing trend (was 3)
