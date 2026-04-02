@@ -180,72 +180,74 @@ func DetectAbsorption(candles []FootprintCandle, atr float64, cfg AbsorptionConf
 	return nil
 }
 
-// DetectImbalanceFlip detects imbalance flip patterns.
-// A flip from buy imbalances to sell imbalances (or vice versa) signals a trend change.
+// DetectImbalanceFlip detects diagonal imbalance flip patterns at the liquidation zone.
+// Uses professional footprint diagonal imbalance method:
+// - Buy Imbalance: BuyVol[N] vs SellVol[N+1] (buyers overwhelming sellers above)
+// - Sell Imbalance: SellVol[N] vs BuyVol[N-1] (sellers overwhelming buyers below)
 //
-// Bearish flip (top reversal):
-//   - Uptrend with buy imbalances
-//   - At the top: sell imbalances appear
-//   - Price reverses down
+// Bearish flip (at resistance zone):
+//   - Previous candles had buy imbalances (buyers aggressive)
+//   - Current candle shows DOMINANT sell imbalances (more sell than buy imbalances)
+//   - Delta confirms (negative delta for bearish flip)
+//   - Sellers stepping in = reversal down
 //
-// Bullish flip (bottom reversal):
-//   - Downtrend with sell imbalances
-//   - At the bottom: buy imbalances appear
-//   - Price reverses up
+// Bullish flip (at support zone):
+//   - Previous candles had sell imbalances (sellers aggressive)
+//   - Current candle shows DOMINANT buy imbalances (more buy than sell imbalances)
+//   - Delta confirms (positive delta for bullish flip)
+//   - Buyers stepping in = reversal up
 func DetectImbalanceFlip(candles []FootprintCandle, cfg ImbalanceFlipConfig) *Signal {
-	if !cfg.Enabled || len(candles) < cfg.LookbackCandles+1 {
+	if !cfg.Enabled || len(candles) < 2 {
 		return nil
 	}
 
+	// Only check last 2 candles (max age = 2)
 	current := candles[len(candles)-1]
-	lookback := candles[len(candles)-cfg.LookbackCandles-1 : len(candles)-1]
+	previous := candles[len(candles)-2]
 
-	// Count imbalances in lookback period
-	var buyImbalances, sellImbalances int
-	for _, c := range lookback {
-		for _, level := range c.Levels {
-			isBuy, isSell := level.IsImbalance(cfg.ImbalanceRatio)
-			if isBuy {
-				buyImbalances++
-			}
-			if isSell {
-				sellImbalances++
-			}
-		}
-	}
+	// Minimum volume threshold for imbalance (avoid noise)
+	minVolume := current.TotalVolume() * 0.01 // 1% of candle volume
 
-	// Count imbalances in current candle
-	var currentBuyImb, currentSellImb int
-	for _, level := range current.Levels {
-		isBuy, isSell := level.IsImbalance(cfg.ImbalanceRatio)
-		if isBuy {
-			currentBuyImb++
-		}
-		if isSell {
-			currentSellImb++
-		}
-	}
+	// Count diagonal imbalances in previous candle (establishes the trend)
+	prevBuyImb, prevSellImb := previous.CountDiagonalImbalances(cfg.ImbalanceRatio, minVolume)
 
-	// Detect bullish flip (was sell imbalances, now buy imbalances)
-	if sellImbalances >= cfg.MinImbalancesTrend && // Trend had sell imbalances
-		currentBuyImb >= cfg.MinFlipImbalances { // Now buy imbalances appear
+	// Count diagonal imbalances in current candle (the flip)
+	currBuyImb, currSellImb := current.CountDiagonalImbalances(cfg.ImbalanceRatio, minVolume)
+
+	// Detect bullish flip: previous had sell imbalances, now buy imbalances DOMINATE
+	// Requirements:
+	// 1. Previous candle had enough sell imbalances (trend)
+	// 2. Current candle has enough buy imbalances (flip)
+	// 3. Current buy imbalances > current sell imbalances (dominance)
+	// 4. Current delta is positive (buyers winning)
+	if prevSellImb >= cfg.MinImbalancesTrend &&
+		currBuyImb >= cfg.MinFlipImbalances &&
+		currBuyImb > currSellImb && // Buy imbalances must dominate
+		current.Delta > 0 { // Delta must confirm
 
 		return &Signal{
 			Direction:   DirectionLong,
 			Algorithm:   AlgoImbalanceFlip,
-			Description: fmt.Sprintf("Bullish imbalance flip: %d sell→%d buy imbalances", sellImbalances, currentBuyImb),
+			Description: fmt.Sprintf("Bullish diagonal imbalance flip: %d sell→%d buy (delta +%.0f)", prevSellImb, currBuyImb, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
 	}
 
-	// Detect bearish flip (was buy imbalances, now sell imbalances)
-	if buyImbalances >= cfg.MinImbalancesTrend && // Trend had buy imbalances
-		currentSellImb >= cfg.MinFlipImbalances { // Now sell imbalances appear
+	// Detect bearish flip: previous had buy imbalances, now sell imbalances DOMINATE
+	// Requirements:
+	// 1. Previous candle had enough buy imbalances (trend)
+	// 2. Current candle has enough sell imbalances (flip)
+	// 3. Current sell imbalances > current buy imbalances (dominance)
+	// 4. Current delta is negative (sellers winning)
+	if prevBuyImb >= cfg.MinImbalancesTrend &&
+		currSellImb >= cfg.MinFlipImbalances &&
+		currSellImb > currBuyImb && // Sell imbalances must dominate
+		current.Delta < 0 { // Delta must confirm
 
 		return &Signal{
 			Direction:   DirectionShort,
 			Algorithm:   AlgoImbalanceFlip,
-			Description: fmt.Sprintf("Bearish imbalance flip: %d buy→%d sell imbalances", buyImbalances, currentSellImb),
+			Description: fmt.Sprintf("Bearish diagonal imbalance flip: %d buy→%d sell (delta %.0f)", prevBuyImb, currSellImb, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
 	}
