@@ -53,7 +53,7 @@ redis:
   # Scalping: "5m" - 5-minute candles for short-term levels
   # Intraday: "30m" - 30-minute candles for intraday levels
   # Swing: "4h" - 4-hour candles for major levels
-  analysis_timeframe: "5m"
+  analysis_timeframe: "15m"
   
   # MAX_CANDLES
   # Maximum candles to fetch for analysis.

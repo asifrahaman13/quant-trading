@@ -16,6 +16,7 @@ import (
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
+	"github.com/asifr/quant-trading/internal/core/orderflow"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -32,6 +33,9 @@ type ExecutionConfig struct {
 
 	// Pattern detection
 	PatternConfig models.PatternConfig
+
+	// Orderflow configuration
+	OrderflowConfig *orderflow.Config
 
 	// Market direction filters
 	TradeBullishMarkets  bool
@@ -57,6 +61,7 @@ type Service struct {
 	rateLimiter          *rate.Limiter // API rate limiter shared across all goroutines
 	positionLimitChecker *common.PositionLimitChecker
 	analysisCycleLock    *common.AnalysisCycleLock
+	orderflowAnalyzer    *orderflow.Analyzer
 }
 
 // Compile-time interface verification
@@ -185,6 +190,24 @@ func NewServiceForExchange(
 		MaxWorkers:              strategyCfg.MaxWorkers,
 	}
 
+	// Initialize orderflow analyzer if enabled
+	var orderflowAnalyzer *orderflow.Analyzer
+	if strategyCfg.Orderflow.Enabled {
+		ofCfg := orderflow.ConfigFromYAML(strategyCfg.Orderflow)
+		execCfg.OrderflowConfig = &ofCfg
+		orderflowAnalyzer = orderflow.NewAnalyzer(ofCfg)
+		log.Info().
+			Str("confirmation_mode", ofCfg.ConfirmationMode).
+			Int("lookback_candles", ofCfg.LookbackCandles).
+			Float64("min_combined_score", ofCfg.MinCombinedScore).
+			Bool("delta_exhaustion", ofCfg.DeltaExhaustion.Enabled).
+			Bool("absorption", ofCfg.Absorption.Enabled).
+			Bool("imbalance_flip", ofCfg.ImbalanceFlip.Enabled).
+			Bool("volume_spike", ofCfg.VolumeSpikeNoProgress.Enabled).
+			Bool("stacked_imbalance", ofCfg.StackedImbalanceFailure.Enabled).
+			Msg("📊 Orderflow analysis enabled")
+	}
+
 	bullish := "✅"
 	bearish := "✅"
 	ranged := "✅"
@@ -253,6 +276,7 @@ func NewServiceForExchange(
 		rateLimiter:          rateLimiter,
 		positionLimitChecker: positionLimitChecker,
 		analysisCycleLock:    analysisCycleLock,
+		orderflowAnalyzer:    orderflowAnalyzer,
 	}, nil
 }
 
@@ -298,6 +322,66 @@ func (s *Service) createPotentialTrade(
 		MarketStructure:  marketStructure,
 		MarketPrice:      marketPrice,
 		LiquidityTargets: liquidityTargets,
+	}
+}
+
+// createOrderflowPattern creates a PatternResult from orderflow signals.
+func (s *Service) createOrderflowPattern(
+	symbol string,
+	signal *orderflow.CombinedSignal,
+	patternBias string,
+	marketPrice float64,
+	zoneLow float64,
+	zoneHigh float64,
+) *models.PatternResult {
+	if signal == nil || !signal.IsValid {
+		return nil
+	}
+
+	// Determine direction
+	var direction models.TradeDirection
+	if signal.Direction == orderflow.DirectionLong {
+		direction = models.DirectionLong
+	} else if signal.Direction == orderflow.DirectionShort {
+		direction = models.DirectionShort
+	} else {
+		return nil
+	}
+
+	// Entry at current market price (aggressive entry)
+	entryPrice := marketPrice
+
+	// Stop loss beyond the zone
+	var slPrice float64
+	slBuffer := (zoneHigh - zoneLow) * s.config.PatternConfig.SLBufferPercent
+	if direction == models.DirectionLong {
+		slPrice = zoneLow - slBuffer
+	} else {
+		slPrice = zoneHigh + slBuffer
+	}
+
+	// Build description from signals
+	var signalNames []string
+	for _, sig := range signal.Signals {
+		signalNames = append(signalNames, string(sig.Algorithm))
+	}
+
+	return &models.PatternResult{
+		PatternType:    models.PatternOrderflow,
+		Direction:      direction,
+		EntryPrice:     entryPrice,
+		PatternSLPrice: slPrice,
+		StructureLow:   zoneLow,
+		StructureHigh:  zoneHigh,
+		PatternCandle: &models.Candle{
+			Timestamp: time.Now(),
+			Open:      marketPrice,
+			High:      marketPrice,
+			Low:       marketPrice,
+			Close:     marketPrice,
+		},
+		OrderflowSignals: signalNames,
+		OrderflowScore:   signal.TotalScore,
 	}
 }
 
@@ -767,6 +851,97 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			ev.Msg(msg)
 		}
 
+		// ============================================================================
+		// ORDERFLOW ANALYSIS (only when candle range touches liquidation zone)
+		// ============================================================================
+		var orderflowConfirmed bool
+		var orderflowSignal *orderflow.CombinedSignal
+
+		if s.orderflowAnalyzer != nil && s.config.OrderflowConfig != nil && s.config.OrderflowConfig.Enabled {
+			// Get the latest candle to check if it touches the zone
+			latestCandle := candles[len(candles)-1]
+
+			// Check if the candle's range overlaps with the zone
+			// Candle touches zone if: candle.Low <= zone.High AND candle.High >= zone.Low
+			candleTouchesZone := latestCandle.Low <= poiHigh && latestCandle.High >= poiLow
+
+			if candleTouchesZone {
+				log.Debug().
+					Int("zone", zoneIdx+1).
+					Str("zone_type", zoneType).
+					Float64("zone_low", poiLow).
+					Float64("zone_high", poiHigh).
+					Float64("candle_low", latestCandle.Low).
+					Float64("candle_high", latestCandle.High).
+					Msg("📍 Candle touches zone - fetching orderflow data")
+
+				// Determine expected direction based on zone type
+				var expectedDirection orderflow.Direction
+				if patternBias == models.DirectionBullish {
+					expectedDirection = orderflow.DirectionLong
+				} else if patternBias == models.DirectionBearish {
+					expectedDirection = orderflow.DirectionShort
+				}
+
+				// Apply rate limiting before fetching footprint candles
+				if s.rateLimiter != nil {
+					if err := s.rateLimiter.Wait(ctx); err != nil {
+						log.Debug().Err(err).Msg("Rate limiter wait failed for orderflow")
+					}
+				}
+
+				// Fetch footprint candles for orderflow analysis
+				timeframeDuration := parseTimeframeToDuration(s.config.Timeframe)
+				footprintCandles, err := orderflow.FetchFootprintCandles(
+					ctx,
+					symbol,
+					timeframeDuration,
+					s.config.OrderflowConfig.LookbackCandles,
+					time.Now(),
+				)
+
+				if err != nil {
+					log.Debug().Err(err).Msg("Failed to fetch footprint candles for orderflow")
+				} else if len(footprintCandles) > 0 {
+					// Calculate ATR from footprint candles
+					atr := orderflow.CalculateATR(footprintCandles, 14)
+
+					// Run orderflow analysis with expected direction
+					orderflowSignal = s.orderflowAnalyzer.AnalyzeWithDirection(footprintCandles, atr, expectedDirection)
+
+					if orderflowSignal != nil && orderflowSignal.IsValid {
+						orderflowConfirmed = true
+						log.Info().
+							Int("zone", zoneIdx+1).
+							Str("zone_type", zoneType).
+							Float64("zone_low", poiLow).
+							Float64("zone_high", poiHigh).
+							Str("direction", orderflowSignal.Direction.String()).
+							Float64("score", orderflowSignal.TotalScore).
+							Int("signals", len(orderflowSignal.Signals)).
+							Str("confirmation", orderflowSignal.Confirmation).
+							Msg("📊 ORDERFLOW CONFIRMATION detected")
+
+						// Log individual signals
+						for _, sig := range orderflowSignal.Signals {
+							log.Debug().
+								Str("algorithm", string(sig.Algorithm)).
+								Str("direction", sig.Direction.String()).
+								Float64("strength", sig.Strength).
+								Str("description", sig.Description).
+								Msg("  └─ Orderflow signal")
+						}
+					} else if orderflowSignal != nil {
+						log.Debug().
+							Int("zone", zoneIdx+1).
+							Str("zone_type", zoneType).
+							Str("confirmation", orderflowSignal.Confirmation).
+							Msg("Orderflow analysis: no confirmation")
+					}
+				}
+			}
+		}
+
 		// Pattern Detection: CHOCH (mandatory) and Order Block/FVG (entry tools)
 
 		// CHOCH (Change of Character) - MANDATORY CONFIRMATION CHECK
@@ -1152,6 +1327,37 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 			limitOrderTrades = append(limitOrderTrades, potentialTrade)
 		}
 
+		// ORDERFLOW entries: When orderflow confirms reversal in liquidation zone
+		if orderflowConfirmed && orderflowSignal != nil {
+			// Create an orderflow-based pattern result
+			orderflowPattern := s.createOrderflowPattern(
+				symbol,
+				orderflowSignal,
+				patternBias,
+				marketPriceValue,
+				poiLow,
+				poiHigh,
+			)
+			if orderflowPattern != nil {
+				potentialTrade := s.createPotentialTrade(
+					symbol,
+					orderflowPattern,
+					zone,
+					zoneIdx+1,
+					marketStructure,
+					marketPriceValue,
+					zoneData.LiquidityTargets,
+				)
+				log.Info().
+					Str("pattern", string(orderflowPattern.PatternType)).
+					Float64("entry", orderflowPattern.EntryPrice).
+					Float64("score", orderflowSignal.TotalScore).
+					Int("signals", len(orderflowSignal.Signals)).
+					Msg("📊 ORDERFLOW entry zone collected")
+				limitOrderTrades = append(limitOrderTrades, potentialTrade)
+			}
+		}
+
 		// Filter FVGs that fall within Order Block impulsive move ranges
 		// If an FVG is part of an OB's impulsive move, discard it (OB is better entry)
 		filteredFVGs := filterFVGsOutsideOBImpulsiveMoves(fvgPatterns, obPatterns, log)
@@ -1170,7 +1376,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		allPatterns = append(allPatterns, obPatterns...)
 
 		// Skip zone if no patterns found at all
-		if len(allPatterns) == 0 && !chochConfirmed {
+		if len(allPatterns) == 0 && !chochConfirmed && !orderflowConfirmed {
 			log.Debug().
 				Int("zone", zoneIdx+1).
 				Str("zone_type", zoneType).
@@ -1913,4 +2119,30 @@ func filterFVGsOutsideOBImpulsiveMoves(fvgPatterns, obPatterns []*models.Pattern
 		}
 	}
 	return filtered
+}
+
+// parseTimeframeToDuration converts a timeframe string (e.g., "5m", "15m", "1h") to time.Duration.
+func parseTimeframeToDuration(tf string) time.Duration {
+	switch tf {
+	case "1m":
+		return time.Minute
+	case "3m":
+		return 3 * time.Minute
+	case "5m":
+		return 5 * time.Minute
+	case "15m":
+		return 15 * time.Minute
+	case "30m":
+		return 30 * time.Minute
+	case "1h":
+		return time.Hour
+	case "2h":
+		return 2 * time.Hour
+	case "4h":
+		return 4 * time.Hour
+	case "1d":
+		return 24 * time.Hour
+	default:
+		return 5 * time.Minute // Default to 5m
+	}
 }

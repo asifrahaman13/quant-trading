@@ -961,7 +961,7 @@ func convertToChartZones(data *models.LiquidationCacheData) []dto.LiquidationZon
 // @Accept json
 // @Produce json
 // @Param symbol query string false "Trading symbol" default(BTCUSDT)
-// @Param timeframe query string false "Candle timeframe" default(1m)
+// @Param timeframe query string false "Candle timeframe" default(5m)
 // @Param limit query int false "Number of candles" default(50)
 // @Param endTime query int false "End timestamp for pagination (unix ms)"
 // @Success 200 {array} object "Footprint candles with price levels"
@@ -976,9 +976,9 @@ func (c *Controller) BinanceFootprint(w http.ResponseWriter, r *http.Request) {
 		symbol = "BTCUSDT"
 	}
 
-	// Parse timeframe (default 1m)
-	timeframe := time.Minute
-	timeframeLabel := "1m"
+	// Parse timeframe (default 5m for orderflow)
+	timeframe := 5 * time.Minute
+	timeframeLabel := "5m"
 	switch timeframeStr {
 	case "1m":
 		timeframe = time.Minute
@@ -1021,7 +1021,7 @@ func (c *Controller) BinanceFootprint(w http.ResponseWriter, r *http.Request) {
 		endTime = time.Now()
 	}
 
-	// Fetch from Binance REST API directly (no Redis dependency)
+	// Fetch from Binance REST API
 	candles := c.fetchBinanceHistoricalFootprint(symbol, limit, timeframe, timeframeLabel, endTime)
 
 	w.Header().Set("Content-Type", "application/json")

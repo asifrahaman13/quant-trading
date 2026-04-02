@@ -18,6 +18,8 @@ func debug(cfg models.PatternConfig, msg string, fields map[string]any) {
 // This pattern identifies trend reversals in market structure using either:
 // 1. Structure Break algorithm (primary)
 // 2. Liquidity Sweep algorithm (fallback if structure break not found)
+//
+// If CHOCHExhaustionEnabled is false, CHOCH detection is completely disabled.
 func DetectCHOCHPattern(
 	candles models.CandleSlice,
 	direction string,
@@ -26,6 +28,14 @@ func DetectCHOCHPattern(
 	chochCandles models.CandleSlice,
 	cfg models.PatternConfig,
 ) *models.PatternResult {
+	// Check if CHOCH detection is enabled
+	if !cfg.CHOCHExhaustionEnabled {
+		debug(cfg, "CHOCH detection disabled via config", map[string]any{
+			"choch_exhaustion_enabled": cfg.CHOCHExhaustionEnabled,
+		})
+		return nil
+	}
+
 	// Minimum candles needed for meaningful CHOCH analysis
 	minCandlesRequired := 30
 	if len(chochCandles) < minCandlesRequired {

@@ -351,6 +351,10 @@ type StrategyExecutionConfig struct {
 	LiquiditySwingRetracementEnabled bool    `yaml:"liquidity_swing_retracement_enabled"`
 	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
 
+	// Orderflow Confirmation Algorithms
+	// Uses Binance aggTrade data to confirm trade setups
+	Orderflow OrderflowConfig `yaml:"orderflow"`
+
 	// Price Movement Validation
 	// Skip publishing watchlist data if price has moved more than this % of the CHOCH range
 	// after the break. Prevents stale entries where price already moved significantly.
@@ -367,6 +371,78 @@ type APIRateLimitingConfig struct {
 	Enabled           bool `yaml:"enabled"`
 	RequestsPerSecond int  `yaml:"requests_per_second"`
 	BurstCapacity     int  `yaml:"burst_capacity"`
+}
+
+// OrderflowConfig holds configuration for orderflow confirmation algorithms.
+type OrderflowConfig struct {
+	Enabled                bool    `yaml:"enabled"`
+	ConfirmationMode       string  `yaml:"confirmation_mode"` // required, boost, filter, independent
+	LookbackCandles        int     `yaml:"lookback_candles"`
+	MinCombinedScore       float64 `yaml:"min_combined_score"`
+	RequireMultipleSignals bool    `yaml:"require_multiple_signals"`
+
+	DeltaExhaustion         DeltaExhaustionConfig         `yaml:"delta_exhaustion"`
+	Absorption              AbsorptionConfig              `yaml:"absorption"`
+	ImbalanceFlip           ImbalanceFlipConfig           `yaml:"imbalance_flip"`
+	VolumeSpikeNoProgress   VolumeSpikeNoProgressConfig   `yaml:"volume_spike_no_progress"`
+	StackedImbalanceFailure StackedImbalanceFailureConfig `yaml:"stacked_imbalance_failure"`
+}
+
+// DeltaExhaustionConfig holds config for delta exhaustion algorithm.
+type DeltaExhaustionConfig struct {
+	Enabled              bool    `yaml:"enabled"`
+	AggressiveEntry      bool    `yaml:"aggressive_entry"`
+	LookbackCandles      int     `yaml:"lookback_candles"`
+	MinDeltaThresholdPct float64 `yaml:"min_delta_threshold_pct"`
+	PriceStallATRMult    float64 `yaml:"price_stall_atr_mult"`
+	BodyRatioMax         float64 `yaml:"body_ratio_max"`
+	Weight               float64 `yaml:"weight"`
+}
+
+// AbsorptionConfig holds config for absorption algorithm.
+type AbsorptionConfig struct {
+	Enabled               bool    `yaml:"enabled"`
+	AggressiveEntry       bool    `yaml:"aggressive_entry"`
+	LookbackCandles       int     `yaml:"lookback_candles"`
+	MinVolumeMult         float64 `yaml:"min_volume_mult"`
+	AbsorptionZoneTicks   int     `yaml:"absorption_zone_ticks"`
+	MinAbsorptionRatio    float64 `yaml:"min_absorption_ratio"`
+	OppositeCloseRequired bool    `yaml:"opposite_close_required"`
+	Weight                float64 `yaml:"weight"`
+}
+
+// ImbalanceFlipConfig holds config for imbalance flip algorithm.
+type ImbalanceFlipConfig struct {
+	Enabled                bool    `yaml:"enabled"`
+	AggressiveEntry        bool    `yaml:"aggressive_entry"`
+	LookbackCandles        int     `yaml:"lookback_candles"`
+	ImbalanceRatio         float64 `yaml:"imbalance_ratio"`
+	MinImbalancesTrend     int     `yaml:"min_imbalances_trend"`
+	MinFlipImbalances      int     `yaml:"min_flip_imbalances"`
+	StackedImbalanceLevels int     `yaml:"stacked_imbalance_levels"`
+	Weight                 float64 `yaml:"weight"`
+}
+
+// VolumeSpikeNoProgressConfig holds config for volume spike no progress algorithm.
+type VolumeSpikeNoProgressConfig struct {
+	Enabled          bool    `yaml:"enabled"`
+	AggressiveEntry  bool    `yaml:"aggressive_entry"`
+	LookbackCandles  int     `yaml:"lookback_candles"`
+	VolumeSpikeMult  float64 `yaml:"volume_spike_mult"`
+	MaxBodyATRRatio  float64 `yaml:"max_body_atr_ratio"`
+	MaxRangeATRRatio float64 `yaml:"max_range_atr_ratio"`
+	Weight           float64 `yaml:"weight"`
+}
+
+// StackedImbalanceFailureConfig holds config for stacked imbalance failure algorithm.
+type StackedImbalanceFailureConfig struct {
+	Enabled          bool    `yaml:"enabled"`
+	AggressiveEntry  bool    `yaml:"aggressive_entry"`
+	MinStackedLevels int     `yaml:"min_stacked_levels"`
+	ImbalanceRatio   float64 `yaml:"imbalance_ratio"`
+	FailureCandles   int     `yaml:"failure_candles"`
+	FailureATRMult   float64 `yaml:"failure_atr_mult"`
+	Weight           float64 `yaml:"weight"`
 }
 
 // WatcherConfig holds LTF confirmation and execution settings for the Watcher service.

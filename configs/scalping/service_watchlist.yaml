@@ -49,7 +49,7 @@ strategy:
     # -------------------------------------------------------------------------
     # Number of worker goroutines for parallel symbol processing.
     # Higher values = faster scans but more memory/CPU usage.
-    # Recommended: 100-400 depending on your system resources.
+    # Orderflow only fetches data when candle touches zone, so fewer requests.
     max_workers: 400
     
     # -------------------------------------------------------------------------
@@ -77,178 +77,83 @@ strategy:
     # =========================================================================
     # CHOCH (Change of Character) DETECTION SETTINGS
     # =========================================================================
-    # CHOCH is the core market structure concept - it signals a potential trend reversal.
-    # 
-    # How CHOCH works:
-    # 1. In a downtrend, price makes Lower Lows (LL) and Lower Highs (LH)
-    # 2. CHOCH occurs when price breaks above a previous Lower High
-    # 3. This signals the downtrend may be ending and an uptrend starting
-    # (Opposite for bearish CHOCH in an uptrend)
-    #
-    # The algorithm builds a BOS (Break of Structure) chain:
-    # - B1: First swing point (starting point)
-    # - B2, B3, etc.: Subsequent breaks that extend the structure
-    # - Internal Level: The extreme point between the last two BOS
-    # - CHOCH: When price closes beyond the internal level
+    # DISABLED FOR SCALPING - Using orderflow algorithms instead
+    # Set choch_exhaustion_enabled: false to disable CHOCH detection
     # -------------------------------------------------------------------------
     
     # CHOCH_TIMEFRAME
-    # The candlestick timeframe used for CHOCH pattern detection.
-    # Larger timeframes = more reliable but slower signals
-    # Smaller timeframes = faster signals but more noise
-    #
-    # Scalping: "1m" - 1-minute candles for quick scalps
-    # Intraday: "5m" - 5-minute candles for intraday setups
-    # Swing: "15m" - 15-minute candles for multi-hour setups
+    # The candlestick timeframe used for pattern detection.
+    # Also used by orderflow algorithms.
     choch_timeframe: "1m"
     
     # CHOCH_REQUIRE_LIQUIDATION_ZONE_TOUCH
-    # If true, the CHOCH pattern must touch/interact with a liquidation zone
-    # from the Liquidation Service. This adds confluence to the setup.
-    # If false, CHOCH patterns are valid regardless of liquidation zones.
-    choch_require_liquidation_zone_touch: true
+    # DISABLED - Not using CHOCH for scalping
+    choch_require_liquidation_zone_touch: false
     
     # =========================================================================
-    # FVG (Fair Value Gap) AGE LIMITS
+    # FVG (Fair Value Gap) - DISABLED FOR SCALPING
     # =========================================================================
-    # FVGs are price imbalances (gaps) that often get "filled" later.
-    # These settings control how old an FVG can be to remain valid.
-    #
-    # FVG_MAX_AGE_AFTER_CHOCH_CANDLES: Max candles AFTER the CHOCH break
-    #   - FVGs that form too long after CHOCH may not be relevant
-    #
-    # FVG_MAX_AGE_CANDLES: Absolute max age from current candle
-    #   - Very old FVGs are likely already filled or irrelevant
-    fvg_max_age_after_choch_candles: 20
-    fvg_max_age_candles: 30
+    fvg_max_age_after_choch_candles: 0
+    fvg_max_age_candles: 0
     
     # =========================================================================
-    # ORDER BLOCK AGE LIMITS
+    # ORDER BLOCK - DISABLED FOR SCALPING
     # =========================================================================
-    # Order Blocks are the last opposing candle before an impulsive move.
-    # They represent institutional order flow and often act as support/resistance.
-    #
-    # Same logic as FVG age limits - controls freshness of Order Blocks.
-    order_block_max_age_after_choch_candles: 20
-    order_block_max_age_candles: 30
+    order_block_max_age_after_choch_candles: 0
+    order_block_max_age_candles: 0
 
     # =========================================================================
-    # CHOCH SWING DETECTION SETTINGS
+    # CHOCH SWING DETECTION - DISABLED FOR SCALPING
     # =========================================================================
-    
-    # CHOCH_SWING_LOOKBACK
-    # Number of candles on each side required to confirm a swing point.
-    # A swing high needs N lower highs on each side to be valid.
-    # A swing low needs N higher lows on each side to be valid.
-    #
-    # Higher values = fewer but more significant swing points
-    # Lower values = more swing points but potentially more noise
-    #
-    # Scalping: 5 (sensitive to catch quick moves)
-    # Intraday: 5 (moderate significance)
-    # Swing: 10 (requires 10 candles on each side = very significant swings)
     choch_swing_lookback: 5
-    
-    # CHOCH_INTERNAL_RETRACEMENT_PCT
-    # Minimum retracement percentage required for an internal level to be valid for CHOCH.
-    # For an internal level (I_n) to be valid, price must retrace at least this percentage
-    # into the range between the previous BOS (B_n) and previous internal level (I_{n-1}).
-    #
-    # Example with 0.5 (50%):
-    # - For bearish CHOCH: Internal LOW must retrace at least 50% down into the B_n to I_{n-1} range
-    # - For bullish CHOCH: Internal HIGH must retrace at least 50% up into the B_n to I_{n-1} range
-    #
-    # Invalid internal levels are shown in gray on the chart and cannot trigger CHOCH.
-    # 0.5 = 50% retracement required (default, recommended)
-    # 0.382 = 38.2% retracement (more lenient)
-    # 0.618 = 61.8% retracement (more strict)
     choch_internal_retracement_pct: 0.5
-    
-    # CHOCH_POI_ZONE_FIB_LEVEL
-    # Fibonacci retracement level for calculating the POI (Point of Interest) zone.
-    # The POI zone is where we expect price to retrace before continuing.
-    #
-    # How it works:
-    # - For bullish CHOCH: POI zone extends from the low up to (1 - fib_level) of range
-    # - For bearish CHOCH: POI zone extends from the high down to (1 - fib_level) of range
-    #
-    # Value represents the RETRACEMENT DEPTH:
-    # - 0.618 = POI zone covers the deeper 61.8% retracement area (OTE zone)
-    # - 0.5 = POI zone covers the lower/upper 50% of the range
-    # - 0.382 = POI zone covers only the shallow 38.2% retracement
-    #
-    # Higher values = deeper retracement required = more conservative entries
     choch_poi_zone_fib_level: 0.618
     
-    # CHOCH_EXHAUSTION_ENABLED
-    # If true, enables the Liquidity Sweep CHOCH detection algorithm.
-    # Liquidity Sweep = price sweeps above/below a BOS level and rejects with a wick.
-    choch_exhaustion_enabled: true
-    
-    # CHOCH_LIQUIDITY_SWEEP_MIN_WICK_PCT
-    # Minimum wick percentage for a candle to be considered a liquidity sweep.
-    # Wick % = wick_length / total_candle_range
-    # 
-    # 0.20 = wick must be at least 20% of the candle's total range
-    # Higher values = stricter sweep detection (fewer false positives)
+    # CHOCH_EXHAUSTION_ENABLED - DISABLED
+    # Set to false to disable CHOCH and Liquidity Sweep detection
+    choch_exhaustion_enabled: false
     choch_liquidity_sweep_min_wick_pct: 0.20
 
     # =========================================================================
     # PRICE MOVEMENT VALIDATION
     # =========================================================================
-    # Skip publishing watchlist data if price has already moved significantly
-    # after the CHOCH break. This prevents stale entries.
     max_price_movement_pct: 0.5
 
     # =========================================================================
-    # PATTERN CONFIGURATIONS
+    # PATTERN CONFIGURATIONS - DISABLED FOR SCALPING
     # =========================================================================
-    # Define pattern-specific settings including entry behavior.
-    # Each pattern can have:
-    # - name: Display name for the pattern
-    # - priority: Lower number = higher priority (used for sorting/selection)
-    # - aggressive_entry: If true, execution service enters immediately without LTF confirmation
-    # - max_age_candles: Maximum age of pattern in watchlist timeframe candles for aggressive entry
+    # Only orderflow patterns are used for scalping
     # -------------------------------------------------------------------------
     
     patterns:
-      # Volume Rejection - High volume candle with rejection wick + follow-through
-      # HIGHEST PRIORITY - enters immediately when detected
+      # Volume Rejection - DISABLED (using orderflow instead)
       volume_rejection:
         name: "Volume Rejection"
         priority: 0
-        aggressive_entry: true
-        max_age_candles: 5
-        # Volume multiplier for rejection candle (2.0 = 2x average volume)
+        aggressive_entry: false
+        max_age_candles: 0
         rejection_volume_mult: 2.0
-        # Minimum wick percentage for rejection candle (0.30 = 30% of candle range)
         rejection_min_wick_pct: 0.30
-        # Volume multiplier for confirmation candle (1.5 = 1.5x average volume)
         confirmation_volume_mult: 1.5
-        # Minimum body percentage for confirmation candle (0.80 = 80% body, 20% wick)
         confirmation_min_body_pct: 0.80
-        # Max candles to look for confirmation after rejection
         confirmation_lookback: 5
-        # Volume average period (number of candles to calculate average)
         volume_avg_period: 20
       
-      # Structure Break CHOCH - Standard change of character pattern
+      # Structure Break CHOCH - DISABLED
       structure_break:
         name: "Structure Break"
         priority: 2
-        aggressive_entry: true
+        aggressive_entry: false
         # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
         max_age_candles: 5
       
-      # Liquidity Sweep - Price sweeps liquidity then reverses
+      # Liquidity Sweep - DISABLED (using orderflow instead)
       liquidity_sweep:
         name: "Liquidity Sweep"
         priority: 1
-        aggressive_entry: true
-        # Max age of pattern in candles (used for both detection and aggressive entry)
-        # 30 candles × 1 min = 30 min
-        max_age_candles: 5
+        aggressive_entry: false
+        max_age_candles: 0
 
     # =========================================================================
     # ORDER BLOCK CONFIGURATION
@@ -294,8 +199,7 @@ strategy:
     #
     # 2.5 = move must be at least 2.5× the OB candle's range
     # Higher values = stricter (only very strong moves qualify)
-    order_block_displacement_mult: 2.5 
-    
+    order_block_displacement_mult: 2.5
     # ORDER_BLOCK_MAX_OPPOSITE_IN_MOVE
     # Maximum opposing candles allowed within the impulsive move.
     # Allows for small pullbacks within the move without invalidating it.
@@ -380,6 +284,197 @@ strategy:
     watchlist_ttl_seconds: 1800
 
     # =========================================================================
+    # ORDERFLOW CONFIRMATION ALGORITHMS
+    # =========================================================================
+    # These algorithms use Binance aggTrade data to confirm trade setups.
+    # They analyze buy/sell volume at each price level to detect:
+    # - Trapped traders (delta exhaustion)
+    # - Smart money absorption
+    # - Imbalance patterns
+    # - Volume anomalies
+    #
+    # See docs/algorithms/orderflow-scalping.md for detailed documentation.
+    # -------------------------------------------------------------------------
+    
+    orderflow:
+      # Master toggle for orderflow confirmation
+      enabled: true
+      
+      # Confirmation mode:
+      # - "required": Orderflow must confirm, otherwise no signal
+      # - "boost": Orderflow confirmation boosts signal score
+      # - "filter": Orderflow contradiction filters out signal
+      # - "independent": Orderflow generates signals WITHOUT needing CHOCH
+      #
+      # FOR SCALPING: Use "independent" - orderflow is the PRIMARY signal source
+      confirmation_mode: "independent"
+      
+      # Number of candles to fetch for orderflow analysis
+      # REDUCED to minimize Binance API calls (max 3 requests per symbol)
+      # For 5m timeframe: 20 candles = 100 minutes of data
+      lookback_candles: 20
+      
+      # Minimum combined score from algorithms to confirm
+      # Each algorithm has a weight, scores are summed
+      min_combined_score: 2.0
+      
+      # If true, require at least 2 algorithms to trigger
+      require_multiple_signals: false
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 1: DELTA EXHAUSTION
+      # -----------------------------------------------------------------------
+      # Detects when aggressive traders push hard but price stops responding.
+      # Indicates trapped traders and imminent reversal.
+      #
+      # Bullish: Price down + negative delta + price stalls = reversal up
+      # Bearish: Price up + positive delta + price stalls = reversal down
+      delta_exhaustion:
+        enabled: true
+        aggressive_entry: true
+        
+        # Candles to analyze for trend direction (reduced for fewer API calls)
+        lookback_candles: 8
+        
+        # Minimum delta as percentage of total volume to be "strong"
+        # 60 = delta must be 60% of total volume
+        min_delta_threshold_pct: 60
+        
+        # Price stall detection: max price move as ATR multiplier
+        # 0.3 = price moved less than 0.3 * ATR = stalling
+        price_stall_atr_mult: 0.3
+        
+        # Maximum body/range ratio for exhaustion candle
+        # Small body = indecision = exhaustion
+        body_ratio_max: 0.4
+        
+        # Weight for combined scoring
+        weight: 1.0
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 2: ABSORPTION
+      # -----------------------------------------------------------------------
+      # One of the strongest reversal signals.
+      # Large limit orders absorb aggressive market orders without price moving.
+      #
+      # Bearish: High buy volume + positive delta + bearish close = reversal down
+      # Bullish: High sell volume + negative delta + bullish close = reversal up
+      absorption:
+        enabled: true
+        aggressive_entry: true
+        
+        # Candles to analyze for volume average calculation
+        # Needs enough candles for reliable average
+        # 10 candles on 1m = 10 minutes of volume data
+        lookback_candles: 10
+        
+        # Minimum volume as multiple of average volume
+        # 1.5 = volume must be 1.5x average
+        min_volume_mult: 1.5
+        
+        # Ticks from high/low to check for absorption volume
+        absorption_zone_ticks: 3
+        
+        # Minimum ratio of volume at extreme vs total candle volume
+        # 0.3 = 30% of volume must be at the extreme
+        min_absorption_ratio: 0.3
+        
+        # Require candle close opposite to delta direction
+        opposite_close_required: true
+        
+        # Weight for combined scoring (higher = stronger signal)
+        weight: 1.5
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 3: IMBALANCE FLIP
+      # -----------------------------------------------------------------------
+      # Detects when imbalance direction changes from trend to reversal.
+      #
+      # Imbalance = one side dominates (e.g., buyVol > sellVol * 3)
+      # Flip = trend had buy imbalances, now sell imbalances appear
+      imbalance_flip:
+        enabled: true
+        aggressive_entry: true
+        
+        # Candles to analyze for imbalance pattern
+        # Needs enough candles to see trend imbalances then flip
+        # 12 candles on 1m = 12 minutes of imbalance data
+        lookback_candles: 12
+        
+        # Ratio threshold for imbalance detection
+        # 3.0 = one side must be 3x the other
+        imbalance_ratio: 3.0
+        
+        # Minimum imbalances in trend direction before flip
+        min_imbalances_trend: 3
+        
+        # Minimum opposite imbalances to confirm flip
+        min_flip_imbalances: 2
+        
+        # Consecutive levels for "stacked" imbalance
+        stacked_imbalance_levels: 3
+        
+        # Weight for combined scoring
+        weight: 1.2
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 4: VOLUME SPIKE NO PROGRESS
+      # -----------------------------------------------------------------------
+      # Huge volume but price barely moves = absorption by big players.
+      #
+      # Pattern: 2x+ volume spike + small candle = reversal imminent
+      volume_spike_no_progress:
+        enabled: true
+        aggressive_entry: true
+        
+        # Candles for average volume calculation
+        # Needs enough candles for statistically reliable average
+        # 20 candles on 1m = 20 minutes of volume data
+        lookback_candles: 20
+        
+        # Minimum volume multiple for "spike"
+        # 2.0 = volume must be 2x average
+        volume_spike_mult: 2.0
+        
+        # Maximum body size as ATR ratio (small body = no progress)
+        max_body_atr_ratio: 0.3
+        
+        # Maximum range as ATR ratio
+        max_range_atr_ratio: 0.5
+        
+        # Weight for combined scoring
+        weight: 1.3
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 5: STACKED IMBALANCE FAILURE
+      # -----------------------------------------------------------------------
+      # Stacked imbalances (3+ consecutive levels) are strong signals.
+      # When price fails to follow = trapped traders = powerful reversal.
+      #
+      # Bearish: Stacked buy imbalances + price goes down = trapped buyers
+      # Bullish: Stacked sell imbalances + price goes up = trapped sellers
+      stacked_imbalance_failure:
+        enabled: true
+        aggressive_entry: true
+        
+        # Minimum consecutive imbalance levels for "stacked"
+        min_stacked_levels: 3
+        
+        # Ratio for imbalance detection
+        imbalance_ratio: 3.0
+        
+        # Candles to wait for failure confirmation
+        # 3 candles on 1m = 3 minutes to confirm failure
+        failure_candles: 3
+        
+        # Price move threshold for failure (as ATR multiplier)
+        # 0.5 = price must move 0.5 * ATR opposite to expected
+        failure_atr_mult: 0.5
+        
+        # Weight for combined scoring (highest = strongest signal)
+        weight: 1.5
+
+    # =========================================================================
     # LIQUIDITY INVALIDATION SETTINGS
     # =========================================================================
     # Controls when a liquidity zone becomes invalid due to price action.
@@ -410,6 +505,6 @@ strategy:
 # Controls the rate of API calls to the exchange.
 # Enable if you're hitting rate limits.
 api_rate_limiting:
-  enabled: false
-  requests_per_second: 400
-  burst_capacity: 400
+  enabled: true
+  requests_per_second: 10
+  burst_capacity: 20

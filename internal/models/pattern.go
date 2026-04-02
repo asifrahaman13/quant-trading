@@ -11,6 +11,7 @@ const (
 	PatternOrderBlock      PatternType = "order_block"      // OPTIONAL: Order Block Entry Tool
 	PatternFVG             PatternType = "fvg"              // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
 	PatternVolumeRejection PatternType = "volume_rejection" // Volume rejection with confirmation
+	PatternOrderflow       PatternType = "orderflow"        // Orderflow-based entry (scalping)
 )
 
 // TradeDirection represents trade direction.
@@ -45,6 +46,10 @@ type PatternResult struct {
 
 	// CHOCH POI Zone: Area from extreme swing to CHOCH break candle
 	CHOCHPOIZone *CHOCHPOIZoneInfo
+
+	// Orderflow specific fields
+	OrderflowSignals []string // Names of triggered orderflow algorithms
+	OrderflowScore   float64  // Combined orderflow score
 }
 
 // CHOCHPOIZoneInfo contains the Point of Interest zone from CHOCH detection
