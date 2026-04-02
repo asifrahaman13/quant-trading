@@ -30,12 +30,10 @@ type PriceLevel struct {
 	Delta     float64 // BuyVol - SellVol
 }
 
-// Signal represents an orderflow signal with direction and strength.
+// Signal represents an orderflow signal.
 type Signal struct {
 	Direction   Direction
 	Algorithm   AlgorithmType
-	Strength    float64 // 0.0 to 1.0
-	Weight      float64 // Algorithm weight for combined scoring
 	Description string
 	Timestamp   time.Time
 }

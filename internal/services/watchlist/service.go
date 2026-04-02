@@ -950,7 +950,6 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 							log.Debug().
 								Str("algorithm", string(sig.Algorithm)).
 								Str("direction", sig.Direction.String()).
-								Float64("strength", sig.Strength).
 								Str("description", sig.Description).
 								Msg("  └─ Orderflow signal")
 						}

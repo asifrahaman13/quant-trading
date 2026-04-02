@@ -71,13 +71,9 @@ func DetectDeltaExhaustion(candles []FootprintCandle, atr float64, cfg DeltaExha
 		current.Low > lowestLow && // Current candle didn't make new low
 		(priceStall || smallBody) { // Price stalling
 
-		strength := calculateExhaustionStrength(deltaPercent, cfg.MinDeltaThresholdPct, priceStall, smallBody)
-
 		return &Signal{
 			Direction:   DirectionLong,
 			Algorithm:   AlgoDeltaExhaustion,
-			Strength:    strength,
-			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bullish delta exhaustion: delta=%.1f%%, sellers trapped", deltaPercent),
 			Timestamp:   current.Timestamp,
 		}
@@ -89,48 +85,15 @@ func DetectDeltaExhaustion(candles []FootprintCandle, atr float64, cfg DeltaExha
 		current.High < highestHigh && // Current candle didn't make new high
 		(priceStall || smallBody) { // Price stalling
 
-		strength := calculateExhaustionStrength(deltaPercent, cfg.MinDeltaThresholdPct, priceStall, smallBody)
-
 		return &Signal{
 			Direction:   DirectionShort,
 			Algorithm:   AlgoDeltaExhaustion,
-			Strength:    strength,
-			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bearish delta exhaustion: delta=+%.1f%%, buyers trapped", deltaPercent),
 			Timestamp:   current.Timestamp,
 		}
 	}
 
 	return nil
-}
-
-func calculateExhaustionStrength(deltaPercent, threshold float64, priceStall, smallBody bool) float64 {
-	// Base strength from delta intensity
-	absDelta := deltaPercent
-	if absDelta < 0 {
-		absDelta = -absDelta
-	}
-	strength := (absDelta - threshold) / (100 - threshold) // Normalize to 0-1
-
-	// Bonus for price stall
-	if priceStall {
-		strength += 0.2
-	}
-
-	// Bonus for small body
-	if smallBody {
-		strength += 0.1
-	}
-
-	// Clamp to 0-1
-	if strength > 1.0 {
-		strength = 1.0
-	}
-	if strength < 0.1 {
-		strength = 0.1
-	}
-
-	return strength
 }
 
 // DetectAbsorption detects absorption patterns.
@@ -189,13 +152,9 @@ func DetectAbsorption(candles []FootprintCandle, atr float64, cfg AbsorptionConf
 			return nil
 		}
 
-		strength := calculateAbsorptionStrength(currentVolume, avgVolume, cfg.MinVolumeMult, volumeAtHigh/currentVolume, cfg.MinAbsorptionRatio)
-
 		return &Signal{
 			Direction:   DirectionShort,
 			Algorithm:   AlgoAbsorption,
-			Strength:    strength,
-			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bearish absorption: %.0f%% vol at high, delta +%.1f", (volumeAtHigh/currentVolume)*100, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
@@ -210,40 +169,15 @@ func DetectAbsorption(candles []FootprintCandle, atr float64, cfg AbsorptionConf
 			return nil
 		}
 
-		strength := calculateAbsorptionStrength(currentVolume, avgVolume, cfg.MinVolumeMult, volumeAtLow/currentVolume, cfg.MinAbsorptionRatio)
-
 		return &Signal{
 			Direction:   DirectionLong,
 			Algorithm:   AlgoAbsorption,
-			Strength:    strength,
-			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bullish absorption: %.0f%% vol at low, delta %.1f", (volumeAtLow/currentVolume)*100, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
 	}
 
 	return nil
-}
-
-func calculateAbsorptionStrength(volume, avgVolume, volMult, absorptionRatio, minAbsorption float64) float64 {
-	// Volume intensity
-	volStrength := (volume/avgVolume - volMult) / volMult
-	if volStrength > 1 {
-		volStrength = 1
-	}
-
-	// Absorption intensity
-	absStrength := (absorptionRatio - minAbsorption) / (1 - minAbsorption)
-	if absStrength > 1 {
-		absStrength = 1
-	}
-
-	strength := (volStrength + absStrength) / 2
-	if strength < 0.1 {
-		strength = 0.1
-	}
-
-	return strength
 }
 
 // DetectImbalanceFlip detects imbalance flip patterns.
@@ -296,13 +230,9 @@ func DetectImbalanceFlip(candles []FootprintCandle, cfg ImbalanceFlipConfig) *Si
 	if sellImbalances >= cfg.MinImbalancesTrend && // Trend had sell imbalances
 		currentBuyImb >= cfg.MinFlipImbalances { // Now buy imbalances appear
 
-		strength := calculateImbalanceFlipStrength(sellImbalances, currentBuyImb, cfg.MinImbalancesTrend, cfg.MinFlipImbalances)
-
 		return &Signal{
 			Direction:   DirectionLong,
 			Algorithm:   AlgoImbalanceFlip,
-			Strength:    strength,
-			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bullish imbalance flip: %d sell→%d buy imbalances", sellImbalances, currentBuyImb),
 			Timestamp:   current.Timestamp,
 		}
@@ -312,35 +242,15 @@ func DetectImbalanceFlip(candles []FootprintCandle, cfg ImbalanceFlipConfig) *Si
 	if buyImbalances >= cfg.MinImbalancesTrend && // Trend had buy imbalances
 		currentSellImb >= cfg.MinFlipImbalances { // Now sell imbalances appear
 
-		strength := calculateImbalanceFlipStrength(buyImbalances, currentSellImb, cfg.MinImbalancesTrend, cfg.MinFlipImbalances)
-
 		return &Signal{
 			Direction:   DirectionShort,
 			Algorithm:   AlgoImbalanceFlip,
-			Strength:    strength,
-			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bearish imbalance flip: %d buy→%d sell imbalances", buyImbalances, currentSellImb),
 			Timestamp:   current.Timestamp,
 		}
 	}
 
 	return nil
-}
-
-func calculateImbalanceFlipStrength(trendImbalances, flipImbalances, minTrend, minFlip int) float64 {
-	// More imbalances = stronger signal
-	trendStrength := float64(trendImbalances-minTrend) / float64(minTrend*2)
-	flipStrength := float64(flipImbalances-minFlip) / float64(minFlip*2)
-
-	strength := (trendStrength + flipStrength) / 2
-	if strength > 1 {
-		strength = 1
-	}
-	if strength < 0.1 {
-		strength = 0.1
-	}
-
-	return strength
 }
 
 // DetectVolumeSpikeNoProgress detects volume spike with no price progress.
@@ -386,52 +296,27 @@ func DetectVolumeSpikeNoProgress(candles []FootprintCandle, atr float64, cfg Vol
 	}
 
 	// Determine direction based on candle close and delta
-	var direction Direction
-	var desc string
-
 	// If delta positive but small/bearish candle = bearish reversal
 	// If delta negative but small/bullish candle = bullish reversal
 	if current.Delta > 0 && (current.IsBearish() || current.BodyRatio() < 0.3) {
-		direction = DirectionShort
-		desc = fmt.Sprintf("Bearish vol spike no progress: %.1fx vol, body=%.1f%% ATR", currentVolume/avgVolume, (bodySize/atr)*100)
-	} else if current.Delta < 0 && (current.IsBullish() || current.BodyRatio() < 0.3) {
-		direction = DirectionLong
-		desc = fmt.Sprintf("Bullish vol spike no progress: %.1fx vol, body=%.1f%% ATR", currentVolume/avgVolume, (bodySize/atr)*100)
-	} else {
-		return nil // No clear signal
+		return &Signal{
+			Direction:   DirectionShort,
+			Algorithm:   AlgoVolumeSpikeNoProgress,
+			Description: fmt.Sprintf("Bearish vol spike no progress: %.1fx vol, body=%.1f%% ATR", currentVolume/avgVolume, (bodySize/atr)*100),
+			Timestamp:   current.Timestamp,
+		}
 	}
 
-	strength := calculateVolSpikeStrength(currentVolume, avgVolume, cfg.VolumeSpikeMult, bodySize, atr, cfg.MaxBodyATRRatio)
-
-	return &Signal{
-		Direction:   direction,
-		Algorithm:   AlgoVolumeSpikeNoProgress,
-		Strength:    strength,
-		Weight:      cfg.Weight,
-		Description: desc,
-		Timestamp:   current.Timestamp,
-	}
-}
-
-func calculateVolSpikeStrength(volume, avgVolume, volMult, bodySize, atr, maxBodyRatio float64) float64 {
-	// Volume intensity (higher = stronger)
-	volStrength := (volume/avgVolume - volMult) / volMult
-	if volStrength > 1 {
-		volStrength = 1
+	if current.Delta < 0 && (current.IsBullish() || current.BodyRatio() < 0.3) {
+		return &Signal{
+			Direction:   DirectionLong,
+			Algorithm:   AlgoVolumeSpikeNoProgress,
+			Description: fmt.Sprintf("Bullish vol spike no progress: %.1fx vol, body=%.1f%% ATR", currentVolume/avgVolume, (bodySize/atr)*100),
+			Timestamp:   current.Timestamp,
+		}
 	}
 
-	// Body smallness (smaller = stronger)
-	bodyStrength := 1 - (bodySize / (atr * maxBodyRatio))
-	if bodyStrength < 0 {
-		bodyStrength = 0
-	}
-
-	strength := (volStrength + bodyStrength) / 2
-	if strength < 0.1 {
-		strength = 0.1
-	}
-
-	return strength
+	return nil // No clear signal
 }
 
 // DetectStackedImbalanceFailure detects stacked imbalance failure patterns.
@@ -473,29 +358,21 @@ func DetectStackedImbalanceFailure(candles []FootprintCandle, atr float64, cfg S
 
 	// Detect bullish failure (stacked sell imbalances but price went up)
 	if stackedSell && priceMove > atr*cfg.FailureATRMult {
-		strength := calculateStackedFailureStrength(priceMove, atr, cfg.FailureATRMult)
-
 		return &Signal{
 			Direction:   DirectionLong,
 			Algorithm:   AlgoStackedImbalanceFailure,
-			Strength:    strength,
-			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bullish stacked imbalance failure: sellers trapped, price +%.2f", priceMove),
-			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp, // Use latest confirmation candle
+			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
 		}
 	}
 
 	// Detect bearish failure (stacked buy imbalances but price went down)
 	if stackedBuy && priceMove < -atr*cfg.FailureATRMult {
-		strength := calculateStackedFailureStrength(-priceMove, atr, cfg.FailureATRMult)
-
 		return &Signal{
 			Direction:   DirectionShort,
 			Algorithm:   AlgoStackedImbalanceFailure,
-			Strength:    strength,
-			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bearish stacked imbalance failure: buyers trapped, price %.2f", priceMove),
-			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp, // Use latest confirmation candle
+			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
 		}
 	}
 
@@ -539,16 +416,4 @@ func findStackedImbalances(candle FootprintCandle, ratio float64, minLevels int)
 	}
 
 	return maxConsecutiveBuy >= minLevels, maxConsecutiveSell >= minLevels
-}
-
-func calculateStackedFailureStrength(priceMove, atr, failureMult float64) float64 {
-	// Larger price move = stronger failure signal
-	strength := (priceMove - atr*failureMult) / (atr * failureMult)
-	if strength > 1 {
-		strength = 1
-	}
-	if strength < 0.1 {
-		strength = 0.1
-	}
-	return strength
 }
