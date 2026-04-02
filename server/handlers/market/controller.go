@@ -3,8 +3,10 @@ package market
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -950,4 +952,298 @@ func convertToChartZones(data *models.LiquidationCacheData) []dto.LiquidationZon
 	}
 
 	return zones
+}
+
+// BinanceFootprint returns real orderflow footprint data from Binance aggTrade stream.
+// @Summary Get Binance footprint data
+// @Description Fetches real orderflow footprint data with actual executed trades (buy vs sell)
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string false "Trading symbol" default(BTCUSDT)
+// @Param timeframe query string false "Candle timeframe" default(1m)
+// @Param limit query int false "Number of candles" default(50)
+// @Param endTime query int false "End timestamp for pagination (unix ms)"
+// @Success 200 {array} object "Footprint candles with price levels"
+// @Router /chart/binance-footprint [get]
+func (c *Controller) BinanceFootprint(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	timeframeStr := r.URL.Query().Get("timeframe")
+	limitStr := r.URL.Query().Get("limit")
+	endTimeStr := r.URL.Query().Get("endTime")
+
+	if symbol == "" {
+		symbol = "BTCUSDT"
+	}
+
+	// Parse timeframe (default 1m)
+	timeframe := time.Minute
+	timeframeLabel := "1m"
+	switch timeframeStr {
+	case "1m":
+		timeframe = time.Minute
+		timeframeLabel = "1m"
+	case "3m":
+		timeframe = 3 * time.Minute
+		timeframeLabel = "3m"
+	case "5m":
+		timeframe = 5 * time.Minute
+		timeframeLabel = "5m"
+	case "15m":
+		timeframe = 15 * time.Minute
+		timeframeLabel = "15m"
+	case "30m":
+		timeframe = 30 * time.Minute
+		timeframeLabel = "30m"
+	case "1h":
+		timeframe = time.Hour
+		timeframeLabel = "1h"
+	case "4h":
+		timeframe = 4 * time.Hour
+		timeframeLabel = "4h"
+	}
+
+	limit := 100
+	if limitStr != "" {
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 && l <= 500 {
+			limit = l
+		}
+	}
+
+	// Parse endTime for pagination (load older data)
+	var endTime time.Time
+	if endTimeStr != "" {
+		if et, err := strconv.ParseInt(endTimeStr, 10, 64); err == nil {
+			endTime = time.UnixMilli(et)
+		}
+	}
+	if endTime.IsZero() {
+		endTime = time.Now()
+	}
+
+	// Fetch from Binance REST API directly (no Redis dependency)
+	candles := c.fetchBinanceHistoricalFootprint(symbol, limit, timeframe, timeframeLabel, endTime)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Data-Source", "binance-aggtrade-rest")
+	w.Header().Set("X-Candle-Count", fmt.Sprintf("%d", len(candles)))
+	w.Header().Set("X-Timeframe", timeframeLabel)
+	json.NewEncoder(w).Encode(candles)
+}
+
+// fetchBinanceHistoricalFootprint fetches historical aggTrades and builds footprint candles
+func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount int, timeframe time.Duration, timeframeLabel string, endTime time.Time) []map[string]interface{} {
+	if candleCount <= 0 {
+		candleCount = 100
+	}
+	if candleCount > 500 {
+		candleCount = 500
+	}
+
+	// Calculate time range based on timeframe
+	endTime = endTime.Truncate(timeframe)
+	startTime := endTime.Add(-time.Duration(candleCount) * timeframe)
+
+	// Binance aggTrades limit is 1000 per request, may need multiple requests for longer timeframes
+	var allTrades []struct {
+		AggTradeID   int64  `json:"a"`
+		Price        string `json:"p"`
+		Quantity     string `json:"q"`
+		FirstTradeID int64  `json:"f"`
+		LastTradeID  int64  `json:"l"`
+		Timestamp    int64  `json:"T"`
+		IsBuyerMaker bool   `json:"m"`
+	}
+
+	// Fetch in chunks if needed (for longer timeframes)
+	chunkDuration := 60 * time.Minute // Fetch 60 minutes at a time
+	currentEnd := endTime
+
+	for currentEnd.After(startTime) {
+		currentStart := currentEnd.Add(-chunkDuration)
+		if currentStart.Before(startTime) {
+			currentStart = startTime
+		}
+
+		url := fmt.Sprintf("https://fapi.binance.com/fapi/v1/aggTrades?symbol=%s&startTime=%d&endTime=%d&limit=1000",
+			symbol, currentStart.UnixMilli(), currentEnd.UnixMilli())
+
+		resp, err := http.Get(url)
+		if err != nil {
+			break
+		}
+
+		if resp.StatusCode != 200 {
+			resp.Body.Close()
+			break
+		}
+
+		var trades []struct {
+			AggTradeID   int64  `json:"a"`
+			Price        string `json:"p"`
+			Quantity     string `json:"q"`
+			FirstTradeID int64  `json:"f"`
+			LastTradeID  int64  `json:"l"`
+			Timestamp    int64  `json:"T"`
+			IsBuyerMaker bool   `json:"m"`
+		}
+
+		if err := json.NewDecoder(resp.Body).Decode(&trades); err != nil {
+			resp.Body.Close()
+			break
+		}
+		resp.Body.Close()
+
+		allTrades = append(trades, allTrades...) // Prepend older trades
+		currentEnd = currentStart
+
+		// Stop if we have enough data
+		if len(allTrades) > candleCount*100 {
+			break
+		}
+	}
+
+	if len(allTrades) == 0 {
+		return nil
+	}
+
+	// Aggregate trades into candles based on timeframe
+	timeframeSecs := int64(timeframe.Seconds())
+	candleMap := make(map[int64]*struct {
+		Open, High, Low, Close float64
+		BuyVol, SellVol        float64
+		TradeCount             int
+		FirstTradeTime         int64
+		Levels                 map[string]*struct {
+			Price               float64
+			BuyVol, SellVol     float64
+			BuyCount, SellCount int
+		}
+	})
+
+	for _, trade := range allTrades {
+		price, _ := strconv.ParseFloat(trade.Price, 64)
+		qty, _ := strconv.ParseFloat(trade.Quantity, 64)
+		// Round to timeframe boundary (unix seconds)
+		candleTime := (trade.Timestamp / 1000 / timeframeSecs) * timeframeSecs
+		isBuy := !trade.IsBuyerMaker
+
+		candle, exists := candleMap[candleTime]
+		if !exists {
+			candle = &struct {
+				Open, High, Low, Close float64
+				BuyVol, SellVol        float64
+				TradeCount             int
+				FirstTradeTime         int64
+				Levels                 map[string]*struct {
+					Price               float64
+					BuyVol, SellVol     float64
+					BuyCount, SellCount int
+				}
+			}{
+				Open:           price,
+				High:           price,
+				Low:            price,
+				Close:          price,
+				FirstTradeTime: trade.Timestamp,
+				Levels: make(map[string]*struct {
+					Price               float64
+					BuyVol, SellVol     float64
+					BuyCount, SellCount int
+				}),
+			}
+			candleMap[candleTime] = candle
+		}
+
+		// Update OHLC
+		if price > candle.High {
+			candle.High = price
+		}
+		if price < candle.Low {
+			candle.Low = price
+		}
+		candle.Close = price
+		candle.TradeCount++
+
+		// Update volumes
+		if isBuy {
+			candle.BuyVol += qty
+		} else {
+			candle.SellVol += qty
+		}
+
+		// Update price level
+		priceKey := fmt.Sprintf("%.8f", price)
+		level, exists := candle.Levels[priceKey]
+		if !exists {
+			level = &struct {
+				Price               float64
+				BuyVol, SellVol     float64
+				BuyCount, SellCount int
+			}{Price: price}
+			candle.Levels[priceKey] = level
+		}
+		if isBuy {
+			level.BuyVol += qty
+			level.BuyCount++
+		} else {
+			level.SellVol += qty
+			level.SellCount++
+		}
+	}
+
+	// Convert to output format
+	var result []map[string]interface{}
+	for ts, candle := range candleMap {
+		levels := make([]map[string]interface{}, 0, len(candle.Levels))
+		var maxLevelVol float64
+		for _, level := range candle.Levels {
+			totalVol := level.BuyVol + level.SellVol
+			if totalVol > maxLevelVol {
+				maxLevelVol = totalVol
+			}
+			levels = append(levels, map[string]interface{}{
+				"price":     level.Price,
+				"buyVol":    level.BuyVol,
+				"sellVol":   level.SellVol,
+				"buyCount":  level.BuyCount,
+				"sellCount": level.SellCount,
+				"delta":     level.BuyVol - level.SellVol,
+			})
+		}
+
+		// Sort levels by price descending
+		sort.Slice(levels, func(i, j int) bool {
+			return levels[i]["price"].(float64) > levels[j]["price"].(float64)
+		})
+
+		result = append(result, map[string]interface{}{
+			"symbol":      symbol,
+			"timestamp":   ts,
+			"timeframe":   timeframeLabel,
+			"open":        candle.Open,
+			"high":        candle.High,
+			"low":         candle.Low,
+			"close":       candle.Close,
+			"volume":      candle.BuyVol + candle.SellVol,
+			"buyVolume":   candle.BuyVol,
+			"sellVolume":  candle.SellVol,
+			"delta":       candle.BuyVol - candle.SellVol,
+			"tradeCount":  candle.TradeCount,
+			"levels":      levels,
+			"maxLevelVol": maxLevelVol,
+		})
+	}
+
+	// Sort by timestamp
+	sort.Slice(result, func(i, j int) bool {
+		return result[i]["timestamp"].(int64) < result[j]["timestamp"].(int64)
+	})
+
+	// Limit to requested count
+	if len(result) > candleCount {
+		result = result[len(result)-candleCount:]
+	}
+
+	return result
 }

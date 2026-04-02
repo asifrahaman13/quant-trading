@@ -12,11 +12,14 @@ let showBOS = false;
 let showOMBOS = false;
 let showExecution = false;
 let showSessions = false;
+let showFootprint = false;
 let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
 let showFVG = true;
 let showOB = true;
 let showPOI = true;
 let sessionSeriesList = [];
+let footprintOverlay = null;
+let binanceFootprintData = [];
 
 // Auto-refresh state
 let autoRefreshInterval = null;
@@ -99,6 +102,21 @@ function toggleOverlay(type) {
         document.getElementById('legend-session-asia').style.display = showSessions ? 'flex' : 'none';
         document.getElementById('legend-session-london').style.display = showSessions ? 'flex' : 'none';
         document.getElementById('legend-session-newyork').style.display = showSessions ? 'flex' : 'none';
+    } else if (type === 'footprint') {
+        showFootprint = !showFootprint;
+        const btn = document.getElementById('toggle-footprint');
+        if (btn) btn.classList.toggle('active', showFootprint);
+        
+        if (showFootprint) {
+            // Hide the candlestick chart, show footprint
+            hideMainChart();
+            loadFootprintData();
+        } else {
+            // Show candlestick chart again
+            showMainChart();
+            clearFootprintOverlay();
+        }
+        return; // Don't call loadChart when toggling footprint
     }
     loadChart();
 }
@@ -1238,3 +1256,502 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadChart();
     startAutoRefresh();
 });
+
+// ============================================================================
+// BINANCE FOOTPRINT CHART (Real Orderflow from aggTrade)
+// ============================================================================
+
+let footprintChart = null;
+let footprintCandleSeries = null;
+let footprintVolumeSeries = null;
+
+function hideMainChart() {
+    const chartDiv = document.getElementById('chart');
+    if (chartDiv) {
+        chartDiv.style.visibility = 'hidden';
+    }
+}
+
+function showMainChart() {
+    const chartDiv = document.getElementById('chart');
+    if (chartDiv) {
+        chartDiv.style.visibility = 'visible';
+    }
+    // Destroy footprint chart
+    if (footprintChart) {
+        footprintChart.remove();
+        footprintChart = null;
+        footprintCandleSeries = null;
+        footprintVolumeSeries = null;
+    }
+    if (footprintOverlay) {
+        footprintOverlay.remove();
+        footprintOverlay = null;
+    }
+    // Remove footprint container
+    const fpContainer = document.getElementById('footprint-container');
+    if (fpContainer) {
+        fpContainer.remove();
+    }
+}
+
+let footprintOldestTimestamp = null;
+let isLoadingMoreFootprint = false;
+
+async function loadFootprintData(endTime = null) {
+    const symbol = document.getElementById('symbol').value.toUpperCase();
+    const timeframe = document.getElementById('timeframe').value;
+    
+    try {
+        let url = `/api/chart/binance-footprint?symbol=${symbol}&timeframe=${timeframe}&limit=100`;
+        if (endTime) {
+            url += `&endTime=${endTime}`;
+        }
+        
+        const res = await fetch(url);
+        if (!res.ok) {
+            console.error('Failed to load Binance footprint data');
+            return;
+        }
+        const newData = await res.json();
+        console.log('Loaded Binance footprint data:', newData.length, 'candles, timeframe:', timeframe);
+        
+        if (endTime && binanceFootprintData.length > 0) {
+            // Prepend older data (avoid duplicates)
+            const existingTimestamps = new Set(binanceFootprintData.map(c => c.timestamp));
+            const uniqueNewData = newData.filter(c => !existingTimestamps.has(c.timestamp));
+            binanceFootprintData = [...uniqueNewData, ...binanceFootprintData];
+        } else {
+            binanceFootprintData = newData;
+        }
+        
+        // Track oldest timestamp for pagination
+        if (binanceFootprintData.length > 0) {
+            footprintOldestTimestamp = binanceFootprintData[0].timestamp * 1000; // Convert to ms
+        }
+        
+        if (!endTime) {
+            createFootprintChart();
+        } else {
+            updateFootprintChartData();
+        }
+    } catch (err) {
+        console.error('Error loading footprint data:', err);
+    }
+}
+
+async function loadMoreFootprintHistory() {
+    if (isLoadingMoreFootprint || !footprintOldestTimestamp) return;
+    
+    isLoadingMoreFootprint = true;
+    console.log('Loading more footprint history before:', new Date(footprintOldestTimestamp));
+    
+    await loadFootprintData(footprintOldestTimestamp);
+    
+    isLoadingMoreFootprint = false;
+}
+
+function updateFootprintChartData() {
+    if (!footprintChart || !footprintCandleSeries || !binanceFootprintData.length) return;
+    
+    // Update candle data
+    const candleData = binanceFootprintData
+        .map(c => ({
+            time: c.timestamp,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+        }))
+        .sort((a, b) => a.time - b.time);
+    
+    // Update delta data
+    const deltaData = binanceFootprintData
+        .map(c => ({
+            time: c.timestamp,
+            value: Math.abs(c.delta || 0),
+            color: (c.delta || 0) >= 0 ? 'rgba(34, 197, 94, 0.8)' : 'rgba(239, 68, 68, 0.8)',
+        }))
+        .sort((a, b) => a.time - b.time);
+    
+    footprintCandleSeries.setData(candleData);
+    footprintVolumeSeries.setData(deltaData);
+    renderFootprintOverlay();
+}
+
+function clearFootprintOverlay() {
+    if (footprintChart) {
+        footprintChart.remove();
+        footprintChart = null;
+        footprintCandleSeries = null;
+        footprintVolumeSeries = null;
+    }
+    if (footprintOverlay) {
+        footprintOverlay.remove();
+        footprintOverlay = null;
+    }
+    binanceFootprintData = [];
+}
+
+function createFootprintChart() {
+    if (!binanceFootprintData.length) {
+        console.log('No footprint data to display');
+        return;
+    }
+    
+    const container = document.getElementById('chart').parentElement;
+    
+    // Remove existing footprint elements
+    const existingFp = document.getElementById('footprint-container');
+    if (existingFp) existingFp.remove();
+    
+    if (footprintChart) {
+        footprintChart.remove();
+        footprintChart = null;
+    }
+    if (footprintOverlay) {
+        footprintOverlay.remove();
+        footprintOverlay = null;
+    }
+    
+    // Create footprint chart container (dark theme)
+    const fpContainer = document.createElement('div');
+    fpContainer.id = 'footprint-container';
+    fpContainer.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;z-index:50;background:#0a0a0a;';
+    container.appendChild(fpContainer);
+    
+    console.log('Creating footprint chart with', binanceFootprintData.length, 'candles');
+    
+    // Create LightweightCharts instance - dark theme matching main chart
+    footprintChart = LightweightCharts.createChart(fpContainer, {
+        width: fpContainer.clientWidth,
+        height: fpContainer.clientHeight,
+        layout: {
+            background: { type: 'solid', color: '#0a0a0a' },
+            textColor: '#a1a1a1',
+            fontFamily: 'Inter, sans-serif',
+        },
+        grid: {
+            vertLines: { color: '#1a1a1a' },
+            horzLines: { color: '#1a1a1a' },
+        },
+        crosshair: {
+            mode: LightweightCharts.CrosshairMode.Normal,
+            vertLine: { color: '#525252', width: 1, style: 0, labelBackgroundColor: '#262626' },
+            horzLine: { color: '#525252', width: 1, style: 0, labelBackgroundColor: '#262626' },
+        },
+        rightPriceScale: {
+            borderColor: '#262626',
+            scaleMargins: { top: 0.05, bottom: 0.15 },
+            autoScale: true,
+        },
+        timeScale: {
+            borderColor: '#262626',
+            timeVisible: true,
+            secondsVisible: false,
+            rightOffset: 5,
+            barSpacing: 14,
+            minBarSpacing: 10,
+        },
+        localization: {
+            priceFormatter: (price) => {
+                if (price >= 10000) return price.toFixed(1);
+                if (price >= 100) return price.toFixed(2);
+                if (price >= 1) return price.toFixed(3);
+                return price.toFixed(5);
+            },
+        },
+    });
+    
+    // Add candlestick series - hollow style for footprint
+    footprintCandleSeries = footprintChart.addCandlestickSeries({
+        upColor: 'rgba(255, 255, 255, 0)',
+        downColor: 'rgba(255, 255, 255, 0)',
+        borderUpColor: '#22c55e',
+        borderDownColor: '#ef4444',
+        wickUpColor: '#22c55e',
+        wickDownColor: '#ef4444',
+        priceFormat: {
+            type: 'price',
+            precision: 4,
+            minMove: 0.0001,
+        },
+    });
+    
+    // Add delta volume series at bottom
+    footprintVolumeSeries = footprintChart.addHistogramSeries({
+        priceFormat: { type: 'volume' },
+        priceScaleId: 'delta',
+    });
+    
+    footprintChart.priceScale('delta').applyOptions({
+        scaleMargins: { top: 0.85, bottom: 0 },
+        borderVisible: false,
+    });
+    
+    // Prepare candle data - sort by time
+    const candleData = binanceFootprintData
+        .map(c => ({
+            time: c.timestamp,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+        }))
+        .sort((a, b) => a.time - b.time);
+    
+    // Prepare delta data
+    const deltaData = binanceFootprintData
+        .map(c => ({
+            time: c.timestamp,
+            value: Math.abs(c.delta || 0),
+            color: (c.delta || 0) >= 0 ? 'rgba(34, 197, 94, 0.8)' : 'rgba(239, 68, 68, 0.8)',
+        }))
+        .sort((a, b) => a.time - b.time);
+    
+    footprintCandleSeries.setData(candleData);
+    footprintVolumeSeries.setData(deltaData);
+    
+    // Set price precision based on price magnitude
+    if (candleData.length > 0) {
+        const avgPrice = candleData.reduce((sum, c) => sum + c.close, 0) / candleData.length;
+        let precision = 2, minMove = 0.01;
+        if (avgPrice < 1) { precision = 5; minMove = 0.00001; }
+        else if (avgPrice < 10) { precision = 4; minMove = 0.0001; }
+        else if (avgPrice < 100) { precision = 3; minMove = 0.001; }
+        else if (avgPrice < 1000) { precision = 2; minMove = 0.01; }
+        else { precision = 1; minMove = 0.1; }
+        
+        footprintCandleSeries.applyOptions({
+            priceFormat: { type: 'price', precision, minMove },
+        });
+    }
+    
+    // Create canvas overlay for footprint text
+    footprintOverlay = document.createElement('canvas');
+    footprintOverlay.id = 'footprint-overlay';
+    footprintOverlay.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:51;';
+    fpContainer.appendChild(footprintOverlay);
+    
+    // Render footprint overlay
+    renderFootprintOverlay();
+    
+    // Re-render on scroll/zoom
+    footprintChart.timeScale().subscribeVisibleLogicalRangeChange((logicalRange) => {
+        renderFootprintOverlay();
+        
+        // Load more history when scrolling left
+        if (logicalRange && logicalRange.from < 20 && !isLoadingMoreFootprint) {
+            loadMoreFootprintHistory();
+        }
+    });
+    
+    // Handle resize
+    const resizeObserver = new ResizeObserver(() => {
+        if (footprintChart) {
+            footprintChart.applyOptions({
+                width: fpContainer.clientWidth,
+                height: fpContainer.clientHeight,
+            });
+            renderFootprintOverlay();
+        }
+    });
+    resizeObserver.observe(fpContainer);
+    
+    // Fit content
+    footprintChart.timeScale().fitContent();
+}
+
+function renderFootprintOverlay() {
+    if (!footprintOverlay || !footprintChart || !footprintCandleSeries || !binanceFootprintData.length) return;
+    
+    const container = footprintOverlay.parentElement;
+    const rect = container.getBoundingClientRect();
+    
+    footprintOverlay.width = rect.width * window.devicePixelRatio;
+    footprintOverlay.height = rect.height * window.devicePixelRatio;
+    footprintOverlay.style.width = rect.width + 'px';
+    footprintOverlay.style.height = rect.height + 'px';
+    
+    const ctx = footprintOverlay.getContext('2d');
+    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    
+    const timeScale = footprintChart.timeScale();
+    const visibleRange = timeScale.getVisibleLogicalRange();
+    if (!visibleRange) return;
+    
+    // Calculate candle width
+    const barsCount = Math.max(1, visibleRange.to - visibleRange.from);
+    const candleWidth = Math.max(70, Math.min(160, (rect.width - 80) / barsCount * 0.92));
+    const halfWidth = candleWidth / 2;
+    
+    // Find max volume for delta bar scaling
+    let maxVol = 1;
+    let maxDelta = 1;
+    binanceFootprintData.forEach(c => {
+        if (c.levels) {
+            c.levels.forEach(l => {
+                const total = (l.buyVol || 0) + (l.sellVol || 0);
+                if (total > maxVol) maxVol = total;
+                const delta = Math.abs((l.buyVol || 0) - (l.sellVol || 0));
+                if (delta > maxDelta) maxDelta = delta;
+            });
+        }
+    });
+    
+    let renderedCandles = 0;
+    
+    // Draw footprint for each visible candle
+    binanceFootprintData.forEach(candle => {
+        const x = timeScale.timeToCoordinate(candle.timestamp);
+        if (x === null || x < -halfWidth || x > rect.width - 60) return;
+        
+        if (!candle.levels || candle.levels.length === 0) return;
+        
+        // Sort levels by price (high to low)
+        const sortedLevels = [...candle.levels].sort((a, b) => b.price - a.price);
+        if (sortedLevels.length === 0) return;
+        
+        const highestPrice = sortedLevels[0].price;
+        const lowestPrice = sortedLevels[sortedLevels.length - 1].price;
+        
+        const topY = footprintCandleSeries.priceToCoordinate(highestPrice);
+        const bottomY = footprintCandleSeries.priceToCoordinate(lowestPrice);
+        
+        if (topY === null || bottomY === null) return;
+        
+        renderedCandles++;
+        
+        // Row height calculation
+        const totalHeight = Math.abs(bottomY - topY);
+        const rowHeight = Math.max(16, Math.min(24, (totalHeight / sortedLevels.length) + 4));
+        const fontSize = Math.max(9, Math.min(12, rowHeight - 6));
+        const deltaBarWidth = 8;
+        
+        // Determine candle direction
+        const isBullish = candle.close >= candle.open;
+        
+        // Draw each price level
+        sortedLevels.forEach((level, idx) => {
+            const levelY = footprintCandleSeries.priceToCoordinate(level.price);
+            if (levelY === null) return;
+            
+            const buyVol = level.buyVol || 0;
+            const sellVol = level.sellVol || 0;
+            const totalVol = buyVol + sellVol;
+            const delta = buyVol - sellVol;
+            const imbalance = totalVol > 0 ? delta / totalVol : 0;
+            
+            // Row boundaries
+            const rowTop = levelY - rowHeight / 2;
+            const rowLeft = x - halfWidth + deltaBarWidth + 2;
+            const rowWidth = candleWidth - deltaBarWidth - 4;
+            
+            // Background color based on imbalance (dark theme)
+            let bgColor;
+            if (Math.abs(imbalance) > 0.3) {
+                if (imbalance > 0) {
+                    // More buys - green shades
+                    const intensity = Math.min(1, Math.abs(imbalance));
+                    bgColor = `rgba(34, 197, 94, ${0.15 + intensity * 0.35})`; // Dark green
+                } else {
+                    // More sells - red shades
+                    const intensity = Math.min(1, Math.abs(imbalance));
+                    bgColor = `rgba(239, 68, 68, ${0.15 + intensity * 0.35})`; // Dark red
+                }
+            } else {
+                bgColor = 'rgba(40, 40, 50, 0.9)'; // Neutral dark gray
+            }
+            
+            // Draw row background
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(rowLeft, rowTop, rowWidth, rowHeight - 1);
+            
+            // Draw row border
+            const isTop = idx === 0;
+            const isBottom = idx === sortedLevels.length - 1;
+            ctx.strokeStyle = isBullish ? '#22c55e' : '#ef4444';
+            ctx.lineWidth = (isTop || isBottom) ? 2 : 1;
+            ctx.strokeRect(rowLeft, rowTop, rowWidth, rowHeight - 1);
+            
+            // Draw delta bar on left side
+            if (totalVol > 0) {
+                const barHeight = rowHeight - 2;
+                const barWidth = Math.max(2, (Math.abs(delta) / maxDelta) * deltaBarWidth);
+                ctx.fillStyle = delta >= 0 ? '#22c55e' : '#ef4444';
+                ctx.fillRect(x - halfWidth, rowTop + 1, barWidth, barHeight - 1);
+            }
+            
+            // Draw buy x sell text (blue for buy, red for sell - NinjaTrader style)
+            ctx.font = `bold ${fontSize}px monospace`;
+            ctx.textBaseline = 'middle';
+            const textY = levelY;
+            
+            const buyText = formatFootprintVol(buyVol);
+            const sellText = formatFootprintVol(sellVol);
+            
+            // Buy volume (left) - white text
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'right';
+            ctx.fillText(buyText, x - 4, textY);
+            
+            // Separator
+            ctx.fillStyle = '#9ca3af';
+            ctx.textAlign = 'center';
+            ctx.fillText('x', x, textY);
+            
+            // Sell volume (right) - white text
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'left';
+            ctx.fillText(sellText, x + 4, textY);
+        });
+        
+        // Draw candle delta at bottom
+        const delta = candle.delta || 0;
+        const deltaY = bottomY + rowHeight / 2 + 8;
+        if (deltaY < rect.height - 50) {
+            ctx.font = 'bold 11px monospace';
+            ctx.fillStyle = delta >= 0 ? '#166534' : '#991b1b';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            const deltaText = (delta >= 0 ? '' : '') + formatFootprintVol(delta);
+            ctx.fillText(deltaText, x, deltaY);
+        }
+    });
+    
+    // Draw header legend (dark theme)
+    ctx.fillStyle = 'rgba(15, 15, 20, 0.95)';
+    ctx.fillRect(5, 5, 380, 28);
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(5, 5, 380, 28);
+    
+    const symbol = document.getElementById('symbol').value.toUpperCase();
+    ctx.font = 'bold 13px Inter';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const timeframe = document.getElementById('timeframe').value;
+    ctx.fillText(`${symbol} Orderflow Footprint (${timeframe})`, 12, 19);
+    
+    // Legend
+    ctx.font = 'bold 11px Inter';
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillText('BUY', 230, 19);
+    ctx.fillStyle = '#9ca3af';
+    ctx.fillText('x', 265, 19);
+    ctx.fillStyle = '#f87171';
+    ctx.fillText('SELL', 278, 19);
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '10px Inter';
+    ctx.fillText(`| ${renderedCandles} candles`, 320, 19);
+}
+
+function formatFootprintVol(vol) {
+    if (vol === 0) return '0';
+    if (Math.abs(vol) >= 1000000) return (vol / 1000000).toFixed(1) + 'M';
+    if (Math.abs(vol) >= 1000) return (vol / 1000).toFixed(1) + 'K';
+    if (Math.abs(vol) >= 100) return Math.round(vol).toString();
+    return vol.toFixed(1);
+}

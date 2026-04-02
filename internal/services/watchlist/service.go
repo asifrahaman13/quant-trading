@@ -1323,26 +1323,6 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	s.logger.Info().Int("symbols_with_zones", len(activeSymbolsData)).Msg("🎯 Active symbols")
 	span.SetAttributes(attribute.Int("symbols.active", len(activeSymbolsData)))
 
-	// If batch ticker returned empty (exchange doesn't support it), fetch individual tickers
-	if len(allPrices) == 0 && len(activeSymbolsData) > 0 {
-		s.logger.Info().Int("symbols", len(activeSymbolsData)).Msg("📊 Batch ticker empty, fetching individual tickers...")
-		allPrices = make(map[string]float64)
-		fetched := 0
-		for symbol := range activeSymbolsData {
-			ticker, err := s.api.GetTicker(ctx, symbol)
-			if err != nil {
-				s.logger.Debug().Err(err).Str("symbol", symbol).Msg("Failed to get individual ticker")
-				continue
-			}
-			allPrices[symbol] = ticker.GetLastPrice()
-			fetched++
-			if fetched%10 == 0 {
-				s.logger.Info().Int("fetched", fetched).Int("total", len(activeSymbolsData)).Msg("📊 Fetching tickers...")
-			}
-		}
-		s.logger.Info().Int("tickers_fetched", len(allPrices)).Msg("📊 Individual ticker prices fetched")
-	}
-
 	if len(activeSymbolsData) == 0 {
 		cycleTime := time.Since(startTime)
 		span.SetAttributes(attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()))

@@ -287,6 +287,9 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 			chart.GET("/ordermanager-bos", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 				ctrl.OrderManagerBOS(ctx.Writer, ctx.Request)
 			}))
+			chart.GET("/binance-footprint", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.BinanceFootprint(ctx.Writer, ctx.Request)
+			}))
 		}
 
 		// Liquidation endpoints
