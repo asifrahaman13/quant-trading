@@ -14,11 +14,25 @@ type Config struct {
 	MinCombinedScore      float64 `yaml:"min_combined_score"`
 	RequireMultipleSignal bool    `yaml:"require_multiple_signals"`
 
+	// Global intensity filter - applies to all algorithms
+	MinDeltaIntensityPct float64 `yaml:"min_delta_intensity_pct"` // Min delta as % of volume (e.g., 50 = 50%)
+
+	DeltaDivergence         DeltaDivergenceConfig         `yaml:"delta_divergence"`
 	DeltaExhaustion         DeltaExhaustionConfig         `yaml:"delta_exhaustion"`
 	Absorption              AbsorptionConfig              `yaml:"absorption"`
 	ImbalanceFlip           ImbalanceFlipConfig           `yaml:"imbalance_flip"`
 	VolumeSpikeNoProgress   VolumeSpikeNoProgressConfig   `yaml:"volume_spike_no_progress"`
 	StackedImbalanceFailure StackedImbalanceFailureConfig `yaml:"stacked_imbalance_failure"`
+}
+
+// DeltaDivergenceConfig holds config for delta divergence algorithm.
+// Delta divergence is the #1 professional signal - when price and delta disagree, delta wins.
+type DeltaDivergenceConfig struct {
+	Enabled         bool    `yaml:"enabled"`
+	AggressiveEntry bool    `yaml:"aggressive_entry"`
+	LookbackCandles int     `yaml:"lookback_candles"` // Candles to find swing highs/lows
+	MinSwingSize    float64 `yaml:"min_swing_size"`   // Min swing size as ATR multiplier
+	DivergencePct   float64 `yaml:"divergence_pct"`   // Min divergence % (e.g., 20 = 20% divergence)
 }
 
 // DeltaExhaustionConfig holds config for delta exhaustion algorithm.
@@ -29,6 +43,7 @@ type DeltaExhaustionConfig struct {
 	MinDeltaThresholdPct float64 `yaml:"min_delta_threshold_pct"`
 	PriceStallATRMult    float64 `yaml:"price_stall_atr_mult"`
 	BodyRatioMax         float64 `yaml:"body_ratio_max"`
+	MinWickRatio         float64 `yaml:"min_wick_ratio"` // Min rejection wick as % of range (e.g., 0.5 = 50%)
 	Weight               float64 `yaml:"weight"`
 }
 
@@ -41,6 +56,7 @@ type AbsorptionConfig struct {
 	AbsorptionZoneTicks   int     `yaml:"absorption_zone_ticks"`
 	MinAbsorptionRatio    float64 `yaml:"min_absorption_ratio"`
 	OppositeCloseRequired bool    `yaml:"opposite_close_required"`
+	MinAbsorptionCandles  int     `yaml:"min_absorption_candles"` // Min consecutive candles showing absorption
 	Weight                float64 `yaml:"weight"`
 }
 
@@ -53,6 +69,7 @@ type ImbalanceFlipConfig struct {
 	MinImbalancesTrend     int     `yaml:"min_imbalances_trend"`
 	MinFlipImbalances      int     `yaml:"min_flip_imbalances"`
 	StackedImbalanceLevels int     `yaml:"stacked_imbalance_levels"`
+	MinImbalanceVolumeMult float64 `yaml:"min_imbalance_volume_mult"` // Imbalance volume must be >= X * avg level volume
 	Weight                 float64 `yaml:"weight"`
 }
 
@@ -69,13 +86,14 @@ type VolumeSpikeNoProgressConfig struct {
 
 // StackedImbalanceFailureConfig holds config for stacked imbalance failure algorithm.
 type StackedImbalanceFailureConfig struct {
-	Enabled          bool    `yaml:"enabled"`
-	AggressiveEntry  bool    `yaml:"aggressive_entry"`
-	MinStackedLevels int     `yaml:"min_stacked_levels"`
-	ImbalanceRatio   float64 `yaml:"imbalance_ratio"`
-	FailureCandles   int     `yaml:"failure_candles"`
-	FailureATRMult   float64 `yaml:"failure_atr_mult"`
-	Weight           float64 `yaml:"weight"`
+	Enabled                bool    `yaml:"enabled"`
+	AggressiveEntry        bool    `yaml:"aggressive_entry"`
+	MinStackedLevels       int     `yaml:"min_stacked_levels"`
+	ImbalanceRatio         float64 `yaml:"imbalance_ratio"`
+	FailureCandles         int     `yaml:"failure_candles"`
+	FailureATRMult         float64 `yaml:"failure_atr_mult"`
+	MinImbalanceVolumeMult float64 `yaml:"min_imbalance_volume_mult"` // Imbalance volume must be >= X * avg level volume
+	Weight                 float64 `yaml:"weight"`
 }
 
 // DefaultConfig returns a default configuration.
@@ -86,7 +104,15 @@ func DefaultConfig() Config {
 		LookbackCandles:       50, // Total candles to fetch
 		MinCombinedScore:      2.0,
 		RequireMultipleSignal: false,
+		MinDeltaIntensityPct:  40, // Delta must be at least 40% of volume
 
+		DeltaDivergence: DeltaDivergenceConfig{
+			Enabled:         true,
+			AggressiveEntry: true,
+			LookbackCandles: 10, // 10 candles to find swing points
+			MinSwingSize:    0.5,
+			DivergencePct:   20, // 20% divergence required
+		},
 		DeltaExhaustion: DeltaExhaustionConfig{
 			Enabled:              true,
 			AggressiveEntry:      true,
@@ -94,6 +120,7 @@ func DefaultConfig() Config {
 			MinDeltaThresholdPct: 60,
 			PriceStallATRMult:    0.3,
 			BodyRatioMax:         0.4,
+			MinWickRatio:         0.4, // 40% wick required for rejection
 			Weight:               1.0,
 		},
 		Absorption: AbsorptionConfig{
@@ -104,6 +131,7 @@ func DefaultConfig() Config {
 			AbsorptionZoneTicks:   3,
 			MinAbsorptionRatio:    0.3,
 			OppositeCloseRequired: true,
+			MinAbsorptionCandles:  2, // At least 2 candles showing absorption
 			Weight:                1.5,
 		},
 		ImbalanceFlip: ImbalanceFlipConfig{
@@ -114,6 +142,7 @@ func DefaultConfig() Config {
 			MinImbalancesTrend:     3,
 			MinFlipImbalances:      2,
 			StackedImbalanceLevels: 3,
+			MinImbalanceVolumeMult: 1.5, // Imbalance volume must be 1.5x avg level volume
 			Weight:                 1.2,
 		},
 		VolumeSpikeNoProgress: VolumeSpikeNoProgressConfig{
@@ -126,13 +155,14 @@ func DefaultConfig() Config {
 			Weight:           1.3,
 		},
 		StackedImbalanceFailure: StackedImbalanceFailureConfig{
-			Enabled:          true,
-			AggressiveEntry:  true,
-			MinStackedLevels: 3,
-			ImbalanceRatio:   3.0,
-			FailureCandles:   3, // 3 candles to confirm failure
-			FailureATRMult:   0.5,
-			Weight:           1.5,
+			Enabled:                true,
+			AggressiveEntry:        true,
+			MinStackedLevels:       3,
+			ImbalanceRatio:         3.0,
+			FailureCandles:         3, // 3 candles to confirm failure
+			FailureATRMult:         0.5,
+			MinImbalanceVolumeMult: 1.5, // Imbalance volume must be 1.5x avg level volume
+			Weight:                 1.5,
 		},
 	}
 }
@@ -145,7 +175,15 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 		LookbackCandles:       cfg.LookbackCandles,
 		MinCombinedScore:      cfg.MinCombinedScore,
 		RequireMultipleSignal: cfg.RequireMultipleSignals,
+		MinDeltaIntensityPct:  cfg.MinDeltaIntensityPct,
 
+		DeltaDivergence: DeltaDivergenceConfig{
+			Enabled:         cfg.DeltaDivergence.Enabled,
+			AggressiveEntry: cfg.DeltaDivergence.AggressiveEntry,
+			LookbackCandles: cfg.DeltaDivergence.LookbackCandles,
+			MinSwingSize:    cfg.DeltaDivergence.MinSwingSize,
+			DivergencePct:   cfg.DeltaDivergence.DivergencePct,
+		},
 		DeltaExhaustion: DeltaExhaustionConfig{
 			Enabled:              cfg.DeltaExhaustion.Enabled,
 			AggressiveEntry:      cfg.DeltaExhaustion.AggressiveEntry,
@@ -153,6 +191,7 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 			MinDeltaThresholdPct: cfg.DeltaExhaustion.MinDeltaThresholdPct,
 			PriceStallATRMult:    cfg.DeltaExhaustion.PriceStallATRMult,
 			BodyRatioMax:         cfg.DeltaExhaustion.BodyRatioMax,
+			MinWickRatio:         cfg.DeltaExhaustion.MinWickRatio,
 			Weight:               cfg.DeltaExhaustion.Weight,
 		},
 		Absorption: AbsorptionConfig{
@@ -163,6 +202,7 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 			AbsorptionZoneTicks:   cfg.Absorption.AbsorptionZoneTicks,
 			MinAbsorptionRatio:    cfg.Absorption.MinAbsorptionRatio,
 			OppositeCloseRequired: cfg.Absorption.OppositeCloseRequired,
+			MinAbsorptionCandles:  cfg.Absorption.MinAbsorptionCandles,
 			Weight:                cfg.Absorption.Weight,
 		},
 		ImbalanceFlip: ImbalanceFlipConfig{
@@ -173,6 +213,7 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 			MinImbalancesTrend:     cfg.ImbalanceFlip.MinImbalancesTrend,
 			MinFlipImbalances:      cfg.ImbalanceFlip.MinFlipImbalances,
 			StackedImbalanceLevels: cfg.ImbalanceFlip.StackedImbalanceLevels,
+			MinImbalanceVolumeMult: cfg.ImbalanceFlip.MinImbalanceVolumeMult,
 			Weight:                 cfg.ImbalanceFlip.Weight,
 		},
 		VolumeSpikeNoProgress: VolumeSpikeNoProgressConfig{
@@ -185,13 +226,14 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 			Weight:           cfg.VolumeSpikeNoProgress.Weight,
 		},
 		StackedImbalanceFailure: StackedImbalanceFailureConfig{
-			Enabled:          cfg.StackedImbalanceFailure.Enabled,
-			AggressiveEntry:  cfg.StackedImbalanceFailure.AggressiveEntry,
-			MinStackedLevels: cfg.StackedImbalanceFailure.MinStackedLevels,
-			ImbalanceRatio:   cfg.StackedImbalanceFailure.ImbalanceRatio,
-			FailureCandles:   cfg.StackedImbalanceFailure.FailureCandles,
-			FailureATRMult:   cfg.StackedImbalanceFailure.FailureATRMult,
-			Weight:           cfg.StackedImbalanceFailure.Weight,
+			Enabled:                cfg.StackedImbalanceFailure.Enabled,
+			AggressiveEntry:        cfg.StackedImbalanceFailure.AggressiveEntry,
+			MinStackedLevels:       cfg.StackedImbalanceFailure.MinStackedLevels,
+			ImbalanceRatio:         cfg.StackedImbalanceFailure.ImbalanceRatio,
+			FailureCandles:         cfg.StackedImbalanceFailure.FailureCandles,
+			FailureATRMult:         cfg.StackedImbalanceFailure.FailureATRMult,
+			MinImbalanceVolumeMult: cfg.StackedImbalanceFailure.MinImbalanceVolumeMult,
+			Weight:                 cfg.StackedImbalanceFailure.Weight,
 		},
 	}
 }

@@ -61,6 +61,7 @@ func (d OrderflowDirection) String() string {
 type OrderflowAlgorithm string
 
 const (
+	AlgoDeltaDivergence         OrderflowAlgorithm = "delta_divergence"
 	AlgoDeltaExhaustion         OrderflowAlgorithm = "delta_exhaustion"
 	AlgoAbsorption              OrderflowAlgorithm = "absorption"
 	AlgoImbalanceFlip           OrderflowAlgorithm = "imbalance_flip"

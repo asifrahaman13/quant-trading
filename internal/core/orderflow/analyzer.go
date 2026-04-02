@@ -5,6 +5,7 @@ package orderflow
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/asifr/quant-trading/internal/interfaces"
@@ -45,6 +46,23 @@ func (a *Analyzer) FetchFootprintCandles(ctx context.Context, symbol string, tim
 	return a.provider.FetchFootprintCandles(ctx, symbol, timeframe, limit, endTime)
 }
 
+// checkDeltaIntensity checks if the current candle has sufficient delta intensity.
+// Delta intensity = |delta| / volume * 100 (as percentage)
+// High intensity means one side is clearly dominating.
+func (a *Analyzer) checkDeltaIntensity(candle models.FootprintCandle) bool {
+	if a.cfg.MinDeltaIntensityPct <= 0 {
+		return true // No intensity check required
+	}
+
+	volume := candle.TotalVolume()
+	if volume == 0 {
+		return false
+	}
+
+	intensity := math.Abs(candle.Delta) / volume * 100
+	return intensity >= a.cfg.MinDeltaIntensityPct
+}
+
 // Analyze runs all enabled algorithms and returns a combined signal.
 // If ANY pattern is detected on the last 2 candles, it returns a valid signal.
 // Max age = 2 candles (current forming candle + previous closed candle)
@@ -60,6 +78,9 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 	prevCandle := candles[len(candles)-2]
 	minValidTime := prevCandle.Timestamp // Pattern must be on current or previous candle
 
+	// Check delta intensity on current candle
+	hasIntensity := a.checkDeltaIntensity(currentCandle)
+
 	// Helper to check if signal is recent enough (max 2 candles old)
 	isRecentSignal := func(sig *models.OrderflowSignal) bool {
 		if sig == nil {
@@ -69,8 +90,8 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 		return !sig.Timestamp.Before(minValidTime)
 	}
 
-	// Run each algorithm - only accept signals from last 2 candles
-	if sig := DetectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); isRecentSignal(sig) {
+	// Run Delta Divergence first (highest priority professional signal)
+	if sig := DetectDeltaDivergence(candles, atr, a.cfg.DeltaDivergence); isRecentSignal(sig) {
 		signals = append(signals, *sig)
 		log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
@@ -79,6 +100,21 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 			Time("signal_time", sig.Timestamp).
 			Time("current_candle", currentCandle.Timestamp).
 			Msg("Orderflow pattern detected")
+	}
+
+	// Run each algorithm - only accept signals from last 2 candles
+	// Apply delta intensity filter to algorithms that benefit from it
+	if hasIntensity {
+		if sig := DetectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); isRecentSignal(sig) {
+			signals = append(signals, *sig)
+			log.Debug().
+				Str("algorithm", string(sig.Algorithm)).
+				Str("direction", sig.Direction.String()).
+				Str("description", sig.Description).
+				Time("signal_time", sig.Timestamp).
+				Time("current_candle", currentCandle.Timestamp).
+				Msg("Orderflow pattern detected")
+		}
 	}
 
 	if sig := DetectAbsorption(candles, atr, a.cfg.Absorption); isRecentSignal(sig) {
@@ -92,15 +128,17 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 			Msg("Orderflow pattern detected")
 	}
 
-	if sig := DetectImbalanceFlip(candles, a.cfg.ImbalanceFlip); isRecentSignal(sig) {
-		signals = append(signals, *sig)
-		log.Debug().
-			Str("algorithm", string(sig.Algorithm)).
-			Str("direction", sig.Direction.String()).
-			Str("description", sig.Description).
-			Time("signal_time", sig.Timestamp).
-			Time("current_candle", currentCandle.Timestamp).
-			Msg("Orderflow pattern detected")
+	if hasIntensity {
+		if sig := DetectImbalanceFlip(candles, a.cfg.ImbalanceFlip); isRecentSignal(sig) {
+			signals = append(signals, *sig)
+			log.Debug().
+				Str("algorithm", string(sig.Algorithm)).
+				Str("direction", sig.Direction.String()).
+				Str("description", sig.Description).
+				Time("signal_time", sig.Timestamp).
+				Time("current_candle", currentCandle.Timestamp).
+				Msg("Orderflow pattern detected")
+		}
 	}
 
 	if sig := DetectVolumeSpikeNoProgress(candles, atr, a.cfg.VolumeSpikeNoProgress); isRecentSignal(sig) {

@@ -281,7 +281,7 @@ strategy:
     # Scalping: 1800s (30 minutes) - quick turnover
     # Intraday: 14400s (4 hours) - typical day trading session
     # Swing: 57600s (16 hours) - setups may take hours to trigger
-    watchlist_ttl_seconds: 180
+    watchlist_ttl_seconds: 120
 
     # =========================================================================
     # ORDERFLOW CONFIRMATION ALGORITHMS
@@ -321,39 +321,76 @@ strategy:
       # If true, require at least 2 algorithms to trigger
       require_multiple_signals: false
       
+      # DELTA INTENSITY FILTER (applies to Delta Exhaustion and Imbalance Flip)
+      # Minimum delta as percentage of volume for signal to be valid
+      # 30 = delta must be at least 30% of volume (one side somewhat dominating)
+      # Set to 0 to disable this filter
+      min_delta_intensity_pct: 30
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 0: DELTA DIVERGENCE (HIGHEST PRIORITY)
+      # -----------------------------------------------------------------------
+      # The #1 professional signal - when price and delta disagree, delta wins.
+      # Price makes new high/low but delta doesn't confirm = reversal imminent.
+      #
+      # Bullish: Price makes lower low, but delta makes higher low (sellers exhausted)
+      # Bearish: Price makes higher high, but delta makes lower high (buyers exhausted)
+      delta_divergence:
+        enabled: true
+        aggressive_entry: true
+        
+        # Candles to look for swing highs/lows
+        # 10 candles on 1m = 10 minutes to find divergence
+        lookback_candles: 10
+        
+        # Minimum swing size as ATR multiplier
+        # 0.5 = swing must be at least 0.5 * ATR
+        min_swing_size: 0.5
+        
+        # Minimum divergence percentage
+        # 20 = delta must diverge by at least 20%
+        divergence_pct: 20
+      
       # -----------------------------------------------------------------------
       # ALGORITHM 1: DELTA EXHAUSTION
       # -----------------------------------------------------------------------
       # Detects when aggressive traders push hard but price stops responding.
       # Indicates trapped traders and imminent reversal.
+      # Now includes wick analysis for rejection confirmation.
       #
-      # Bullish: Price down + negative delta + price stalls = reversal up
-      # Bearish: Price up + positive delta + price stalls = reversal down
+      # Bullish: Price down + negative delta + price stalls + lower wick = reversal up
+      # Bearish: Price up + positive delta + price stalls + upper wick = reversal down
       delta_exhaustion:
         enabled: true
         aggressive_entry: true
         
-        # Candles to analyze for trend direction (reduced for fewer API calls)
+        # Candles to analyze for trend direction
         lookback_candles: 8
         
         # Minimum delta as percentage of total volume to be "strong"
-        # 70 = delta must be 70% of total volume (was 60) - STRONGER
-        min_delta_threshold_pct: 70
+        # 60 = delta must be 60% of total volume
+        min_delta_threshold_pct: 60
         
         # Price stall detection: max price move as ATR multiplier
-        # 0.2 = price moved less than 0.2 * ATR = stalling (was 0.3) - TIGHTER
-        price_stall_atr_mult: 0.2
+        # 0.3 = price moved less than 0.3 * ATR = stalling
+        price_stall_atr_mult: 0.3
         
         # Maximum body/range ratio for exhaustion candle
         # Small body = indecision = exhaustion
-        # 0.3 = body must be small (was 0.4) - TIGHTER
+        # 0.4 = body must be reasonably small
         body_ratio_max: 0.4
+        
+        # Minimum rejection wick ratio (wick / range)
+        # 0.3 = wick must be at least 30% of candle range
+        # Shows rejection at the extreme (0 = disabled)
+        min_wick_ratio: 0.3
       
       # -----------------------------------------------------------------------
       # ALGORITHM 2: ABSORPTION
       # -----------------------------------------------------------------------
       # One of the strongest reversal signals.
       # Large limit orders absorb aggressive market orders without price moving.
+      # Now tracks absorption over multiple candles for stronger confirmation.
       #
       # Bearish: High buy volume + positive delta + bearish close = reversal down
       # Bullish: High sell volume + negative delta + bullish close = reversal up
@@ -367,18 +404,22 @@ strategy:
         lookback_candles: 10
         
         # Minimum volume as multiple of average volume
-        # 2.5 = volume must be 2.5x average (was 1.5)
-        min_volume_mult: 2.5
+        # 1.5 = volume must be 1.5x average (reasonable threshold)
+        min_volume_mult: 1.5
         
         # Ticks from high/low to check for absorption volume
         absorption_zone_ticks: 3
         
         # Minimum ratio of volume at extreme vs total candle volume
-        # 0.4 = 40% of volume must be at the extreme (was 0.3)
-        min_absorption_ratio: 0.4
+        # 0.3 = 30% of volume must be at the extreme
+        min_absorption_ratio: 0.3
         
         # Require candle close opposite to delta direction
         opposite_close_required: true
+        
+        # Minimum consecutive candles showing absorption pattern
+        # 1 = single candle is enough (set to 2 for stricter)
+        min_absorption_candles: 1
       
       # -----------------------------------------------------------------------
       # ALGORITHM 3: IMBALANCE FLIP
@@ -387,36 +428,44 @@ strategy:
       #
       # Imbalance = one side dominates (e.g., buyVol > sellVol * 5)
       # Flip = trend had buy imbalances, now sell imbalances appear
+      #
+      # SIGNIFICANCE CHECK: Imbalance volume must be >= min_imbalance_volume_mult * avg level volume
+      # This ensures we only count imbalances that are meaningful relative to recent activity.
       imbalance_flip:
         enabled: true
         aggressive_entry: true
         
-        # Candles to analyze for imbalance pattern
-        # Needs enough candles to see trend imbalances then flip
-        # 12 candles on 1m = 12 minutes of imbalance data
+        # Candles to analyze for imbalance pattern AND significance baseline
+        # Uses these candles to calculate average level volume
+        # 12 candles on 1m = 12 minutes of data for baseline
         lookback_candles: 12
         
         # Ratio threshold for imbalance detection
-        # 5.0 = one side must be 5x the other (was 3.0) - MUCH STRONGER
-        imbalance_ratio: 5.0
+        # 3.0 = one side must be 3x the other (balanced between sensitivity and strength)
+        imbalance_ratio: 3.0
         
         # Minimum imbalances in trend direction before flip
-        # 5 = need at least 5 imbalances showing trend (was 3)
-        min_imbalances_trend: 5
+        # 3 = need at least 3 imbalances showing trend
+        min_imbalances_trend: 3
         
         # Minimum opposite imbalances to confirm flip
-        # 4 = need at least 4 flip imbalances (was 2)
-        min_flip_imbalances: 4
+        # 2 = need at least 2 flip imbalances
+        min_flip_imbalances: 2
         
         # Consecutive levels for "stacked" imbalance
         stacked_imbalance_levels: 3
+        
+        # SIGNIFICANCE: Minimum volume multiplier for imbalance to count
+        # 1.5 = imbalance volume must be >= 1.5x average level volume
+        # This filters out tiny imbalances while not being too strict
+        min_imbalance_volume_mult: 1.5
       
       # -----------------------------------------------------------------------
       # ALGORITHM 4: VOLUME SPIKE NO PROGRESS
       # -----------------------------------------------------------------------
       # Huge volume but price barely moves = absorption by big players.
       #
-      # Pattern: 3x+ volume spike + small candle = reversal imminent
+      # Pattern: 2x+ volume spike + small candle = reversal imminent
       volume_spike_no_progress:
         enabled: true
         aggressive_entry: true
@@ -427,16 +476,16 @@ strategy:
         lookback_candles: 20
         
         # Minimum volume multiple for "spike"
-        # 3.0 = volume must be 3x average (was 2.0) - MUCH STRONGER
-        volume_spike_mult: 3.0
+        # 2.0 = volume must be 2x average (reasonable threshold)
+        volume_spike_mult: 2.0
         
         # Maximum body size as ATR ratio (small body = no progress)
-        # 0.2 = body must be tiny (was 0.3)
-        max_body_atr_ratio: 0.2
+        # 0.3 = body must be small
+        max_body_atr_ratio: 0.3
         
         # Maximum range as ATR ratio
-        # 0.4 = range must be small (was 0.5)
-        max_range_atr_ratio: 0.4
+        # 0.5 = range must be reasonable
+        max_range_atr_ratio: 0.5
       
       # -----------------------------------------------------------------------
       # ALGORITHM 5: STACKED IMBALANCE FAILURE
@@ -446,17 +495,20 @@ strategy:
       #
       # Bearish: Stacked buy imbalances + price goes down = trapped buyers
       # Bullish: Stacked sell imbalances + price goes up = trapped sellers
+      #
+      # SIGNIFICANCE CHECK: Imbalance volume must be >= min_imbalance_volume_mult * avg level volume
+      # This ensures we only count imbalances that are meaningful relative to recent activity.
       stacked_imbalance_failure:
         enabled: true
         aggressive_entry: true
         
         # Minimum consecutive imbalance levels for "stacked"
-        # 5 = need 5 consecutive levels (was 3) - MUCH STRONGER
-        min_stacked_levels: 5
+        # 3 = need 3 consecutive levels (standard definition of stacked)
+        min_stacked_levels: 3
         
         # Ratio for imbalance detection
-        # 5.0 = one side must be 5x the other (was 3.0) - MUCH STRONGER
-        imbalance_ratio: 5.0
+        # 3.0 = one side must be 3x the other
+        imbalance_ratio: 3.0
         
         # Candles to wait for failure confirmation
         # 3 candles on 1m = 3 minutes to confirm failure
@@ -465,6 +517,10 @@ strategy:
         # Price move threshold for failure (as ATR multiplier)
         # 0.5 = price must move 0.5 * ATR opposite to expected
         failure_atr_mult: 0.5
+        
+        # SIGNIFICANCE: Minimum volume multiplier for imbalance to count
+        # 1.5 = imbalance volume must be >= 1.5x average level volume
+        min_imbalance_volume_mult: 1.5
 
     # =========================================================================
     # LIQUIDITY INVALIDATION SETTINGS

@@ -380,12 +380,23 @@ type OrderflowConfig struct {
 	LookbackCandles        int     `yaml:"lookback_candles"`
 	MinCombinedScore       float64 `yaml:"min_combined_score"`
 	RequireMultipleSignals bool    `yaml:"require_multiple_signals"`
+	MinDeltaIntensityPct   float64 `yaml:"min_delta_intensity_pct"` // Min delta as % of volume
 
+	DeltaDivergence         DeltaDivergenceConfig         `yaml:"delta_divergence"`
 	DeltaExhaustion         DeltaExhaustionConfig         `yaml:"delta_exhaustion"`
 	Absorption              AbsorptionConfig              `yaml:"absorption"`
 	ImbalanceFlip           ImbalanceFlipConfig           `yaml:"imbalance_flip"`
 	VolumeSpikeNoProgress   VolumeSpikeNoProgressConfig   `yaml:"volume_spike_no_progress"`
 	StackedImbalanceFailure StackedImbalanceFailureConfig `yaml:"stacked_imbalance_failure"`
+}
+
+// DeltaDivergenceConfig holds config for delta divergence algorithm.
+type DeltaDivergenceConfig struct {
+	Enabled         bool    `yaml:"enabled"`
+	AggressiveEntry bool    `yaml:"aggressive_entry"`
+	LookbackCandles int     `yaml:"lookback_candles"`
+	MinSwingSize    float64 `yaml:"min_swing_size"`
+	DivergencePct   float64 `yaml:"divergence_pct"`
 }
 
 // DeltaExhaustionConfig holds config for delta exhaustion algorithm.
@@ -396,6 +407,7 @@ type DeltaExhaustionConfig struct {
 	MinDeltaThresholdPct float64 `yaml:"min_delta_threshold_pct"`
 	PriceStallATRMult    float64 `yaml:"price_stall_atr_mult"`
 	BodyRatioMax         float64 `yaml:"body_ratio_max"`
+	MinWickRatio         float64 `yaml:"min_wick_ratio"` // Min rejection wick as % of range
 	Weight               float64 `yaml:"weight"`
 }
 
@@ -408,6 +420,7 @@ type AbsorptionConfig struct {
 	AbsorptionZoneTicks   int     `yaml:"absorption_zone_ticks"`
 	MinAbsorptionRatio    float64 `yaml:"min_absorption_ratio"`
 	OppositeCloseRequired bool    `yaml:"opposite_close_required"`
+	MinAbsorptionCandles  int     `yaml:"min_absorption_candles"` // Min consecutive candles showing absorption
 	Weight                float64 `yaml:"weight"`
 }
 
@@ -420,6 +433,7 @@ type ImbalanceFlipConfig struct {
 	MinImbalancesTrend     int     `yaml:"min_imbalances_trend"`
 	MinFlipImbalances      int     `yaml:"min_flip_imbalances"`
 	StackedImbalanceLevels int     `yaml:"stacked_imbalance_levels"`
+	MinImbalanceVolumeMult float64 `yaml:"min_imbalance_volume_mult"` // Imbalance volume must be >= X * avg level volume
 	Weight                 float64 `yaml:"weight"`
 }
 
@@ -436,13 +450,14 @@ type VolumeSpikeNoProgressConfig struct {
 
 // StackedImbalanceFailureConfig holds config for stacked imbalance failure algorithm.
 type StackedImbalanceFailureConfig struct {
-	Enabled          bool    `yaml:"enabled"`
-	AggressiveEntry  bool    `yaml:"aggressive_entry"`
-	MinStackedLevels int     `yaml:"min_stacked_levels"`
-	ImbalanceRatio   float64 `yaml:"imbalance_ratio"`
-	FailureCandles   int     `yaml:"failure_candles"`
-	FailureATRMult   float64 `yaml:"failure_atr_mult"`
-	Weight           float64 `yaml:"weight"`
+	Enabled                bool    `yaml:"enabled"`
+	AggressiveEntry        bool    `yaml:"aggressive_entry"`
+	MinStackedLevels       int     `yaml:"min_stacked_levels"`
+	ImbalanceRatio         float64 `yaml:"imbalance_ratio"`
+	FailureCandles         int     `yaml:"failure_candles"`
+	FailureATRMult         float64 `yaml:"failure_atr_mult"`
+	MinImbalanceVolumeMult float64 `yaml:"min_imbalance_volume_mult"` // Imbalance volume must be >= X * avg level volume
+	Weight                 float64 `yaml:"weight"`
 }
 
 // WatcherConfig holds LTF confirmation and execution settings for the Watcher service.
