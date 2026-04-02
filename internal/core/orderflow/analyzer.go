@@ -7,9 +7,15 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
+)
+
+var (
+	binanceRetryAfter   time.Time
+	binanceRetryAfterMu sync.RWMutex
 )
 
 // Analyzer runs all orderflow algorithms and combines signals.
@@ -235,6 +241,13 @@ func FetchFootprintCandles(ctx context.Context, symbol string, timeframe time.Du
 		default:
 		}
 
+		binanceRetryAfterMu.RLock()
+		retryAt := binanceRetryAfter
+		binanceRetryAfterMu.RUnlock()
+		if time.Now().Before(retryAt) {
+			return nil, fmt.Errorf("binance rate limit: backing off until %s", retryAt.Format(time.RFC3339))
+		}
+
 		currentStart := currentEnd.Add(-chunkDuration)
 		if currentStart.Before(startTime) {
 			currentStart = startTime
@@ -254,8 +267,20 @@ func FetchFootprintCandles(ctx context.Context, symbol string, timeframe time.Du
 		}
 
 		if resp.StatusCode == 418 || resp.StatusCode == 429 {
+			retrySeconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			if retrySeconds <= 0 {
+				retrySeconds = 60
+			}
+			binanceRetryAfterMu.Lock()
+			binanceRetryAfter = time.Now().Add(time.Duration(retrySeconds) * time.Second)
+			binanceRetryAfterMu.Unlock()
 			resp.Body.Close()
-			return nil, fmt.Errorf("binance rate limit: %d", resp.StatusCode)
+			log.Warn().
+				Int("status", resp.StatusCode).
+				Int("retry_after_seconds", retrySeconds).
+				Str("symbol", symbol).
+				Msg("Binance rate limit hit, backing off")
+			return nil, fmt.Errorf("binance rate limit: %d (retry after %ds)", resp.StatusCode, retrySeconds)
 		}
 
 		if resp.StatusCode != 200 {

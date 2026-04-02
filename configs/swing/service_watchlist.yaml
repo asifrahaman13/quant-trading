@@ -413,6 +413,6 @@ strategy:
 # Controls the rate of API calls to the exchange.
 # Enable if you're hitting rate limits.
 api_rate_limiting:
-  enabled: false
-  requests_per_second: 400
-  burst_capacity: 400
+  enabled: true
+  requests_per_second: 10
+  burst_capacity: 20
