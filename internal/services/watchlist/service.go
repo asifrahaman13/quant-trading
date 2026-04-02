@@ -17,6 +17,7 @@ import (
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/core/orderflow"
+	"github.com/asifr/quant-trading/internal/exchange"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -195,7 +196,11 @@ func NewServiceForExchange(
 	if strategyCfg.Orderflow.Enabled {
 		ofCfg := orderflow.ConfigFromYAML(strategyCfg.Orderflow)
 		execCfg.OrderflowConfig = &ofCfg
-		orderflowAnalyzer = orderflow.NewAnalyzer(ofCfg)
+
+		// Create Binance orderflow provider and analyzer
+		binanceProvider := exchange.NewBinanceOrderflowProvider()
+		orderflowAnalyzer = orderflow.NewAnalyzerWithProvider(ofCfg, binanceProvider)
+
 		log.Info().
 			Str("confirmation_mode", ofCfg.ConfirmationMode).
 			Int("lookback_candles", ofCfg.LookbackCandles).
@@ -327,9 +332,7 @@ func (s *Service) createPotentialTrade(
 
 // createOrderflowPattern creates a PatternResult from orderflow signals.
 func (s *Service) createOrderflowPattern(
-	symbol string,
-	signal *orderflow.CombinedSignal,
-	patternBias string,
+	signal *models.CombinedOrderflowSignal,
 	marketPrice float64,
 	zoneLow float64,
 	zoneHigh float64,
@@ -340,11 +343,12 @@ func (s *Service) createOrderflowPattern(
 
 	// Determine direction
 	var direction models.TradeDirection
-	if signal.Direction == orderflow.DirectionLong {
+	switch signal.Direction {
+	case models.OrderflowDirectionLong:
 		direction = models.DirectionLong
-	} else if signal.Direction == orderflow.DirectionShort {
+	case models.OrderflowDirectionShort:
 		direction = models.DirectionShort
-	} else {
+	default:
 		return nil
 	}
 
@@ -878,7 +882,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		// ORDERFLOW ANALYSIS (only when candle range touches liquidation zone)
 		// ============================================================================
 		var orderflowConfirmed bool
-		var orderflowSignal *orderflow.CombinedSignal
+		var orderflowSignal *models.CombinedOrderflowSignal
 
 		if s.orderflowAnalyzer != nil && s.config.OrderflowConfig != nil && s.config.OrderflowConfig.Enabled {
 			// Get the latest candle to check if it touches the zone
@@ -899,11 +903,14 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 					Msg("📍 Candle touches zone - fetching orderflow data")
 
 				// Determine expected direction based on zone type
-				var expectedDirection orderflow.Direction
-				if patternBias == models.DirectionBullish {
-					expectedDirection = orderflow.DirectionLong
-				} else if patternBias == models.DirectionBearish {
-					expectedDirection = orderflow.DirectionShort
+				var expectedDirection models.OrderflowDirection
+				switch patternBias {
+				case models.DirectionBullish:
+					expectedDirection = models.OrderflowDirectionLong
+				case models.DirectionBearish:
+					expectedDirection = models.OrderflowDirectionShort
+				default:
+					expectedDirection = models.OrderflowDirectionNone
 				}
 
 				// Apply rate limiting before fetching footprint candles
@@ -915,7 +922,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 				// Fetch footprint candles for orderflow analysis
 				timeframeDuration := parseTimeframeToDuration(s.config.Timeframe)
-				footprintCandles, err := orderflow.FetchFootprintCandles(
+				footprintCandles, err := s.orderflowAnalyzer.FetchFootprintCandles(
 					ctx,
 					symbol,
 					timeframeDuration,
@@ -1353,9 +1360,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		if orderflowConfirmed && orderflowSignal != nil {
 			// Create an orderflow-based pattern result
 			orderflowPattern := s.createOrderflowPattern(
-				symbol,
 				orderflowSignal,
-				patternBias,
 				marketPriceValue,
 				poiLow,
 				poiHigh,

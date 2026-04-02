@@ -1,7 +1,10 @@
+// Package orderflow provides algorithms for analyzing orderflow data.
 package orderflow
 
 import (
 	"fmt"
+
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // DetectDeltaExhaustion detects delta exhaustion patterns.
@@ -18,7 +21,7 @@ import (
 //   - Delta strongly POSITIVE (buyers aggressive)
 //   - Price STOPS making new highs (stalls)
 //   - Candle closes with small body or bearish
-func DetectDeltaExhaustion(candles []FootprintCandle, atr float64, cfg DeltaExhaustionConfig) *Signal {
+func DetectDeltaExhaustion(candles []models.FootprintCandle, atr float64, cfg DeltaExhaustionConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < cfg.LookbackCandles+1 {
 		return nil
 	}
@@ -71,9 +74,9 @@ func DetectDeltaExhaustion(candles []FootprintCandle, atr float64, cfg DeltaExha
 		current.Low > lowestLow && // Current candle didn't make new low
 		(priceStall || smallBody) { // Price stalling
 
-		return &Signal{
-			Direction:   DirectionLong,
-			Algorithm:   AlgoDeltaExhaustion,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionLong,
+			Algorithm:   models.AlgoDeltaExhaustion,
 			Description: fmt.Sprintf("Bullish delta exhaustion: delta=%.1f%%, sellers trapped", deltaPercent),
 			Timestamp:   current.Timestamp,
 		}
@@ -85,9 +88,9 @@ func DetectDeltaExhaustion(candles []FootprintCandle, atr float64, cfg DeltaExha
 		current.High < highestHigh && // Current candle didn't make new high
 		(priceStall || smallBody) { // Price stalling
 
-		return &Signal{
-			Direction:   DirectionShort,
-			Algorithm:   AlgoDeltaExhaustion,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionShort,
+			Algorithm:   models.AlgoDeltaExhaustion,
 			Description: fmt.Sprintf("Bearish delta exhaustion: delta=+%.1f%%, buyers trapped", deltaPercent),
 			Timestamp:   current.Timestamp,
 		}
@@ -110,7 +113,7 @@ func DetectDeltaExhaustion(candles []FootprintCandle, atr float64, cfg DeltaExha
 //   - Delta NEGATIVE (more selling)
 //   - But candle closes BULLISH
 //   - Large volume at the low of candle
-func DetectAbsorption(candles []FootprintCandle, atr float64, cfg AbsorptionConfig) *Signal {
+func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg AbsorptionConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < cfg.LookbackCandles+1 {
 		return nil
 	}
@@ -152,9 +155,9 @@ func DetectAbsorption(candles []FootprintCandle, atr float64, cfg AbsorptionConf
 			return nil
 		}
 
-		return &Signal{
-			Direction:   DirectionShort,
-			Algorithm:   AlgoAbsorption,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionShort,
+			Algorithm:   models.AlgoAbsorption,
 			Description: fmt.Sprintf("Bearish absorption: %.0f%% vol at high, delta +%.1f", (volumeAtHigh/currentVolume)*100, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
@@ -169,9 +172,9 @@ func DetectAbsorption(candles []FootprintCandle, atr float64, cfg AbsorptionConf
 			return nil
 		}
 
-		return &Signal{
-			Direction:   DirectionLong,
-			Algorithm:   AlgoAbsorption,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionLong,
+			Algorithm:   models.AlgoAbsorption,
 			Description: fmt.Sprintf("Bullish absorption: %.0f%% vol at low, delta %.1f", (volumeAtLow/currentVolume)*100, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
@@ -196,7 +199,7 @@ func DetectAbsorption(candles []FootprintCandle, atr float64, cfg AbsorptionConf
 //   - Current candle shows DOMINANT buy imbalances (more buy than sell imbalances)
 //   - Delta confirms (positive delta for bullish flip)
 //   - Buyers stepping in = reversal up
-func DetectImbalanceFlip(candles []FootprintCandle, cfg ImbalanceFlipConfig) *Signal {
+func DetectImbalanceFlip(candles []models.FootprintCandle, cfg ImbalanceFlipConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < 2 {
 		return nil
 	}
@@ -225,9 +228,9 @@ func DetectImbalanceFlip(candles []FootprintCandle, cfg ImbalanceFlipConfig) *Si
 		currBuyImb > currSellImb && // Buy imbalances must dominate
 		current.Delta > 0 { // Delta must confirm
 
-		return &Signal{
-			Direction:   DirectionLong,
-			Algorithm:   AlgoImbalanceFlip,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionLong,
+			Algorithm:   models.AlgoImbalanceFlip,
 			Description: fmt.Sprintf("Bullish diagonal imbalance flip: %d sell→%d buy (delta +%.0f)", prevSellImb, currBuyImb, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
@@ -244,9 +247,9 @@ func DetectImbalanceFlip(candles []FootprintCandle, cfg ImbalanceFlipConfig) *Si
 		currSellImb > currBuyImb && // Sell imbalances must dominate
 		current.Delta < 0 { // Delta must confirm
 
-		return &Signal{
-			Direction:   DirectionShort,
-			Algorithm:   AlgoImbalanceFlip,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionShort,
+			Algorithm:   models.AlgoImbalanceFlip,
 			Description: fmt.Sprintf("Bearish diagonal imbalance flip: %d buy→%d sell (delta %.0f)", prevBuyImb, currSellImb, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
@@ -263,7 +266,7 @@ func DetectImbalanceFlip(candles []FootprintCandle, cfg ImbalanceFlipConfig) *Si
 //   - Small candle body
 //   - Price doesn't progress
 //   - Reversal imminent
-func DetectVolumeSpikeNoProgress(candles []FootprintCandle, atr float64, cfg VolumeSpikeNoProgressConfig) *Signal {
+func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, cfg VolumeSpikeNoProgressConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < cfg.LookbackCandles+1 {
 		return nil
 	}
@@ -301,18 +304,18 @@ func DetectVolumeSpikeNoProgress(candles []FootprintCandle, atr float64, cfg Vol
 	// If delta positive but small/bearish candle = bearish reversal
 	// If delta negative but small/bullish candle = bullish reversal
 	if current.Delta > 0 && (current.IsBearish() || current.BodyRatio() < 0.3) {
-		return &Signal{
-			Direction:   DirectionShort,
-			Algorithm:   AlgoVolumeSpikeNoProgress,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionShort,
+			Algorithm:   models.AlgoVolumeSpikeNoProgress,
 			Description: fmt.Sprintf("Bearish vol spike no progress: %.1fx vol, body=%.1f%% ATR", currentVolume/avgVolume, (bodySize/atr)*100),
 			Timestamp:   current.Timestamp,
 		}
 	}
 
 	if current.Delta < 0 && (current.IsBullish() || current.BodyRatio() < 0.3) {
-		return &Signal{
-			Direction:   DirectionLong,
-			Algorithm:   AlgoVolumeSpikeNoProgress,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionLong,
+			Algorithm:   models.AlgoVolumeSpikeNoProgress,
 			Description: fmt.Sprintf("Bullish vol spike no progress: %.1fx vol, body=%.1f%% ATR", currentVolume/avgVolume, (bodySize/atr)*100),
 			Timestamp:   current.Timestamp,
 		}
@@ -336,7 +339,7 @@ func DetectVolumeSpikeNoProgress(candles []FootprintCandle, atr float64, cfg Vol
 //   - Price does NOT go down
 //   - Price goes UP instead
 //   - Trapped sellers = reversal up
-func DetectStackedImbalanceFailure(candles []FootprintCandle, atr float64, cfg StackedImbalanceFailureConfig) *Signal {
+func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64, cfg StackedImbalanceFailureConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < cfg.FailureCandles+2 {
 		return nil
 	}
@@ -360,9 +363,9 @@ func DetectStackedImbalanceFailure(candles []FootprintCandle, atr float64, cfg S
 
 	// Detect bullish failure (stacked sell imbalances but price went up)
 	if stackedSell && priceMove > atr*cfg.FailureATRMult {
-		return &Signal{
-			Direction:   DirectionLong,
-			Algorithm:   AlgoStackedImbalanceFailure,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionLong,
+			Algorithm:   models.AlgoStackedImbalanceFailure,
 			Description: fmt.Sprintf("Bullish stacked imbalance failure: sellers trapped, price +%.2f", priceMove),
 			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
 		}
@@ -370,9 +373,9 @@ func DetectStackedImbalanceFailure(candles []FootprintCandle, atr float64, cfg S
 
 	// Detect bearish failure (stacked buy imbalances but price went down)
 	if stackedBuy && priceMove < -atr*cfg.FailureATRMult {
-		return &Signal{
-			Direction:   DirectionShort,
-			Algorithm:   AlgoStackedImbalanceFailure,
+		return &models.OrderflowSignal{
+			Direction:   models.OrderflowDirectionShort,
+			Algorithm:   models.AlgoStackedImbalanceFailure,
 			Description: fmt.Sprintf("Bearish stacked imbalance failure: buyers trapped, price %.2f", priceMove),
 			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
 		}
@@ -381,13 +384,13 @@ func DetectStackedImbalanceFailure(candles []FootprintCandle, atr float64, cfg S
 	return nil
 }
 
-func findStackedImbalances(candle FootprintCandle, ratio float64, minLevels int) (stackedBuy, stackedSell bool) {
+func findStackedImbalances(candle models.FootprintCandle, ratio float64, minLevels int) (stackedBuy, stackedSell bool) {
 	if len(candle.Levels) < minLevels {
 		return false, false
 	}
 
 	// Sort levels by price
-	levels := make([]PriceLevel, len(candle.Levels))
+	levels := make([]models.PriceLevel, len(candle.Levels))
 	copy(levels, candle.Levels)
 
 	// Check for consecutive buy imbalances
