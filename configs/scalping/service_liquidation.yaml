@@ -218,7 +218,7 @@ strategy:
     # EQHL_ZONE_BUFFER
     # Buffer above/below the equal level for the zone.
     # 0.01 = 1% buffer
-    eqhl_zone_buffer: 0.007
+    eqhl_zone_buffer: 0.002
     
     # EQHL_LOOKBACK_WINDOW
     # How many candles to look back for matching highs/lows.

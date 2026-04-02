@@ -29,62 +29,83 @@ func NewAnalyzer(cfg Config) *Analyzer {
 }
 
 // Analyze runs all enabled algorithms and returns a combined signal.
+// If ANY pattern is detected on the last 2 candles, it returns a valid signal.
+// Max age = 2 candles (current forming candle + previous closed candle)
 func (a *Analyzer) Analyze(candles []FootprintCandle, atr float64) *CombinedSignal {
-	if !a.cfg.Enabled || len(candles) == 0 {
+	if !a.cfg.Enabled || len(candles) < 2 {
 		return nil
 	}
 
 	var signals []Signal
 
-	// Run each algorithm
-	if sig := DetectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); sig != nil {
-		signals = append(signals, *sig)
-		log.Debug().
-			Str("algorithm", string(sig.Algorithm)).
-			Str("direction", sig.Direction.String()).
-			Float64("strength", sig.Strength).
-			Str("description", sig.Description).
-			Msg("Orderflow signal detected")
+	// Get timestamps for max age check (last 2 candles)
+	currentCandle := candles[len(candles)-1]
+	prevCandle := candles[len(candles)-2]
+	minValidTime := prevCandle.Timestamp // Pattern must be on current or previous candle
+
+	// Helper to check if signal is recent enough (max 2 candles old)
+	isRecentSignal := func(sig *Signal) bool {
+		if sig == nil {
+			return false
+		}
+		// Signal timestamp must be >= previous candle's timestamp
+		return !sig.Timestamp.Before(minValidTime)
 	}
 
-	if sig := DetectAbsorption(candles, atr, a.cfg.Absorption); sig != nil {
+	// Run each algorithm - only accept signals from last 2 candles
+	if sig := DetectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); isRecentSignal(sig) {
 		signals = append(signals, *sig)
 		log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
-			Float64("strength", sig.Strength).
 			Str("description", sig.Description).
-			Msg("Orderflow signal detected")
+			Time("signal_time", sig.Timestamp).
+			Time("current_candle", currentCandle.Timestamp).
+			Msg("Orderflow pattern detected")
 	}
 
-	if sig := DetectImbalanceFlip(candles, a.cfg.ImbalanceFlip); sig != nil {
+	if sig := DetectAbsorption(candles, atr, a.cfg.Absorption); isRecentSignal(sig) {
 		signals = append(signals, *sig)
 		log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
-			Float64("strength", sig.Strength).
 			Str("description", sig.Description).
-			Msg("Orderflow signal detected")
+			Time("signal_time", sig.Timestamp).
+			Time("current_candle", currentCandle.Timestamp).
+			Msg("Orderflow pattern detected")
 	}
 
-	if sig := DetectVolumeSpikeNoProgress(candles, atr, a.cfg.VolumeSpikeNoProgress); sig != nil {
+	if sig := DetectImbalanceFlip(candles, a.cfg.ImbalanceFlip); isRecentSignal(sig) {
 		signals = append(signals, *sig)
 		log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
-			Float64("strength", sig.Strength).
 			Str("description", sig.Description).
-			Msg("Orderflow signal detected")
+			Time("signal_time", sig.Timestamp).
+			Time("current_candle", currentCandle.Timestamp).
+			Msg("Orderflow pattern detected")
 	}
 
-	if sig := DetectStackedImbalanceFailure(candles, atr, a.cfg.StackedImbalanceFailure); sig != nil {
+	if sig := DetectVolumeSpikeNoProgress(candles, atr, a.cfg.VolumeSpikeNoProgress); isRecentSignal(sig) {
 		signals = append(signals, *sig)
 		log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
-			Float64("strength", sig.Strength).
 			Str("description", sig.Description).
-			Msg("Orderflow signal detected")
+			Time("signal_time", sig.Timestamp).
+			Time("current_candle", currentCandle.Timestamp).
+			Msg("Orderflow pattern detected")
+	}
+
+	if sig := DetectStackedImbalanceFailure(candles, atr, a.cfg.StackedImbalanceFailure); isRecentSignal(sig) {
+		signals = append(signals, *sig)
+		log.Debug().
+			Str("algorithm", string(sig.Algorithm)).
+			Str("direction", sig.Direction.String()).
+			Str("description", sig.Description).
+			Time("signal_time", sig.Timestamp).
+			Time("current_candle", currentCandle.Timestamp).
+			Msg("Orderflow pattern detected")
 	}
 
 	if len(signals) == 0 {
@@ -93,106 +114,78 @@ func (a *Analyzer) Analyze(candles []FootprintCandle, atr float64) *CombinedSign
 			TotalScore:   0,
 			Signals:      nil,
 			IsValid:      false,
-			Confirmation: "No orderflow signals detected",
+			Confirmation: "No orderflow patterns detected",
 		}
 	}
 
-	// Combine signals
+	// Combine signals - any pattern found = valid signal
 	return a.combineSignals(signals)
 }
 
 // combineSignals combines multiple signals into a single result.
+// No scoring - if any signal matches a direction, that direction is valid.
 func (a *Analyzer) combineSignals(signals []Signal) *CombinedSignal {
 	// Count signals by direction
-	longScore := 0.0
-	shortScore := 0.0
-	longCount := 0
-	shortCount := 0
+	var longSignals []Signal
+	var shortSignals []Signal
 
 	for _, sig := range signals {
-		weightedScore := sig.Strength * sig.Weight
-		if sig.Direction == DirectionLong {
-			longScore += weightedScore
-			longCount++
-		} else if sig.Direction == DirectionShort {
-			shortScore += weightedScore
-			shortCount++
+		switch sig.Direction {
+		case DirectionLong:
+			longSignals = append(longSignals, sig)
+		case DirectionShort:
+			shortSignals = append(shortSignals, sig)
 		}
 	}
 
-	// Determine dominant direction
+	// Determine direction based on which has more signals
+	// If tied, use the first signal's direction
 	var direction Direction
-	var totalScore float64
 	var confirmation string
 
-	if longScore > shortScore && longScore >= a.cfg.MinCombinedScore {
+	if len(longSignals) > len(shortSignals) {
 		direction = DirectionLong
-		totalScore = longScore
-		confirmation = fmt.Sprintf("LONG confirmed: %d signals, score=%.2f", longCount, longScore)
-	} else if shortScore > longScore && shortScore >= a.cfg.MinCombinedScore {
+		confirmation = fmt.Sprintf("LONG: %d pattern(s) detected", len(longSignals))
+	} else if len(shortSignals) > len(longSignals) {
 		direction = DirectionShort
-		totalScore = shortScore
-		confirmation = fmt.Sprintf("SHORT confirmed: %d signals, score=%.2f", shortCount, shortScore)
+		confirmation = fmt.Sprintf("SHORT: %d pattern(s) detected", len(shortSignals))
+	} else if len(longSignals) > 0 {
+		// Tied - use first signal
+		direction = DirectionLong
+		confirmation = fmt.Sprintf("LONG: %d pattern(s) detected", len(longSignals))
+	} else if len(shortSignals) > 0 {
+		direction = DirectionShort
+		confirmation = fmt.Sprintf("SHORT: %d pattern(s) detected", len(shortSignals))
 	} else {
 		direction = DirectionNone
-		totalScore = 0
-		confirmation = fmt.Sprintf("No confirmation: long=%.2f, short=%.2f (min=%.2f)", longScore, shortScore, a.cfg.MinCombinedScore)
-	}
-
-	// Check if multiple signals required
-	isValid := totalScore >= a.cfg.MinCombinedScore
-	if a.cfg.RequireMultipleSignal {
-		if direction == DirectionLong && longCount < 2 {
-			isValid = false
-			confirmation = "Requires 2+ signals for LONG"
-		} else if direction == DirectionShort && shortCount < 2 {
-			isValid = false
-			confirmation = "Requires 2+ signals for SHORT"
-		}
+		confirmation = "No directional patterns"
 	}
 
 	return &CombinedSignal{
 		Direction:    direction,
-		TotalScore:   totalScore,
+		TotalScore:   float64(len(signals)), // Just count of patterns for logging
 		Signals:      signals,
-		IsValid:      isValid,
+		IsValid:      direction != DirectionNone,
 		Confirmation: confirmation,
 	}
 }
 
-// AnalyzeWithDirection checks if orderflow confirms a given direction.
+// AnalyzeWithDirection checks if orderflow pattern matches HTF direction.
+// Pattern is only valid if it aligns with the HTF direction.
 func (a *Analyzer) AnalyzeWithDirection(candles []FootprintCandle, atr float64, expectedDirection Direction) *CombinedSignal {
 	result := a.Analyze(candles, atr)
 	if result == nil {
 		return nil
 	}
 
-	// Check confirmation mode
-	switch a.cfg.ConfirmationMode {
-	case "required":
-		// Orderflow must match expected direction
+	// Direction MUST match HTF - no exceptions
+	if expectedDirection != DirectionNone && result.Direction != DirectionNone {
 		if result.Direction != expectedDirection {
 			result.IsValid = false
-			result.Confirmation = fmt.Sprintf("Orderflow does not confirm %s (got %s)", expectedDirection, result.Direction)
+			result.Confirmation = fmt.Sprintf("Pattern %s contradicts HTF direction %s - rejected", result.Direction, expectedDirection)
+		} else {
+			result.Confirmation = fmt.Sprintf("Pattern %s confirms HTF direction", result.Direction)
 		}
-
-	case "filter":
-		// Orderflow contradiction filters out signal
-		if result.Direction != DirectionNone && result.Direction != expectedDirection {
-			result.IsValid = false
-			result.Confirmation = fmt.Sprintf("Orderflow contradicts %s (signals %s)", expectedDirection, result.Direction)
-		}
-
-	case "boost":
-		// Orderflow confirmation boosts score (default behavior)
-		if result.Direction == expectedDirection {
-			result.TotalScore *= 1.5 // 50% boost
-			result.Confirmation = fmt.Sprintf("Orderflow confirms %s (boosted score=%.2f)", expectedDirection, result.TotalScore)
-		}
-
-	case "independent":
-		// Orderflow can generate signals independently
-		// No modification needed
 	}
 
 	return result

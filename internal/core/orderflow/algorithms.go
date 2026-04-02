@@ -2,7 +2,6 @@ package orderflow
 
 import (
 	"fmt"
-	"time"
 )
 
 // DetectDeltaExhaustion detects delta exhaustion patterns.
@@ -482,7 +481,7 @@ func DetectStackedImbalanceFailure(candles []FootprintCandle, atr float64, cfg S
 			Strength:    strength,
 			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bullish stacked imbalance failure: sellers trapped, price +%.2f", priceMove),
-			Timestamp:   time.Now(),
+			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp, // Use latest confirmation candle
 		}
 	}
 
@@ -496,7 +495,7 @@ func DetectStackedImbalanceFailure(candles []FootprintCandle, atr float64, cfg S
 			Strength:    strength,
 			Weight:      cfg.Weight,
 			Description: fmt.Sprintf("Bearish stacked imbalance failure: buyers trapped, price %.2f", priceMove),
-			Timestamp:   time.Now(),
+			Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp, // Use latest confirmation candle
 		}
 	}
 

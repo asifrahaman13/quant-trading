@@ -84,7 +84,7 @@ strategy:
     # CHOCH_TIMEFRAME
     # The candlestick timeframe used for pattern detection.
     # Also used by orderflow algorithms.
-    choch_timeframe: "1m"
+    choch_timeframe: "5m"
     
     # CHOCH_REQUIRE_LIQUIDATION_ZONE_TOUCH
     # DISABLED - Not using CHOCH for scalping
@@ -281,7 +281,7 @@ strategy:
     # Scalping: 1800s (30 minutes) - quick turnover
     # Intraday: 14400s (4 hours) - typical day trading session
     # Swing: 57600s (16 hours) - setups may take hours to trigger
-    watchlist_ttl_seconds: 1800
+    watchlist_ttl_seconds: 180
 
     # =========================================================================
     # ORDERFLOW CONFIRMATION ALGORITHMS
