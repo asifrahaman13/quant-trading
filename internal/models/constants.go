@@ -4,6 +4,7 @@ package models
 const (
 	ServiceExecution     = "service_execution"
 	ServiceWatchlist     = "service_watchlist"
+	ServiceOrderflow     = "service_orderflow"
 	ServiceOrderManager  = "service_order_manager"
 	ServiceVolumeProfile = "service_volumeprofile"
 	ServiceWebServer     = "web_server"
@@ -13,6 +14,7 @@ const (
 const (
 	LogFileExecution     = "logs/service_execution.log"
 	LogFileWatchlist     = "logs/service_watchlist.log"
+	LogFileOrderflow     = "logs/service_orderflow.log"
 	LogFileOrderManager  = "logs/service_order_manager.log"
 	LogFileVolumeProfile = "logs/service_volumeprofile.log"
 	LogFileWebServer     = "logs/web_server.log"

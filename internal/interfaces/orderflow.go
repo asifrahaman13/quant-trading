@@ -22,6 +22,10 @@ type OrderflowDataProvider interface {
 	// IsRateLimited returns true if the provider is currently rate limited.
 	// If rate limited, returns the time when requests can resume.
 	IsRateLimited() (bool, time.Time)
+
+	// CheckBanStatus makes a lightweight test request to check if we're currently banned.
+	// Call this at startup before processing symbols.
+	CheckBanStatus(ctx context.Context) error
 }
 
 // AggTrade represents a single aggregated trade from an exchange.

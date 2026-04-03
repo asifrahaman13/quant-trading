@@ -89,6 +89,7 @@ type LiquidationCacheDataFull struct {
 	NearestResistance *ZoneDistanceData          `json:"nearest_resistance,omitempty"`
 	LiquidityTargets  *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"`
 	AtKeyLevel        bool                       `json:"-"` // Internal flag: price is at key VP level, fetch orderflow
+	VPLevelType       string                     `json:"-"` // Internal: which VP level (POC, VAH, VAL, HVN_TOP, etc.)
 }
 
 // GetDirection returns the direction as a string.
@@ -185,6 +186,17 @@ type WatchlistOrderflowData struct {
 	EntryPrice  float64  `json:"entry_price"`
 	StopLoss    float64  `json:"stop_loss"`
 	PatternName string   `json:"pattern_name"` // Display name
+
+	// Detailed orderflow metrics
+	Timestamp       string  `json:"timestamp"`        // When signal was detected
+	BuyVolume       float64 `json:"buy_volume"`       // Total buy volume in candle
+	SellVolume      float64 `json:"sell_volume"`      // Total sell volume in candle
+	Delta           float64 `json:"delta"`            // Buy - Sell volume
+	ImbalanceCount  int     `json:"imbalance_count"`  // Number of imbalances detected
+	ImbalanceRatio  float64 `json:"imbalance_ratio"`  // Avg imbalance ratio
+	AbsorptionLevel float64 `json:"absorption_level"` // Price level of absorption
+	VPLevelType     string  `json:"vp_level_type"`    // POC, VAH, VAL, HVN, LVN
+	Confirmation    string  `json:"confirmation"`     // Price action confirmation type
 }
 
 // =============================================================================

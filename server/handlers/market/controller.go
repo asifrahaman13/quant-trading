@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -17,6 +17,7 @@ import (
 	"github.com/asifr/quant-trading/internal/repository"
 	"github.com/asifr/quant-trading/server/dto"
 	"github.com/asifr/quant-trading/server/handlers"
+	"github.com/rs/zerolog/log"
 )
 
 // Controller handles market data API endpoints.
@@ -102,7 +103,7 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
-		log.Printf("Failed to fetch candles for %s %s: %v", symbol, timeframe, err)
+		log.Error().Err(err).Str("symbol", symbol).Str("timeframe", timeframe).Msg("Failed to fetch candles")
 		handlers.Empty(w)
 		return
 	}
@@ -161,7 +162,7 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 	vpPattern := c.redis.BuildKey(c.exchangeName, "volumeprofile", "*")
 	vpKeys, err := c.redis.Keys(ctx, vpPattern)
 	if err != nil {
-		log.Printf("Failed to get volume profile keys: %v", err)
+		log.Error().Err(err).Msg("Failed to get volume profile keys")
 		handlers.Empty(w)
 		return
 	}
@@ -355,7 +356,7 @@ func (c *Controller) Ticker(w http.ResponseWriter, r *http.Request) {
 
 	prices, err := c.api.GetAllTickers(ctx)
 	if err != nil {
-		log.Printf("Failed to fetch ticker: %v", err)
+		log.Error().Err(err).Msg("Failed to fetch ticker")
 		handlers.OK(w, map[string]float64{})
 		return
 	}
@@ -710,11 +711,18 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 
 		resp, err := http.Get(url)
 		if err != nil {
+			log.Error().Err(err).Str("symbol", symbol).Msg("Failed to fetch aggTrades from Binance")
 			break
 		}
 
 		if resp.StatusCode != 200 {
+			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
+			log.Error().
+				Int("status", resp.StatusCode).
+				Str("symbol", symbol).
+				Str("response", string(body)).
+				Msg("Binance aggTrades API error")
 			break
 		}
 
@@ -730,6 +738,7 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 
 		if err := json.NewDecoder(resp.Body).Decode(&trades); err != nil {
 			resp.Body.Close()
+			log.Error().Err(err).Str("symbol", symbol).Msg("Failed to decode aggTrades response")
 			break
 		}
 		resp.Body.Close()
@@ -741,10 +750,14 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 		if len(allTrades) > candleCount*100 {
 			break
 		}
+
+		// Rate limit: wait 100ms between requests
+		time.Sleep(100 * time.Millisecond)
 	}
 
 	if len(allTrades) == 0 {
-		return nil
+		log.Warn().Str("symbol", symbol).Msg("No aggTrades data received from Binance")
+		return []map[string]interface{}{}
 	}
 
 	// Aggregate trades into candles based on timeframe

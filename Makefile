@@ -33,7 +33,11 @@ watchlist: ## 📋 Run Watchlist Service (pattern detection, publishes to Redis)
 	@echo "📋 Starting Watchlist Service..."
 	go run ./cmd/service_watchlist --config ./configs/service_watchlist.yaml
 
-execution: ## 🚀 Run Execution Service (LTF confirmation, market order execution)
+orderflow: ## 📊 Run Orderflow Service (monitors orderflow patterns via WebSocket)
+	@echo "📊 Starting Orderflow Service..."
+	go run ./cmd/service_orderflow --config ./configs/service_orderflow.yaml
+
+execution: ## 🚀 Run Execution Service (real-time pub/sub, ultra-low latency)
 	@echo "🚀 Starting Execution Service..."
 	go run ./cmd/service_execution --config ./configs/service_execution.yaml
 

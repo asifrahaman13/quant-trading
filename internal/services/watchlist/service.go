@@ -1,5 +1,6 @@
 // Package watchlist implements the Watchlist Service.
-// It analyzes orderflow at key Volume Profile levels and publishes trade signals to Redis.
+// It identifies symbols at key Volume Profile levels and publishes them to Redis
+// for the Orderflow Service to monitor.
 package watchlist
 
 import (
@@ -15,8 +16,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/asifr/quant-trading/internal/config"
-	"github.com/asifr/quant-trading/internal/core/orderflow"
-	"github.com/asifr/quant-trading/internal/exchange"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -34,9 +33,6 @@ type ExecutionConfig struct {
 	// Pattern detection
 	PatternConfig models.PatternConfig
 
-	// Orderflow configuration
-	OrderflowConfig *orderflow.Config
-
 	// Market direction filters
 	TradeBullishMarkets  bool
 	TradeBearishMarkets  bool
@@ -51,9 +47,14 @@ type ExecutionConfig struct {
 
 	// Worker pool configuration
 	MaxWorkers int
+
+	// DryRun mode - only log stats without making Binance API calls
+	DryRun bool
 }
 
-// Service is the Execution Service (Service C).
+// Service is the Watchlist Service.
+// It identifies symbols at key Volume Profile levels and publishes them to Redis
+// for the Orderflow Service to monitor.
 type Service struct {
 	config               ExecutionConfig
 	exchangeName         string // Name of the exchange this service is running for
@@ -64,7 +65,6 @@ type Service struct {
 	rateLimiter          *rate.Limiter // API rate limiter shared across all goroutines
 	positionLimitChecker *common.PositionLimitChecker
 	analysisCycleLock    *common.AnalysisCycleLock
-	orderflowAnalyzer    *orderflow.Analyzer
 }
 
 // Compile-time interface verification
@@ -123,28 +123,7 @@ func NewServiceForExchange(
 		ZoneSource:              strategyCfg.ZoneSource,
 		APIRateLimiting:         strategyCfg.APIRateLimiting,
 		MaxWorkers:              strategyCfg.MaxWorkers,
-	}
-
-	// Initialize orderflow analyzer if enabled
-	var orderflowAnalyzer *orderflow.Analyzer
-	if strategyCfg.Orderflow.Enabled {
-		ofCfg := orderflow.ConfigFromYAML(strategyCfg.Orderflow)
-		execCfg.OrderflowConfig = &ofCfg
-
-		// Create Binance orderflow provider and analyzer
-		binanceProvider := exchange.NewBinanceOrderflowProvider()
-		orderflowAnalyzer = orderflow.NewAnalyzerWithProvider(ofCfg, binanceProvider)
-
-		log.Info().
-			Str("confirmation_mode", ofCfg.ConfirmationMode).
-			Int("lookback_candles", ofCfg.LookbackCandles).
-			Float64("min_combined_score", ofCfg.MinCombinedScore).
-			Bool("delta_exhaustion", ofCfg.DeltaExhaustion.Enabled).
-			Bool("absorption", ofCfg.Absorption.Enabled).
-			Bool("imbalance_flip", ofCfg.ImbalanceFlip.Enabled).
-			Bool("volume_spike", ofCfg.VolumeSpikeNoProgress.Enabled).
-			Bool("stacked_imbalance", ofCfg.StackedImbalanceFailure.Enabled).
-			Msg("📊 Orderflow analysis enabled")
+		DryRun:                  strategyCfg.DryRun,
 	}
 
 	// Initialize API rate limiter if enabled
@@ -165,7 +144,6 @@ func NewServiceForExchange(
 	positionLimitChecker := common.NewPositionLimitChecker(api, cfg.PositionLimits.MaxOpenPositions, log)
 
 	// Create distributed lock for analysis cycle coordination
-	// Lock TTL should be longer than the longest expected cycle (2 minutes should be safe)
 	analysisCycleLock := common.NewAnalysisCycleLock(redis, "watchlist", 2*time.Minute, log)
 
 	return &Service{
@@ -177,7 +155,6 @@ func NewServiceForExchange(
 		rateLimiter:          rateLimiter,
 		positionLimitChecker: positionLimitChecker,
 		analysisCycleLock:    analysisCycleLock,
-		orderflowAnalyzer:    orderflowAnalyzer,
 	}, nil
 }
 
@@ -186,84 +163,7 @@ func (s *Service) Close() error {
 	return s.redis.Close()
 }
 
-// convertPatternBiasToTradeDirection converts pattern bias to trade direction
-
-var orderflowAlgoNames = map[string]string{
-	"delta_exhaustion":          "Delta Exhaustion",
-	"absorption":                "Absorption",
-	"imbalance_flip":            "Imbalance Flip",
-	"volume_spike_no_progress":  "Vol Spike No Progress",
-	"stacked_imbalance_failure": "Stacked Imbalance Fail",
-	"zone_imbalance":            "Zone Imbalance",
-}
-
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.WatchlistPotentialTrade {
-	// Fetch zone data from Redis - use Volume Profile zones
-	vpData, vpErr := s.getVolumeProfile(ctx, symbol)
-	if vpErr != nil || vpData == nil {
-		s.logger.WithSymbol(symbol).Debug().Msg("No Volume Profile data in Redis (skipping)")
-		return nil
-	}
-	// Get current price for zone conversion
-	ticker, tickerErr := s.api.GetTicker(ctx, symbol)
-	if tickerErr != nil || ticker == nil {
-		s.logger.WithSymbol(symbol).Error().Err(tickerErr).Msg("Failed to get market price")
-		return nil
-	}
-	zoneData := s.convertVPToLiquidationZones(vpData, ticker.GetLastPrice())
-
-	trades := s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
-	return trades
-}
-
-// AnalyzeSymbolWithData analyzes a symbol with pre-fetched zone data and market price.
-// This is the optimized version that avoids redundant Redis reads and API calls.
-// Returns trade candidates based on orderflow signals.
-func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) []*models.WatchlistPotentialTrade {
-	log := s.logger.WithSymbol(symbol)
-
-	if zoneData == nil {
-		log.Debug().Msg("No liquidation data (skipping)")
-		return nil
-	}
-
-	if marketPriceValue <= 0 {
-		log.Debug().Msg("Invalid market price (skipping)")
-		return nil
-	}
-
-	// Extract direction
-	marketStructure := zoneData.GetDirection()
-
-	// Apply market direction filter
-	skipMarket := (marketStructure == models.DirectionBullish && !s.config.TradeBullishMarkets) ||
-		(marketStructure == models.DirectionBearish && !s.config.TradeBearishMarkets) ||
-		(marketStructure == models.DirectionRanged && !s.config.TradeRangedMarkets)
-	if skipMarket {
-		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
-		return nil
-	}
-
-	// Check verification requirement
-	if s.config.RequireVerifiedZones {
-		if !zoneData.Locked {
-			log.Debug().
-				Bool("locked", zoneData.Locked).
-				Msg("Skipping unverified zone")
-			return nil
-		}
-	}
-
-	log.Debug().
-		Str("direction", marketStructure).
-		Float64("price", marketPriceValue).
-		Msg("Analyzing symbol for orderflow signals")
-
-	return nil
-}
-
-// getActiveSymbols gets symbols that have POI zones from Service B.
-// Returns symbols along with their pre-fetched zone data to avoid double Redis reads.
+// getActiveSymbolsWithData retrieves all symbols with Volume Profile data from Redis.
 func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*models.LiquidationCacheDataFull {
 	var symbols []string
 	var err error
@@ -332,6 +232,7 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 				if zoneData != nil && len(zoneData.LiquidationZones) > 0 {
 					// Mark whether this symbol should have orderflow checked
 					zoneData.AtKeyLevel = atKeyLevel
+					zoneData.VPLevelType = levelType
 					resultsChan <- result{symbol: symbol, zoneData: zoneData, atKey: atKeyLevel, levelType: levelType}
 				} else {
 					resultsChan <- result{symbol: symbol, zoneData: nil, atKey: false, levelType: ""}
@@ -358,12 +259,14 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 	// Track stats by level type
 	levelCounts := map[string]int{"POC": 0, "VAH": 0, "VAL": 0, "HVN_TOP": 0, "HVN_BOT": 0, "LVN_TOP": 0, "LVN_BOT": 0}
 	var symbolsAtKeyLevels []string
+	symbolLevelMap := make(map[string]string) // symbol -> level type
 
 	for r := range resultsChan {
 		if r.zoneData != nil {
 			activeSymbols[r.symbol] = r.zoneData
 			if r.atKey {
 				symbolsAtKeyLevels = append(symbolsAtKeyLevels, r.symbol)
+				symbolLevelMap[r.symbol] = r.levelType
 				if r.levelType != "" {
 					levelCounts[r.levelType]++
 				}
@@ -384,8 +287,29 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 		Int("at_LVN_BOT", levelCounts["LVN_BOT"]).
 		Msg("🎯 Symbols filtered for orderflow")
 
-	// Log the actual symbols at key levels (for debugging)
-	if len(symbolsAtKeyLevels) > 0 && len(symbolsAtKeyLevels) <= 50 {
+	// DRY RUN: Print table of all symbols at key levels
+	if s.config.DryRun && len(symbolsAtKeyLevels) > 0 {
+		s.logger.Info().Msg("")
+		s.logger.Info().Msg("┌────────────────────────────────────────────────────────────────┐")
+		s.logger.Info().Msg("│           📊 SYMBOLS AT KEY VP LEVELS (DRY RUN)                │")
+		s.logger.Info().Msg("├──────────────────┬─────────────────────────────────────────────┤")
+		s.logger.Info().Msg("│ Symbol           │ Level Type                                  │")
+		s.logger.Info().Msg("├──────────────────┼─────────────────────────────────────────────┤")
+
+		// Sort symbols by level type for better readability
+		levelOrder := []string{"POC", "VAH", "VAL", "HVN_TOP", "HVN_BOT", "LVN_TOP", "LVN_BOT"}
+		for _, level := range levelOrder {
+			for _, symbol := range symbolsAtKeyLevels {
+				if symbolLevelMap[symbol] == level {
+					s.logger.Info().Msgf("│ %-16s │ %-43s │", symbol, level)
+				}
+			}
+		}
+
+		s.logger.Info().Msg("└──────────────────┴─────────────────────────────────────────────┘")
+		s.logger.Info().Msgf("Total: %d symbols at key levels", len(symbolsAtKeyLevels))
+		s.logger.Info().Msg("")
+	} else if len(symbolsAtKeyLevels) > 0 && len(symbolsAtKeyLevels) <= 50 {
 		s.logger.Info().
 			Strs("symbols", symbolsAtKeyLevels).
 			Msg("📊 Symbols at key VP levels (will fetch orderflow)")
@@ -494,8 +418,7 @@ func abs(x float64) float64 {
 }
 
 // RunAnalysisCycle runs one complete analysis cycle.
-// Priority: Limit orders (FVG/OB) sorted by TP distance %, then CHOCH fallback sorted by TP distance %.
-// Executes ALL valid trades in priority order.
+// Identifies symbols at key VP levels and publishes them to Redis for the Orderflow Service.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	startTime := time.Now()
 	cycleID := startTime.Unix()
@@ -510,11 +433,10 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	)
 	defer span.End()
 
-	// Try to acquire distributed lock - only one of direction/liquidation/watchlist can run
+	// Try to acquire distributed lock
 	acquired, err := s.analysisCycleLock.TryAcquire(ctx)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("Failed to check analysis cycle lock")
-		// Continue on error to avoid blocking all services
 	} else if !acquired {
 		span.SetAttributes(attribute.Bool("skipped.lock_held", true))
 		return nil
@@ -527,12 +449,12 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	s.logger.Info().Msg("🔄 Starting watchlist analysis cycle")
 
-	// Check max open positions limit early to avoid unnecessary processing
+	// Check max open positions limit early
 	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
 		return nil
 	}
 
-	// Fetch ALL ticker prices in a single API call (major optimization)
+	// Fetch ALL ticker prices in a single API call
 	allPrices, err := s.api.GetAllTickers(ctx)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to fetch batch ticker prices")
@@ -540,187 +462,66 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	}
 	s.logger.Info().Int("tickers_fetched", len(allPrices)).Msg("📊 Batch ticker prices fetched")
 
-	// Get active symbols WITH their zone data (avoids double Redis reads)
+	// Get active symbols WITH their zone data
 	activeSymbolsData := s.getActiveSymbolsWithData(ctx)
 	s.logger.Info().Int("symbols_with_zones", len(activeSymbolsData)).Msg("🎯 Active symbols")
 	span.SetAttributes(attribute.Int("symbols.active", len(activeSymbolsData)))
 
-	if len(activeSymbolsData) == 0 {
-		cycleTime := time.Since(startTime)
-		span.SetAttributes(attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()))
-		s.logger.Info().Str("duration", cycleTime.String()).Msg("✅ Cycle completed")
-		s.logCycleComplete(cycleID, cycleTime, 0)
-		return nil
-	}
-
-	// Analyze all symbols - collect trade candidates
-	limitOrders := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
-
-	s.logger.Info().
-		Int("limit_order_candidates", len(limitOrders)).
-		Msg("📋 Trade candidates collected")
-
-	// Group trades by symbol for publishing to Redis
-	symbolTrades := make(map[string][]*models.WatchlistPotentialTrade)
-	for _, trade := range limitOrders {
-		symbolTrades[trade.Symbol] = append(symbolTrades[trade.Symbol], trade)
-	}
-
-	// Collect published symbols data for tabular summary
-	var publishedSymbols []models.PublishedSymbolInfo
-
-	// Build watchlist data for each symbol (collect for bulk write)
-	var bulkItems []models.BulkSetItem
-	ttl := time.Duration(s.config.WatchlistTTLSeconds) * time.Second
-	if ttl == 0 {
-		ttl = 4 * time.Hour // Default fallback
-	}
-
-	publishedCount := 0
-
-	// Iterate over symbols with trades
-	for symbol, trades := range symbolTrades {
-		zoneData := activeSymbolsData[symbol]
-
-		var watchlistData *models.WatchlistCacheData
-
-		if len(trades) > 0 {
-			// Use first trade for common data (all trades for same symbol share zone/direction)
-			firstTrade := trades[0]
-
-			// Build watchlist data
-			watchlistData = &models.WatchlistCacheData{
-				Symbol:          symbol,
-				Direction:       string(firstTrade.Pattern.Direction),
-				MarketStructure: firstTrade.MarketStructure,
-				Zone: models.WatchlistZoneData{
-					Low:     firstTrade.Zone.Low,
-					High:    firstTrade.Zone.High,
-					Type:    firstTrade.Zone.Type,
-					ZoneIdx: firstTrade.ZoneIdx,
-				},
-				LiquidityTargets: firstTrade.LiquidityTargets,
-				Timestamp:        time.Now().Format(time.RFC3339),
-				ExpiresAt:        time.Now().Add(ttl).Format(time.RFC3339),
-				Timeframe:        s.config.Timeframe,
-			}
-		} else {
-			// No trades, create minimal watchlist entry with zone data
-			watchlistData = &models.WatchlistCacheData{
-				Symbol:          symbol,
-				Direction:       "",
-				MarketStructure: "",
-				Timestamp:       time.Now().Format(time.RFC3339),
-				ExpiresAt:       time.Now().Add(ttl).Format(time.RFC3339),
-				Timeframe:       s.config.Timeframe,
-			}
-			if zoneData != nil {
-				marketDir := zoneData.GetDirection()
-				watchlistData.MarketStructure = marketDir
-				// Set trade direction based on market structure
-				switch marketDir {
-				case models.DirectionBearish:
-					watchlistData.Direction = string(models.DirectionShort)
-				case models.DirectionBullish:
-					watchlistData.Direction = string(models.DirectionLong)
-				}
-				watchlistData.LiquidityTargets = zoneData.LiquidityTargets
-				if len(zoneData.LiquidationZones) > 0 {
-					zone := zoneData.LiquidationZones[0]
-					watchlistData.Zone = models.WatchlistZoneData{
-						Low:     zone.Low,
-						High:    zone.High,
-						Type:    zone.Type,
-						ZoneIdx: 1,
-					}
-				}
-			}
+	// Build list of symbols at key VP levels for orderflow monitoring
+	symbolsAtKeyLevels := make(map[string]string) // symbol -> vpLevelType
+	for symbol, zoneData := range activeSymbolsData {
+		if zoneData != nil && zoneData.AtKeyLevel && zoneData.VPLevelType != "" {
+			symbolsAtKeyLevels[symbol] = zoneData.VPLevelType
 		}
-
-		// Save watchlist data to Redis
-		key := s.redis.BuildKey("watchlist", symbol)
-		jsonData, err := json.Marshal(watchlistData)
-		if err != nil {
-			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal watchlist data")
-			continue
-		}
-		bulkItems = append(bulkItems, models.BulkSetItem{
-			Key:   key,
-			Value: string(jsonData),
-			TTL:   ttl,
-		})
-
-		publishedCount++
-
-		// Add to summary
-		publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
-			Symbol:    symbol,
-			OrderType: watchlistData.Direction,
-			ZoneType:  watchlistData.Zone.Type,
-		})
 	}
 
-	// Always clear old watchlist data first - even if no new zones found
-	// This ensures stale entries are removed when zones disappear
-	pattern := s.redis.BuildKey("watchlist", "*")
-	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
-	if err != nil {
-		s.logger.Warn().Err(err).Msg("Failed to clear old watchlist data")
-	} else if deleted > 0 {
-		s.logger.Debug().Int64("deleted", deleted).Msg("🗑️ Cleared old watchlist data")
+	// Publish symbols to Redis for Orderflow Service
+	if err := s.publishSymbolsForOrderflow(ctx, symbolsAtKeyLevels); err != nil {
+		s.logger.Error().Err(err).Msg("Failed to publish symbols for orderflow")
 	}
-
-	// Bulk write all watchlist data to Redis in a single pipeline
-	if len(bulkItems) > 0 {
-		s.logger.Info().Int("items", len(bulkItems)).Msg("📤 Bulk publishing watchlist to Redis...")
-		if err := s.redis.BulkSet(ctx, bulkItems); err != nil {
-			s.logger.Error().Err(err).Msg("❌ Failed to bulk publish watchlist")
-		} else {
-			s.logger.Info().Int("items", len(bulkItems)).Msg("✅ Bulk published all watchlist data to Redis")
-		}
-	} else {
-		s.logger.Info().Msg("📭 No watchlist entries to publish - all old entries cleared")
-	}
-
-	// Print tabular summary
-	if len(publishedSymbols) > 0 {
-		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐")
-		s.logger.Info().Msg("│                                    📋 WATCHLIST PUBLISHED TO REDIS                                              │")
-		s.logger.Info().Msg("├──────────────┬────────────┬──────────────────────────┬────────────────────┐")
-		s.logger.Info().Msg("│ Symbol       │ Direction  │ Zone                     │ Type               │")
-		s.logger.Info().Msg("├──────────────┼────────────┼──────────────────────────┼────────────────────┤")
-		for _, info := range publishedSymbols {
-			// Format zone
-			zone := fmt.Sprintf("%10.6f - %-10.6f", info.ZoneLow, info.ZoneHigh)
-
-			s.logger.Info().Msgf("│ %-12s │ %-10s │ %s │ %-18s │",
-				info.Symbol, info.OrderType, zone, info.ZoneType)
-		}
-		s.logger.Info().Msg("└──────────────┴────────────┴──────────────────────────┴────────────────────┘")
-		s.logger.Info().Msg("")
-	}
-
-	s.logger.Info().
-		Int("symbols_analyzed", len(activeSymbolsData)).
-		Int("symbols_with_patterns", len(symbolTrades)).
-		Int("symbols_published", publishedCount).
-		Int("total_entry_zones", len(publishedSymbols)).
-		Int("total_patterns", len(limitOrders)).
-		Str("duration", time.Since(startTime).String()).
-		Msg("📊 Watchlist cycle summary")
 
 	cycleTime := time.Since(startTime)
-	span.SetAttributes(
-		attribute.Int("symbols.analyzed", len(activeSymbolsData)),
-		attribute.Int("symbols.with_patterns", len(symbolTrades)),
-		attribute.Int("symbols.published", publishedCount),
-		attribute.Int("patterns.total", len(limitOrders)),
-		attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()),
-	)
+	s.logger.Info().
+		Int("total_symbols_with_vp", len(activeSymbolsData)).
+		Int("symbols_at_key_levels", len(symbolsAtKeyLevels)).
+		Str("duration", cycleTime.String()).
+		Msg("✅ Cycle completed - symbols published for orderflow")
 
-	s.logger.Info().Str("duration", cycleTime.String()).Msg("✅ Cycle completed")
 	s.logCycleComplete(cycleID, cycleTime, len(activeSymbolsData))
+	return nil
+}
+
+// publishSymbolsForOrderflow publishes symbols at key VP levels to Redis.
+// The Orderflow Service subscribes to this data to manage WebSocket connections.
+func (s *Service) publishSymbolsForOrderflow(ctx context.Context, symbols map[string]string) error {
+	// Structure: { "symbol": "vpLevelType", ... }
+	data, err := json.Marshal(symbols)
+	if err != nil {
+		return fmt.Errorf("marshal symbols: %w", err)
+	}
+
+	// Store in Redis with TTL (slightly longer than cycle interval)
+	ttl := time.Duration(s.config.AnalysisIntervalSeconds*2) * time.Second
+	if ttl < 5*time.Minute {
+		ttl = 5 * time.Minute
+	}
+
+	key := s.redis.BuildKey("orderflow", "symbols")
+	if err := s.redis.Set(ctx, key, string(data), ttl); err != nil {
+		return fmt.Errorf("set redis: %w", err)
+	}
+
+	// Also publish to channel for real-time notification
+	pubKey := s.redis.BuildKey("orderflow", "symbols:update")
+	if err := s.redis.Publish(ctx, pubKey, string(data)); err != nil {
+		s.logger.Debug().Err(err).Msg("Failed to publish to channel")
+	}
+
+	s.logger.Info().
+		Int("symbols", len(symbols)).
+		Str("key", key).
+		Msg("📤 Published symbols for orderflow monitoring")
+
 	return nil
 }
 
@@ -738,61 +539,15 @@ func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbo
 	s.logger.Info().Msg("")
 }
 
-// analyzeAllSymbolsWithData analyzes all symbols concurrently with pre-fetched zone data and prices.
-// This avoids double Redis reads and per-symbol ticker API calls.
-// Returns trade candidates.
-func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) []*models.WatchlistPotentialTrade {
-	maxWorkers := s.config.MaxWorkers
-	jobs := make(chan models.WatchlistAnalysisJob, len(symbolsData))
-	resultsChan := make(chan models.WatchlistAnalysisResult, len(symbolsData))
-
-	var wg sync.WaitGroup
-	for w := 0; w < maxWorkers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for job := range jobs {
-				limitOrders := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
-				resultsChan <- models.WatchlistAnalysisResult{
-					Symbol:      job.Symbol,
-					LimitOrders: limitOrders,
-				}
-			}
-		}()
-	}
-
-	for symbol, zoneData := range symbolsData {
-		price := allPrices[symbol]
-		if price <= 0 {
-			s.logger.Debug().Str("symbol", symbol).Msg("No price in batch ticker, skipping")
-			continue
-		}
-		jobs <- models.WatchlistAnalysisJob{Symbol: symbol, ZoneData: zoneData, MarketPrice: price}
-	}
-	close(jobs)
-
-	go func() {
-		wg.Wait()
-		close(resultsChan)
-	}()
-
-	var allLimitOrders []*models.WatchlistPotentialTrade
-	for ar := range resultsChan {
-		allLimitOrders = append(allLimitOrders, ar.LimitOrders...)
-	}
-
-	return allLimitOrders
-}
-
 // Run runs the watchlist service continuously.
 func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	if intervalSeconds == 0 {
 		intervalSeconds = s.config.AnalysisIntervalSeconds
 	}
 
-	s.logger.Info().Msg("🎯 Starting Watchlist Service (Orderflow-based)")
+	s.logger.Info().Msg("🎯 Starting Watchlist Service")
 	s.logger.Info().Int("interval_seconds", intervalSeconds).Msg("   Interval")
-	s.logger.Info().Msg("   Publishes orderflow signals to Redis for execution service")
+	s.logger.Info().Msg("   Publishes symbols at key VP levels to Redis for Orderflow Service")
 	s.logger.Info().Msg("================================================================================")
 
 	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
@@ -956,30 +711,4 @@ func (s *Service) getActiveLiquidationSymbols(ctx context.Context) ([]string, er
 		}
 	}
 	return symbols, nil
-}
-
-// parseTimeframeToDuration converts a timeframe string (e.g., "5m", "15m", "1h") to time.Duration.
-func parseTimeframeToDuration(tf string) time.Duration {
-	switch tf {
-	case "1m":
-		return time.Minute
-	case "3m":
-		return 3 * time.Minute
-	case "5m":
-		return 5 * time.Minute
-	case "15m":
-		return 15 * time.Minute
-	case "30m":
-		return 30 * time.Minute
-	case "1h":
-		return time.Hour
-	case "2h":
-		return 2 * time.Hour
-	case "4h":
-		return 4 * time.Hour
-	case "1d":
-		return 24 * time.Hour
-	default:
-		return 5 * time.Minute // Default to 5m
-	}
 }

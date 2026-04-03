@@ -45,6 +45,13 @@ strategy:
     enabled: true
     
     # -------------------------------------------------------------------------
+    # DRY RUN MODE
+    # -------------------------------------------------------------------------
+    # If true, only logs stats (symbols at key VP levels) without making
+    # Binance API calls for orderflow data. Useful for testing filtering logic.
+    dry_run: false 
+    
+    # -------------------------------------------------------------------------
     # PARALLEL PROCESSING
     # -------------------------------------------------------------------------
     # Number of worker goroutines for parallel symbol processing.
@@ -95,7 +102,7 @@ strategy:
     # CHOCH_TIMEFRAME
     # The candlestick timeframe used for pattern detection.
     # Also used by orderflow algorithms.
-    choch_timeframe: "5m"
+    choch_timeframe: "1m"
     
     # CHOCH_REQUIRE_LIQUIDATION_ZONE_TOUCH
     # DISABLED - Not using CHOCH for scalping
@@ -275,7 +282,7 @@ strategy:
     # EXECUTION_TIMEFRAME
     # Timeframe used for entry zone calculations.
     # Should match choch_timeframe for consistency.
-    execution_timeframe: "5m"
+    execution_timeframe: "1m"
     
     # SL_BUFFER_PERCENT
     # Buffer added to stop loss to prevent premature stops.
@@ -313,6 +320,47 @@ strategy:
     orderflow:
       # Master toggle for orderflow confirmation
       enabled: true
+      
+      # Binance API rate limit (requests per second)
+      # Binance allows 10 req/s, we use 2 to be very conservative
+      # NOTE: Only used when websocket.enabled is false (REST API fallback)
+      binance_rate_limit: 2
+      
+      # -----------------------------------------------------------------------
+      # WEBSOCKET CONFIGURATION (RECOMMENDED)
+      # -----------------------------------------------------------------------
+      # Real-time orderflow via Binance WebSocket - no rate limits!
+      # Subscribes only to symbols at key VP levels for efficient monitoring.
+      websocket:
+        # Enable WebSocket-based orderflow (recommended over REST API)
+        enabled: true
+        
+        # Binance Futures WebSocket endpoint
+        endpoint: "wss://fstream.binance.com/stream"
+        
+        # Maximum concurrent subscriptions (Binance limit is 200)
+        max_subscriptions: 150
+        
+        # How long to keep a subscription active without refresh (seconds)
+        # Subscriptions are refreshed each analysis cycle
+        subscription_ttl_seconds: 600  # 10 minutes
+        
+        # Reconnection settings
+        reconnect_delay_seconds: 5
+        reconnect_max_delay_seconds: 60
+        
+        # WebSocket ping interval to keep connection alive
+        ping_interval_seconds: 30
+        
+        # Candle timeframe for aggregating trades (seconds)
+        # 60 = 1 minute candles (recommended for scalping)
+        candle_timeframe_seconds: 60
+        
+        # TTL for signals stored in Redis (seconds)
+        signal_ttl_seconds: 300  # 5 minutes
+        
+        # TTL for candle data stored in Redis (seconds)
+        candle_ttl_seconds: 1800  # 30 minutes
       
       # Confirmation mode:
       # - "required": Orderflow must confirm, otherwise no signal

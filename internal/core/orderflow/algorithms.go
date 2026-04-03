@@ -23,18 +23,30 @@ import (
 //   - Price STOPS making new highs (stalls)
 //   - Candle closes with small body or bearish
 func DetectDeltaExhaustion(candles []models.FootprintCandle, atr float64, cfg DeltaExhaustionConfig) *models.OrderflowSignal {
-	if !cfg.Enabled || len(candles) < cfg.LookbackCandles+1 {
+	if !cfg.Enabled || len(candles) < 3 {
 		log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
-			Int("required", cfg.LookbackCandles+1).
 			Msg("🔍 DeltaExhaustion: SKIP - disabled or not enough candles")
+		return nil
+	}
+
+	// Ensure lookback is valid
+	lookbackCount := cfg.LookbackCandles
+	if lookbackCount <= 0 {
+		lookbackCount = 5
+	}
+	if len(candles) < lookbackCount+1 {
 		return nil
 	}
 
 	// Get the most recent candle (signal candle)
 	current := candles[len(candles)-1]
-	lookback := candles[len(candles)-cfg.LookbackCandles-1 : len(candles)-1]
+	lookback := candles[len(candles)-lookbackCount-1 : len(candles)-1]
+
+	if len(lookback) == 0 {
+		return nil
+	}
 
 	// Calculate cumulative delta and price trend over lookback
 	var cumulativeDelta float64
@@ -146,17 +158,28 @@ func DetectDeltaExhaustion(candles []models.FootprintCandle, atr float64, cfg De
 //   - But candle closes BULLISH
 //   - Large volume at the low of candle
 func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg AbsorptionConfig) *models.OrderflowSignal {
-	if !cfg.Enabled || len(candles) < cfg.LookbackCandles+1 {
+	if !cfg.Enabled || len(candles) < 3 {
 		log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
-			Int("required", cfg.LookbackCandles+1).
 			Msg("🔍 Absorption: SKIP - disabled or not enough candles")
 		return nil
 	}
 
+	lookbackCount := cfg.LookbackCandles
+	if lookbackCount <= 0 {
+		lookbackCount = 5
+	}
+	if len(candles) < lookbackCount+1 {
+		return nil
+	}
+
 	current := candles[len(candles)-1]
-	lookback := candles[len(candles)-cfg.LookbackCandles-1:]
+	lookback := candles[len(candles)-lookbackCount-1:]
+
+	if len(lookback) < 2 {
+		return nil
+	}
 
 	// Calculate average volume
 	var avgVolume float64
@@ -382,17 +405,28 @@ func DetectImbalanceFlip(candles []models.FootprintCandle, cfg ImbalanceFlipConf
 //   - Price doesn't progress
 //   - Reversal imminent
 func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, cfg VolumeSpikeNoProgressConfig) *models.OrderflowSignal {
-	if !cfg.Enabled || len(candles) < cfg.LookbackCandles+1 {
+	if !cfg.Enabled || len(candles) < 3 {
 		log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
-			Int("required", cfg.LookbackCandles+1).
 			Msg("🔍 VolumeSpikeNoProgress: SKIP - disabled or not enough candles")
 		return nil
 	}
 
+	lookbackCount := cfg.LookbackCandles
+	if lookbackCount <= 0 {
+		lookbackCount = 5
+	}
+	if len(candles) < lookbackCount+1 {
+		return nil
+	}
+
 	current := candles[len(candles)-1]
-	lookback := candles[len(candles)-cfg.LookbackCandles-1 : len(candles)-1]
+	lookback := candles[len(candles)-lookbackCount-1 : len(candles)-1]
+
+	if len(lookback) == 0 {
+		return nil
+	}
 
 	// Calculate average volume
 	var avgVolume float64
@@ -496,18 +530,29 @@ func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, 
 //   - Price goes UP instead
 //   - Trapped sellers = reversal up
 func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64, cfg StackedImbalanceFailureConfig) *models.OrderflowSignal {
-	if !cfg.Enabled || len(candles) < cfg.FailureCandles+2 {
+	if !cfg.Enabled || len(candles) < 3 {
 		log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
-			Int("required", cfg.FailureCandles+2).
 			Msg("🔍 StackedImbalanceFailure: SKIP - disabled or not enough candles")
 		return nil
 	}
 
+	failureCandles := cfg.FailureCandles
+	if failureCandles <= 0 {
+		failureCandles = 2
+	}
+	if len(candles) < failureCandles+2 {
+		return nil
+	}
+
 	// Look at the candle where stacked imbalances appeared
-	signalCandle := candles[len(candles)-cfg.FailureCandles-1]
-	confirmationCandles := candles[len(candles)-cfg.FailureCandles:]
+	signalCandle := candles[len(candles)-failureCandles-1]
+	confirmationCandles := candles[len(candles)-failureCandles:]
+
+	if len(confirmationCandles) == 0 {
+		return nil
+	}
 
 	// Find stacked imbalances in signal candle
 	stackedBuy, stackedSell := findStackedImbalances(signalCandle, cfg.ImbalanceRatio, cfg.MinStackedLevels)
@@ -650,17 +695,28 @@ func findStackedImbalances(candle models.FootprintCandle, ratio float64, minLeve
 //   - expectedDirection: The direction we expect based on HTF + zone type
 //   - cfg: Configuration for the algorithm
 func DetectZoneImbalance(candles []models.FootprintCandle, expectedDirection models.OrderflowDirection, cfg ZoneImbalanceConfig) *models.OrderflowSignal {
-	if !cfg.Enabled || len(candles) < cfg.LookbackCandles {
+	if !cfg.Enabled || len(candles) < 2 {
 		log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
-			Int("required", cfg.LookbackCandles).
 			Msg("🔍 ZoneImbalance: SKIP - disabled or not enough candles")
 		return nil
 	}
 
+	lookbackCount := cfg.LookbackCandles
+	if lookbackCount <= 0 {
+		lookbackCount = 3
+	}
+	if len(candles) < lookbackCount {
+		lookbackCount = len(candles)
+	}
+
 	// Analyze the most recent N candles at the zone
-	recentCandles := candles[len(candles)-cfg.LookbackCandles:]
+	recentCandles := candles[len(candles)-lookbackCount:]
+
+	if len(recentCandles) == 0 {
+		return nil
+	}
 
 	// Calculate average volume for minimum threshold
 	var totalVol float64

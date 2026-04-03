@@ -14,6 +14,7 @@ import (
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/rs/zerolog/log"
+	"golang.org/x/time/rate"
 )
 
 // BinanceOrderflowProvider implements OrderflowDataProvider for Binance Futures.
@@ -22,28 +23,41 @@ type BinanceOrderflowProvider struct {
 	client       *http.Client
 	retryAfter   time.Time
 	retryAfterMu sync.RWMutex
+	rateLimiter  *rate.Limiter // Rate limiter for API calls
 }
 
 // NewBinanceOrderflowProvider creates a new Binance orderflow data provider.
+// Uses default rate limit of 2 requests per second (very conservative).
 func NewBinanceOrderflowProvider() *BinanceOrderflowProvider {
 	return &BinanceOrderflowProvider{
 		baseURL: "https://fapi.binance.com",
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
+		rateLimiter: rate.NewLimiter(rate.Limit(2), 1), // 2 requests per second, burst of 1
 	}
 }
 
 // NewBinanceOrderflowProviderWithConfig creates a new Binance orderflow provider with custom config.
-func NewBinanceOrderflowProviderWithConfig(baseURL string, timeout time.Duration) *BinanceOrderflowProvider {
+func NewBinanceOrderflowProviderWithConfig(baseURL string, timeout time.Duration, rateLimit float64) *BinanceOrderflowProvider {
 	if baseURL == "" {
 		baseURL = "https://fapi.binance.com"
 	}
+	if rateLimit <= 0 {
+		rateLimit = 2 // Default to 2 requests per second
+	}
+
+	log.Info().
+		Float64("rate_limit", rateLimit).
+		Str("base_url", baseURL).
+		Msg("🔧 Creating Binance orderflow provider with rate limiter")
+
 	return &BinanceOrderflowProvider{
 		baseURL: baseURL,
 		client: &http.Client{
 			Timeout: timeout,
 		},
+		rateLimiter: rate.NewLimiter(rate.Limit(rateLimit), 1),
 	}
 }
 
@@ -55,6 +69,40 @@ func (p *BinanceOrderflowProvider) IsRateLimited() (bool, time.Time) {
 		return true, p.retryAfter
 	}
 	return false, time.Time{}
+}
+
+// CheckBanStatus makes a lightweight test request to check if we're currently banned.
+// Call this at startup before processing symbols.
+func (p *BinanceOrderflowProvider) CheckBanStatus(ctx context.Context) error {
+	// Make a simple ping request to check status
+	url := fmt.Sprintf("%s/fapi/v1/ping", p.baseURL)
+
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return fmt.Errorf("create ping request: %w", err)
+	}
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("ping request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 418 || resp.StatusCode == 429 {
+		retryAfter := resp.Header.Get("Retry-After")
+		if retryAfter != "" {
+			if seconds, err := strconv.Atoi(retryAfter); err == nil {
+				p.retryAfterMu.Lock()
+				p.retryAfter = time.Now().Add(time.Duration(seconds) * time.Second)
+				p.retryAfterMu.Unlock()
+				return fmt.Errorf("binance API is rate limited, retry after %d seconds", seconds)
+			}
+		}
+		return fmt.Errorf("binance API returned %d, likely rate limited", resp.StatusCode)
+	}
+
+	log.Info().Msg("✅ Binance API is accessible (not rate limited)")
+	return nil
 }
 
 // FetchFootprintCandles fetches footprint candles from Binance aggTrades API.
@@ -184,6 +232,13 @@ func (p *BinanceOrderflowProvider) fetchAggTradesByID(ctx context.Context, symbo
 
 // doFetchAggTrades performs the actual HTTP request to fetch trades.
 func (p *BinanceOrderflowProvider) doFetchAggTrades(ctx context.Context, url string, symbol string) ([]interfaces.AggTrade, error) {
+	// Wait for rate limiter before making request
+	if p.rateLimiter != nil {
+		if err := p.rateLimiter.Wait(ctx); err != nil {
+			return nil, fmt.Errorf("rate limiter wait: %w", err)
+		}
+	}
+
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)

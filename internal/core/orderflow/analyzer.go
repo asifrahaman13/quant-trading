@@ -36,6 +36,15 @@ func (a *Analyzer) SetProvider(provider interfaces.OrderflowDataProvider) {
 	a.provider = provider
 }
 
+// CheckBanStatus checks if the provider is currently banned by Binance.
+// Returns nil if not banned, error if banned or no provider configured.
+func (a *Analyzer) CheckBanStatus(ctx context.Context) error {
+	if a.provider == nil {
+		return fmt.Errorf("no orderflow data provider configured")
+	}
+	return a.provider.CheckBanStatus(ctx)
+}
+
 // FetchFootprintCandles fetches footprint candles using the configured provider.
 // If no provider is set, returns an error.
 func (a *Analyzer) FetchFootprintCandles(ctx context.Context, symbol string, timeframe time.Duration, limit int, endTime time.Time) ([]models.FootprintCandle, error) {

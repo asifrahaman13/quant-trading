@@ -303,6 +303,7 @@ type LiquidationStrategyConfig struct {
 type StrategyExecutionConfig struct {
 	Enabled              bool `yaml:"enabled"`
 	ExecutionEnabled     bool `yaml:"execution_enabled"` // If false, skip order placement (dry run mode)
+	DryRun               bool `yaml:"dry_run"`           // If true, only log stats without Binance API calls
 	RequireVerifiedZones bool `yaml:"require_verified_zones"`
 	TradeBullishMarkets  bool `yaml:"trade_bullish_markets"`
 	TradeBearishMarkets  bool `yaml:"trade_bearish_markets"`
@@ -402,12 +403,33 @@ type OrderflowConfig struct {
 	MinCombinedScore       float64 `yaml:"min_combined_score"`
 	RequireMultipleSignals bool    `yaml:"require_multiple_signals"`
 
+	// Binance API rate limiting (requests per second)
+	// Binance allows 10 req/s, default is 7 for safety margin
+	BinanceRateLimit float64 `yaml:"binance_rate_limit"`
+
+	// WebSocket configuration
+	WebSocket WebSocketOrderflowConfig `yaml:"websocket"`
+
 	DeltaExhaustion         DeltaExhaustionConfig         `yaml:"delta_exhaustion"`
 	Absorption              AbsorptionConfig              `yaml:"absorption"`
 	ImbalanceFlip           ImbalanceFlipConfig           `yaml:"imbalance_flip"`
 	VolumeSpikeNoProgress   VolumeSpikeNoProgressConfig   `yaml:"volume_spike_no_progress"`
 	StackedImbalanceFailure StackedImbalanceFailureConfig `yaml:"stacked_imbalance_failure"`
 	ZoneImbalance           ZoneImbalanceConfig           `yaml:"zone_imbalance"`
+}
+
+// WebSocketOrderflowConfig holds WebSocket-specific orderflow configuration.
+type WebSocketOrderflowConfig struct {
+	Enabled           bool   `yaml:"enabled"`
+	Endpoint          string `yaml:"endpoint"`
+	MaxSubscriptions  int    `yaml:"max_subscriptions"`
+	SubscriptionTTL   int    `yaml:"subscription_ttl_seconds"`
+	ReconnectDelay    int    `yaml:"reconnect_delay_seconds"`
+	ReconnectMaxDelay int    `yaml:"reconnect_max_delay_seconds"`
+	PingInterval      int    `yaml:"ping_interval_seconds"`
+	CandleTimeframe   int    `yaml:"candle_timeframe_seconds"`
+	SignalTTL         int    `yaml:"signal_ttl_seconds"`
+	CandleTTL         int    `yaml:"candle_ttl_seconds"`
 }
 
 // DeltaExhaustionConfig holds config for delta exhaustion algorithm.

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -159,31 +158,136 @@ func (s *Service) SetNotificationService(ns NotificationService) {
 	s.notificationService = ns
 }
 
-// Run executes the watcher service in a loop with the specified interval.
+// Run executes the execution service using real-time pub/sub for ultra-low latency.
+// It subscribes to the orderflow signals channel and executes trades immediately.
 func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	if !s.config.Enabled {
-		s.logger.Debug().Msg("Watcher service disabled")
+		s.logger.Debug().Msg("Execution service disabled")
 		return nil
 	}
 
-	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
-	defer ticker.Stop()
+	// Subscribe to orderflow signals channel for real-time execution
+	channel := s.redis.BuildKey("orderflow", "signals:update")
+	msgChan, cleanup, err := s.redis.Subscribe(ctx, channel)
+	if err != nil {
+		return fmt.Errorf("failed to subscribe to orderflow signals: %w", err)
+	}
+	defer cleanup()
 
-	s.logger.Info().Int("interval_seconds", intervalSeconds).Msg("🚀 Execution service started (running in loop)")
+	s.logger.Info().Str("channel", channel).Msg("🚀 Execution service started (real-time pub/sub)")
 
-	// Run immediately on start
-	s.runCycle(ctx)
-
-	// Then run on each tick
 	for {
 		select {
 		case <-ctx.Done():
 			s.logger.Info().Msg("Execution service shutting down...")
 			return ctx.Err()
-		case <-ticker.C:
-			s.runCycle(ctx)
+
+		case msg, ok := <-msgChan:
+			if !ok {
+				s.logger.Warn().Msg("Subscription channel closed, reconnecting...")
+				time.Sleep(time.Second)
+				msgChan, cleanup, err = s.redis.Subscribe(ctx, channel)
+				if err != nil {
+					s.logger.Error().Err(err).Msg("Failed to reconnect to orderflow signals")
+					continue
+				}
+				continue
+			}
+
+			// Process the signal immediately
+			s.handleRealtimeSignal(ctx, msg)
 		}
 	}
+}
+
+// handleRealtimeSignal processes a real-time orderflow signal from pub/sub.
+func (s *Service) handleRealtimeSignal(ctx context.Context, msg string) {
+	startTime := time.Now()
+
+	// Parse the watchlist data from the message
+	var watchlistData models.WatchlistCacheData
+	if err := json.Unmarshal([]byte(msg), &watchlistData); err != nil {
+		s.logger.Error().Err(err).Msg("Failed to parse orderflow signal")
+		return
+	}
+
+	symbol := watchlistData.Symbol
+	log := s.logger.WithSymbol(symbol)
+
+	log.Info().
+		Str("direction", watchlistData.Direction).
+		Str("vp_level", watchlistData.MarketStructure).
+		Msg("⚡ REALTIME signal received!")
+
+	// Check max open positions limit
+	tracer := otel.Tracer("execution-service")
+	ctx, span := tracer.Start(ctx, "execution.realtime",
+		trace.WithAttributes(
+			attribute.String("symbol", symbol),
+			attribute.String("direction", watchlistData.Direction),
+		),
+	)
+	defer span.End()
+
+	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
+		log.Debug().Msg("Skipping - position limit reached")
+		return
+	}
+
+	// Check cooldown
+	cooldownActive, err := s.isTradeCooldownActive(ctx, symbol)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to check cooldown")
+	}
+	if cooldownActive {
+		log.Debug().Msg("Skipping - cooldown active")
+		return
+	}
+
+	// Check if we already have a position
+	positions, err := s.api.GetOpenPositions(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to check positions")
+	}
+	for _, pos := range positions {
+		if posSymbol, ok := pos["symbol"].(string); ok && posSymbol == symbol {
+			log.Debug().Msg("Skipping - already have position")
+			return
+		}
+	}
+
+	// Execute the trade immediately
+	s.executeFromWatchlistData(ctx, symbol, &watchlistData, log)
+
+	latency := time.Since(startTime)
+	log.Info().
+		Dur("latency", latency).
+		Msg("⚡ REALTIME execution complete")
+}
+
+// executeFromWatchlistData executes a trade from watchlist data (used by realtime mode).
+func (s *Service) executeFromWatchlistData(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	if watchlistData.Orderflow == nil {
+		log.Warn().Msg("No orderflow data in signal")
+		return
+	}
+
+	// Get current price
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to get ticker")
+		return
+	}
+	currentPrice := ticker.GetLastPrice()
+
+	// Determine trade side
+	tradeSide := models.TradeSideLong
+	if watchlistData.Direction == string(models.DirectionShort) {
+		tradeSide = models.TradeSideShort
+	}
+
+	// Execute the orderflow trade
+	s.executeOrderflowTrade(ctx, symbol, watchlistData, currentPrice, watchlistData.Orderflow.StopLoss, tradeSide, log)
 }
 
 // runCycle executes one cycle of the watcher service.
@@ -453,36 +557,6 @@ func (s *Service) calculatePositionSize(ctx context.Context, entry, slDistance f
 	return positionSizeBase, nil
 }
 
-// getLTFCandlesCount returns the number of LTF candles to fetch for CHOCH detection.
-func (s *Service) getLTFCandlesCount() int {
-	return s.config.LTFCandles
-}
-
-// parseTimeframeDuration converts a timeframe string (e.g., "5m", "1h") to a time.Duration.
-func (s *Service) parseTimeframeDuration(tf string) time.Duration {
-	if len(tf) < 2 {
-		return 0
-	}
-
-	unit := tf[len(tf)-1]
-	valueStr := tf[:len(tf)-1]
-	value := 1
-	if v, err := strconv.Atoi(valueStr); err == nil {
-		value = v
-	}
-
-	switch unit {
-	case 'm':
-		return time.Duration(value) * time.Minute
-	case 'h':
-		return time.Duration(value) * time.Hour
-	case 'd':
-		return time.Duration(value) * 24 * time.Hour
-	default:
-		return 0
-	}
-}
-
 // processSymbol processes a single symbol from the watchlist.
 // Entry logic: Wait for CHOCH on LTF in the direction of HTF, then enter.
 func (s *Service) processSymbol(ctx context.Context, symbol string) {
@@ -577,29 +651,26 @@ func (s *Service) processOrderflowEntry(ctx context.Context, symbol string, watc
 
 // executeOrderflowTrade executes a trade based on orderflow signals.
 func (s *Service) executeOrderflowTrade(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, currentPrice, stopLoss float64, tradeSide string, log *logger.Logger) {
-	// Calculate SL distance
-	slDistance := math.Abs(currentPrice - stopLoss)
-	slDistancePct := (slDistance / currentPrice) * 100
+	// Fixed SL and TP percentages
+	const slPct = 0.0025 // 0.25%
+	const tpPct = 0.0055 // 0.55%
 
-	// Validate SL distance
-	if slDistancePct <= 0 {
-		log.Warn().
-			Float64("sl_distance_pct", slDistancePct).
-			Msg("Invalid SL distance, skipping trade")
-		return
-	}
-
-	// Calculate TP based on R:R
-	var takeProfit float64
-	tpMultiplier := s.config.MinRiskRewardRatio
-	if tpMultiplier <= 0 {
-		tpMultiplier = 2.0
-	}
+	// Calculate SL and TP based on fixed percentages
 	if tradeSide == models.TradeSideLong {
-		takeProfit = currentPrice + (slDistance * tpMultiplier)
+		stopLoss = currentPrice * (1 - slPct)
+		takeProfit := currentPrice * (1 + tpPct)
+		s.executeTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, takeProfit, tradeSide, slPct, log)
 	} else {
-		takeProfit = currentPrice - (slDistance * tpMultiplier)
+		stopLoss = currentPrice * (1 + slPct)
+		takeProfit := currentPrice * (1 - tpPct)
+		s.executeTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, takeProfit, tradeSide, slPct, log)
 	}
+}
+
+// executeTrade executes the actual trade with calculated SL/TP.
+func (s *Service) executeTrade(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, currentPrice, stopLoss, takeProfit float64, tradeSide string, slPct float64, log *logger.Logger) {
+	slDistance := currentPrice * slPct
+	slDistancePct := slPct * 100
 
 	// Calculate position size
 	quantity, err := s.calculatePositionSize(ctx, currentPrice, slDistance, log)
@@ -614,7 +685,9 @@ func (s *Service) executeOrderflowTrade(ctx context.Context, symbol string, watc
 			Str("direction", tradeSide).
 			Float64("entry", currentPrice).
 			Float64("sl", stopLoss).
+			Float64("sl_pct", slDistancePct).
 			Float64("tp", takeProfit).
+			Float64("quantity", quantity).
 			Msg("🔄 DRY RUN: Would place orderflow trade")
 		return
 	}
@@ -651,28 +724,86 @@ func (s *Service) executeOrderflowTrade(ctx context.Context, symbol string, watc
 		Float64("tp", takeProfit).
 		Float64("quantity", quantity).
 		Msg("✅ Orderflow trade executed successfully")
-}
 
-// processDirectWatchlistEntry is deprecated - no longer used.
-func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
-	log.Debug().Msg("processDirectWatchlistEntry deprecated - use orderflow entry")
-}
+	// Send Telegram notification AFTER order is placed (for minimal latency on order execution)
+	if s.notificationService != nil {
+		// Calculate TP distance percentage correctly for both long and short
+		var tpDistancePct float64
+		var rrRatio float64
+		if tradeSide == models.TradeSideLong {
+			tpDistancePct = (takeProfit - currentPrice) / currentPrice * 100
+			rrRatio = (takeProfit - currentPrice) / (currentPrice - stopLoss)
+		} else {
+			tpDistancePct = (currentPrice - takeProfit) / currentPrice * 100
+			rrRatio = (currentPrice - takeProfit) / (stopLoss - currentPrice)
+		}
 
-// processVolumeRejectionEntry is deprecated - no longer used.
-func (s *Service) processVolumeRejectionEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
-	log.Debug().Msg("processVolumeRejectionEntry deprecated - use orderflow entry")
+		// Calculate risk amount
+		riskAmountUSDT := currentPrice * quantity * slDistancePct / 100
+		potentialProfit := currentPrice * quantity * tpDistancePct / 100
+
+		notification := models.TradeNotification{
+			Symbol:          symbol,
+			Exchange:        s.exchangeName,
+			Timestamp:       time.Now(),
+			TradeID:         orderID,
+			Side:            tradeSide,
+			OrderType:       s.config.OrderType,
+			EntryPrice:      currentPrice,
+			StopLoss:        stopLoss,
+			TakeProfit:      takeProfit,
+			CurrentPrice:    currentPrice,
+			Quantity:        quantity,
+			AmountUSDT:      currentPrice * quantity,
+			Leverage:        s.config.Leverage,
+			SLDistancePct:   slDistancePct,
+			TPDistancePct:   tpDistancePct,
+			RiskRewardRatio: rrRatio,
+			RiskAmountUSDT:  riskAmountUSDT,
+			PotentialProfit: potentialProfit,
+			MarketStructure: watchlistData.MarketStructure,
+		}
+
+		// Add all orderflow data if available
+		if watchlistData.Orderflow != nil {
+			notification.Signals = watchlistData.Orderflow.Signals
+			notification.OrderflowScore = watchlistData.Orderflow.Score
+			notification.BuyVolume = watchlistData.Orderflow.BuyVolume
+			notification.SellVolume = watchlistData.Orderflow.SellVolume
+			notification.Delta = watchlistData.Orderflow.Delta
+			notification.ImbalanceCount = watchlistData.Orderflow.ImbalanceCount
+			notification.ImbalanceRatio = watchlistData.Orderflow.ImbalanceRatio
+			notification.AbsorptionLevel = watchlistData.Orderflow.AbsorptionLevel
+			notification.VPLevelType = watchlistData.Orderflow.VPLevelType
+			notification.Confirmation = watchlistData.Orderflow.Confirmation
+		}
+
+		// Add zone info
+		if watchlistData.Zone.Low > 0 || watchlistData.Zone.High > 0 {
+			notification.POIZoneLow = watchlistData.Zone.Low
+			notification.POIZoneHigh = watchlistData.Zone.High
+		}
+
+		// Send notification in background to not block
+		go func() {
+			if err := s.notificationService.NotifyTradeExecution(ctx, notification); err != nil {
+				log.Warn().Err(err).Msg("Failed to send trade notification")
+			}
+		}()
+	}
 }
 
 // Redis helper functions
 
 func (s *Service) getWatchlistSymbols(ctx context.Context) ([]string, error) {
-	pattern := s.redis.BuildKey("watchlist", "*")
+	// Read from orderflow signals (published by orderflow service)
+	pattern := s.redis.BuildKey("orderflow", "signals", "*")
 	keys, err := s.redis.Keys(ctx, pattern)
 	if err != nil {
 		return nil, err
 	}
 
-	prefix := s.redis.BuildKey("watchlist") + ":"
+	prefix := s.redis.BuildKey("orderflow", "signals") + ":"
 	var symbols []string
 	for _, key := range keys {
 		symbol := strings.TrimPrefix(key, prefix)
@@ -684,7 +815,8 @@ func (s *Service) getWatchlistSymbols(ctx context.Context) ([]string, error) {
 }
 
 func (s *Service) getWatchlist(ctx context.Context, symbol string) (*models.WatchlistCacheData, error) {
-	key := s.redis.BuildKey("watchlist", symbol)
+	// Read from orderflow signals (published by orderflow service)
+	key := s.redis.BuildKey("orderflow", "signals", symbol)
 	data, err := s.redis.Get(ctx, key)
 	if err != nil {
 		return nil, err
@@ -702,14 +834,6 @@ func (s *Service) getWatchlist(ctx context.Context, symbol string) (*models.Watc
 func (s *Service) isTradeCooldownActive(ctx context.Context, symbol string) (bool, error) {
 	key := s.redis.BuildKey("watcher_cooldown", symbol)
 	return s.redis.Exists(ctx, key)
-}
-
-func (s *Service) setTradeCooldown(ctx context.Context, symbol string, ttl time.Duration) error {
-	if ttl <= 0 {
-		return nil
-	}
-	key := s.redis.BuildKey("watcher_cooldown", symbol)
-	return s.redis.Set(ctx, key, time.Now().UTC().Format(time.RFC3339), ttl)
 }
 
 // saveTradeToRedis saves trade data to Redis for trailing SL calculations.
@@ -753,89 +877,6 @@ func (s *Service) saveTradeToRedis(ctx context.Context, pair, symbol, orderID, d
 		Float64("original_sl", sl).
 		Float64("sl_distance_pct", slDistancePct).
 		Msg("💾 Trade saved to Redis")
-}
-
-// sendTradeNotification sends a trade notification via Telegram.
-func (s *Service) sendTradeNotification(symbol, direction string, entry, sl, tp, slDistancePct, tpDistancePct, riskReward, quantity float64, watchlist *models.WatchlistCacheData, confirmation *models.ConfirmationResult, log *logger.Logger) {
-	if s.notificationService == nil {
-		log.Debug().Str("symbol", symbol).Msg("Notification service is nil, skipping notification")
-		return
-	}
-	if !s.notificationService.IsEnabled() {
-		log.Debug().Str("symbol", symbol).Msg("Notification service is disabled, skipping notification")
-		return
-	}
-
-	// Calculate amounts
-	amountUSDT := quantity * entry
-	riskAmountUSDT := quantity * (entry * slDistancePct / 100)
-	potentialProfit := quantity * (entry * tpDistancePct / 100)
-
-	// Build notification
-	notification := models.TradeNotification{
-		Symbol:             symbol,
-		Exchange:           s.exchangeName,
-		Timestamp:          time.Now().UTC(),
-		Side:               direction,
-		OrderType:          s.config.OrderType,
-		EntryPrice:         entry,
-		StopLoss:           sl,
-		TakeProfit:         tp,
-		CurrentPrice:       entry,
-		Quantity:           quantity,
-		AmountUSDT:         amountUSDT,
-		Leverage:           s.config.Leverage,
-		SLDistancePct:      slDistancePct,
-		TPDistancePct:      tpDistancePct,
-		RiskRewardRatio:    riskReward,
-		RiskAmountUSDT:     riskAmountUSDT,
-		PotentialProfit:    potentialProfit,
-		PatternType:        "CHOCH",
-		HTFTimeframe:       s.config.HTFTimeframe,       // 4h for liquidation
-		WatchlistTimeframe: s.config.WatchlistTimeframe, // 5m for POI zones
-		LTFTimeframe:       s.config.LTFTimeframe,       // 1m for entry
-	}
-
-	// Add market structure from watchlist
-	if watchlist.Direction != "" {
-		notification.MarketStructure = watchlist.Direction
-	}
-
-	// Add algorithm info from confirmation
-	if confirmation != nil {
-		notification.Algorithm = confirmation.Type
-	}
-
-	// Add POI zone info if available (from watchlist Zone)
-	if watchlist.Zone.Low > 0 || watchlist.Zone.High > 0 {
-		notification.POIZoneLow = watchlist.Zone.Low
-		notification.POIZoneHigh = watchlist.Zone.High
-	}
-
-	// Add liquidity target if available
-	if watchlist.LiquidityTargets != nil {
-		if direction == models.TradeSideShort || direction == models.DirectionBearish {
-			if len(watchlist.LiquidityTargets.BuySideLiquidity) > 0 {
-				notification.LiquidityTarget = watchlist.LiquidityTargets.BuySideLiquidity[0].Price
-				notification.LiquidityTargetType = watchlist.LiquidityTargets.BuySideLiquidity[0].Type
-			}
-		} else {
-			if len(watchlist.LiquidityTargets.SellSideLiquidity) > 0 {
-				notification.LiquidityTarget = watchlist.LiquidityTargets.SellSideLiquidity[0].Price
-				notification.LiquidityTargetType = watchlist.LiquidityTargets.SellSideLiquidity[0].Type
-			}
-		}
-	}
-
-	// Send notification in background to not block execution
-	go func() {
-		notifyCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-
-		if err := s.notificationService.NotifyTradeExecution(notifyCtx, notification); err != nil {
-			log.Warn().Err(err).Str("symbol", symbol).Msg("⚠️ Failed to send trade notification")
-		}
-	}()
 }
 
 // hasOpenPosition checks if there's already an open position for the given symbol.

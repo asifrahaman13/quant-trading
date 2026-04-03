@@ -219,13 +219,17 @@ func (s *Service) formatTradeMessage(trade models.TradeNotification) string {
 
 	// Symbol and exchange
 	sb.WriteString(fmt.Sprintf("<b>%s</b> on %s\n", trade.Symbol, trade.Exchange))
-	sb.WriteString(fmt.Sprintf("⏰ %s\n\n", trade.Timestamp.Format("02 Jan 2006, 15:04:05 UTC")))
+	sb.WriteString(fmt.Sprintf("⏰ %s\n", trade.Timestamp.Format("02 Jan 2006, 15:04:05 UTC")))
+	if trade.TradeID != "" {
+		sb.WriteString(fmt.Sprintf("🆔 Order: <code>%s</code>\n", trade.TradeID))
+	}
+	sb.WriteString("\n")
 
 	// Entry details section
 	sb.WriteString("<b>📍 Entry Details</b>\n")
-	sb.WriteString(fmt.Sprintf("├ Entry: <code>%.4f</code>\n", trade.EntryPrice))
-	sb.WriteString(fmt.Sprintf("├ Stop Loss: <code>%.4f</code> (%.2f%%)\n", trade.StopLoss, trade.SLDistancePct))
-	sb.WriteString(fmt.Sprintf("└ Take Profit: <code>%.4f</code> (%.2f%%)\n\n", trade.TakeProfit, trade.TPDistancePct))
+	sb.WriteString(fmt.Sprintf("├ Entry: <code>%.6f</code>\n", trade.EntryPrice))
+	sb.WriteString(fmt.Sprintf("├ Stop Loss: <code>%.6f</code> (%.2f%%)\n", trade.StopLoss, trade.SLDistancePct))
+	sb.WriteString(fmt.Sprintf("└ Take Profit: <code>%.6f</code> (%.2f%%)\n\n", trade.TakeProfit, trade.TPDistancePct))
 
 	// Position sizing section
 	sb.WriteString("<b>💰 Position</b>\n")
@@ -239,18 +243,66 @@ func (s *Service) formatTradeMessage(trade models.TradeNotification) string {
 	sb.WriteString(fmt.Sprintf("├ Risk: <code>$%.2f</code>\n", trade.RiskAmountUSDT))
 	sb.WriteString(fmt.Sprintf("└ Target: <code>$%.2f</code>\n\n", trade.PotentialProfit))
 
-	// Market context section
-	sb.WriteString("<b>🔍 Context</b>\n")
-	sb.WriteString(fmt.Sprintf("├ Structure: %s\n", trade.MarketStructure))
-	sb.WriteString(fmt.Sprintf("├ Pattern: %s\n", trade.PatternType))
-	if trade.Algorithm != "" {
-		sb.WriteString(fmt.Sprintf("├ Algorithm: %s\n", trade.Algorithm))
+	// Orderflow signals section (if present)
+	if len(trade.Signals) > 0 {
+		sb.WriteString("<b>📊 Orderflow Analysis</b>\n")
+		sb.WriteString(fmt.Sprintf("├ Algorithms: <code>%s</code>\n", strings.Join(trade.Signals, ", ")))
+		sb.WriteString(fmt.Sprintf("├ Score: <code>%.2f</code>\n", trade.OrderflowScore))
+
+		// Volume data
+		if trade.BuyVolume > 0 || trade.SellVolume > 0 {
+			sb.WriteString(fmt.Sprintf("├ Buy Vol: <code>%.0f</code>\n", trade.BuyVolume))
+			sb.WriteString(fmt.Sprintf("├ Sell Vol: <code>%.0f</code>\n", trade.SellVolume))
+			sb.WriteString(fmt.Sprintf("├ Delta: <code>%.0f</code>\n", trade.Delta))
+		}
+
+		// Imbalance data
+		if trade.ImbalanceCount > 0 {
+			sb.WriteString(fmt.Sprintf("├ Imbalances: <code>%d</code> (ratio: %.2f)\n", trade.ImbalanceCount, trade.ImbalanceRatio))
+		}
+
+		// Confirmation
+		if trade.Confirmation != "" {
+			sb.WriteString(fmt.Sprintf("└ Confirmation: %s\n", trade.Confirmation))
+		} else {
+			sb.WriteString("└ Confirmation: Price Action\n")
+		}
+		sb.WriteString("\n")
 	}
-	sb.WriteString(fmt.Sprintf("└ Timeframes: %s → %s → %s\n", trade.HTFTimeframe, trade.WatchlistTimeframe, trade.LTFTimeframe))
+
+	// Volume Profile context
+	if trade.VPLevelType != "" {
+		sb.WriteString("<b>📉 Volume Profile</b>\n")
+		sb.WriteString(fmt.Sprintf("└ Level: <code>%s</code>\n\n", trade.VPLevelType))
+	}
+
+	// Zone info if present
+	if trade.POIZoneLow > 0 || trade.POIZoneHigh > 0 {
+		sb.WriteString("<b>🎯 Zone</b>\n")
+		sb.WriteString(fmt.Sprintf("├ Low: <code>%.6f</code>\n", trade.POIZoneLow))
+		sb.WriteString(fmt.Sprintf("└ High: <code>%.6f</code>\n\n", trade.POIZoneHigh))
+	}
+
+	// Market context section (only if we have data)
+	if trade.MarketStructure != "" || trade.PatternType != "" {
+		sb.WriteString("<b>🔍 Context</b>\n")
+		if trade.MarketStructure != "" {
+			sb.WriteString(fmt.Sprintf("├ Structure: %s\n", trade.MarketStructure))
+		}
+		if trade.PatternType != "" {
+			sb.WriteString(fmt.Sprintf("├ Pattern: %s\n", trade.PatternType))
+		}
+		if trade.Algorithm != "" {
+			sb.WriteString(fmt.Sprintf("├ Algorithm: %s\n", trade.Algorithm))
+		}
+		if trade.HTFTimeframe != "" || trade.WatchlistTimeframe != "" || trade.LTFTimeframe != "" {
+			sb.WriteString(fmt.Sprintf("└ Timeframes: %s → %s → %s\n", trade.HTFTimeframe, trade.WatchlistTimeframe, trade.LTFTimeframe))
+		}
+	}
 
 	// Liquidity target if present
 	if trade.LiquidityTarget > 0 {
-		sb.WriteString(fmt.Sprintf("\n🎯 <b>Target</b>: <code>%.4f</code> (%s)\n", trade.LiquidityTarget, trade.LiquidityTargetType))
+		sb.WriteString(fmt.Sprintf("\n🎯 <b>Target</b>: <code>%.6f</code> (%s)\n", trade.LiquidityTarget, trade.LiquidityTargetType))
 	}
 
 	return sb.String()

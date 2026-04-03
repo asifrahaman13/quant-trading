@@ -181,15 +181,8 @@ func main() {
 		log.Fatal().Err(err).Msg("Failed to register execution service")
 	}
 
-	// Run all services with the interval from config (default 60 seconds for execution)
-	runInterval := cfg.Redis.WatcherIntervalSeconds
-	if runInterval == 0 {
-		runInterval = cfg.Redis.ExecutionIntervalSeconds
-	}
-	if runInterval == 0 {
-		runInterval = 60 // Default to 1 minute for execution
-	}
-	if err := runner.RunWithInterval(ctx, runInterval); err != nil {
+	// Run all services (real-time pub/sub mode)
+	if err := runner.RunWithInterval(ctx, 0); err != nil {
 		if err == context.Canceled {
 			log.Info().Msg("Service shut down gracefully")
 		} else {

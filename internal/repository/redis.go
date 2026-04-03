@@ -199,3 +199,52 @@ func (r *RedisRepository) BulkSet(ctx context.Context, items []models.BulkSetIte
 	r.logger.Debug().Int("items", len(items)).Msg("✅ Bulk set completed")
 	return nil
 }
+
+// Publish publishes a message to a Redis channel.
+func (r *RedisRepository) Publish(ctx context.Context, channel string, message string) error {
+	return r.client.Publish(ctx, channel, message).Err()
+}
+
+// Subscribe subscribes to a Redis channel and returns a channel for receiving messages.
+// The caller is responsible for closing the returned channel when done.
+func (r *RedisRepository) Subscribe(ctx context.Context, channel string) (<-chan string, func(), error) {
+	pubsub := r.client.Subscribe(ctx, channel)
+
+	// Wait for subscription confirmation
+	_, err := pubsub.Receive(ctx)
+	if err != nil {
+		pubsub.Close()
+		return nil, nil, fmt.Errorf("failed to subscribe to channel %s: %w", channel, err)
+	}
+
+	msgChan := make(chan string, 100) // Buffered channel to prevent blocking
+
+	// Start goroutine to forward messages
+	go func() {
+		defer close(msgChan)
+		ch := pubsub.Channel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case msg, ok := <-ch:
+				if !ok {
+					return
+				}
+				select {
+				case msgChan <- msg.Payload:
+				default:
+					// Channel full, drop message (shouldn't happen with buffer)
+					r.logger.Warn().Str("channel", channel).Msg("Message dropped - channel full")
+				}
+			}
+		}
+	}()
+
+	// Return cleanup function
+	cleanup := func() {
+		pubsub.Close()
+	}
+
+	return msgChan, cleanup, nil
+}
