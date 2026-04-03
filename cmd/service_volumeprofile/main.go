@@ -1,4 +1,6 @@
-// Command service_liquidation runs the Liquidation Zone Service for all configured exchanges.
+// Command service_volumeprofile runs the Volume Profile Service for all configured exchanges.
+// This service replaces the Direction and Liquidation services with Volume Profile-based
+// zone identification for more professional trading analysis.
 package main
 
 import (
@@ -16,7 +18,7 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/multiexchange"
 	"github.com/asifr/quant-trading/internal/profiling"
-	"github.com/asifr/quant-trading/internal/services/liquidation"
+	volumeprofile "github.com/asifr/quant-trading/internal/services/volumeprofile"
 	"github.com/asifr/quant-trading/internal/telemetry"
 )
 
@@ -29,10 +31,11 @@ func main() {
 	// Find config file
 	cfgPath := *configPath
 	if cfgPath == "" {
+		// Default to configs/service_volumeprofile.yaml near executable or CWD
 		exePath, err := os.Executable()
 		if err == nil {
 			exeDir := filepath.Dir(exePath)
-			candidate := filepath.Join(exeDir, "configs", "service_liquidation.yaml")
+			candidate := filepath.Join(exeDir, "configs", "service_volumeprofile.yaml")
 			if _, err := os.Stat(candidate); err == nil {
 				cfgPath = candidate
 			} else {
@@ -40,8 +43,9 @@ func main() {
 			}
 		}
 		if cfgPath == "" || cfgPath == "config.yaml" {
+			// Try current directory
 			cwd, _ := os.Getwd()
-			candidate := filepath.Join(cwd, "configs", "service_liquidation.yaml")
+			candidate := filepath.Join(cwd, "configs", "service_volumeprofile.yaml")
 			if _, err := os.Stat(candidate); err == nil {
 				cfgPath = candidate
 			} else {
@@ -58,7 +62,7 @@ func main() {
 
 	// Initialize OpenTelemetry tracing
 	tp, err := telemetry.Init(telemetry.Config{
-		ServiceName: models.ServiceLiquidation,
+		ServiceName: "volumeprofile",
 		Endpoint:    cfg.Logging.LokiEndpoint,
 		AuthHeader:  cfg.Logging.LokiAuthHeader,
 		Enabled:     cfg.Logging.LokiEnabled,
@@ -77,9 +81,9 @@ func main() {
 
 	// Setup logger
 	log := logger.New(logger.Config{
-		Name:           models.ServiceLiquidation,
+		Name:           "volumeprofile",
 		Level:          cfg.Logging.Level,
-		LogFile:        models.LogFileLiquidation,
+		LogFile:        "logs/service_volumeprofile.log",
 		Console:        true,
 		MaxBytes:       cfg.Logging.MaxBytes,
 		BackupCount:    cfg.Logging.BackupCount,
@@ -93,7 +97,7 @@ func main() {
 	log.Info().Str("config", cfgPath).Int("exchanges", len(exchangeNames)).Msg("Configuration loaded")
 
 	// Start pprof server for profiling
-	profiling.StartServer(6063, log)
+	profiling.StartServer(6068, log)
 
 	// Create exchange registry
 	registry, err := exchange.CreateExchangeRegistry(cfg, creds, log)
@@ -123,14 +127,19 @@ func main() {
 	// Start a trace span for the service lifecycle
 	ctx, span := tp.StartSpan(ctx, "service.run",
 		telemetry.WithAttributes(
-			telemetry.StringAttr("service.name", models.ServiceLiquidation),
+			telemetry.StringAttr("service.name", models.ServiceVolumeProfile),
 			telemetry.IntAttr("exchanges.count", registry.Count()),
 		),
 	)
 	defer span.End()
 
-	// Register liquidation service factory
-	err = runner.RegisterService("liquidation", func(
+	// Send a test span immediately to verify connectivity
+	_, testSpan := tp.StartSpan(ctx, "service.startup")
+	testSpan.SetAttributes(telemetry.StringAttr("status", "initialized"))
+	testSpan.End()
+
+	// Register volume profile service factory
+	err = runner.RegisterService("volumeprofile", func(
 		ctx context.Context,
 		api interfaces.ExchangeAPI,
 		exchangeName string,
@@ -138,10 +147,10 @@ func main() {
 		cfg *config.Config,
 	) (multiexchange.Runnable, error) {
 		exLog := log.WithField("exchange", exchangeName)
-		return liquidation.NewServiceForExchange(cfg, api, api, symbols, exchangeName, exLog)
+		return volumeprofile.NewServiceForExchange(cfg, api, symbols, exchangeName, exLog)
 	})
 	if err != nil {
-		log.Fatal().Err(err).Msg("Failed to register liquidation service")
+		log.Fatal().Err(err).Msg("Failed to register volume profile service")
 	}
 
 	// Run all services

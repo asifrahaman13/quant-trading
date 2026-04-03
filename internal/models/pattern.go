@@ -126,6 +126,7 @@ type PatternConfigs struct {
 
 // PatternConfigEntry holds configuration for a single pattern type.
 type PatternConfigEntry struct {
+	Enabled         bool   // Master toggle for this pattern
 	Name            string // Display name for the pattern
 	Priority        int    // Lower number = higher priority
 	AggressiveEntry bool   // If true, enter immediately without LTF confirmation
@@ -134,6 +135,7 @@ type PatternConfigEntry struct {
 
 // VolumeRejectionPatternEntry holds configuration for volume rejection pattern.
 type VolumeRejectionPatternEntry struct {
+	Enabled         bool   // Master toggle for this pattern
 	Name            string // Display name for the pattern
 	Priority        int    // Lower number = higher priority
 	AggressiveEntry bool   // If true, enter immediately without LTF confirmation

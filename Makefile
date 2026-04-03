@@ -2,7 +2,7 @@
 # Makes development and running services much easier!
 #
 # TRADING_PROFILE: Set to 'scalping', 'intraday', or 'swing' to use profile-specific configs
-# Example: TRADING_PROFILE=scalping make direction
+# Example: TRADING_PROFILE=scalping make volumeprofile
 
 .PHONY: help build test clean run-* stop kill logs server telegram-test
 
@@ -25,13 +25,9 @@ help: ## Show this help message
 # 🏃 MAIN SERVICES (Most commonly used)
 # ============================================================================
 
-direction: ## 📊 Run Direction Service (market direction analysis)
-	@echo "📊 Starting Direction Service..."
-	go run ./cmd/service_direction --config ./configs/service_direction.yaml
-
-liquidation: ## 🎯 Run Liquidation Service (liquidation zone detection)
-	@echo "🎯 Starting Liquidation Service..."
-	go run ./cmd/service_liquidation --config ./configs/service_liquidation.yaml
+volumeprofile: ## 📈 Run Volume Profile Service (zone identification via volume analysis)
+	@echo "📈 Starting Volume Profile Service..."
+	go run ./cmd/service_volumeprofile --config ./configs/service_volumeprofile.yaml
 
 watchlist: ## 📋 Run Watchlist Service (pattern detection, publishes to Redis)
 	@echo "📋 Starting Watchlist Service..."
@@ -51,7 +47,7 @@ order-manager: ## 📋 Run Order Manager Service (order management)
 
 build: ## 🔨 Build all services
 	@echo "🔨 Building all services..."
-	@for service in service_direction service_liquidation service_watchlist service_execution service_order_manager; do \
+	@for service in service_watchlist service_execution service_order_manager service_volumeprofile; do \
 		echo "Building $$service..."; \
 		go build -o bin/$$service ./cmd/$$service; \
 	done
@@ -106,11 +102,8 @@ profile-execution: ## 📊 Profile Execution Service (CPU 30s)
 profile-watchlist: ## 📊 Profile Watchlist Service (CPU 30s)
 	@go run ./cmd/cli/profile --service watchlist --type cpu --duration 30
 
-profile-liquidation: ## 📊 Profile Liquidation Service (CPU 30s)
-	@go run ./cmd/cli/profile --service liquidation --type cpu --duration 30
-
-profile-direction: ## 📊 Profile Direction Service (CPU 30s)
-	@go run ./cmd/cli/profile --service direction --type cpu --duration 30
+profile-volumeprofile: ## 📊 Profile Volume Profile Service (CPU 30s)
+	@go run ./cmd/cli/profile --service volumeprofile --type cpu --duration 30
 
 profile-order-manager: ## 📊 Profile Order Manager Service (CPU 30s)
 	@go run ./cmd/cli/profile --service order-manager --type cpu --duration 30
@@ -174,14 +167,6 @@ test-tpsl: ## 🎯 Test TP/SL API (POSITION_ID=xxx TP=price SL=price)
 	@echo "🎯 Setting TP/SL for position $(POSITION_ID)..."
 	go run ./cmd/test_tpsl --position-id=$(POSITION_ID) --tp=$(TP) --sl=$(SL)
 
-validate-direction: ## ✅ Validate Step 1: Direction analysis
-	@echo "✅ Validating direction analysis..."
-	go run ./cmd/validate_step1_direction
-
-validate-liquidation: ## ✅ Validate Step 2: Liquidation zones
-	@echo "✅ Validating liquidation zones..."
-	go run ./cmd/validate_step2_liquidation
-
 validate-execution: ## ✅ Validate Step 3: Execution logic
 	@echo "✅ Validating execution logic..."
 	go run ./cmd/validate_step3_execution
@@ -197,39 +182,11 @@ analyze-symbol: ## 🔍 Complete analysis for single symbol (SYMBOL=BTCUSDT)
 	fi
 	@echo "🎯 Complete analysis for $(SYMBOL)..."
 	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-	@echo "📊 Step 1: Direction Analysis"
+	@echo "📈 Volume Profile Analysis"
 	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-	-@go run ./cmd/get_symbol_direction --symbol $(SYMBOL) --config ./configs/service_direction.yaml
-	@echo ""
-	@echo "🎯 Step 2: Liquidation Zones"
-	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-	-@go run ./cmd/validate_step2_liquidation --symbol $(SYMBOL) --config ./configs/service_liquidation.yaml
+	@echo "Check Redis for volumeprofile:$(SYMBOL)"
 	@echo ""
 	@echo "✅ Analysis complete for $(SYMBOL)"
-
-direction-symbol: ## 🧭 Get direction for single symbol (SYMBOL=BTCUSDT)
-	@if [ -z "$(SYMBOL)" ]; then \
-		echo "❌ Error: Please specify SYMBOL. Example: make direction-symbol SYMBOL=BTCUSDT"; \
-		exit 1; \
-	fi
-	@echo "🧭 Direction analysis for $(SYMBOL)..."
-	-@go run ./cmd/get_symbol_direction --symbol $(SYMBOL) --config ./configs/service_direction.yaml
-
-validate-symbol-direction: ## ✅ Validate direction for single symbol (SYMBOL=BTCUSDT)
-	@if [ -z "$(SYMBOL)" ]; then \
-		echo "❌ Error: Please specify SYMBOL. Example: make validate-symbol-direction SYMBOL=BTCUSDT"; \
-		exit 1; \
-	fi
-	@echo "✅ Validating direction for $(SYMBOL)..."
-	-@go run ./cmd/validate_step1_direction --symbol $(SYMBOL) --config ./configs/service_direction.yaml
-
-validate-symbol-liquidation: ## 🎯 Validate liquidation zones for single symbol (SYMBOL=BTCUSDT)
-	@if [ -z "$(SYMBOL)" ]; then \
-		echo "❌ Error: Please specify SYMBOL. Example: make validate-symbol-liquidation SYMBOL=BTCUSDT"; \
-		exit 1; \
-	fi
-	@echo "🎯 Validating liquidation zones for $(SYMBOL)..."
-	-@go run ./cmd/validate_step2_liquidation --symbol $(SYMBOL) --config ./configs/service_liquidation.yaml
 
 validate-symbol-execution: ## 🚀 Validate execution for single symbol (SYMBOL=BTCUSDT)
 	@if [ -z "$(SYMBOL)" ]; then \
@@ -254,10 +211,6 @@ show-sl-tp: ## 📏 Show SL/TP levels for symbol and direction (SYMBOL=BTCUSDT D
 sl-tp-levels: ## 📏 Show stop-loss and take-profit levels
 	@echo "📏 Showing SL/TP levels..."
 	go run ./cmd/show_sl_tp_levels
-
-symbol-direction: ## 🧭 Get symbol direction analysis
-	@echo "🧭 Analyzing symbol direction..."
-	go run ./cmd/get_symbol_direction
 
 parity-check: ## ⚖️ Run parity validation checks
 	@echo "⚖️ Running parity checks..."
@@ -298,8 +251,7 @@ install: deps build ## 🚀 Full setup: install deps + build all
 # 🔥 QUICK SHORTCUTS (Most used commands)
 # ============================================================================
 
-dir: direction ## 🔥 Quick shortcut for Direction Service
-liq: liquidation ## 🔥 Quick shortcut for Liquidation Service
+vp: volumeprofile ## 🔥 Quick shortcut for Volume Profile Service
 wl: watchlist ## 🔥 Quick shortcut for Watchlist Service
 exec: execution ## 🔥 Quick shortcut for Execution Service
 om: order-manager ## 🔥 Quick shortcut for Order Manager
@@ -438,16 +390,16 @@ docker-dev-clean: ## 🐳 Remove all development Docker resources
 # 🐳 DOCKER UTILITIES
 # ============================================================================
 
-docker-logs-service: ## 🐳 Show logs for specific service (SERVICE=direction)
+docker-logs-service: ## 🐳 Show logs for specific service (SERVICE=watchlist)
 	@if [ -z "$(SERVICE)" ]; then \
-		echo "❌ Error: Please specify SERVICE. Example: make docker-logs-service SERVICE=direction"; \
+		echo "❌ Error: Please specify SERVICE. Example: make docker-logs-service SERVICE=watchlist"; \
 		exit 1; \
 	fi
 	docker compose logs -f $(SERVICE)
 
-docker-restart-service: ## 🐳 Restart specific service (SERVICE=direction)
+docker-restart-service: ## 🐳 Restart specific service (SERVICE=watchlist)
 	@if [ -z "$(SERVICE)" ]; then \
-		echo "❌ Error: Please specify SERVICE. Example: make docker-restart-service SERVICE=direction"; \
+		echo "❌ Error: Please specify SERVICE. Example: make docker-restart-service SERVICE=watchlist"; \
 		exit 1; \
 	fi
 	docker compose restart $(SERVICE)
@@ -456,9 +408,9 @@ docker-pull: ## 🐳 Pull latest base images
 	@echo "🐳 Pulling latest base images..."
 	docker compose pull
 
-docker-shell: ## 🐳 Open shell in service container (SERVICE=direction)
+docker-shell: ## 🐳 Open shell in service container (SERVICE=watchlist)
 	@if [ -z "$(SERVICE)" ]; then \
-		echo "❌ Error: Please specify SERVICE. Example: make docker-shell SERVICE=direction"; \
+		echo "❌ Error: Please specify SERVICE. Example: make docker-shell SERVICE=watchlist"; \
 		exit 1; \
 	fi
 	docker compose exec $(SERVICE) sh
@@ -467,13 +419,9 @@ docker-shell: ## 🐳 Open shell in service container (SERVICE=direction)
 # 🐳 DOCKER INDIVIDUAL SERVICES (Production)
 # ============================================================================
 
-docker-direction: ## 🐳 Start only Direction Service (production)
-	@echo "🐳 Starting Direction Service..."
-	docker compose up -d redis direction
-
-docker-liquidation: ## 🐳 Start only Liquidation Service (production)
-	@echo "🐳 Starting Liquidation Service..."
-	docker compose up -d redis liquidation
+docker-volumeprofile: ## 🐳 Start only Volume Profile Service (production)
+	@echo "🐳 Starting Volume Profile Service..."
+	docker compose up -d redis volumeprofile
 
 docker-execution: ## 🐳 Start only Execution Service (production)
 	@echo "🐳 Starting Execution Service..."

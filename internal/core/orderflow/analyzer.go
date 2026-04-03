@@ -144,6 +144,18 @@ func (a *Analyzer) AnalyzeWithContext(candles []models.FootprintCandle, atr floa
 			Msg("✅ Orderflow CONFIRMS expected direction")
 	}
 
+	// 6. Zone Imbalance - TEXTBOOK setup: imbalances at zone confirming HTF direction
+	if sig := DetectZoneImbalance(candles, expectedDirection, a.cfg.ZoneImbalance); sig != nil && confirmsDirection(sig) {
+		confirmations = append(confirmations, *sig)
+		log.Debug().
+			Str("algorithm", string(sig.Algorithm)).
+			Str("direction", sig.Direction.String()).
+			Str("expected", expectedDirection.String()).
+			Str("zone_type", zoneType).
+			Str("description", sig.Description).
+			Msg("✅ Orderflow CONFIRMS expected direction (TEXTBOOK)")
+	}
+
 	// No confirmations found
 	if len(confirmations) == 0 {
 		return &models.CombinedOrderflowSignal{

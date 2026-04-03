@@ -74,9 +74,9 @@ func main() {
 	}
 
 	// Load all service configs to get timeframe settings
-	directionCfg, err := config.Load("configs/service_direction.yaml")
+	volumeProfileCfg, err := config.Load("configs/service_volumeprofile.yaml")
 	if err != nil {
-		fmt.Printf("Warning: failed to load direction config: %v\n", err)
+		fmt.Printf("Warning: failed to load volume profile config: %v\n", err)
 	}
 
 	watchlistCfg, err := config.Load("configs/service_watchlist.yaml")
@@ -89,13 +89,11 @@ func main() {
 		fmt.Printf("Warning: failed to load execution config: %v\n", err)
 	}
 
-	liquidationCfg, err := config.Load("configs/service_liquidation.yaml")
-	if err != nil {
-		fmt.Printf("Warning: failed to load liquidation config: %v\n", err)
-	}
-
 	// Use shared config for Redis/logging settings
-	cfg := directionCfg
+	cfg := volumeProfileCfg
+	if cfg == nil {
+		cfg = watchlistCfg
+	}
 	if cfg == nil {
 		cfg = &config.Config{
 			Market: config.MarketConfig{Symbols: []string{"BTCUSDT", "ETHUSDT"}},
@@ -104,7 +102,7 @@ func main() {
 	}
 
 	// Build profile config from loaded configs
-	profileConfig := buildProfileConfig(tradingProfile, directionCfg, liquidationCfg, watchlistCfg, executionCfg)
+	profileConfig := buildProfileConfig(tradingProfile, volumeProfileCfg, watchlistCfg, executionCfg)
 
 	// Initialize OpenTelemetry tracing
 	tp, err := telemetry.Init(telemetry.Config{
@@ -405,19 +403,16 @@ func servePage(staticFS embed.FS, filename string) gin.HandlerFunc {
 }
 
 // buildProfileConfig creates a ProfileConfig from loaded service configs.
-func buildProfileConfig(profile string, dirCfg, liqCfg, watchCfg, execCfg *config.Config) *market.ProfileConfig {
+func buildProfileConfig(profile string, vpCfg, watchCfg, execCfg *config.Config) *market.ProfileConfig {
 	pc := &market.ProfileConfig{
 		Profile: profile,
 	}
 
-	if dirCfg != nil {
-		pc.DirectionTimeframe = dirCfg.Redis.AnalysisTimeframe
-		pc.DirectionMaxCandles = dirCfg.Redis.MaxCandles
-	}
-
-	if liqCfg != nil {
-		pc.LiquidationTimeframe = liqCfg.Redis.AnalysisTimeframe
-		pc.LiquidationMaxCandles = liqCfg.Redis.MaxCandles
+	if vpCfg != nil {
+		pc.DirectionTimeframe = vpCfg.Redis.AnalysisTimeframe
+		pc.DirectionMaxCandles = vpCfg.Redis.MaxCandles
+		pc.LiquidationTimeframe = vpCfg.Redis.AnalysisTimeframe
+		pc.LiquidationMaxCandles = vpCfg.Redis.MaxCandles
 	}
 
 	if watchCfg != nil {

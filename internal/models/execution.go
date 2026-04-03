@@ -51,18 +51,3 @@ type Position struct {
 	MarkPrice        float64
 	LiquidationPrice float64
 }
-
-// ZoneGeneratorConfig holds configuration for zone generation.
-type ZoneGeneratorConfig struct {
-	// OTE (Fib retracement) settings
-	FibRetracementLow  float64
-	FibRetracementHigh float64
-
-	// Order Block settings
-	OrderBlockMinImpulsive     int
-	OrderBlockMaxLookback      int
-	OrderBlockDisplacementMult float64
-
-	// FVG settings
-	FVGMinGapATRPct float64
-}

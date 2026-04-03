@@ -108,6 +108,10 @@
                                 <span class="indicator" style="background: #a855f7;"></span>
                                 Footprint
                             </button>
+                            <button class="toggle-btn" id="toggle-volumeprofile" onclick="toggleOverlay('volumeprofile')">
+                                <span class="indicator" style="background: #8b5cf6;"></span>
+                                Volume Profile
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -247,6 +251,22 @@
                         <div class="legend-item" id="legend-session-newyork" style="display: none;">
                             <div class="legend-color" style="background: rgba(134, 239, 172, 0.3); border: 1px solid #86efac; width: 12px; height: 10px;"></div>
                             <span>New York (17:30-20:30 IST)</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-poc" style="display: none;">
+                            <div class="legend-color" style="background: #8b5cf6; width: 12px; height: 3px;"></div>
+                            <span>POC (Point of Control)</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-va" style="display: none;">
+                            <div class="legend-color" style="background: rgba(139, 92, 246, 0.7); width: 12px; height: 2px; border-style: dashed;"></div>
+                            <span>Value Area (VAH/VAL)</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-hvn" style="display: none;">
+                            <div class="legend-color" style="background: rgba(34, 197, 94, 0.3); border: 1px solid rgba(34, 197, 94, 0.6); width: 12px; height: 10px;"></div>
+                            <span>HVN (High Volume Node)</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-lvn" style="display: none;">
+                            <div class="legend-color" style="background: rgba(239, 68, 68, 0.5); width: 12px; height: 2px; border-style: dotted;"></div>
+                            <span>LVN (Low Volume Node)</span>
                         </div>
                     </div>
                 </div>

@@ -32,30 +32,12 @@ services:
   # Trading Services (Development with Hot Reload)
   # ============================================================================
 
-  direction:
+  volumeprofile:
     build:
       context: .
-      dockerfile: cmd/service_direction/Dockerfile
+      dockerfile: cmd/service_volumeprofile/Dockerfile
       target: development
-    container_name: scalping-direction-dev
-    depends_on:
-      redis:
-        condition: service_healthy
-    environment:
-      - TZ=Asia/Kolkata
-      - COINDCX_API_KEY=${COINDCX_API_KEY}
-      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
-      - REDIS_HOST=redis
-    volumes:
-      - .:/app
-      - go_mod_cache:/go/pkg/mod
-
-  liquidation:
-    build:
-      context: .
-      dockerfile: cmd/service_liquidation/Dockerfile
-      target: development
-    container_name: scalping-liquidation-dev
+    container_name: scalping-volumeprofile-dev
     depends_on:
       redis:
         condition: service_healthy
@@ -77,10 +59,14 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      volumeprofile:
+        condition: service_started
     environment:
       - TZ=Asia/Kolkata
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - BINANCE_API_KEY=${BINANCE_API_KEY}
+      - BINANCE_API_SECRET=${BINANCE_API_SECRET}
       - REDIS_HOST=redis
     volumes:
       - .:/app
@@ -115,6 +101,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      execution:
+        condition: service_started
     environment:
       - TZ=Asia/Kolkata
       - COINDCX_API_KEY=${COINDCX_API_KEY}
@@ -124,33 +112,28 @@ services:
       - .:/app
       - go_mod_cache:/go/pkg/mod
 
-  # ============================================================================
-  # Web Server (Dashboard & Documentation)
-  # ============================================================================
-
   server:
     build:
       context: .
       dockerfile: server/Dockerfile
+      target: development
     container_name: scalping-server-dev
+    ports:
+      - "3000:3000"
+    depends_on:
+      redis:
+        condition: service_healthy
     environment:
       - TZ=Asia/Kolkata
       - COINDCX_API_KEY=${COINDCX_API_KEY}
       - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - BINANCE_API_KEY=${BINANCE_API_KEY}
+      - BINANCE_API_SECRET=${BINANCE_API_SECRET}
       - REDIS_HOST=redis
-    depends_on:
-      redis:
-        condition: service_healthy
-    ports:
-      - "3000:3000"
     volumes:
-      - ./configs:/app/configs:ro
-      - ./docs:/app/docs:ro
+      - .:/app
+      - go_mod_cache:/go/pkg/mod
 
 volumes:
   redis_data_dev:
   go_mod_cache:
-
-networks:
-  default:
-    name: scalping-network-dev

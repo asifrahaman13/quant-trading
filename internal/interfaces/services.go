@@ -11,36 +11,17 @@ import (
 // Service Interfaces
 // =============================================================================
 
-// DirectionService defines the contract for direction analysis service (Service A).
-type DirectionService interface {
-	// AnalyzeSymbol analyzes market direction for a single symbol.
-	// Returns symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, and any error.
-	// The directionData is pre-built for bulk publishing (nil if error occurred).
-	AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, float64, float64, *models.DirectionCacheData, error)
+// VolumeProfileService defines the contract for volume profile analysis service.
+// This replaces the old DirectionService and LiquidationService.
+type VolumeProfileService interface {
+	// GetVolumeProfile retrieves Volume Profile data for a symbol.
+	GetVolumeProfile(ctx context.Context, symbol string) (*models.VolumeProfileCacheData, error)
 
-	// RunAnalysisCycle runs one complete analysis cycle for all symbols.
-	RunAnalysisCycle(ctx context.Context) error
+	// GetAllVolumeProfiles retrieves all Volume Profile data.
+	GetAllVolumeProfiles(ctx context.Context) (map[string]*models.VolumeProfileCacheData, error)
 
-	// Run runs the direction service continuously.
+	// Run runs the volume profile service continuously.
 	Run(ctx context.Context, intervalSeconds int) error
-
-	// Close closes all connections.
-	Close() error
-}
-
-// LiquidationService defines the contract for liquidation zone service (Service B).
-type LiquidationService interface {
-	// AnalyzeSymbol analyzes liquidation zones for a single symbol.
-	AnalyzeSymbol(ctx context.Context, symbol string) models.LiquidationResult
-
-	// RunAnalysisCycle runs one complete analysis cycle for all symbols.
-	RunAnalysisCycle(ctx context.Context) error
-
-	// Run runs the liquidation service continuously.
-	Run(ctx context.Context, intervalSeconds int) error
-
-	// Close closes all connections.
-	Close() error
 }
 
 // ExecutionService defines the contract for execution service (Service C).
@@ -110,33 +91,4 @@ type FVGEntryCalculator interface {
 type FVGStopLossCalculator interface {
 	// Calculate calculates the stop loss price for an FVG entry.
 	Calculate(fvg models.FVGZone, direction string, entryPrice float64, buffer float64) float64
-}
-
-// =============================================================================
-// Liquidation Zone Generator Interfaces
-// =============================================================================
-
-// ZoneGenerator generates liquidation zones from candle data.
-type ZoneGenerator interface {
-	// GenerateZones generates zones for the given direction.
-	GenerateZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone
-}
-
-// OrderBlockZoneGenerator generates Order Block zones on the HTF.
-type OrderBlockZoneGenerator interface {
-	ZoneGenerator
-}
-
-// FVGZoneGenerator generates Fair Value Gap zones on the HTF.
-type FVGZoneGenerator interface {
-	ZoneGenerator
-}
-
-// CompositeZoneGenerator combines multiple zone generators.
-type CompositeZoneGenerator interface {
-	// AddGenerator adds a zone generator to the composite.
-	AddGenerator(name string, generator ZoneGenerator)
-
-	// GenerateAllZones generates zones from all enabled generators.
-	GenerateAllZones(candles models.CandleSlice, direction string, currentPrice float64) []models.LiquidationZone
 }

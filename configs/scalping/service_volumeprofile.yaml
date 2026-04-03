@@ -1,0 +1,143 @@
+# =============================================================================
+# SCALPING PROFILE - Volume Profile Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# The Volume Profile Service analyzes volume distribution at price levels to
+# identify key support/resistance zones. This replaces the Direction and
+# Liquidation services with a more professional approach based on actual
+# traded volume rather than smart money concepts.
+#
+# KEY CONCEPTS:
+# - POC (Point of Control): Price with highest traded volume - strongest S/R
+# - VAH (Value Area High): Upper boundary of 70% volume - resistance
+# - VAL (Value Area Low): Lower boundary of 70% volume - support
+# - HVN (High Volume Node): Clusters of high volume - strong S/R zones
+# - LVN (Low Volume Node): Low volume gaps - price moves fast through these
+#
+# TRADING STRATEGY:
+# - At VAH with aggressive sellers → SHORT (rejection)
+# - At VAH with aggressive buyers + close above → LONG (breakout)
+# - At VAL with aggressive buyers → LONG (rejection)
+# - At VAL with aggressive sellers + close below → SHORT (breakdown)
+# - POC acts as magnet - price tends to return to POC
+# - LVNs are targets - price moves quickly through them
+#
+# SCALPING PROFILE:
+# - Uses 5m timeframe for granular volume distribution
+# - 288 candles = 24 hours of data (daily session)
+# - 1-hour TTL for fresh data
+# - 60s analysis interval for responsive updates
+# =============================================================================
+
+redis:
+  # -------------------------------------------------------------------------
+  # VOLUME PROFILE TTL
+  # -------------------------------------------------------------------------
+  # Time-to-live for volume profile data in Redis (in seconds).
+  # Should be at least 2× the analysis interval.
+  direction_ttl: 3600  # 1 hour
+  
+  # -------------------------------------------------------------------------
+  # ANALYSIS INTERVAL
+  # -------------------------------------------------------------------------
+  # How often (in seconds) to run volume profile analysis.
+  # Scalping: 60s - responsive to intraday changes
+  analysis_interval_seconds: 60
+  
+  # MAX_WORKERS
+  # Number of parallel workers for processing symbols.
+  max_workers: 400
+  
+  # =========================================================================
+  # VOLUME PROFILE TIMEFRAME
+  # =========================================================================
+  # Timeframe for fetching candles to build volume profile.
+  # Smaller timeframes = more granular volume distribution
+  # Larger timeframes = smoother, more significant levels
+  #
+  # Scalping: 5m - captures intraday volume distribution
+  # Intraday: 15m - captures multi-day volume distribution
+  # Swing: 1h - captures weekly volume distribution
+  analysis_timeframe: "5m"
+  
+  # =========================================================================
+  # MAX CANDLES
+  # =========================================================================
+  # Number of candles to fetch for volume profile calculation.
+  # More candles = longer lookback period
+  #
+  # Scalping: 288 candles × 5m = 24 hours (daily session)
+  # Intraday: 192 candles × 15m = 48 hours (2 days)
+  # Swing: 168 candles × 1h = 1 week
+  max_candles: 288
+
+# =============================================================================
+# VOLUME PROFILE SPECIFIC CONFIGURATION
+# =============================================================================
+volume_profile:
+  # Enable/disable the volume profile service
+  enabled: true
+  
+  # -------------------------------------------------------------------------
+  # VALUE AREA PERCENTAGE
+  # -------------------------------------------------------------------------
+  # Percentage of total volume that defines the Value Area.
+  # Standard is 70% (one standard deviation in normal distribution).
+  # Higher = wider value area, lower = tighter value area.
+  value_area_pct: 0.70
+  
+  # -------------------------------------------------------------------------
+  # NUMBER OF PRICE LEVELS
+  # -------------------------------------------------------------------------
+  # How many price levels to divide the range into.
+  # Higher = more granular, lower = smoother.
+  # 100 is a good balance for most assets.
+  num_levels: 100
+  
+  # -------------------------------------------------------------------------
+  # HVN DETECTION
+  # -------------------------------------------------------------------------
+  # Minimum volume percentage for a level to be considered HVN.
+  # Levels with volume >= this % of total are high volume nodes.
+  hvn_min_volume_pct: 0.02  # 2% of total volume
+  
+  # -------------------------------------------------------------------------
+  # LVN DETECTION
+  # -------------------------------------------------------------------------
+  # Maximum volume percentage for a level to be considered LVN.
+  # Levels with volume <= this % of total are low volume nodes.
+  lvn_max_volume_pct: 0.005  # 0.5% of total volume
+  
+  # -------------------------------------------------------------------------
+  # MINIMUM NODE LEVELS
+  # -------------------------------------------------------------------------
+  # Minimum consecutive price levels to form a node.
+  # Prevents single-level noise from being detected as nodes.
+  min_node_levels: 3
+  
+  # -------------------------------------------------------------------------
+  # SESSION TYPE
+  # -------------------------------------------------------------------------
+  # Type of session for volume profile calculation.
+  # "daily" - 24-hour rolling session
+  # "weekly" - 7-day rolling session
+  # "custom" - custom duration specified by session_hours
+  session_type: "daily"
+  
+  # -------------------------------------------------------------------------
+  # SESSION HOURS (for custom session type)
+  # -------------------------------------------------------------------------
+  # Number of hours for custom session.
+  # Only used when session_type is "custom".
+  session_hours: 24
+
+# =============================================================================
+# EXCHANGE CONFIGURATION
+# =============================================================================
+exchanges:
+  binance:
+    enabled: true
+    api_key: ${BINANCE_API_KEY}
+    api_secret: ${BINANCE_API_SECRET}
+    testnet: false

@@ -59,6 +59,17 @@ strategy:
     # Currently not implemented - kept for future use.
     require_verified_zones: false 
 
+    # -------------------------------------------------------------------------
+    # ZONE SOURCE
+    # -------------------------------------------------------------------------
+    # Source for trading zones:
+    # - "liquidation" (default): Use traditional liquidation zones from Direction/Liquidation services
+    # - "volumeprofile": Use Volume Profile zones (POC, VAH, VAL, HVN)
+    #
+    # Volume Profile provides more professional zone identification based on
+    # actual traded volume distribution rather than smart money concepts.
+    zone_source: "volumeprofile"
+
     # =========================================================================
     # MARKET DIRECTION FILTERS
     # =========================================================================
@@ -128,6 +139,7 @@ strategy:
     patterns:
       # Volume Rejection - DISABLED (using orderflow instead)
       volume_rejection:
+        enabled: false  # DISABLED - using orderflow instead
         name: "Volume Rejection"
         priority: 0
         aggressive_entry: false
@@ -141,6 +153,7 @@ strategy:
       
       # Structure Break CHOCH - DISABLED
       structure_break:
+        enabled: false  # DISABLED - using orderflow instead
         name: "Structure Break"
         priority: 2
         aggressive_entry: false
@@ -150,6 +163,7 @@ strategy:
       
       # Liquidity Sweep - DISABLED (using orderflow instead)
       liquidity_sweep:
+        enabled: false  # DISABLED - using orderflow instead
         name: "Liquidity Sweep"
         priority: 1
         aggressive_entry: false
@@ -465,6 +479,21 @@ strategy:
         # Price move threshold for failure (as ATR multiplier)
         # 0.5 = price must move 0.5 * ATR opposite to expected
         failure_atr_mult: 0.5
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 6: ZONE IMBALANCE (TEXTBOOK SETUP)
+      # -----------------------------------------------------------------------
+      # The classic setup: at a liquidation zone, check if imbalances
+      # confirm the HTF direction.
+      # - At resistance + bearish HTF → sell imbalances = confirm SHORT
+      # - At support + bullish HTF → buy imbalances = confirm LONG
+      zone_imbalance:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 2        # Check last 2 candles at the zone (scalping = fast)
+        imbalance_ratio: 3.0       # 3:1 ratio for imbalance detection
+        min_imbalances: 2          # Need at least 2 imbalances to confirm
+        require_delta_confirmation: false  # Also require delta to match direction
 
     # =========================================================================
     # LIQUIDITY INVALIDATION SETTINGS

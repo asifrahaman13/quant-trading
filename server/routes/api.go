@@ -290,7 +290,15 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 			chart.GET("/binance-footprint", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 				ctrl.BinanceFootprint(ctx.Writer, ctx.Request)
 			}))
+			chart.GET("/volume-profile", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.VolumeProfile(ctx.Writer, ctx.Request)
+			}))
 		}
+
+		// Volume Profile endpoints
+		api.GET("/volumeprofile/all", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+			ctrl.AllVolumeProfiles(ctx.Writer, ctx.Request)
+		}))
 
 		// Liquidation endpoints
 		api.GET("/liquidation/all", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {

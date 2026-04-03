@@ -35,6 +35,7 @@ type Config struct {
 	Logging        LoggingConfig        `yaml:"logging"`
 	Market         MarketConfig         `yaml:"market"`
 	Telegram       TelegramConfig       `yaml:"-"` // Loaded from env vars only
+	VolumeProfile  *VolumeProfileConfig `yaml:"volume_profile,omitempty"`
 }
 
 // PositionLimitsConfig holds position limit settings shared across all services.
@@ -79,6 +80,21 @@ type RedisConfig struct {
 	BearishMaxResistanceZones   int     `yaml:"bearish_max_resistance_zones"`
 }
 
+// VolumeProfileConfig holds Volume Profile service configuration.
+type VolumeProfileConfig struct {
+	Enabled         bool    `yaml:"enabled"`
+	Timeframe       string  `yaml:"timeframe"`          // Timeframe for VP calculation (e.g., "5m")
+	TTL             int     `yaml:"ttl"`                // Cache TTL in seconds
+	MaxCandles      int     `yaml:"max_candles"`        // Candles to fetch for VP calculation
+	ValueAreaPct    float64 `yaml:"value_area_pct"`     // Value Area percentage (default 0.70)
+	NumLevels       int     `yaml:"num_levels"`         // Number of price levels
+	HVNMinVolumePct float64 `yaml:"hvn_min_volume_pct"` // Minimum volume % for HVN
+	LVNMaxVolumePct float64 `yaml:"lvn_max_volume_pct"` // Maximum volume % for LVN
+	MinNodeLevels   int     `yaml:"min_node_levels"`    // Minimum consecutive levels for a node
+	SessionType     string  `yaml:"session_type"`       // "daily", "weekly", "custom"
+	SessionHours    int     `yaml:"session_hours"`      // For custom session type
+}
+
 // HTTPConfig holds HTTP client connection pool settings.
 type HTTPConfig struct {
 	MaxIdleConns        int `yaml:"max_idle_conns"`          // Total max idle connections (default: 1000)
@@ -118,6 +134,7 @@ type PatternConfigs struct {
 
 // PatternConfig holds configuration for a single pattern type.
 type PatternConfig struct {
+	Enabled         bool   `yaml:"enabled"`          // Master toggle for this pattern
 	Name            string `yaml:"name"`             // Display name for the pattern
 	Priority        int    `yaml:"priority"`         // Lower number = higher priority
 	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
@@ -126,6 +143,7 @@ type PatternConfig struct {
 
 // VolumeRejectionPatternConfig holds configuration for volume rejection pattern.
 type VolumeRejectionPatternConfig struct {
+	Enabled         bool   `yaml:"enabled"`          // Master toggle for this pattern
 	Name            string `yaml:"name"`             // Display name for the pattern
 	Priority        int    `yaml:"priority"`         // Lower number = higher priority
 	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
@@ -290,6 +308,9 @@ type StrategyExecutionConfig struct {
 	TradeBearishMarkets  bool `yaml:"trade_bearish_markets"`
 	TradeRangedMarkets   bool `yaml:"trade_ranged_markets"`
 
+	// Zone source: "liquidation" (default) or "volumeprofile"
+	ZoneSource string `yaml:"zone_source"`
+
 	// Worker pool configuration
 	MaxWorkers int `yaml:"max_workers"`
 
@@ -386,6 +407,7 @@ type OrderflowConfig struct {
 	ImbalanceFlip           ImbalanceFlipConfig           `yaml:"imbalance_flip"`
 	VolumeSpikeNoProgress   VolumeSpikeNoProgressConfig   `yaml:"volume_spike_no_progress"`
 	StackedImbalanceFailure StackedImbalanceFailureConfig `yaml:"stacked_imbalance_failure"`
+	ZoneImbalance           ZoneImbalanceConfig           `yaml:"zone_imbalance"`
 }
 
 // DeltaExhaustionConfig holds config for delta exhaustion algorithm.
@@ -443,6 +465,19 @@ type StackedImbalanceFailureConfig struct {
 	FailureCandles   int     `yaml:"failure_candles"`
 	FailureATRMult   float64 `yaml:"failure_atr_mult"`
 	Weight           float64 `yaml:"weight"`
+}
+
+// ZoneImbalanceConfig holds config for zone imbalance confirmation algorithm.
+// This is the TEXTBOOK setup - checking for imbalances at a liquidation zone
+// that confirm the HTF direction.
+type ZoneImbalanceConfig struct {
+	Enabled                  bool    `yaml:"enabled"`
+	AggressiveEntry          bool    `yaml:"aggressive_entry"`
+	LookbackCandles          int     `yaml:"lookback_candles"`           // How many recent candles to check at the zone
+	ImbalanceRatio           float64 `yaml:"imbalance_ratio"`            // Ratio for imbalance detection (e.g., 3.0 = 3:1)
+	MinImbalances            int     `yaml:"min_imbalances"`             // Minimum imbalances needed to confirm
+	RequireDeltaConfirmation bool    `yaml:"require_delta_confirmation"` // Also require delta to confirm direction
+	Weight                   float64 `yaml:"weight"`
 }
 
 // WatcherConfig holds LTF confirmation and execution settings for the Watcher service.

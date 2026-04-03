@@ -1,0 +1,38 @@
+# =============================================================================
+# INTRADAY PROFILE - Volume Profile Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# Volume Profile analysis for intraday trading with 15m timeframe.
+# Captures multi-day volume distribution for identifying key levels.
+#
+# INTRADAY PROFILE:
+# - Uses 15m timeframe for volume distribution
+# - 192 candles = 48 hours of data (2 days)
+# - 2-hour TTL for stable data
+# - 5-minute analysis interval
+# =============================================================================
+
+redis:
+  direction_ttl: 7200  # 2 hours
+  analysis_interval_seconds: 300  # 5 minutes
+  max_workers: 400
+  analysis_timeframe: "15m"
+  max_candles: 192  # 48 hours of 15m candles
+
+volume_profile:
+  enabled: true
+  value_area_pct: 0.70
+  num_levels: 100
+  hvn_min_volume_pct: 0.02
+  lvn_max_volume_pct: 0.005
+  min_node_levels: 3
+  session_type: "daily"
+  session_hours: 48
+
+exchanges:
+  binance:
+    enabled: true
+    api_key: ${BINANCE_API_KEY}
+    api_secret: ${BINANCE_API_SECRET}
+    testnet: false

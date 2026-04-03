@@ -2,48 +2,6 @@ package models
 
 import "time"
 
-// DirectionCacheData represents the direction analysis result stored in cache.
-type DirectionCacheData struct {
-	Symbol          string           `json:"symbol"`
-	Direction       string           `json:"direction"`
-	Timestamp       string           `json:"timestamp"`
-	Timeframe       string           `json:"timeframe"`
-	CandlesAnalyzed int              `json:"candles_analyzed"`
-	LastCandle      *CandleCacheData `json:"last_candle,omitempty"`
-	// Market structure
-	MarketStructure *MarketStructureCacheData `json:"market_structure,omitempty"`
-}
-
-// MarketStructureCacheData represents the complete market structure for visualization.
-type MarketStructureCacheData struct {
-	SwingPoints     []SwingPointCacheData     `json:"swing_points"`     // All significant swing points
-	StructureEvents []StructureEventCacheData `json:"structure_events"` // BOS/CHOCH events
-	CurrentTrend    string                    `json:"current_trend"`    // bullish/bearish/unknown
-	LastBOS         *StructureEventCacheData  `json:"last_bos,omitempty"`
-	LastCHOCH       *StructureEventCacheData  `json:"last_choch,omitempty"`
-}
-
-// SwingPointCacheData represents a swing point with its type for visualization.
-type SwingPointCacheData struct {
-	Index     int     `json:"index"`
-	Price     float64 `json:"price"`
-	Type      string  `json:"type"`  // "high" or "low"
-	Label     string  `json:"label"` // "HH", "HL", "LH", "LL" based on structure
-	Timestamp int64   `json:"timestamp"`
-}
-
-// StructureEventCacheData represents a BOS or CHOCH event for cache storage.
-type StructureEventCacheData struct {
-	Type           string  `json:"type"`            // "BOS" or "CHOCH"
-	Direction      string  `json:"direction"`       // Direction AFTER this event
-	SwingType      string  `json:"swing_type"`      // "high" or "low"
-	SwingPrice     float64 `json:"swing_price"`     // Price of the broken swing
-	SwingIndex     int     `json:"swing_index"`     // Index of the broken swing
-	BreakPrice     float64 `json:"break_price"`     // Price at which break occurred
-	BreakIndex     int     `json:"break_index"`     // Index of the break candle
-	BreakTimestamp int64   `json:"break_timestamp"` // Unix timestamp
-}
-
 // BOSLevelData represents a BOS level for cache storage.
 type BOSLevelData struct {
 	Index         int     `json:"index"`
@@ -364,4 +322,130 @@ type LTFCHOCHCacheData struct {
 	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
 	// Internal level that was broken for confirmation (for liquidity_sweep)
 	InternalLevelTime int64 `json:"internal_level_time,omitempty"` // Timestamp of the internal level candle
+}
+
+// =============================================================================
+// VOLUME PROFILE CACHE DATA
+// =============================================================================
+
+// VolumeProfileCacheData represents Volume Profile analysis stored in cache.
+// This replaces DirectionCacheData and LiquidationCacheData.
+type VolumeProfileCacheData struct {
+	Symbol    string `json:"symbol"`
+	Timeframe string `json:"timeframe"`
+	Timestamp string `json:"timestamp"`
+
+	// Key levels
+	POC float64 `json:"poc"` // Point of Control - price with highest volume
+	VAH float64 `json:"vah"` // Value Area High - upper boundary of 70% volume
+	VAL float64 `json:"val"` // Value Area Low - lower boundary of 70% volume
+
+	// Volume nodes
+	HVNs []VolumeNodeCacheData `json:"hvns"` // High Volume Nodes
+	LVNs []VolumeNodeCacheData `json:"lvns"` // Low Volume Nodes
+
+	// Trading zones derived from VP
+	TradingZones []VPTradingZoneCacheData `json:"trading_zones"`
+
+	// Statistics
+	TotalVolume  float64 `json:"total_volume"`
+	ValueAreaPct float64 `json:"value_area_pct"` // Actual % of volume in VA
+	PriceRange   float64 `json:"price_range"`
+	TickSize     float64 `json:"tick_size"`
+	LevelCount   int     `json:"level_count"`
+	CandlesUsed  int     `json:"candles_used"`
+
+	// Session info
+	SessionStart string `json:"session_start"`
+	SessionEnd   string `json:"session_end"`
+	SessionType  string `json:"session_type"` // "daily", "weekly", "custom"
+
+	// Current price context
+	CurrentPrice      float64 `json:"current_price"`
+	PriceRelativeToVA string  `json:"price_relative_to_va"` // "above_va", "inside_va", "below_va"
+}
+
+// VolumeNodeCacheData represents a volume node (HVN or LVN) for cache.
+type VolumeNodeCacheData struct {
+	Price      float64 `json:"price"`       // Center price
+	Low        float64 `json:"low"`         // Lower boundary
+	High       float64 `json:"high"`        // Upper boundary
+	Volume     float64 `json:"volume"`      // Total volume
+	VolumePct  float64 `json:"volume_pct"`  // Percentage of total volume
+	Strength   float64 `json:"strength"`    // 0-1, higher = stronger
+	LevelCount int     `json:"level_count"` // Number of price levels
+}
+
+// VPTradingZoneCacheData represents a VP-based trading zone for cache.
+type VPTradingZoneCacheData struct {
+	Type     string  `json:"type"` // "poc", "vah", "val", "hvn_support", "hvn_resistance", "lvn"
+	Low      float64 `json:"low"`
+	High     float64 `json:"high"`
+	Price    float64 `json:"price"`    // Center price
+	Strength float64 `json:"strength"` // 0-1
+	Volume   float64 `json:"volume"`
+	IsTarget bool    `json:"is_target"` // True for LVNs (target zones, not entry)
+}
+
+// VolumeProfileWithWatchlist extends VolumeProfileCacheData with watchlist info.
+type VolumeProfileWithWatchlist struct {
+	VolumeProfileCacheData
+	HasWatchlist   bool   `json:"has_watchlist"`
+	WatchlistEntry string `json:"watchlist_entry,omitempty"`
+}
+
+// GetPriceContext returns the price position relative to Value Area.
+func (vp *VolumeProfileCacheData) GetPriceContext() string {
+	if vp.CurrentPrice > vp.VAH {
+		return "above_va"
+	} else if vp.CurrentPrice < vp.VAL {
+		return "below_va"
+	}
+	return "inside_va"
+}
+
+// GetNearestZone returns the nearest trading zone to current price.
+func (vp *VolumeProfileCacheData) GetNearestZone() *VPTradingZoneCacheData {
+	if len(vp.TradingZones) == 0 {
+		return nil
+	}
+
+	var nearest *VPTradingZoneCacheData
+	minDistance := float64(999999999)
+
+	for i := range vp.TradingZones {
+		zone := &vp.TradingZones[i]
+		distance := vp.CurrentPrice - zone.Price
+		if distance < 0 {
+			distance = -distance
+		}
+		if distance < minDistance {
+			minDistance = distance
+			nearest = zone
+		}
+	}
+
+	return nearest
+}
+
+// GetZonesAbovePrice returns trading zones above the given price.
+func (vp *VolumeProfileCacheData) GetZonesAbovePrice(price float64) []VPTradingZoneCacheData {
+	var zones []VPTradingZoneCacheData
+	for _, zone := range vp.TradingZones {
+		if zone.Price > price {
+			zones = append(zones, zone)
+		}
+	}
+	return zones
+}
+
+// GetZonesBelowPrice returns trading zones below the given price.
+func (vp *VolumeProfileCacheData) GetZonesBelowPrice(price float64) []VPTradingZoneCacheData {
+	var zones []VPTradingZoneCacheData
+	for _, zone := range vp.TradingZones {
+		if zone.Price < price {
+			zones = append(zones, zone)
+		}
+	}
+	return zones
 }

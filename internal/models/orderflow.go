@@ -66,6 +66,7 @@ const (
 	AlgoImbalanceFlip           OrderflowAlgorithm = "imbalance_flip"
 	AlgoVolumeSpikeNoProgress   OrderflowAlgorithm = "volume_spike_no_progress"
 	AlgoStackedImbalanceFailure OrderflowAlgorithm = "stacked_imbalance_failure"
+	AlgoZoneImbalance           OrderflowAlgorithm = "zone_imbalance"
 )
 
 // CombinedOrderflowSignal represents the combined result from all algorithms.

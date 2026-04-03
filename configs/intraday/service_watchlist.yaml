@@ -58,6 +58,14 @@ strategy:
     # Currently not implemented - kept for future use.
     require_verified_zones: false 
 
+    # -------------------------------------------------------------------------
+    # ZONE SOURCE
+    # -------------------------------------------------------------------------
+    # Source for trading zones:
+    # - "liquidation" (default): Use traditional liquidation zones
+    # - "volumeprofile": Use Volume Profile zones (POC, VAH, VAL, HVN)
+    zone_source: "volumeprofile"
+
     # =========================================================================
     # MARKET DIRECTION FILTERS
     # =========================================================================
@@ -99,7 +107,7 @@ strategy:
     # Intraday: "5m" - 5-minute candles for intraday setups
     # Swing: "15m" - 15-minute candles for multi-hour setups
     # Scalping: "1m" - 1-minute candles for quick scalps
-    choch_timeframe: "5m"
+    choch_timeframe: "15m"
     
     # CHOCH_REQUIRE_LIQUIDATION_ZONE_TOUCH
     # If true, the CHOCH pattern must touch/interact with a liquidation zone
@@ -214,6 +222,7 @@ strategy:
       # Volume Rejection - High volume candle with rejection wick + follow-through
       # HIGHEST PRIORITY - enters immediately when detected
       volume_rejection:
+        enabled: true
         name: "Volume Rejection"
         priority: 0
         aggressive_entry: true
@@ -233,6 +242,7 @@ strategy:
       
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
+        enabled: true
         name: "Structure Break"
         priority: 2
         aggressive_entry: false
@@ -242,6 +252,7 @@ strategy:
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
+        enabled: true
         name: "Liquidity Sweep"
         priority: 1
         aggressive_entry: false
@@ -372,6 +383,109 @@ strategy:
     # Swing: 57600s (16 hours) - setups may take hours to trigger
     # Scalping: 1800s (30 minutes)
     watchlist_ttl_seconds: 14400
+
+    # =========================================================================
+    # ORDERFLOW CONFIRMATION
+    # =========================================================================
+    # Orderflow analysis using Binance aggTrades data.
+    # Confirms HTF direction at the zone using footprint chart patterns.
+    #
+    # See docs/algorithms/orderflow-scalping.md for detailed documentation.
+    # -------------------------------------------------------------------------
+    
+    orderflow:
+      # Master toggle for orderflow confirmation
+      enabled: true
+      
+      # Confirmation mode:
+      # - "required": Orderflow must confirm, otherwise no signal
+      # - "boost": Orderflow confirmation boosts signal score
+      # - "filter": Orderflow contradiction filters out signal
+      # - "independent": Orderflow generates signals WITHOUT needing CHOCH
+      #
+      # FOR INTRADAY: Use "independent" - orderflow generates its own signals
+      confirmation_mode: "independent"
+      
+      # Number of candles to fetch for orderflow analysis
+      lookback_candles: 25
+      
+      # Minimum combined score from algorithms to confirm
+      min_combined_score: 1.0
+      
+      # If true, require at least 2 algorithms to trigger
+      require_multiple_signals: false
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 1: DELTA EXHAUSTION
+      # -----------------------------------------------------------------------
+      delta_exhaustion:
+        enabled: true
+        aggressive_entry: false
+        lookback_candles: 10
+        min_delta_threshold_pct: 65
+        price_stall_atr_mult: 0.25
+        body_ratio_max: 0.4
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 2: ABSORPTION
+      # -----------------------------------------------------------------------
+      absorption:
+        enabled: true
+        aggressive_entry: false
+        lookback_candles: 12
+        min_volume_mult: 2.0
+        absorption_zone_ticks: 3
+        min_absorption_ratio: 0.35
+        opposite_close_required: true
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 3: IMBALANCE FLIP
+      # -----------------------------------------------------------------------
+      imbalance_flip:
+        enabled: true
+        aggressive_entry: false
+        lookback_candles: 14
+        imbalance_ratio: 3.0
+        min_imbalances_trend: 4
+        min_flip_imbalances: 3
+        stacked_imbalance_levels: 3
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 4: VOLUME SPIKE NO PROGRESS
+      # -----------------------------------------------------------------------
+      volume_spike_no_progress:
+        enabled: true
+        aggressive_entry: false
+        lookback_candles: 22
+        volume_spike_mult: 2.5
+        max_body_atr_ratio: 0.25
+        max_range_atr_ratio: 0.45
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 5: STACKED IMBALANCE FAILURE
+      # -----------------------------------------------------------------------
+      stacked_imbalance_failure:
+        enabled: true
+        aggressive_entry: false
+        min_stacked_levels: 4
+        imbalance_ratio: 4.0
+        failure_candles: 3
+        failure_atr_mult: 0.5
+      
+      # -----------------------------------------------------------------------
+      # ALGORITHM 6: ZONE IMBALANCE (TEXTBOOK SETUP)
+      # -----------------------------------------------------------------------
+      # The classic setup: at a liquidation zone, check if imbalances
+      # confirm the HTF direction.
+      # - At resistance + bearish HTF → sell imbalances = confirm SHORT
+      # - At support + bullish HTF → buy imbalances = confirm LONG
+      zone_imbalance:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 3        # Check last 3 candles at the zone
+        imbalance_ratio: 3.0       # 3:1 ratio for imbalance detection
+        min_imbalances: 2          # Need at least 2 imbalances to confirm
+        require_delta_confirmation: false  # Also require delta to match direction
 
     # =========================================================================
     # LIQUIDITY INVALIDATION SETTINGS

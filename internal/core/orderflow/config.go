@@ -19,6 +19,7 @@ type Config struct {
 	ImbalanceFlip           ImbalanceFlipConfig           `yaml:"imbalance_flip"`
 	VolumeSpikeNoProgress   VolumeSpikeNoProgressConfig   `yaml:"volume_spike_no_progress"`
 	StackedImbalanceFailure StackedImbalanceFailureConfig `yaml:"stacked_imbalance_failure"`
+	ZoneImbalance           ZoneImbalanceConfig           `yaml:"zone_imbalance"`
 }
 
 // DeltaExhaustionConfig holds config for delta exhaustion algorithm.
@@ -78,6 +79,19 @@ type StackedImbalanceFailureConfig struct {
 	Weight           float64 `yaml:"weight"`
 }
 
+// ZoneImbalanceConfig holds config for zone imbalance confirmation algorithm.
+// This is the TEXTBOOK setup - checking for imbalances at a liquidation zone
+// that confirm the HTF direction.
+type ZoneImbalanceConfig struct {
+	Enabled                  bool    `yaml:"enabled"`
+	AggressiveEntry          bool    `yaml:"aggressive_entry"`
+	LookbackCandles          int     `yaml:"lookback_candles"`           // How many recent candles to check at the zone
+	ImbalanceRatio           float64 `yaml:"imbalance_ratio"`            // Ratio for imbalance detection (e.g., 3.0 = 3:1)
+	MinImbalances            int     `yaml:"min_imbalances"`             // Minimum imbalances needed to confirm
+	RequireDeltaConfirmation bool    `yaml:"require_delta_confirmation"` // Also require delta to confirm direction
+	Weight                   float64 `yaml:"weight"`
+}
+
 // DefaultConfig returns a default configuration.
 func DefaultConfig() Config {
 	return Config{
@@ -133,6 +147,15 @@ func DefaultConfig() Config {
 			FailureCandles:   3, // 3 candles to confirm failure
 			FailureATRMult:   0.5,
 			Weight:           1.5,
+		},
+		ZoneImbalance: ZoneImbalanceConfig{
+			Enabled:                  true,
+			AggressiveEntry:          true,
+			LookbackCandles:          3,   // Check last 3 candles at the zone
+			ImbalanceRatio:           3.0, // 3:1 ratio for imbalance
+			MinImbalances:            2,   // Need at least 2 imbalances
+			RequireDeltaConfirmation: false,
+			Weight:                   2.0, // High weight - this is the textbook setup
 		},
 	}
 }
@@ -192,6 +215,15 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 			FailureCandles:   cfg.StackedImbalanceFailure.FailureCandles,
 			FailureATRMult:   cfg.StackedImbalanceFailure.FailureATRMult,
 			Weight:           cfg.StackedImbalanceFailure.Weight,
+		},
+		ZoneImbalance: ZoneImbalanceConfig{
+			Enabled:                  cfg.ZoneImbalance.Enabled,
+			AggressiveEntry:          cfg.ZoneImbalance.AggressiveEntry,
+			LookbackCandles:          cfg.ZoneImbalance.LookbackCandles,
+			ImbalanceRatio:           cfg.ZoneImbalance.ImbalanceRatio,
+			MinImbalances:            cfg.ZoneImbalance.MinImbalances,
+			RequireDeltaConfirmation: cfg.ZoneImbalance.RequireDeltaConfirmation,
+			Weight:                   cfg.ZoneImbalance.Weight,
 		},
 	}
 }

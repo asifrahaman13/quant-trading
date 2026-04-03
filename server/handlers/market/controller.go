@@ -742,27 +742,18 @@ func (c *Controller) MarketPrecision(w http.ResponseWriter, r *http.Request) {
 // SwingPoints fetches swing points data including external highs/lows for chart overlay.
 // @Summary Get swing points data
 // @Description Fetches market structure swing points and direction data
+// SwingPoints is deprecated - direction service has been removed.
+// @Summary Get swing points (DEPRECATED)
+// @Description Returns nil - direction service has been removed
 // @Tags Chart
 // @Accept json
 // @Produce json
 // @Param symbol query string true "Trading symbol"
 // @Param exchange query string false "Exchange name" default(coindcx)
-// @Success 200 {object} models.DirectionCacheData
+// @Success 200 {object} nil
 // @Router /chart/swingpoints [get]
 func (c *Controller) SwingPoints(w http.ResponseWriter, r *http.Request) {
-	symbol := r.URL.Query().Get("symbol")
-	if symbol == "" {
-		handlers.OK(w, nil)
-		return
-	}
-
-	data := c.fetchDirectionData(symbol)
-	if data == nil {
-		handlers.OK(w, nil)
-		return
-	}
-
-	handlers.OK(w, data)
+	handlers.OK(w, nil)
 }
 
 // ChartConfig returns configuration values for the chart UI.
@@ -879,24 +870,6 @@ func (c *Controller) fetchWatchlistData(symbol string) *models.WatchlistCacheDat
 	}
 
 	var result models.WatchlistCacheData
-	if err := json.Unmarshal([]byte(data), &result); err != nil {
-		return nil
-	}
-
-	return &result
-}
-
-func (c *Controller) fetchDirectionData(symbol string) *models.DirectionCacheData {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	key := c.redis.BuildKey(c.exchangeName, "direction", symbol)
-	data, err := c.redis.Get(ctx, key)
-	if err != nil || data == "" {
-		return nil
-	}
-
-	var result models.DirectionCacheData
 	if err := json.Unmarshal([]byte(data), &result); err != nil {
 		return nil
 	}
@@ -1246,4 +1219,104 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 	}
 
 	return result
+}
+
+// VolumeProfile fetches Volume Profile data for a symbol.
+// @Summary Get Volume Profile data
+// @Description Fetches Volume Profile analysis including POC, VAH, VAL, HVNs, and LVNs
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string false "Trading symbol" default(BTCUSDT)
+// @Param exchange query string false "Exchange name" default(binance)
+// @Success 200 {object} models.VolumeProfileCacheData
+// @Router /chart/volume-profile [get]
+func (c *Controller) VolumeProfile(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	if symbol == "" {
+		symbol = "BTCUSDT"
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	// Try to get from Redis cache first
+	key := c.redis.BuildKey("volumeprofile", symbol)
+	data, err := c.redis.Get(ctx, key)
+	if err != nil || data == "" {
+		handlers.Error(w, http.StatusNotFound, "Volume Profile data not found for "+symbol)
+		return
+	}
+
+	var vpData models.VolumeProfileCacheData
+	if err := json.Unmarshal([]byte(data), &vpData); err != nil {
+		handlers.Error(w, http.StatusInternalServerError, "Failed to parse Volume Profile data")
+		return
+	}
+
+	handlers.OK(w, vpData)
+}
+
+// AllVolumeProfiles fetches Volume Profile data for all symbols.
+// @Summary Get all Volume Profile data
+// @Description Fetches Volume Profile analysis for all symbols with watchlist status
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param exchange query string false "Exchange name" default(binance)
+// @Success 200 {array} models.VolumeProfileWithWatchlist
+// @Router /volumeprofile/all [get]
+func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	// Get all volume profile keys
+	pattern := c.redis.BuildKey("volumeprofile", "*")
+	keys, err := c.redis.Keys(ctx, pattern)
+	if err != nil {
+		handlers.Error(w, http.StatusInternalServerError, "Failed to fetch Volume Profile keys")
+		return
+	}
+
+	var results []models.VolumeProfileWithWatchlist
+
+	for _, key := range keys {
+		data, err := c.redis.Get(ctx, key)
+		if err != nil || data == "" {
+			continue
+		}
+
+		var vpData models.VolumeProfileCacheData
+		if err := json.Unmarshal([]byte(data), &vpData); err != nil {
+			continue
+		}
+
+		// Check if symbol has watchlist entry
+		watchlistKey := c.redis.BuildKey("watchlist", vpData.Symbol)
+		watchlistData, _ := c.redis.Get(ctx, watchlistKey)
+		hasWatchlist := watchlistData != ""
+
+		var watchlistEntry string
+		if hasWatchlist {
+			var wl map[string]interface{}
+			if json.Unmarshal([]byte(watchlistData), &wl) == nil {
+				if entry, ok := wl["entry_type"].(string); ok {
+					watchlistEntry = entry
+				}
+			}
+		}
+
+		results = append(results, models.VolumeProfileWithWatchlist{
+			VolumeProfileCacheData: vpData,
+			HasWatchlist:           hasWatchlist,
+			WatchlistEntry:         watchlistEntry,
+		})
+	}
+
+	// Sort by symbol
+	sort.Slice(results, func(i, j int) bool {
+		return results[i].Symbol < results[j].Symbol
+	})
+
+	handlers.OK(w, results)
 }

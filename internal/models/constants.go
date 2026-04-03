@@ -2,22 +2,20 @@ package models
 
 // Service name constants
 const (
-	ServiceDirection    = "service_direction"
-	ServiceExecution    = "service_execution"
-	ServiceLiquidation  = "service_liquidation"
-	ServiceWatchlist    = "service_watchlist"
-	ServiceOrderManager = "service_order_manager"
-	ServiceWebServer    = "web_server"
+	ServiceExecution     = "service_execution"
+	ServiceWatchlist     = "service_watchlist"
+	ServiceOrderManager  = "service_order_manager"
+	ServiceVolumeProfile = "service_volumeprofile"
+	ServiceWebServer     = "web_server"
 )
 
 // Log file path constants
 const (
-	LogFileDirection    = "logs/service_direction.log"
-	LogFileExecution    = "logs/service_execution.log"
-	LogFileLiquidation  = "logs/service_liquidation.log"
-	LogFileWatchlist    = "logs/service_watchlist.log"
-	LogFileOrderManager = "logs/service_order_manager.log"
-	LogFileWebServer    = "logs/web_server.log"
+	LogFileExecution     = "logs/service_execution.log"
+	LogFileWatchlist     = "logs/service_watchlist.log"
+	LogFileOrderManager  = "logs/service_order_manager.log"
+	LogFileVolumeProfile = "logs/service_volumeprofile.log"
+	LogFileWebServer     = "logs/web_server.log"
 )
 
 // Direction constants for market structure

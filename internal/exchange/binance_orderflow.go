@@ -58,6 +58,7 @@ func (p *BinanceOrderflowProvider) IsRateLimited() (bool, time.Time) {
 }
 
 // FetchFootprintCandles fetches footprint candles from Binance aggTrades API.
+// Uses fromId pagination to fetch all trades in the time range.
 func (p *BinanceOrderflowProvider) FetchFootprintCandles(ctx context.Context, symbol string, timeframe time.Duration, limit int, endTime time.Time) ([]models.FootprintCandle, error) {
 	if limit <= 0 {
 		limit = 20
@@ -72,23 +73,15 @@ func (p *BinanceOrderflowProvider) FetchFootprintCandles(ctx context.Context, sy
 	}
 
 	// Calculate time range
-	endTime = endTime.Truncate(timeframe)
+	endTime = endTime.Truncate(timeframe).Add(timeframe) // Include current forming candle
 	startTime := endTime.Add(-time.Duration(limit) * timeframe)
 
-	// Fetch aggTrades
+	// Fetch all trades in the time range using fromId pagination
 	var allTrades []interfaces.AggTrade
+	var lastTradeID int64 = 0
+	maxRequests := 20 // Allow enough requests to cover active symbols
 
-	// Fetch in larger chunks to reduce API calls
-	totalDuration := endTime.Sub(startTime)
-	chunkDuration := totalDuration
-	if chunkDuration > 60*time.Minute {
-		chunkDuration = 60 * time.Minute
-	}
-
-	currentEnd := endTime
-	maxRequests := 3 // Limit number of API requests per symbol
-
-	for currentEnd.After(startTime) && maxRequests > 0 {
+	for i := 0; i < maxRequests; i++ {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -100,39 +93,97 @@ func (p *BinanceOrderflowProvider) FetchFootprintCandles(ctx context.Context, sy
 			return nil, fmt.Errorf("binance rate limit: backing off until %s", retryAt.Format(time.RFC3339))
 		}
 
-		currentStart := currentEnd.Add(-chunkDuration)
-		if currentStart.Before(startTime) {
-			currentStart = startTime
+		var trades []interfaces.AggTrade
+		var err error
+
+		if lastTradeID == 0 {
+			// First request: use time range
+			trades, err = p.fetchAggTradesByTime(ctx, symbol, startTime.UnixMilli(), endTime.UnixMilli())
+		} else {
+			// Subsequent requests: use fromId for pagination
+			trades, err = p.fetchAggTradesByID(ctx, symbol, lastTradeID+1)
 		}
 
-		trades, err := p.fetchAggTrades(ctx, symbol, currentStart.UnixMilli(), currentEnd.UnixMilli())
 		if err != nil {
 			return nil, err
 		}
 
-		allTrades = append(trades, allTrades...)
-		currentEnd = currentStart
-		maxRequests--
-
-		// Stop if we have enough data
-		if len(allTrades) > limit*30 {
+		if len(trades) == 0 {
 			break
 		}
+
+		// Filter trades within our time range
+		for _, t := range trades {
+			tradeTime := time.UnixMilli(t.Timestamp)
+			if tradeTime.Before(startTime) {
+				continue
+			}
+			if tradeTime.After(endTime) {
+				// We've gone past our end time, stop
+				break
+			}
+			allTrades = append(allTrades, t)
+		}
+
+		// Check if last trade is past our end time
+		lastTrade := trades[len(trades)-1]
+		if time.UnixMilli(lastTrade.Timestamp).After(endTime) {
+			break
+		}
+
+		// If we got less than 1000 trades, we've reached the end
+		if len(trades) < 1000 {
+			break
+		}
+
+		// Update lastTradeID for next pagination
+		lastTradeID = lastTrade.AggTradeID
 	}
 
 	if len(allTrades) == 0 {
 		return nil, nil
 	}
 
+	// Log trade coverage
+	firstTrade := allTrades[0]
+	lastTrade := allTrades[len(allTrades)-1]
+	actualDuration := time.UnixMilli(lastTrade.Timestamp).Sub(time.UnixMilli(firstTrade.Timestamp))
+
+	log.Debug().
+		Str("symbol", symbol).
+		Int("total_trades", len(allTrades)).
+		Time("first_trade", time.UnixMilli(firstTrade.Timestamp)).
+		Time("last_trade", time.UnixMilli(lastTrade.Timestamp)).
+		Dur("duration", actualDuration).
+		Msg("🔍 Orderflow: trades fetched")
+
 	// Aggregate into footprint candles
-	return p.aggregateToFootprintCandles(allTrades, timeframe, limit), nil
+	candles := p.aggregateToFootprintCandles(allTrades, timeframe, limit)
+
+	log.Debug().
+		Str("symbol", symbol).
+		Int("candles_created", len(candles)).
+		Msg("🔍 Orderflow: aggregation complete")
+
+	return candles, nil
 }
 
-// fetchAggTrades fetches aggregated trades from Binance API.
-func (p *BinanceOrderflowProvider) fetchAggTrades(ctx context.Context, symbol string, startTimeMs, endTimeMs int64) ([]interfaces.AggTrade, error) {
+// fetchAggTradesByTime fetches trades using startTime/endTime.
+func (p *BinanceOrderflowProvider) fetchAggTradesByTime(ctx context.Context, symbol string, startTimeMs, endTimeMs int64) ([]interfaces.AggTrade, error) {
 	url := fmt.Sprintf("%s/fapi/v1/aggTrades?symbol=%s&startTime=%d&endTime=%d&limit=1000",
 		p.baseURL, symbol, startTimeMs, endTimeMs)
+	return p.doFetchAggTrades(ctx, url, symbol)
+}
 
+// fetchAggTradesByID fetches trades using fromId for pagination.
+func (p *BinanceOrderflowProvider) fetchAggTradesByID(ctx context.Context, symbol string, fromID int64) ([]interfaces.AggTrade, error) {
+	url := fmt.Sprintf("%s/fapi/v1/aggTrades?symbol=%s&fromId=%d&limit=1000",
+		p.baseURL, symbol, fromID)
+	return p.doFetchAggTrades(ctx, url, symbol)
+}
+
+// doFetchAggTrades performs the actual HTTP request to fetch trades.
+func (p *BinanceOrderflowProvider) doFetchAggTrades(ctx context.Context, url string, symbol string) ([]interfaces.AggTrade, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)

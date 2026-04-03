@@ -1,18 +1,5 @@
 package models
 
-// AnalysisResult holds the result of a symbol analysis.
-type AnalysisResult struct {
-	Symbol           string
-	Direction        string
-	Error            error
-	HasCHOCH         bool                // Whether CHOCH was detected for this symbol
-	CHOCHFrom        string              // Previous direction before CHOCH (e.g., "bearish" -> "bullish")
-	CHOCHBrokenLevel float64             // The external level that was broken to trigger CHOCH
-	CHOCHExtreme     float64             // The extreme swing point (lowest low or highest high)
-	CHOCHPrevSwing   float64             // The previous swing point (same type as extreme)
-	DirectionData    *DirectionCacheData // Pre-built cache data for bulk publishing
-}
-
 // StructureEvent represents a BOS or CHOCH event in the market structure.
 type StructureEvent struct {
 	Type           string  // StructureEventBOS or StructureEventCHOCH

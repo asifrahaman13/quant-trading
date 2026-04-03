@@ -44,6 +44,9 @@ type ExecutionConfig struct {
 	TradeRangedMarkets   bool
 	RequireVerifiedZones bool
 
+	// Zone source: "liquidation" (default) or "volumeprofile"
+	ZoneSource string
+
 	// API Rate Limiting
 	APIRateLimiting config.APIRateLimitingConfig
 
@@ -151,18 +154,21 @@ func NewServiceForExchange(
 		},
 		Patterns: models.PatternConfigs{
 			StructureBreak: models.PatternConfigEntry{
+				Enabled:         strategyCfg.Patterns.StructureBreak.Enabled,
 				Name:            strategyCfg.Patterns.StructureBreak.Name,
 				Priority:        strategyCfg.Patterns.StructureBreak.Priority,
 				AggressiveEntry: strategyCfg.Patterns.StructureBreak.AggressiveEntry,
 				MaxAgeCandles:   strategyCfg.Patterns.StructureBreak.MaxAgeCandles,
 			},
 			LiquiditySweep: models.PatternConfigEntry{
+				Enabled:         strategyCfg.Patterns.LiquiditySweep.Enabled,
 				Name:            strategyCfg.Patterns.LiquiditySweep.Name,
 				Priority:        strategyCfg.Patterns.LiquiditySweep.Priority,
 				AggressiveEntry: strategyCfg.Patterns.LiquiditySweep.AggressiveEntry,
 				MaxAgeCandles:   strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
 			},
 			VolumeRejection: models.VolumeRejectionPatternEntry{
+				Enabled:                strategyCfg.Patterns.VolumeRejection.Enabled,
 				Name:                   strategyCfg.Patterns.VolumeRejection.Name,
 				Priority:               strategyCfg.Patterns.VolumeRejection.Priority,
 				AggressiveEntry:        strategyCfg.Patterns.VolumeRejection.AggressiveEntry,
@@ -187,6 +193,7 @@ func NewServiceForExchange(
 		TradeBearishMarkets:     strategyCfg.TradeBearishMarkets,
 		TradeRangedMarkets:      strategyCfg.TradeRangedMarkets,
 		RequireVerifiedZones:    strategyCfg.RequireVerifiedZones,
+		ZoneSource:              strategyCfg.ZoneSource,
 		APIRateLimiting:         strategyCfg.APIRateLimiting,
 		MaxWorkers:              strategyCfg.MaxWorkers,
 	}
@@ -395,6 +402,7 @@ var orderflowAlgoNames = map[string]string{
 	"imbalance_flip":            "Imbalance Flip",
 	"volume_spike_no_progress":  "Vol Spike No Progress",
 	"stacked_imbalance_failure": "Stacked Imbalance Fail",
+	"zone_imbalance":            "Zone Imbalance",
 }
 
 func orderflowAlgorithmDisplay(signals []string) string {
@@ -501,23 +509,6 @@ func timeframeToHours(tf string) int {
 	}
 }
 
-// getDirectionData gets direction data from Redis (from Direction Service).
-func (s *Service) getDirectionData(ctx context.Context, symbol string) (*models.DirectionCacheData, error) {
-	key := s.redis.BuildKey("direction", symbol)
-	data, err := s.redis.Get(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	if data == "" {
-		return nil, nil
-	}
-	var result models.DirectionCacheData
-	if err := json.Unmarshal([]byte(data), &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
 // timeframeToMinutes converts a timeframe string to minutes
 func timeframeToMinutes(tf string) int {
 	switch tf {
@@ -543,12 +534,33 @@ func timeframeToMinutes(tf string) int {
 }
 
 func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.WatchlistPotentialTrade {
-	// Fetch zone data from Redis
-	zoneData, err := s.getLiquidationFull(ctx, symbol)
-	if err != nil || zoneData == nil {
-		s.logger.WithSymbol(symbol).Debug().Msg("No liquidation data in Redis (skipping)")
-		return nil
+	// Fetch zone data from Redis - support both liquidation and volume profile sources
+	var zoneData *models.LiquidationCacheDataFull
+	var err error
+
+	if s.config.ZoneSource == "volumeprofile" {
+		// Use Volume Profile zones
+		vpData, vpErr := s.getVolumeProfile(ctx, symbol)
+		if vpErr != nil || vpData == nil {
+			s.logger.WithSymbol(symbol).Debug().Msg("No Volume Profile data in Redis (skipping)")
+			return nil
+		}
+		// Get current price for zone conversion
+		ticker, tickerErr := s.api.GetTicker(ctx, symbol)
+		if tickerErr != nil || ticker == nil {
+			s.logger.WithSymbol(symbol).Error().Err(tickerErr).Msg("Failed to get market price")
+			return nil
+		}
+		zoneData = s.convertVPToLiquidationZones(vpData, ticker.GetLastPrice())
+	} else {
+		// Use traditional liquidation zones (default)
+		zoneData, err = s.getLiquidationFull(ctx, symbol)
+		if err != nil || zoneData == nil {
+			s.logger.WithSymbol(symbol).Debug().Msg("No liquidation data in Redis (skipping)")
+			return nil
+		}
 	}
+
 	// Fetch ticker price (fallback for non-batch usage)
 	ticker, err := s.api.GetTicker(ctx, symbol)
 	if err != nil || ticker == nil {
@@ -637,98 +649,9 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		bosDirection = bosPatternBias
 	}
 
-	// Get direction data from Redis to find HTF swing point for BOS chain starting point
-	directionData, _ := s.getDirectionData(ctx, symbol)
-	var rawBOSResult models.CHOCHResult
-
-	// Extract swing points from market structure if available
-	var htfSwingHighs, htfSwingLows []models.SwingPointCacheData
-	if directionData != nil && directionData.MarketStructure != nil {
-		for _, sp := range directionData.MarketStructure.SwingPoints {
-			if sp.Type == models.SwingTypeHigh {
-				htfSwingHighs = append(htfSwingHighs, sp)
-			} else {
-				htfSwingLows = append(htfSwingLows, sp)
-			}
-		}
-	}
-
-	if len(htfSwingLows) > 0 && len(htfSwingHighs) > 0 {
-		// Use HTF swing point as starting point for BOS chain
-		// For bearish market: start from latest raw swing LOW
-		// For bullish market: start from latest raw swing HIGH
-
-		if bosDirection == models.DirectionBearish {
-			// For bearish, use the latest swing LOW from HTF
-			latestLow := htfSwingLows[len(htfSwingLows)-1]
-			htfSwingPrice := latestLow.Price
-
-			// Find the LTF candle that matches this HTF swing low price
-			// Search from the end backwards to find the candle whose low matches the HTF swing price
-			ltfSwingIdx := -1
-			tolerance := htfSwingPrice * 0.0001 // 0.01% tolerance for price matching
-			for i := len(closedCandlesForBOS) - 1; i >= 0; i-- {
-				if closedCandlesForBOS[i].Low >= htfSwingPrice-tolerance && closedCandlesForBOS[i].Low <= htfSwingPrice+tolerance {
-					ltfSwingIdx = i
-					break
-				}
-			}
-
-			if ltfSwingIdx >= 0 && ltfSwingIdx < len(closedCandlesForBOS)-10 {
-				htfSwingTimestamp := closedCandlesForBOS[ltfSwingIdx].Timestamp.Unix()
-				rawBOSResult = core.DetectCHOCHRawWithHTFSwing(closedCandlesForBOS, bosDirection, pcfg, symbol, htfSwingPrice, htfSwingTimestamp)
-				log.Debug().
-					Float64("htf_swing_price", htfSwingPrice).
-					Int("ltf_swing_idx", ltfSwingIdx).
-					Str("htf_timeframe", directionData.Timeframe).
-					Msg("Using HTF swing LOW for BOS chain start (price matched)")
-			} else {
-				rawBOSResult = core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
-				log.Debug().
-					Float64("htf_swing_price", htfSwingPrice).
-					Int("ltf_swing_idx", ltfSwingIdx).
-					Msg("HTF swing LOW not found in LTF candles, using default BOS detection")
-			}
-		} else if bosDirection == models.DirectionBullish {
-			// For bullish, use the latest swing HIGH from HTF
-			latestHigh := htfSwingHighs[len(htfSwingHighs)-1]
-			htfSwingPrice := latestHigh.Price
-
-			// Find the LTF candle that matches this HTF swing high price
-			// Search from the end backwards to find the candle whose high matches the HTF swing price
-			ltfSwingIdx := -1
-			tolerance := htfSwingPrice * 0.0001 // 0.01% tolerance for price matching
-			for i := len(closedCandlesForBOS) - 1; i >= 0; i-- {
-				if closedCandlesForBOS[i].High >= htfSwingPrice-tolerance && closedCandlesForBOS[i].High <= htfSwingPrice+tolerance {
-					ltfSwingIdx = i
-					break
-				}
-			}
-
-			if ltfSwingIdx >= 0 && ltfSwingIdx < len(closedCandlesForBOS)-10 {
-				htfSwingTimestamp := closedCandlesForBOS[ltfSwingIdx].Timestamp.Unix()
-				rawBOSResult = core.DetectCHOCHRawWithHTFSwing(closedCandlesForBOS, bosDirection, pcfg, symbol, htfSwingPrice, htfSwingTimestamp)
-				log.Debug().
-					Float64("htf_swing_price", htfSwingPrice).
-					Int("ltf_swing_idx", ltfSwingIdx).
-					Str("htf_timeframe", directionData.Timeframe).
-					Msg("Using HTF swing HIGH for BOS chain start (price matched)")
-			} else {
-				rawBOSResult = core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
-				log.Debug().
-					Float64("htf_swing_price", htfSwingPrice).
-					Int("ltf_swing_idx", ltfSwingIdx).
-					Msg("HTF swing HIGH not found in LTF candles, using default BOS detection")
-			}
-		} else {
-			// Ranged market - use default detection
-			rawBOSResult = core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
-		}
-	} else {
-		// No direction data available, use default detection
-		rawBOSResult = core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
-		log.Debug().Msg("No HTF direction data available, using default BOS detection")
-	}
+	// Detect BOS/CHOCH patterns using default detection
+	// (HTF swing point integration was removed with direction service)
+	rawBOSResult := core.DetectCHOCHRaw(closedCandlesForBOS, bosDirection, pcfg, symbol)
 
 	// Now apply market direction filter for POI pattern detection
 	skipMarket := (marketStructure == models.DirectionBullish && !s.config.TradeBullishMarkets) ||
@@ -800,8 +723,8 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		// ============================================================================
 		// VOLUME REJECTION DETECTION (within zone)
 		// ============================================================================
-		// Only detect if not already found in a previous zone
-		if volumeRejectionResult == nil && vrCfg.Name != "" && vrCfg.RejectionVolumeMult > 0 {
+		// Only detect if enabled and not already found in a previous zone
+		if volumeRejectionResult == nil && vrCfg.Enabled && vrCfg.Name != "" && vrCfg.RejectionVolumeMult > 0 {
 			vrDetectionCfg := core.VolumeRejectionConfig{
 				RejectionVolumeMult:    vrCfg.RejectionVolumeMult,
 				RejectionMinWickPct:    vrCfg.RejectionMinWickPct,
@@ -992,7 +915,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 		// Try to get CHOCH pattern (this includes BOTH structure break AND liquidity sweep algorithms)
 		// For ranged markets, use chochDirection (derived from zone type) instead of marketStructure
-		chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, chochDirection, chochCandles, pcfg)
+		// Skip CHOCH detection if both structure_break and liquidity_sweep patterns are disabled
+		structureBreakEnabled := pcfg.Patterns.StructureBreak.Enabled
+		liquiditySweepEnabled := pcfg.Patterns.LiquiditySweep.Enabled
+		if structureBreakEnabled || liquiditySweepEnabled {
+			chochPattern = core.DetectCHOCHPattern(candles, patternBias, poiLow, poiHigh, chochDirection, chochCandles, pcfg)
+		}
 
 		if chochPattern != nil && chochPattern.CHOCHSwingPoint != nil {
 			// Zone Respect Validation - check if CHOCH's extreme swing touches the liquidation zone
@@ -2114,6 +2042,130 @@ func (s *Service) getLiquidationFull(ctx context.Context, symbol string) (*model
 		return nil, err
 	}
 	return &result, nil
+}
+
+// getVolumeProfile retrieves Volume Profile data from Redis.
+func (s *Service) getVolumeProfile(ctx context.Context, symbol string) (*models.VolumeProfileCacheData, error) {
+	key := s.redis.BuildKey("volumeprofile", symbol)
+	data, err := s.redis.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if data == "" {
+		return nil, nil
+	}
+	var result models.VolumeProfileCacheData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// convertVPToLiquidationZones converts Volume Profile data to liquidation zone format.
+// This allows the existing watchlist logic to work with VP-based zones.
+func (s *Service) convertVPToLiquidationZones(vp *models.VolumeProfileCacheData, currentPrice float64) *models.LiquidationCacheDataFull {
+	if vp == nil {
+		return nil
+	}
+
+	var zones []models.LiquidationZoneCacheData
+
+	// Determine direction based on price position relative to Value Area
+	direction := models.DirectionRanged
+	if currentPrice > vp.VAH {
+		direction = models.DirectionBullish // Price above VA = bullish
+	} else if currentPrice < vp.VAL {
+		direction = models.DirectionBearish // Price below VA = bearish
+	}
+
+	// VAH as resistance zone
+	zones = append(zones, models.LiquidationZoneCacheData{
+		Low:       vp.VAH - vp.TickSize*2,
+		High:      vp.VAH + vp.TickSize*2,
+		RawLow:    vp.VAH - vp.TickSize*2,
+		RawHigh:   vp.VAH + vp.TickSize*2,
+		Type:      models.ZoneTypeResistance,
+		Direction: models.DirectionBearish,
+		Origin:    "VAH",
+		LastPrice: currentPrice,
+	})
+
+	// VAL as support zone
+	zones = append(zones, models.LiquidationZoneCacheData{
+		Low:       vp.VAL - vp.TickSize*2,
+		High:      vp.VAL + vp.TickSize*2,
+		RawLow:    vp.VAL - vp.TickSize*2,
+		RawHigh:   vp.VAL + vp.TickSize*2,
+		Type:      models.ZoneTypeSupport,
+		Direction: models.DirectionBullish,
+		Origin:    "VAL",
+		LastPrice: currentPrice,
+	})
+
+	// POC as neutral zone (can act as both S/R)
+	pocZoneType := models.ZoneTypeSupport
+	pocDirection := models.DirectionBullish
+	if currentPrice < vp.POC {
+		pocZoneType = models.ZoneTypeResistance
+		pocDirection = models.DirectionBearish
+	}
+	zones = append(zones, models.LiquidationZoneCacheData{
+		Low:       vp.POC - vp.TickSize,
+		High:      vp.POC + vp.TickSize,
+		RawLow:    vp.POC - vp.TickSize,
+		RawHigh:   vp.POC + vp.TickSize,
+		Type:      pocZoneType,
+		Direction: pocDirection,
+		Origin:    "POC",
+		LastPrice: currentPrice,
+	})
+
+	// HVNs as S/R zones
+	for _, hvn := range vp.HVNs {
+		zoneType := models.ZoneTypeSupport
+		zoneDir := models.DirectionBullish
+		if hvn.Price > currentPrice {
+			zoneType = models.ZoneTypeResistance
+			zoneDir = models.DirectionBearish
+		}
+		zones = append(zones, models.LiquidationZoneCacheData{
+			Low:       hvn.Low,
+			High:      hvn.High,
+			RawLow:    hvn.Low,
+			RawHigh:   hvn.High,
+			Type:      zoneType,
+			Direction: zoneDir,
+			Origin:    "HVN",
+			LastPrice: currentPrice,
+		})
+	}
+
+	return &models.LiquidationCacheDataFull{
+		Symbol:           vp.Symbol,
+		Direction:        direction,
+		LiquidationZones: zones,
+		Timestamp:        vp.Timestamp,
+		Timeframe:        vp.Timeframe,
+		CurrentPrice:     currentPrice,
+	}
+}
+
+// getActiveVolumeProfileSymbols returns all symbols with active Volume Profile data.
+func (s *Service) getActiveVolumeProfileSymbols(ctx context.Context) ([]string, error) {
+	pattern := s.redis.BuildKey("volumeprofile", "*")
+	keys, err := s.redis.Keys(ctx, pattern)
+	if err != nil {
+		return nil, err
+	}
+
+	prefix := s.redis.BuildKey("volumeprofile") + ":"
+	var symbols []string
+	for _, key := range keys {
+		if len(key) > len(prefix) {
+			symbols = append(symbols, key[len(prefix):])
+		}
+	}
+	return symbols, nil
 }
 
 // getActiveLiquidationSymbols returns all symbols with active liquidation zones.

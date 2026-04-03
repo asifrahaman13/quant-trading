@@ -13,6 +13,7 @@ let showOMBOS = false;
 let showExecution = false;
 let showSessions = false;
 let showFootprint = false;
+let showVolumeProfile = false;
 let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
 let showFVG = true;
 let showOB = true;
@@ -117,6 +118,20 @@ function toggleOverlay(type) {
             clearFootprintOverlay();
         }
         return; // Don't call loadChart when toggling footprint
+    } else if (type === 'volumeprofile') {
+        showVolumeProfile = !showVolumeProfile;
+        const btn = document.getElementById('toggle-volumeprofile');
+        if (btn) btn.classList.toggle('active', showVolumeProfile);
+        
+        // Show/hide legend items
+        const legendPoc = document.getElementById('legend-vp-poc');
+        const legendVa = document.getElementById('legend-vp-va');
+        const legendHvn = document.getElementById('legend-vp-hvn');
+        const legendLvn = document.getElementById('legend-vp-lvn');
+        if (legendPoc) legendPoc.style.display = showVolumeProfile ? 'flex' : 'none';
+        if (legendVa) legendVa.style.display = showVolumeProfile ? 'flex' : 'none';
+        if (legendHvn) legendHvn.style.display = showVolumeProfile ? 'flex' : 'none';
+        if (legendLvn) legendLvn.style.display = showVolumeProfile ? 'flex' : 'none';
     }
     loadChart();
 }
@@ -1128,6 +1143,112 @@ async function loadChart() {
             candleSeries.setMarkers(swingMarkers);
         }
 
+        // Volume Profile rendering
+        let vpCount = 0;
+        if (showVolumeProfile) {
+            try {
+                const vpRes = await fetchWithExchange(`/api/chart/volume-profile?symbol=${symbol}`);
+                if (vpRes.ok) {
+                    const vpData = await vpRes.json();
+                    
+                    // POC - Point of Control (most important level)
+                    if (vpData.poc) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: vpData.poc,
+                                color: '#8b5cf6',
+                                lineWidth: 2,
+                                lineStyle: LightweightCharts.LineStyle.Solid,
+                                axisLabelVisible: true,
+                                title: 'POC'
+                            })
+                        });
+                        vpCount++;
+                    }
+                    
+                    // VAH - Value Area High
+                    if (vpData.vah) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: vpData.vah,
+                                color: 'rgba(139, 92, 246, 0.7)',
+                                lineWidth: 1,
+                                lineStyle: LightweightCharts.LineStyle.Dashed,
+                                axisLabelVisible: true,
+                                title: 'VAH'
+                            })
+                        });
+                        vpCount++;
+                    }
+                    
+                    // VAL - Value Area Low
+                    if (vpData.val) {
+                        liquidationZones.push({
+                            priceLine: candleSeries.createPriceLine({
+                                price: vpData.val,
+                                color: 'rgba(139, 92, 246, 0.7)',
+                                lineWidth: 1,
+                                lineStyle: LightweightCharts.LineStyle.Dashed,
+                                axisLabelVisible: true,
+                                title: 'VAL'
+                            })
+                        });
+                        vpCount++;
+                    }
+                    
+                    // HVNs - High Volume Nodes (as zones)
+                    if (vpData.hvns && vpData.hvns.length > 0) {
+                        vpData.hvns.slice(0, 5).forEach((hvn, idx) => {
+                            const hvnSeries = chart.addBaselineSeries({
+                                baseValue: { type: 'price', price: hvn.low },
+                                topLineColor: 'rgba(34, 197, 94, 0.6)',
+                                topFillColor1: 'rgba(34, 197, 94, 0.15)',
+                                topFillColor2: 'rgba(34, 197, 94, 0.15)',
+                                bottomLineColor: 'rgba(34, 197, 94, 0.6)',
+                                bottomFillColor1: 'rgba(34, 197, 94, 0.15)',
+                                bottomFillColor2: 'rgba(34, 197, 94, 0.15)',
+                                lineWidth: 1,
+                                priceLineVisible: false,
+                                lastValueVisible: false
+                            });
+                            const hvnData = [];
+                            const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
+                            for (let t = firstTime; t <= lastTime; t += step) {
+                                hvnData.push({ time: Math.floor(t), value: hvn.high });
+                            }
+                            if (hvnData.length > 0 && hvnData[hvnData.length - 1].time < lastTime) {
+                                hvnData.push({ time: lastTime, value: hvn.high });
+                            }
+                            if (hvnData.length > 1) {
+                                hvnSeries.setData(hvnData);
+                                zoneSeriesList.push(hvnSeries);
+                            }
+                            vpCount++;
+                        });
+                    }
+                    
+                    // LVNs - Low Volume Nodes (as thin dotted lines)
+                    if (vpData.lvns && vpData.lvns.length > 0) {
+                        vpData.lvns.slice(0, 5).forEach((lvn, idx) => {
+                            liquidationZones.push({
+                                priceLine: candleSeries.createPriceLine({
+                                    price: lvn.price,
+                                    color: 'rgba(239, 68, 68, 0.5)',
+                                    lineWidth: 1,
+                                    lineStyle: LightweightCharts.LineStyle.Dotted,
+                                    axisLabelVisible: false,
+                                    title: ''
+                                })
+                            });
+                            vpCount++;
+                        });
+                    }
+                }
+            } catch (vpErr) {
+                console.warn('Failed to load Volume Profile:', vpErr);
+            }
+        }
+
         let statusParts = [`${symbol}`, `${candles.length} candles`];
         if (showZones) statusParts.push(`${zoneCount} zones`);
         if (showTargets) statusParts.push(`${targetCount} targets`);
@@ -1148,6 +1269,9 @@ async function loadChart() {
         }
         if (showMarketStructure && (msSwingCount > 0 || msBosCount > 0 || msChochCount > 0)) {
             statusParts.push(`MS: ${msSwingCount} swings, ${msBosCount} BOS, ${msChochCount} CHOCH`);
+        }
+        if (showVolumeProfile && vpCount > 0) {
+            statusParts.push(`VP: ${vpCount} levels`);
         }
         statusMsg.textContent = statusParts.join(' · ');
 
@@ -1250,8 +1374,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const urlSymbol = getUrlSymbol();
     if (urlSymbol) {
         const select = document.getElementById('symbol');
-        const option = Array.from(select.options).find(o => o.value === urlSymbol);
-        if (option) select.value = urlSymbol;
+        const upperSymbol = urlSymbol.toUpperCase();
+        const option = Array.from(select.options).find(o => o.value.toUpperCase() === upperSymbol);
+        if (option) {
+            select.value = option.value;
+        } else {
+            console.warn('URL symbol not found in options:', urlSymbol);
+        }
     }
     loadChart();
     startAutoRefresh();
