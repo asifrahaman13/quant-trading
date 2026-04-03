@@ -158,10 +158,11 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pattern := c.redis.BuildKey(c.exchangeName, "liquidation", "*")
-	keys, err := c.redis.Keys(ctx, pattern)
+	// Use Volume Profile data instead of old liquidation data
+	vpPattern := c.redis.BuildKey(c.exchangeName, "volumeprofile", "*")
+	vpKeys, err := c.redis.Keys(ctx, vpPattern)
 	if err != nil {
-		log.Printf("Failed to get liquidation keys: %v", err)
+		log.Printf("Failed to get volume profile keys: %v", err)
 		handlers.Empty(w)
 		return
 	}
@@ -176,17 +177,17 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Fetch all liquidation data in parallel
+	// Fetch all volume profile data in parallel
 	type fetchResult struct {
 		key  string
 		data string
 		err  error
 	}
 
-	resultsChan := make(chan fetchResult, len(keys))
+	resultsChan := make(chan fetchResult, len(vpKeys))
 	var wg sync.WaitGroup
 
-	for _, key := range keys {
+	for _, key := range vpKeys {
 		wg.Add(1)
 		go func(k string) {
 			defer wg.Done()
@@ -200,17 +201,17 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		close(resultsChan)
 	}()
 
-	// Collect liquidation data
-	liquidationData := make(map[string]models.LiquidationCacheData)
+	// Collect volume profile data and convert to liquidation format
+	vpData := make(map[string]models.VolumeProfileCacheData)
 	for result := range resultsChan {
 		if result.err != nil || result.data == "" {
 			continue
 		}
-		var item models.LiquidationCacheData
+		var item models.VolumeProfileCacheData
 		if err := json.Unmarshal([]byte(result.data), &item); err != nil {
 			continue
 		}
-		liquidationData[item.Symbol] = item
+		vpData[item.Symbol] = item
 	}
 
 	// Fetch watchlist data in parallel for symbols that have watchlist
@@ -249,12 +250,12 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Build results
-	results := make([]models.LiquidationWithWatchlist, 0, len(liquidationData))
-	for _, item := range liquidationData {
+	// Build results - convert VP data to liquidation-like format for frontend compatibility
+	results := make([]models.VolumeProfileWithWatchlist, 0, len(vpData))
+	for _, vp := range vpData {
 		entry := ""
 		hasCHOCH := false
-		if wd, ok := watchlistData[item.Symbol]; ok {
+		if wd, ok := watchlistData[vp.Symbol]; ok {
 			// Priority order: Volume Rejection > FVG > OB > CHOCH
 			if wd.VolumeRejection != nil {
 				entry = "volume_rejection"
@@ -263,24 +264,22 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 			} else if len(wd.OrderBlocks) > 0 {
 				entry = models.EntryZoneTypeOB
 			} else if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
-				// Use the algorithm type (structure_break or liquidity_sweep) instead of generic "CHOCH"
 				if wd.CHOCH.POIZone != nil && wd.CHOCH.POIZone.Algorithm != "" {
 					entry = wd.CHOCH.POIZone.Algorithm
 				} else {
-					entry = "structure_break" // Default to structure_break
+					entry = "structure_break"
 				}
 			}
-			// Set HasCHOCH if watchlist has valid CHOCH data or volume rejection
 			if (wd.CHOCH != nil && wd.CHOCH.HasCHOCH) || wd.VolumeRejection != nil {
 				hasCHOCH = true
 			}
 		}
 
-		results = append(results, models.LiquidationWithWatchlist{
-			LiquidationCacheData: item,
-			HasWatchlist:         watchlistSymbols[item.Symbol],
-			HasCHOCH:             hasCHOCH,
-			WatchlistEntry:       entry,
+		results = append(results, models.VolumeProfileWithWatchlist{
+			VolumeProfileCacheData: vp,
+			HasWatchlist:           watchlistSymbols[vp.Symbol],
+			HasCHOCH:               hasCHOCH,
+			WatchlistEntry:         entry,
 		})
 	}
 
@@ -1240,8 +1239,8 @@ func (c *Controller) VolumeProfile(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	// Try to get from Redis cache first
-	key := c.redis.BuildKey("volumeprofile", symbol)
+	// Try to get from Redis cache first (include exchange name in key)
+	key := c.redis.BuildKey(c.exchangeName, "volumeprofile", symbol)
 	data, err := c.redis.Get(ctx, key)
 	if err != nil || data == "" {
 		handlers.Error(w, http.StatusNotFound, "Volume Profile data not found for "+symbol)
@@ -1270,8 +1269,8 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	// Get all volume profile keys
-	pattern := c.redis.BuildKey("volumeprofile", "*")
+	// Get all volume profile keys (include exchange name in pattern)
+	pattern := c.redis.BuildKey(c.exchangeName, "volumeprofile", "*")
 	keys, err := c.redis.Keys(ctx, pattern)
 	if err != nil {
 		handlers.Error(w, http.StatusInternalServerError, "Failed to fetch Volume Profile keys")
@@ -1291,8 +1290,8 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		// Check if symbol has watchlist entry
-		watchlistKey := c.redis.BuildKey("watchlist", vpData.Symbol)
+		// Check if symbol has watchlist entry (include exchange name)
+		watchlistKey := c.redis.BuildKey(c.exchangeName, "watchlist", vpData.Symbol)
 		watchlistData, _ := c.redis.Get(ctx, watchlistKey)
 		hasWatchlist := watchlistData != ""
 

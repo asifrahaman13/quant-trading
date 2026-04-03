@@ -1372,17 +1372,27 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 // getActiveSymbols gets symbols that have POI zones from Service B.
 // Returns symbols along with their pre-fetched zone data to avoid double Redis reads.
 func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*models.LiquidationCacheDataFull {
-	symbols, err := s.getActiveLiquidationSymbols(ctx)
+	var symbols []string
+	var err error
+
+	// Choose data source based on ZoneSource config
+	if s.config.ZoneSource == "volumeprofile" {
+		symbols, err = s.getActiveVolumeProfileSymbols(ctx)
+	} else {
+		symbols, err = s.getActiveLiquidationSymbols(ctx)
+	}
+
 	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to get active symbols")
+		s.logger.Error().Err(err).Str("zone_source", s.config.ZoneSource).Msg("Failed to get active symbols")
 		return nil
 	}
 
 	if len(symbols) == 0 {
+		s.logger.Debug().Str("zone_source", s.config.ZoneSource).Msg("No active symbols found")
 		return nil
 	}
 
-	// Fetch liquidation data in parallel
+	// Fetch zone data in parallel
 	type result struct {
 		symbol   string
 		zoneData *models.LiquidationCacheDataFull
@@ -1402,8 +1412,24 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 		go func() {
 			defer wg.Done()
 			for symbol := range jobs {
-				zoneData, err := s.getLiquidationFull(ctx, symbol)
-				if err == nil && zoneData != nil && len(zoneData.LiquidationZones) > 0 {
+				var zoneData *models.LiquidationCacheDataFull
+
+				if s.config.ZoneSource == "volumeprofile" {
+					// Fetch Volume Profile and convert to liquidation format
+					vpData, vpErr := s.getVolumeProfile(ctx, symbol)
+					if vpErr == nil && vpData != nil {
+						// Get current price for conversion
+						ticker, tickerErr := s.api.GetTicker(ctx, symbol)
+						if tickerErr == nil && ticker != nil {
+							zoneData = s.convertVPToLiquidationZones(vpData, ticker.GetLastPrice())
+						}
+					}
+				} else {
+					// Use legacy liquidation data
+					zoneData, _ = s.getLiquidationFull(ctx, symbol)
+				}
+
+				if zoneData != nil && len(zoneData.LiquidationZones) > 0 {
 					resultsChan <- result{symbol: symbol, zoneData: zoneData}
 				} else {
 					resultsChan <- result{symbol: symbol, zoneData: nil}

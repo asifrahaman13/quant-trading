@@ -175,6 +175,85 @@
     color: var(--text-secondary);
 }
 
+/* Volume Profile Details Modal */
+.vp-details {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.vp-details h4 {
+    margin: 0 0 0.75rem 0;
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.5rem;
+}
+
+.vp-key-levels {
+    background: var(--card-bg);
+    border-radius: 8px;
+    padding: 1rem;
+}
+
+.vp-level {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.vp-level:last-child {
+    border-bottom: none;
+}
+
+.vp-label {
+    font-weight: 600;
+    font-size: 0.875rem;
+    min-width: 50px;
+}
+
+.vp-price {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text-primary);
+}
+
+.vp-dist {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+}
+
+.vp-nodes {
+    background: var(--card-bg);
+    border-radius: 8px;
+    padding: 1rem;
+}
+
+.vp-stats {
+    background: var(--card-bg);
+    border-radius: 8px;
+    padding: 1rem;
+}
+
+.stat-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.375rem 0;
+    font-size: 0.875rem;
+}
+
+.stat-row span:first-child {
+    color: var(--text-secondary);
+}
+
+.stat-row span:last-child {
+    color: var(--text-primary);
+    font-family: 'JetBrains Mono', monospace;
+}
+
 @media (max-width: 768px) {
     .symbol-name {
         font-size: 0.8rem;

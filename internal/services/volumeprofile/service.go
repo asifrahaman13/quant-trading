@@ -319,6 +319,9 @@ func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.Volu
 	// Get trading zones
 	tradingZones := profile.GetZonesForTrading(currentPrice)
 
+	// Convert price levels for histogram (limit to reasonable number for JSON size)
+	priceLevels := convertPriceLevels(profile.PriceLevels, profile.POC, profile.VAH, profile.VAL)
+
 	// Convert to cache data
 	cacheData := &models.VolumeProfileCacheData{
 		Symbol:       symbol,
@@ -329,6 +332,7 @@ func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.Volu
 		VAL:          profile.VAL,
 		HVNs:         convertVolumeNodes(profile.HVNs),
 		LVNs:         convertVolumeNodes(profile.LVNs),
+		PriceLevels:  priceLevels,
 		TradingZones: convertTradingZones(tradingZones),
 		TotalVolume:  profile.TotalVolume,
 		ValueAreaPct: profile.ValueAreaPct,
@@ -447,6 +451,39 @@ func convertTradingZones(zones []vp.TradingZone) []models.VPTradingZoneCacheData
 			Strength: zone.Strength,
 			Volume:   zone.Volume,
 			IsTarget: zone.IsTarget,
+		}
+	}
+	return result
+}
+
+func convertPriceLevels(levels []vp.PriceLevel, poc, vah, val float64) []models.PriceLevelCacheData {
+	if len(levels) == 0 {
+		return nil
+	}
+
+	// Find max volume for normalization
+	maxVol := 0.0
+	for _, level := range levels {
+		if level.Volume > maxVol {
+			maxVol = level.Volume
+		}
+	}
+
+	// Convert levels, keeping all for proper histogram rendering
+	result := make([]models.PriceLevelCacheData, len(levels))
+	for i, level := range levels {
+		// Normalize volume percentage relative to max (for bar width)
+		volPct := 0.0
+		if maxVol > 0 {
+			volPct = (level.Volume / maxVol) * 100
+		}
+
+		result[i] = models.PriceLevelCacheData{
+			Price:     level.Price,
+			Volume:    level.Volume,
+			VolumePct: volPct,
+			IsPOC:     level.Price == poc,
+			InVA:      level.Price >= val && level.Price <= vah,
 		}
 	}
 	return result

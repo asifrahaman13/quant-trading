@@ -344,6 +344,9 @@ type VolumeProfileCacheData struct {
 	HVNs []VolumeNodeCacheData `json:"hvns"` // High Volume Nodes
 	LVNs []VolumeNodeCacheData `json:"lvns"` // Low Volume Nodes
 
+	// Price level distribution for histogram rendering
+	PriceLevels []PriceLevelCacheData `json:"price_levels"`
+
 	// Trading zones derived from VP
 	TradingZones []VPTradingZoneCacheData `json:"trading_zones"`
 
@@ -363,6 +366,15 @@ type VolumeProfileCacheData struct {
 	// Current price context
 	CurrentPrice      float64 `json:"current_price"`
 	PriceRelativeToVA string  `json:"price_relative_to_va"` // "above_va", "inside_va", "below_va"
+}
+
+// PriceLevelCacheData represents volume at a specific price level for histogram.
+type PriceLevelCacheData struct {
+	Price     float64 `json:"price"`
+	Volume    float64 `json:"volume"`
+	VolumePct float64 `json:"volume_pct"` // Percentage of total volume (0-100)
+	IsPOC     bool    `json:"is_poc"`     // Is this the Point of Control?
+	InVA      bool    `json:"in_va"`      // Is this inside the Value Area?
 }
 
 // VolumeNodeCacheData represents a volume node (HVN or LVN) for cache.
@@ -391,6 +403,7 @@ type VPTradingZoneCacheData struct {
 type VolumeProfileWithWatchlist struct {
 	VolumeProfileCacheData
 	HasWatchlist   bool   `json:"has_watchlist"`
+	HasCHOCH       bool   `json:"has_choch"`
 	WatchlistEntry string `json:"watchlist_entry,omitempty"`
 }
 

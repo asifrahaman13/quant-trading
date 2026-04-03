@@ -126,12 +126,15 @@ function toggleOverlay(type) {
         // Show/hide legend items
         const legendPoc = document.getElementById('legend-vp-poc');
         const legendVa = document.getElementById('legend-vp-va');
-        const legendHvn = document.getElementById('legend-vp-hvn');
-        const legendLvn = document.getElementById('legend-vp-lvn');
+        const legendOutside = document.getElementById('legend-vp-outside');
         if (legendPoc) legendPoc.style.display = showVolumeProfile ? 'flex' : 'none';
         if (legendVa) legendVa.style.display = showVolumeProfile ? 'flex' : 'none';
-        if (legendHvn) legendHvn.style.display = showVolumeProfile ? 'flex' : 'none';
-        if (legendLvn) legendLvn.style.display = showVolumeProfile ? 'flex' : 'none';
+        if (legendOutside) legendOutside.style.display = showVolumeProfile ? 'flex' : 'none';
+        
+        // Remove histogram if toggled off
+        if (!showVolumeProfile) {
+            removeVolumeProfileHistogram();
+        }
     }
     loadChart();
 }
@@ -1143,7 +1146,7 @@ async function loadChart() {
             candleSeries.setMarkers(swingMarkers);
         }
 
-        // Volume Profile rendering
+        // Volume Profile rendering - Professional histogram on left side
         let vpCount = 0;
         if (showVolumeProfile) {
             try {
@@ -1151,19 +1154,24 @@ async function loadChart() {
                 if (vpRes.ok) {
                     const vpData = await vpRes.json();
                     
+                    // Render the volume profile histogram
+                    if (vpData.price_levels && vpData.price_levels.length > 0) {
+                        renderVolumeProfileHistogram(vpData, candles);
+                        vpCount = vpData.price_levels.length;
+                    }
+                    
                     // POC - Point of Control (most important level)
                     if (vpData.poc) {
                         liquidationZones.push({
                             priceLine: candleSeries.createPriceLine({
                                 price: vpData.poc,
-                                color: '#8b5cf6',
+                                color: '#facc15',
                                 lineWidth: 2,
                                 lineStyle: LightweightCharts.LineStyle.Solid,
                                 axisLabelVisible: true,
                                 title: 'POC'
                             })
                         });
-                        vpCount++;
                     }
                     
                     // VAH - Value Area High
@@ -1171,14 +1179,13 @@ async function loadChart() {
                         liquidationZones.push({
                             priceLine: candleSeries.createPriceLine({
                                 price: vpData.vah,
-                                color: 'rgba(139, 92, 246, 0.7)',
+                                color: 'rgba(139, 92, 246, 0.8)',
                                 lineWidth: 1,
                                 lineStyle: LightweightCharts.LineStyle.Dashed,
                                 axisLabelVisible: true,
                                 title: 'VAH'
                             })
                         });
-                        vpCount++;
                     }
                     
                     // VAL - Value Area Low
@@ -1186,67 +1193,21 @@ async function loadChart() {
                         liquidationZones.push({
                             priceLine: candleSeries.createPriceLine({
                                 price: vpData.val,
-                                color: 'rgba(139, 92, 246, 0.7)',
+                                color: 'rgba(139, 92, 246, 0.8)',
                                 lineWidth: 1,
                                 lineStyle: LightweightCharts.LineStyle.Dashed,
                                 axisLabelVisible: true,
                                 title: 'VAL'
                             })
                         });
-                        vpCount++;
-                    }
-                    
-                    // HVNs - High Volume Nodes (as zones)
-                    if (vpData.hvns && vpData.hvns.length > 0) {
-                        vpData.hvns.slice(0, 5).forEach((hvn, idx) => {
-                            const hvnSeries = chart.addBaselineSeries({
-                                baseValue: { type: 'price', price: hvn.low },
-                                topLineColor: 'rgba(34, 197, 94, 0.6)',
-                                topFillColor1: 'rgba(34, 197, 94, 0.15)',
-                                topFillColor2: 'rgba(34, 197, 94, 0.15)',
-                                bottomLineColor: 'rgba(34, 197, 94, 0.6)',
-                                bottomFillColor1: 'rgba(34, 197, 94, 0.15)',
-                                bottomFillColor2: 'rgba(34, 197, 94, 0.15)',
-                                lineWidth: 1,
-                                priceLineVisible: false,
-                                lastValueVisible: false
-                            });
-                            const hvnData = [];
-                            const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
-                            for (let t = firstTime; t <= lastTime; t += step) {
-                                hvnData.push({ time: Math.floor(t), value: hvn.high });
-                            }
-                            if (hvnData.length > 0 && hvnData[hvnData.length - 1].time < lastTime) {
-                                hvnData.push({ time: lastTime, value: hvn.high });
-                            }
-                            if (hvnData.length > 1) {
-                                hvnSeries.setData(hvnData);
-                                zoneSeriesList.push(hvnSeries);
-                            }
-                            vpCount++;
-                        });
-                    }
-                    
-                    // LVNs - Low Volume Nodes (as thin dotted lines)
-                    if (vpData.lvns && vpData.lvns.length > 0) {
-                        vpData.lvns.slice(0, 5).forEach((lvn, idx) => {
-                            liquidationZones.push({
-                                priceLine: candleSeries.createPriceLine({
-                                    price: lvn.price,
-                                    color: 'rgba(239, 68, 68, 0.5)',
-                                    lineWidth: 1,
-                                    lineStyle: LightweightCharts.LineStyle.Dotted,
-                                    axisLabelVisible: false,
-                                    title: ''
-                                })
-                            });
-                            vpCount++;
-                        });
                     }
                 }
             } catch (vpErr) {
                 console.warn('Failed to load Volume Profile:', vpErr);
             }
+        } else {
+            // Remove histogram if VP is toggled off
+            removeVolumeProfileHistogram();
         }
 
         let statusParts = [`${symbol}`, `${candles.length} candles`];
@@ -1888,3 +1849,201 @@ function formatFootprintVol(vol) {
     if (Math.abs(vol) >= 100) return Math.round(vol).toString();
     return vol.toFixed(1);
 }
+
+// ============================================================================
+// VOLUME PROFILE HISTOGRAM (Professional Left-Side Display)
+// ============================================================================
+
+let vpHistogramCanvas = null;
+let vpHistogramCtx = null;
+let currentVPData = null;
+
+function renderVolumeProfileHistogram(vpData, candles) {
+    if (!chart || !candleSeries || !candles || candles.length === 0) return;
+    
+    currentVPData = vpData;
+    currentCandles = candles;
+    
+    // Create or get the histogram canvas
+    if (!vpHistogramCanvas) {
+        vpHistogramCanvas = document.createElement('canvas');
+        vpHistogramCanvas.id = 'vp-histogram';
+        vpHistogramCanvas.style.position = 'absolute';
+        vpHistogramCanvas.style.left = '0';
+        vpHistogramCanvas.style.top = '0';
+        vpHistogramCanvas.style.pointerEvents = 'none';
+        vpHistogramCanvas.style.zIndex = '10';
+        
+        const chartContainer = document.getElementById('chart');
+        if (chartContainer) {
+            chartContainer.style.position = 'relative';
+            chartContainer.appendChild(vpHistogramCanvas);
+        }
+    }
+    
+    // Size the canvas to match the chart
+    const chartContainer = document.getElementById('chart');
+    if (!chartContainer) return;
+    
+    const rect = chartContainer.getBoundingClientRect();
+    vpHistogramCanvas.width = rect.width;
+    vpHistogramCanvas.height = rect.height;
+    vpHistogramCanvas.style.width = rect.width + 'px';
+    vpHistogramCanvas.style.height = rect.height + 'px';
+    
+    vpHistogramCtx = vpHistogramCanvas.getContext('2d');
+    
+    // Initial draw
+    drawVolumeProfileHistogram();
+    
+    // Subscribe to chart crosshair/visible range changes to redraw dynamically
+    if (!vpSubscribed) {
+        chart.subscribeCrosshairMove(() => {
+            if (showVolumeProfile && currentVPData) {
+                drawVolumeProfileHistogram();
+            }
+        });
+        chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+            if (showVolumeProfile && currentVPData) {
+                drawVolumeProfileHistogram();
+            }
+        });
+        vpSubscribed = true;
+    }
+}
+
+let vpSubscribed = false;
+let currentCandles = null;
+
+function drawVolumeProfileHistogram() {
+    if (!vpHistogramCtx || !currentVPData || !candleSeries) return;
+    
+    const vpData = currentVPData;
+    
+    vpHistogramCtx.clearRect(0, 0, vpHistogramCanvas.width, vpHistogramCanvas.height);
+    
+    // Get price levels that have valid Y coordinates on the chart
+    const priceLevels = vpData.price_levels || [];
+    if (priceLevels.length === 0) return;
+    
+    // Calculate histogram dimensions
+    const histogramWidth = 150;
+    
+    // Draw semi-transparent background for histogram area
+    vpHistogramCtx.fillStyle = 'rgba(17, 24, 39, 0.85)';
+    vpHistogramCtx.fillRect(0, 0, histogramWidth + 5, vpHistogramCanvas.height);
+    
+    // Get the tick size (price step between levels)
+    const tickSize = priceLevels.length > 1 ? Math.abs(priceLevels[1].price - priceLevels[0].price) : 1;
+    
+    // Draw histogram bars using chart's coordinate system
+    let drawnCount = 0;
+    priceLevels.forEach(level => {
+        // Use TradingView's priceToCoordinate for exact Y position
+        const y = candleSeries.priceToCoordinate(level.price);
+        
+        // Skip if price is not visible on chart (returns null)
+        if (y === null || y < 0 || y > vpHistogramCanvas.height) return;
+        
+        // Calculate bar width based on volume percentage
+        const barWidth = (level.volume_pct / 100) * histogramWidth;
+        
+        // Determine bar color
+        let barColor;
+        if (level.is_poc) {
+            barColor = 'rgba(250, 204, 21, 0.95)'; // Yellow for POC
+        } else if (level.in_va) {
+            barColor = 'rgba(139, 92, 246, 0.7)'; // Purple for Value Area
+        } else {
+            barColor = 'rgba(100, 116, 139, 0.5)'; // Gray for outside VA
+        }
+        
+        // Calculate bar height based on tick size in chart coordinates
+        const yNext = candleSeries.priceToCoordinate(level.price - tickSize);
+        let barHeight = 3; // Default minimum
+        if (yNext !== null && y !== null) {
+            barHeight = Math.max(2, Math.abs(yNext - y) * 0.9);
+        }
+        
+        // Draw the bar (from left edge)
+        vpHistogramCtx.fillStyle = barColor;
+        vpHistogramCtx.fillRect(5, y - barHeight/2, barWidth, barHeight);
+        
+        // Draw border for POC
+        if (level.is_poc) {
+            vpHistogramCtx.strokeStyle = '#facc15';
+            vpHistogramCtx.lineWidth = 2;
+            vpHistogramCtx.strokeRect(5, y - barHeight/2, barWidth, barHeight);
+        }
+        
+        drawnCount++;
+    });
+    
+    // Draw POC, VAH, VAL labels at their exact positions
+    const drawLevelLabel = (price, label, color) => {
+        const y = candleSeries.priceToCoordinate(price);
+        if (y === null || y < 20 || y > vpHistogramCanvas.height - 20) return;
+        
+        // Draw label background
+        vpHistogramCtx.fillStyle = 'rgba(17, 24, 39, 0.95)';
+        const labelWidth = vpHistogramCtx.measureText(label).width + 8;
+        vpHistogramCtx.fillRect(histogramWidth - labelWidth - 2, y - 8, labelWidth + 4, 16);
+        
+        // Draw label text
+        vpHistogramCtx.fillStyle = color;
+        vpHistogramCtx.font = 'bold 9px Inter';
+        vpHistogramCtx.textAlign = 'right';
+        vpHistogramCtx.fillText(label, histogramWidth, y + 3);
+    };
+    
+    drawLevelLabel(vpData.poc, 'POC', '#facc15');
+    drawLevelLabel(vpData.vah, 'VAH', '#a78bfa');
+    drawLevelLabel(vpData.val, 'VAL', '#a78bfa');
+    
+    // Draw title header
+    vpHistogramCtx.fillStyle = '#ffffff';
+    vpHistogramCtx.font = 'bold 11px Inter';
+    vpHistogramCtx.textAlign = 'left';
+    vpHistogramCtx.fillText('Volume Profile', 5, 15);
+    
+    // Draw session info
+    vpHistogramCtx.fillStyle = '#9ca3af';
+    vpHistogramCtx.font = '9px Inter';
+    const sessionInfo = vpData.session_type ? vpData.session_type.charAt(0).toUpperCase() + vpData.session_type.slice(1) : 'Daily';
+    vpHistogramCtx.fillText(`${sessionInfo} | ${drawnCount} levels`, 5, 27);
+    
+    // Draw price info at bottom
+    vpHistogramCtx.fillStyle = '#6b7280';
+    vpHistogramCtx.font = '8px Inter';
+    vpHistogramCtx.textAlign = 'left';
+    const formatPrice = (p) => p >= 1000 ? p.toFixed(0) : p >= 1 ? p.toFixed(2) : p.toFixed(4);
+    vpHistogramCtx.fillText(`POC: ${formatPrice(vpData.poc)}`, 5, vpHistogramCanvas.height - 32);
+    vpHistogramCtx.fillText(`VAH: ${formatPrice(vpData.vah)}`, 5, vpHistogramCanvas.height - 20);
+    vpHistogramCtx.fillText(`VAL: ${formatPrice(vpData.val)}`, 5, vpHistogramCanvas.height - 8);
+}
+
+function removeVolumeProfileHistogram() {
+    if (vpHistogramCanvas) {
+        vpHistogramCanvas.remove();
+        vpHistogramCanvas = null;
+        vpHistogramCtx = null;
+    }
+    currentVPData = null;
+    currentCandles = null;
+}
+
+// Update histogram on chart resize
+window.addEventListener('resize', () => {
+    if (showVolumeProfile && currentVPData && chart && vpHistogramCanvas) {
+        // Resize canvas and redraw
+        const chartContainer = document.getElementById('chart');
+        if (chartContainer) {
+            const rect = chartContainer.getBoundingClientRect();
+            vpHistogramCanvas.width = rect.width;
+            vpHistogramCanvas.height = rect.height;
+            vpHistogramCanvas.style.width = rect.width + 'px';
+            vpHistogramCanvas.style.height = rect.height + 'px';
+            drawVolumeProfileHistogram();
+        }
+    }
+});
