@@ -807,7 +807,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		var orderflowConfirmed bool
 		var orderflowSignal *models.CombinedOrderflowSignal
 
-		if s.orderflowAnalyzer != nil && s.config.OrderflowConfig != nil && s.config.OrderflowConfig.Enabled {
+		// Only fetch orderflow if:
+		// 1. Orderflow analyzer is enabled
+		// 2. Symbol is at a key VP level (AtKeyLevel flag)
+		// 3. Candle touches the zone
+		// This prevents hitting Binance rate limits by only checking actionable symbols
+		if s.orderflowAnalyzer != nil && s.config.OrderflowConfig != nil && s.config.OrderflowConfig.Enabled && zoneData.AtKeyLevel {
 			// Get the latest candle to check if it touches the zone
 			latestCandle := candles[len(candles)-1]
 
@@ -1396,6 +1401,7 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 	type result struct {
 		symbol   string
 		zoneData *models.LiquidationCacheDataFull
+		atKey    bool // Whether price is at a key VP level (for orderflow filtering)
 	}
 
 	resultsChan := make(chan result, len(symbols))
@@ -1413,6 +1419,7 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 			defer wg.Done()
 			for symbol := range jobs {
 				var zoneData *models.LiquidationCacheDataFull
+				atKeyLevel := false
 
 				if s.config.ZoneSource == "volumeprofile" {
 					// Fetch Volume Profile and convert to liquidation format
@@ -1421,18 +1428,26 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 						// Get current price for conversion
 						ticker, tickerErr := s.api.GetTicker(ctx, symbol)
 						if tickerErr == nil && ticker != nil {
-							zoneData = s.convertVPToLiquidationZones(vpData, ticker.GetLastPrice())
+							currentPrice := ticker.GetLastPrice()
+							zoneData = s.convertVPToLiquidationZones(vpData, currentPrice)
+
+							// Check if price is near a key VP level (VAH, VAL, POC, or HVN)
+							// Only these symbols will have orderflow fetched
+							atKeyLevel = s.isPriceAtKeyVPLevel(vpData, currentPrice)
 						}
 					}
 				} else {
 					// Use legacy liquidation data
 					zoneData, _ = s.getLiquidationFull(ctx, symbol)
+					atKeyLevel = true // Legacy mode: always check
 				}
 
 				if zoneData != nil && len(zoneData.LiquidationZones) > 0 {
-					resultsChan <- result{symbol: symbol, zoneData: zoneData}
+					// Mark whether this symbol should have orderflow checked
+					zoneData.AtKeyLevel = atKeyLevel
+					resultsChan <- result{symbol: symbol, zoneData: zoneData, atKey: atKeyLevel}
 				} else {
-					resultsChan <- result{symbol: symbol, zoneData: nil}
+					resultsChan <- result{symbol: symbol, zoneData: nil, atKey: false}
 				}
 			}
 		}()
@@ -1449,13 +1464,65 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 	}()
 
 	activeSymbols := make(map[string]*models.LiquidationCacheDataFull)
+	atKeyCount := 0
 	for r := range resultsChan {
 		if r.zoneData != nil {
 			activeSymbols[r.symbol] = r.zoneData
+			if r.atKey {
+				atKeyCount++
+			}
 		}
 	}
 
+	s.logger.Info().
+		Int("total_symbols", len(activeSymbols)).
+		Int("at_key_levels", atKeyCount).
+		Msg("🎯 Symbols filtered for orderflow")
+
 	return activeSymbols
+}
+
+// isPriceAtKeyVPLevel checks if current price is within threshold of VAH, VAL, POC, or HVN.
+// This determines whether orderflow should be fetched for this symbol.
+func (s *Service) isPriceAtKeyVPLevel(vp *models.VolumeProfileCacheData, currentPrice float64) bool {
+	if vp == nil || currentPrice <= 0 {
+		return false
+	}
+
+	// Threshold: 0.3% of price (configurable)
+	threshold := currentPrice * 0.003
+
+	// Check VAH
+	if vp.VAH > 0 && abs(currentPrice-vp.VAH) <= threshold {
+		return true
+	}
+
+	// Check VAL
+	if vp.VAL > 0 && abs(currentPrice-vp.VAL) <= threshold {
+		return true
+	}
+
+	// Check POC
+	if vp.POC > 0 && abs(currentPrice-vp.POC) <= threshold {
+		return true
+	}
+
+	// Check HVNs
+	for _, hvn := range vp.HVNs {
+		// Check if price is within the HVN range or near its boundaries
+		if currentPrice >= hvn.Low-threshold && currentPrice <= hvn.High+threshold {
+			return true
+		}
+	}
+
+	return false
+}
+
+func abs(x float64) float64 {
+	if x < 0 {
+		return -x
+	}
+	return x
 }
 
 // RunAnalysisCycle runs one complete analysis cycle.

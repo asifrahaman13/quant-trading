@@ -101,6 +101,7 @@ type LiquidationCacheDataFull struct {
 	NearestSupport    *ZoneDistanceData          `json:"nearest_support,omitempty"`
 	NearestResistance *ZoneDistanceData          `json:"nearest_resistance,omitempty"`
 	LiquidityTargets  *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"`
+	AtKeyLevel        bool                       `json:"-"` // Internal flag: price is at key VP level, fetch orderflow
 }
 
 // GetDirection returns the direction as a string.
