@@ -52,32 +52,18 @@ const (
 	ZoneTypeSupply     = "supply"
 )
 
-// EntryZoneType constants for entry zone types (FVG, OB, CHOCH, etc.)
+// EntryZoneType constants for entry zone types
 const (
-	EntryZoneTypeFVG             = "FVG"
-	EntryZoneTypeOB              = "OB"
-	EntryZoneTypeCHOCH           = "CHOCH"
-	EntryZoneTypeCHOCHPOI        = "choch_poi"
-	EntryZoneTypeChangeOfChar    = "Change of Character"
-	EntryZoneTypeLiquiditySweep  = "Liquidity Sweep"
-	EntryZoneTypeVolumeRejection = "Volume Rejection"
-	EntryZoneTypeOrderflow       = "Orderflow"
+	EntryZoneTypeOrderflow = "Orderflow"
 )
 
-// ZoneOrigin constants for zone origin/source
+// ZoneOrigin constants for zone origin/source (VP-based)
 const (
-	ZoneOriginOB      = "OB"
-	ZoneOriginFVG     = "FVG"
-	ZoneOriginEQH     = "EQH"
-	ZoneOriginEQL     = "EQL"
-	ZoneOriginSwing   = "SWING"
-	ZoneOriginUnknown = "unknown"
-)
-
-// ZoneOriginHTF constants for HTF zone origins (used in liquidation service)
-const (
-	ZoneOriginHTFFVG        = "htf_fvg"
-	ZoneOriginHTFOrderBlock = "htf_order_block"
+	ZoneOriginVPPOC = "VP_POC"
+	ZoneOriginVPVAH = "VP_VAH"
+	ZoneOriginVPVAL = "VP_VAL"
+	ZoneOriginVPHVN = "VP_HVN"
+	ZoneOriginVPLVN = "VP_LVN"
 )
 
 // LiquidityType constants for liquidity zone types
@@ -85,53 +71,13 @@ const (
 	LiquidityTypeLiquidityTarget = "liquidity_target"
 )
 
-// NormalizeZoneOrigin converts HTF zone origins to standard display names
+// NormalizeZoneOrigin converts zone origins to standard display names
 func NormalizeZoneOrigin(origin string) string {
-	switch origin {
-	case ZoneOriginHTFFVG:
-		return ZoneOriginFVG
-	case ZoneOriginHTFOrderBlock:
-		return ZoneOriginOB
-	case "":
-		return ZoneOriginUnknown
-	default:
-		return origin
+	if origin == "" {
+		return "unknown"
 	}
+	return origin
 }
-
-// BOSChainType constants for BOS chain visualization
-const (
-	BOSChainTypeEntry = "entry"
-	BOSChainTypeBOS   = "bos"
-)
-
-// SwingType constants for swing point types
-const (
-	SwingTypeHigh = "high"
-	SwingTypeLow  = "low"
-)
-
-// SwingLabel constants for swing point labels (HH/HL/LH/LL)
-const (
-	SwingLabelH  = "H"  // First high
-	SwingLabelL  = "L"  // First low
-	SwingLabelHH = "HH" // Higher High
-	SwingLabelHL = "HL" // Higher Low
-	SwingLabelLH = "LH" // Lower High
-	SwingLabelLL = "LL" // Lower Low
-)
-
-// CHOCHSwingType constants for CHOCH swing point types (used in CHOCH detection)
-const (
-	CHOCHSwingTypeSwingHigh = "swing_high" // Generic swing high reference
-	CHOCHSwingTypeSwingLow  = "swing_low"  // Generic swing low reference
-)
-
-// StructureEventType constants for market structure events
-const (
-	StructureEventBOS   = "BOS"   // Break of Structure (continuation)
-	StructureEventCHOCH = "CHOCH" // Change of Character (reversal)
-)
 
 // LiquidityTargetType constants for liquidity target types
 const (

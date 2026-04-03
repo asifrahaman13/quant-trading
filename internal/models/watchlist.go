@@ -14,10 +14,8 @@ type WatchlistPotentialTrade struct {
 
 // WatchlistAnalysisResult holds results from analyzing a single symbol.
 type WatchlistAnalysisResult struct {
-	Symbol          string
-	LimitOrders     []*WatchlistPotentialTrade
-	RawBOSResult    *CHOCHResult           // Raw BOS/internal levels (published even without CHOCH)
-	VolumeRejection *VolumeRejectionResult // Volume rejection pattern if detected
+	Symbol      string
+	LimitOrders []*WatchlistPotentialTrade
 }
 
 // WatchlistAnalysisJob represents a job for the worker pool with pre-fetched data.
@@ -29,11 +27,9 @@ type WatchlistAnalysisJob struct {
 
 // PublishedSymbolInfo represents a symbol entry published to the watchlist for logging.
 type PublishedSymbolInfo struct {
-	Symbol      string
-	OrderType   string // long or short
-	ZoneLow     float64
-	ZoneHigh    float64
-	ZoneType    string  // FVG, OB, SB (Structure Break), LS (Liquidity Sweep)
-	BrokenLevel float64 // The swing level that was broken
-	CandleCount int     // Number of candles used for detection
+	Symbol    string
+	OrderType string // long or short
+	ZoneLow   float64
+	ZoneHigh  float64
+	ZoneType  string // Orderflow signal type
 }

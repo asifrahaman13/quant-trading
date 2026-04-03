@@ -1,5 +1,5 @@
 // Package execution implements the Execution Service.
-// It monitors symbols from the watchlist and places market orders on LTF confirmation.
+// It monitors symbols from the watchlist and places market orders on orderflow confirmation.
 package execution
 
 import (
@@ -17,7 +17,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/asifr/quant-trading/internal/config"
-	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -519,235 +518,28 @@ func (s *Service) processSymbol(ctx context.Context, symbol string) {
 	}
 
 	// ============================================================================
-	// VOLUME REJECTION ENTRY (highest priority)
+	// ORDERFLOW ENTRY
 	// ============================================================================
-	// Check if there's a volume rejection pattern - this takes priority over CHOCH
-	if watchlistData.VolumeRejection != nil && watchlistData.VolumeRejection.AggressiveEntry {
-		s.processVolumeRejectionEntry(ctx, symbol, watchlistData, log)
+	// Check if there's an orderflow signal
+	if watchlistData.Orderflow != nil {
+		s.processOrderflowEntry(ctx, symbol, watchlistData, log)
 		return
 	}
 
-	// Get the CHOCH break candle timestamp from watchlist
-	// This is the candle that led to the CHOCH in the watchlist service
-	if watchlistData.CHOCH == nil || watchlistData.CHOCH.POIZone == nil {
-		log.Debug().Msg("No CHOCH data in watchlist, skipping")
-		return
-	}
-
-	// ============================================================================
-	// DIRECT ENTRY ON WATCHLIST (skip LTF confirmation)
-	// ============================================================================
-	// Check if the pattern has aggressive_entry enabled in watchlist config
-	if watchlistData.CHOCH.AggressiveEntry {
-		s.processDirectWatchlistEntry(ctx, symbol, watchlistData, log)
-		return
-	}
-
-	// ============================================================================
-	// STANDARD FLOW: Wait for LTF CHOCH confirmation
-	// ============================================================================
-
-	// Parse the POI zone START timestamp - this is where the extreme swing (B1) is located
-	// StartTimestamp = the swing/extreme candle (B1), EndTimestamp = the break candle
-	poiStartTimestamp, err := time.Parse(time.RFC3339, watchlistData.CHOCH.POIZone.StartTimestamp)
-	if err != nil {
-		log.Error().Err(err).Str("timestamp", watchlistData.CHOCH.POIZone.StartTimestamp).Msg("Failed to parse POI start timestamp")
-		return
-	}
-
-	// Calculate how many candles we need to fetch to cover from POI start to now
-	// Parse timeframe to get candle duration
-	timeframeDuration := s.parseTimeframeDuration(s.config.LTFTimeframe)
-	timeSinceStart := time.Since(poiStartTimestamp)
-	candlesNeeded := int(timeSinceStart/timeframeDuration) + 10 // Add buffer
-
-	// Use the larger of configured candles or calculated candles needed
-	candlesToFetch := s.getLTFCandlesCount()
-	if candlesNeeded > candlesToFetch {
-		candlesToFetch = candlesNeeded
-	}
-	// Cap at reasonable maximum
-	if candlesToFetch > 1000 {
-		candlesToFetch = 1000
-	}
-
-	log.Debug().
-		Time("poi_start_time", poiStartTimestamp).
-		Int64("poi_start_timestamp", poiStartTimestamp.Unix()).
-		Int("candles_to_fetch", candlesToFetch).
-		Msg("Starting execution CHOCH detection from watchlist POI start (B1 location)")
-
-	// Fetch LTF candles for CHOCH detection (exclude developing candle)
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch, true)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to fetch LTF candles")
-		return
-	}
-
-	if len(candles) < 10 {
-		log.Debug().Int("candles", len(candles)).Msg("Insufficient candles for CHOCH detection")
-		return
-	}
-
-	// Determine HTF direction from watchlist
-	htfDirection := watchlistData.Direction
-
-	// Detect CHOCH on LTF starting from the watchlist POI start candle
-	// The POI start is the extreme swing - that candle becomes B1
-	chochResult := s.detectLTFCHOCHFromTimestamp(candles, htfDirection, poiStartTimestamp.Unix(), symbol, log)
-
-	// Save execution data to Redis for frontend display (always save, even if no CHOCH)
-	s.saveLTFCHOCHToRedis(ctx, symbol, htfDirection, chochResult, candles, log)
-
-	if !chochResult.HasCHOCH {
-		log.Debug().
-			Str("htf_direction", htfDirection).
-			Str("ltf_timeframe", s.config.LTFTimeframe).
-			Int("bos_count", len(chochResult.BOSLevels)).
-			Msg("No LTF CHOCH detected in HTF direction")
-		return
-	}
-
-	// Validate: Last BOS candle must have its range overlap with the watchlist POI zone
-	// This ensures we're entering in the correct area
-	if len(chochResult.BOSLevels) > 0 {
-		lastBOS := chochResult.BOSLevels[len(chochResult.BOSLevels)-1]
-		poiZone := watchlistData.CHOCH.POIZone
-
-		// Get the last BOS candle to check its full range (high/low)
-		// lastBOS.Index is relative to the sliced candles, we need to find it in our candles array
-		var lastBOSCandle *models.Candle
-		for i := range candles {
-			if candles[i].Timestamp.Unix() == lastBOS.Timestamp {
-				lastBOSCandle = &candles[i]
-				break
-			}
-		}
-
-		if lastBOSCandle != nil {
-			// Check if the candle's range overlaps with POI zone
-			// Overlap exists if: candle.Low <= poiZone.High AND candle.High >= poiZone.Low
-			candleOverlapsPOI := lastBOSCandle.Low <= poiZone.High && lastBOSCandle.High >= poiZone.Low
-
-			if !candleOverlapsPOI {
-				log.Debug().
-					Float64("candle_high", lastBOSCandle.High).
-					Float64("candle_low", lastBOSCandle.Low).
-					Float64("poi_low", poiZone.Low).
-					Float64("poi_high", poiZone.High).
-					Msg("Last BOS candle range not within POI zone, skipping entry")
-				return
-			}
-
-			log.Debug().
-				Float64("candle_high", lastBOSCandle.High).
-				Float64("candle_low", lastBOSCandle.Low).
-				Float64("poi_low", poiZone.Low).
-				Float64("poi_high", poiZone.High).
-				Msg("✅ Last BOS candle range overlaps POI zone")
-		}
-	}
-
-	log.Info().
-		Str("htf_direction", htfDirection).
-		Str("new_structure", chochResult.NewStructure).
-		Float64("break_price", chochResult.BreakPrice).
-		Int("break_candle_idx", chochResult.BreakCandleIdx).
-		Float64("protected_swing", chochResult.ProtectedSwing).
-		Msg("🔄 LTF CHOCH detected in HTF direction!")
-
-	// Get current price
-	ticker, err := s.api.GetTicker(ctx, symbol)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to fetch ticker price")
-		return
-	}
-	currentPrice := ticker.GetLastPrice()
-
-	// Determine trade direction and stop loss
-	var tradeSide string
-	var stopLoss float64
-
-	if htfDirection == models.DirectionBullish || htfDirection == models.TradeSideLong {
-		tradeSide = models.TradeSideLong
-		// For long, SL below the protected swing (the low that was broken for CHOCH)
-		stopLoss = chochResult.ProtectedSwing
-	} else {
-		tradeSide = models.TradeSideShort
-		// For short, SL above the protected swing (the high that was broken for CHOCH)
-		stopLoss = chochResult.ProtectedSwing
-	}
-
-	// Create confirmation result for trade execution
-	breakCandle := &candles[chochResult.BreakCandleIdx]
-	confirmation := &models.ConfirmationResult{
-		Type:      "ltf_choch",
-		CandleIdx: chochResult.BreakCandleIdx,
-		Candle:    breakCandle,
-		StopLoss:  stopLoss,
-	}
-
-	log.Info().
-		Str("trade_side", tradeSide).
-		Float64("current_price", currentPrice).
-		Float64("stop_loss", stopLoss).
-		Float64("protected_swing", chochResult.ProtectedSwing).
-		Msg("✅ LTF CHOCH ENTRY - executing trade")
-
-	// Execute trade using watchlist TP target
-	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)
+	log.Debug().Msg("No orderflow signal in watchlist, skipping")
 }
 
-// processDirectWatchlistEntry enters a trade directly based on watchlist CHOCH data
-// without waiting for LTF confirmation. Validates that the CHOCH is recent enough.
-func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
-	chochData := watchlistData.CHOCH
+// processOrderflowEntry handles entry based on orderflow signals.
+func (s *Service) processOrderflowEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	ofData := watchlistData.Orderflow
 	htfDirection := watchlistData.Direction
 
-	// Parse the CHOCH break timestamp (EndTimestamp = when the CHOCH break happened)
-	breakTimestamp, err := time.Parse(time.RFC3339, chochData.POIZone.EndTimestamp)
-	if err != nil {
-		log.Error().Err(err).Str("timestamp", chochData.POIZone.EndTimestamp).Msg("Failed to parse CHOCH break timestamp")
-		return
-	}
-
-	// Calculate how many HTF candles ago the CHOCH happened
-	// Use the timeframe from watchlist data (more reliable than config)
-	watchlistTimeframe := watchlistData.Timeframe
-	if watchlistTimeframe == "" {
-		watchlistTimeframe = s.config.WatchlistTimeframe
-	}
-	htfTimeframeDuration := s.parseTimeframeDuration(watchlistTimeframe)
-	if htfTimeframeDuration == 0 {
-		log.Error().Str("timeframe", watchlistTimeframe).Msg("Invalid watchlist timeframe")
-		return
-	}
-
-	timeSinceBreak := time.Since(breakTimestamp)
-	candlesAgo := int(timeSinceBreak / htfTimeframeDuration)
-
-	// Check if CHOCH is too old - use max_age_candles from pattern config
-	maxAge := chochData.MaxAgeCandles
-	if maxAge <= 0 {
-		maxAge = 5 // Default to 5 candles if not configured
-	}
-	if candlesAgo > maxAge {
-		log.Debug().
-			Int("candles_ago", candlesAgo).
-			Int("max_age", maxAge).
-			Time("break_time", breakTimestamp).
-			Str("pattern", chochData.PatternName).
-			Msg("⏭️ Watchlist CHOCH too old, skipping direct entry")
-		return
-	}
-
 	log.Info().
-		Int("candles_ago", candlesAgo).
-		Int("max_age", maxAge).
-		Time("break_time", breakTimestamp).
 		Str("direction", htfDirection).
-		Str("pattern", chochData.PatternName).
-		Msg("🎯 Direct entry on watchlist CHOCH")
+		Str("pattern", ofData.PatternName).
+		Float64("score", ofData.Score).
+		Strs("signals", ofData.Signals).
+		Msg("🎯 Orderflow entry signal detected")
 
 	// Get current price
 	ticker, err := s.api.GetTicker(ctx, symbol)
@@ -757,451 +549,118 @@ func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string
 	}
 	currentPrice := ticker.GetLastPrice()
 
-	// Determine trade direction and stop loss from watchlist data
+	// Determine trade direction
 	var tradeSide string
-	var stopLoss float64
-
-	// Use watchlist's swing price as SL (the level that was broken for CHOCH)
-	if htfDirection == models.DirectionBullish || htfDirection == models.TradeSideLong {
-		tradeSide = models.TradeSideLong
-		stopLoss = chochData.SwingPrice // SL below the swing low that was broken
-	} else {
-		tradeSide = models.TradeSideShort
-		stopLoss = chochData.SwingPrice // SL above the swing high that was broken
-	}
-
-	// Create confirmation result for trade execution
-	confirmation := &models.ConfirmationResult{
-		Type:     "watchlist_direct",
-		StopLoss: stopLoss,
-	}
-
-	log.Info().
-		Str("trade_side", tradeSide).
-		Float64("current_price", currentPrice).
-		Float64("stop_loss", stopLoss).
-		Float64("swing_price", chochData.SwingPrice).
-		Msg("✅ DIRECT WATCHLIST ENTRY - executing trade")
-
-	// Execute trade using watchlist TP target
-	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)
-}
-
-// processVolumeRejectionEntry handles immediate entry based on volume rejection pattern.
-// This is the highest priority entry type - enters immediately when detected.
-func (s *Service) processVolumeRejectionEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
-	vrData := watchlistData.VolumeRejection
-	htfDirection := watchlistData.Direction
-
-	// Validate the pattern age
-	confirmationTime := time.Unix(vrData.ConfirmationCandleTime, 0)
-	timeframeDuration := s.parseTimeframeDuration(vrData.Timeframe)
-	if timeframeDuration == 0 {
-		log.Error().Str("timeframe", vrData.Timeframe).Msg("Invalid volume rejection timeframe")
-		return
-	}
-
-	timeSinceConfirmation := time.Since(confirmationTime)
-	candlesAgo := int(timeSinceConfirmation / timeframeDuration)
-
-	// Check if pattern is too old
-	maxAge := vrData.MaxAgeCandles
-	if maxAge <= 0 {
-		maxAge = 5 // Default to 5 candles
-	}
-	if candlesAgo > maxAge {
-		log.Debug().
-			Int("candles_ago", candlesAgo).
-			Int("max_age", maxAge).
-			Time("confirmation_time", confirmationTime).
-			Str("pattern", vrData.PatternName).
-			Msg("⏭️ Volume rejection too old, skipping")
-		return
-	}
-
-	log.Info().
-		Int("candles_ago", candlesAgo).
-		Int("max_age", maxAge).
-		Time("confirmation_time", confirmationTime).
-		Str("direction", vrData.Direction).
-		Str("pattern", vrData.PatternName).
-		Float64("rejection_volume", vrData.RejectionVolume).
-		Float64("avg_volume", vrData.AverageVolume).
-		Msg("🔥 Volume Rejection entry")
-
-	// Get current price
-	ticker, err := s.api.GetTicker(ctx, symbol)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to fetch ticker price")
-		return
-	}
-	currentPrice := ticker.GetLastPrice()
-
-	// Determine trade direction and stop loss from volume rejection data
-	var tradeSide string
-	stopLoss := vrData.StopLoss
-
-	if vrData.Direction == models.DirectionBullish || htfDirection == models.TradeSideLong {
+	if htfDirection == models.DirectionBullish || htfDirection == models.TradeSideLong || ofData.Direction == models.TradeSideLong {
 		tradeSide = models.TradeSideLong
 	} else {
 		tradeSide = models.TradeSideShort
 	}
 
-	// Create confirmation result for trade execution
-	confirmation := &models.ConfirmationResult{
-		Type:     "volume_rejection",
-		StopLoss: stopLoss,
+	// Use orderflow entry/SL levels
+	entryPrice := ofData.EntryPrice
+	if entryPrice <= 0 {
+		entryPrice = currentPrice
 	}
+	stopLoss := ofData.StopLoss
 
 	log.Info().
 		Str("trade_side", tradeSide).
 		Float64("current_price", currentPrice).
+		Float64("entry_price", entryPrice).
 		Float64("stop_loss", stopLoss).
-		Float64("rejection_wick_pct", vrData.RejectionWickPct).
-		Float64("confirmation_body_pct", vrData.ConfirmationBodyPct).
-		Msg("✅ VOLUME REJECTION ENTRY - executing trade")
+		Msg("✅ ORDERFLOW ENTRY - executing trade")
 
-	// Execute trade using watchlist TP target
-	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)
+	// Execute trade
+	s.executeOrderflowTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, tradeSide, log)
 }
 
-// detectLTFCHOCHFromTimestamp detects CHOCH on LTF candles starting from a specific timestamp.
-// This is used to start CHOCH detection from the watchlist POI start candle (the extreme swing = B1).
-// From that candle, it finds the extreme (lowest for bearish, highest for bullish) as B1.
-// Tries Structure Break algorithm first, then Liquidity Sweep if no CHOCH found.
-func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDirection string, startTimestamp int64, symbol string, log *logger.Logger) models.CHOCHResult {
-	// Find the candle index at or after the start timestamp
-	startIdx := 0
-	for i, c := range candles {
-		if c.Timestamp.Unix() >= startTimestamp {
-			startIdx = i
-			break
-		}
+// executeOrderflowTrade executes a trade based on orderflow signals.
+func (s *Service) executeOrderflowTrade(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, currentPrice, stopLoss float64, tradeSide string, log *logger.Logger) {
+	// Calculate SL distance
+	slDistance := math.Abs(currentPrice - stopLoss)
+	slDistancePct := (slDistance / currentPrice) * 100
+
+	// Validate SL distance
+	if slDistancePct <= 0 {
+		log.Warn().
+			Float64("sl_distance_pct", slDistancePct).
+			Msg("Invalid SL distance, skipping trade")
+		return
 	}
 
-	// Slice candles from the start timestamp
-	slicedCandles := candles[startIdx:]
-	if len(slicedCandles) < 5 {
-		log.Debug().
-			Int("sliced_candles", len(slicedCandles)).
-			Int64("start_timestamp", startTimestamp).
-			Msg("Insufficient candles for CHOCH detection after start timestamp")
-		return models.CHOCHResult{}
+	// Calculate TP based on R:R
+	var takeProfit float64
+	tpMultiplier := s.config.MinRiskRewardRatio
+	if tpMultiplier <= 0 {
+		tpMultiplier = 2.0
 	}
-
-	log.Debug().
-		Int("sliced_candles", len(slicedCandles)).
-		Int("start_idx", startIdx).
-		Int64("start_timestamp", startTimestamp).
-		Msg("Sliced candles from watchlist POI start (B1 location)")
-
-	// Build pattern config for CHOCH detection
-	cfg := models.PatternConfig{
-		CHOCHAnalysisCandles:        len(slicedCandles),
-		CHOCHSwingLookback:          s.config.CHOCHSwingLookback,
-		CHOCHInternalRetracementPct: s.config.CHOCHInternalRetracementPct,
-		CHOCHMaxAgeCandles:          s.config.CHOCHMaxAgeCandles,
-		CHOCHPOIZoneFibLevel:        s.config.CHOCHPOIZoneFibLevel,
-		DebugLog: func(msg string, fields map[string]any) {
-			log.Debug().Fields(fields).Msg(msg)
-		},
-	}
-
-	// For CHOCH detection direction:
-	// - HTF bullish (long) → we look for bullish CHOCH (price breaking above internal high after bearish structure)
-	// - HTF bearish (short) → we look for bearish CHOCH (price breaking below internal low after bullish structure)
-	chochDirection := htfDirection
-	switch htfDirection {
-	case models.TradeSideLong:
-		chochDirection = models.DirectionBullish
-	case models.TradeSideShort:
-		chochDirection = models.DirectionBearish
-	}
-
-	// Pass the first sliced candle's timestamp to ensure CHOCH detection starts from the beginning
-	// of the sliced candles (i.e., from the watchlist CHOCH break candle)
-	firstCandleTimestamp := slicedCandles[0].Timestamp.Unix()
-
-	// Try Liquidity Sweep algorithm first (higher priority - more specific pattern)
-	result := core.DetectLiquiditySweepCHOCH(slicedCandles, chochDirection, cfg, symbol, firstCandleTimestamp)
-
-	// If Liquidity Sweep didn't find CHOCH, try Structure Break algorithm
-	if !result.HasCHOCH {
-		log.Debug().Msg("Liquidity Sweep: no CHOCH found, trying Structure Break")
-		result = core.DetectCHOCHRawWithHTFSwing(slicedCandles, chochDirection, cfg, symbol, 0, firstCandleTimestamp)
-		if result.HasCHOCH {
-			log.Debug().
-				Str("algorithm", "structure_break").
-				Float64("break_price", result.BreakPrice).
-				Msg("Structure Break CHOCH detected")
-		} else {
-			// Log why CHOCH wasn't found
-			log.Debug().
-				Int("bos_count", len(result.BOSLevels)).
-				Int("internal_count", len(result.InternalLevels)).
-				Float64("internal_level", result.InternalLevel).
-				Int("candles_len", len(slicedCandles)).
-				Msg("Structure Break: no CHOCH found")
-		}
+	if tradeSide == models.TradeSideLong {
+		takeProfit = currentPrice + (slDistance * tpMultiplier)
 	} else {
-		log.Info().
-			Str("algorithm", "liquidity_sweep").
-			Float64("break_price", result.BreakPrice).
-			Int("sweep_candle_idx", result.SweepCandleIdx).
-			Msg("🔄 Liquidity Sweep CHOCH detected")
+		takeProfit = currentPrice - (slDistance * tpMultiplier)
 	}
 
-	return result
-}
-
-// saveLTFCHOCHToRedis saves the LTF CHOCH detection result to Redis for frontend display.
-func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection string, result models.CHOCHResult, candles models.CandleSlice, log *logger.Logger) {
-	// Convert BOS levels
-	bosLevels := make([]models.BOSLevelData, 0, len(result.BOSLevels))
-	for _, bos := range result.BOSLevels {
-		bosLevels = append(bosLevels, models.BOSLevelData(bos))
-	}
-
-	// Determine CHOCH direction
-	chochDirection := htfDirection
-	switch htfDirection {
-	case models.TradeSideLong:
-		chochDirection = models.DirectionBullish
-	case models.TradeSideShort:
-		chochDirection = models.DirectionBearish
-	}
-
-	// Get break candle time
-	var breakCandleTime int64
-	if result.HasCHOCH && result.BreakCandleIdx >= 0 && result.BreakCandleIdx < len(candles) {
-		breakCandleTime = candles[result.BreakCandleIdx].Timestamp.Unix()
-	}
-
-	// Get sweep candle time (for liquidity sweep)
-	var sweepCandleTime int64
-	if result.SweepCandleIdx >= 0 && result.SweepCandleIdx < len(candles) {
-		sweepCandleTime = candles[result.SweepCandleIdx].Timestamp.Unix()
-	}
-
-	// Get internal level time (for liquidity sweep confirmation level)
-	var internalLevelTime int64
-	if result.InternalLevelIdx >= 0 && result.InternalLevelIdx < len(candles) {
-		internalLevelTime = candles[result.InternalLevelIdx].Timestamp.Unix()
-	}
-
-	cacheData := models.LTFCHOCHCacheData{
-		Symbol:          symbol,
-		HTFDirection:    htfDirection,
-		CHOCHDirection:  chochDirection,
-		HasCHOCH:        result.HasCHOCH,
-		Algorithm:       string(result.Algorithm),
-		BreakPrice:      result.BreakPrice,
-		BreakCandleIdx:  result.BreakCandleIdx,
-		BreakCandleTime: breakCandleTime,
-		ProtectedSwing:  result.ProtectedSwing,
-		NewStructure:    result.NewStructure,
-		BOSLevels:       bosLevels,
-		InternalLevels:  result.InternalLevels,
-		InternalLevel:   result.InternalLevel,
-		Timeframe:       s.config.LTFTimeframe,
-		CandlesAnalyzed: len(candles),
-		Timestamp:       time.Now().Format(time.RFC3339),
-		// Liquidity Sweep specific fields
-		SweepCandleIdx:    result.SweepCandleIdx,
-		SweepCandleTime:   sweepCandleTime,
-		SweepHigh:         result.SweepHigh,
-		SweepLow:          result.SweepLow,
-		InternalLevelTime: internalLevelTime,
-	}
-
-	key := s.redis.BuildKey("execution", symbol)
-	data, err := json.Marshal(cacheData)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to marshal execution CHOCH data")
+	// Calculate position size
+	quantity, err := s.calculatePositionSize(ctx, currentPrice, slDistance, log)
+	if err != nil || quantity <= 0 {
+		log.Warn().Err(err).Msg("Invalid position size, skipping trade")
 		return
 	}
-
-	if err := s.redis.Set(ctx, key, string(data), 24*time.Hour); err != nil {
-		log.Error().Err(err).Msg("Failed to save execution CHOCH data to Redis")
-		return
-	}
-
-	log.Debug().
-		Bool("has_choch", result.HasCHOCH).
-		Int("bos_count", len(bosLevels)).
-		Int("internal_count", len(result.InternalLevels)).
-		Msg("💾 Execution data saved to Redis")
-}
-
-// executeCHOCHTrade executes a trade based on LTF CHOCH confirmation.
-func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlist *models.WatchlistCacheData, entry float64, confirmation *models.ConfirmationResult, direction string, log *logger.Logger) {
-	// Apply SL buffer
-	sl := confirmation.StopLoss
-	if s.config.SLBufferPercent > 0 {
-		buffer := sl * s.config.SLBufferPercent
-		if direction == models.TradeSideShort || direction == models.DirectionBearish {
-			sl = sl + buffer // For short, SL is above entry, add buffer
-		} else {
-			sl = sl - buffer // For long, SL is below entry, subtract buffer
-		}
-	}
-
-	// Calculate TP from watchlist liquidity targets
-	var tp float64
-	var tpSource string
-	minRR := s.config.MinRiskRewardRatio
-	slDistance := math.Abs(entry - sl)
-
-	// Try to get TP from watchlist liquidity targets
-	if s.config.UseWatchlistTP && watchlist.LiquidityTargets != nil {
-		if direction == models.TradeSideShort || direction == models.DirectionBearish {
-			// For short: find nearest buy-side liquidity that meets min R:R
-			for _, target := range watchlist.LiquidityTargets.BuySideLiquidity {
-				if target.Price >= entry {
-					continue // Must be below entry for short TP
-				}
-				tpDistance := entry - target.Price
-				rr := tpDistance / slDistance
-				if rr >= minRR {
-					tp = target.Price
-					tpSource = fmt.Sprintf("liquidity_%s", target.Type)
-					break
-				}
-			}
-		} else {
-			// For long: find nearest sell-side liquidity that meets min R:R
-			for _, target := range watchlist.LiquidityTargets.SellSideLiquidity {
-				if target.Price <= entry {
-					continue // Must be above entry for long TP
-				}
-				tpDistance := target.Price - entry
-				rr := tpDistance / slDistance
-				if rr >= minRR {
-					tp = target.Price
-					tpSource = fmt.Sprintf("liquidity_%s", target.Type)
-					break
-				}
-			}
-		}
-	}
-
-	// No liquidity target found - skip trade
-	if tp == 0 {
-		log.Info().Msg("❌ Trade rejected: No liquidity target found for TP")
-		return
-	}
-
-	// Calculate risk metrics
-	tpDistance := math.Abs(tp - entry)
-	slDistancePct := (slDistance / entry) * 100
-	riskReward := tpDistance / slDistance
-
-	// Validate trade - only check min SL distance and R:R (position size handles risk)
-	if slDistancePct < s.config.MinSLDistancePct {
-		log.Info().
-			Float64("sl_dist_pct", slDistancePct).
-			Float64("min_sl_dist_pct", s.config.MinSLDistancePct).
-			Msg("❌ Trade rejected: SL too tight")
-		return
-	}
-
-	if riskReward < s.config.MinRiskRewardRatio {
-		log.Info().
-			Float64("rr", riskReward).
-			Float64("min_rr", s.config.MinRiskRewardRatio).
-			Msg("❌ Trade rejected: R:R too low")
-		return
-	}
-
-	// Validate TP/SL positions
-	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		if tp >= entry {
-			log.Error().Float64("entry", entry).Float64("tp", tp).Msg("❌ Trade rejected: TP must be below entry for short")
-			return
-		}
-		if sl <= entry {
-			log.Error().Float64("entry", entry).Float64("sl", sl).Msg("❌ Trade rejected: SL must be above entry for short")
-			return
-		}
-	} else {
-		if tp <= entry {
-			log.Error().Float64("entry", entry).Float64("tp", tp).Msg("❌ Trade rejected: TP must be above entry for long")
-			return
-		}
-		if sl >= entry {
-			log.Error().Float64("entry", entry).Float64("sl", sl).Msg("❌ Trade rejected: SL must be below entry for long")
-			return
-		}
-	}
-
-	// Calculate position size based on risk management
-	// Position size is dynamically calculated to risk exactly MaxRiskPerTradePct of account equity
-	quantity, err := s.calculatePositionSize(ctx, entry, slDistance, log)
-	if err != nil {
-		log.Error().Err(err).Msg("❌ Failed to calculate position size")
-		return
-	}
-
-	log.Info().
-		Str("side", direction).
-		Float64("entry", entry).
-		Float64("sl", sl).
-		Float64("tp", tp).
-		Str("tp_source", tpSource).
-		Float64("sl_distance_pct", slDistancePct).
-		Float64("risk_reward", riskReward).
-		Float64("quantity", quantity).
-		Msg("🚀 EXECUTING LTF CHOCH TRADE")
 
 	// Check if execution is enabled
 	if !s.config.ExecutionEnabled {
 		log.Info().
-			Str("direction", direction).
-			Float64("entry", entry).
-			Float64("sl", sl).
-			Float64("tp", tp).
-			Msg("🔄 DRY RUN: Would place market order")
+			Str("direction", tradeSide).
+			Float64("entry", currentPrice).
+			Float64("sl", stopLoss).
+			Float64("tp", takeProfit).
+			Msg("🔄 DRY RUN: Would place orderflow trade")
 		return
 	}
 
 	// Convert direction to side for API
 	side := "buy"
-	if direction == models.TradeSideShort || direction == models.DirectionBearish {
+	if tradeSide == models.TradeSideShort || tradeSide == models.DirectionBearish {
 		side = "sell"
 	}
 
-	// Execute order (pass symbol, not pair - PlaceOrder converts internally)
-	// For market orders, price is 0
+	// Execute order
 	price := 0.0
 	if s.config.OrderType != "market" {
-		price = entry
+		price = currentPrice
 	}
-	orderResp, err := s.api.PlaceOrder(ctx, symbol, price, side, s.config.OrderType, quantity, sl, tp, s.config.Leverage)
+	orderResp, err := s.api.PlaceOrder(ctx, symbol, price, side, s.config.OrderType, quantity, stopLoss, takeProfit, s.config.Leverage)
 	if err != nil {
-		log.Error().Err(err).Msg("❌ Failed to place order")
+		log.Error().Err(err).Msg("Failed to execute orderflow trade")
 		return
 	}
 
 	pair := s.api.ConvertSymbolToPair(symbol)
 	orderID := orderResp.GetOrderID()
-	log.Info().
-		Str("order_id", orderID).
-		Str("pair", pair).
-		Str("side", direction).
-		Float64("quantity", quantity).
-		Msg("✅ ORDER PLACED SUCCESSFULLY")
 
 	// Save trade to Redis
-	s.saveTradeToRedis(ctx, pair, symbol, orderID, direction, entry, sl, tp, slDistancePct, quantity, "ltf_choch", confirmation.Type, log)
+	entryZoneType := models.EntryZoneTypeOrderflow
+	s.saveTradeToRedis(ctx, pair, symbol, orderID, tradeSide, currentPrice, stopLoss, takeProfit, slDistancePct, quantity, entryZoneType, "orderflow", log)
 
-	// Send trade notification
-	s.sendTradeNotification(symbol, direction, entry, sl, tp, slDistancePct, tpDistance/entry*100, riskReward, quantity, watchlist, confirmation, log)
+	log.Info().
+		Str("order_id", orderID).
+		Str("side", tradeSide).
+		Float64("entry", currentPrice).
+		Float64("sl", stopLoss).
+		Float64("tp", takeProfit).
+		Float64("quantity", quantity).
+		Msg("✅ Orderflow trade executed successfully")
+}
 
-	// Set trade cooldown
-	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
-		ttl := time.Duration(s.config.TradeCooldownMinutes) * time.Minute
-		_ = s.setTradeCooldown(ctx, symbol, ttl)
-	}
+// processDirectWatchlistEntry is deprecated - no longer used.
+func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	log.Debug().Msg("processDirectWatchlistEntry deprecated - use orderflow entry")
+}
+
+// processVolumeRejectionEntry is deprecated - no longer used.
+func (s *Service) processVolumeRejectionEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	log.Debug().Msg("processVolumeRejectionEntry deprecated - use orderflow entry")
 }
 
 // Redis helper functions

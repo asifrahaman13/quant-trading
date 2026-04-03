@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
@@ -254,31 +253,16 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 	results := make([]models.VolumeProfileWithWatchlist, 0, len(vpData))
 	for _, vp := range vpData {
 		entry := ""
-		hasCHOCH := false
 		if wd, ok := watchlistData[vp.Symbol]; ok {
-			// Priority order: Volume Rejection > FVG > OB > CHOCH
-			if wd.VolumeRejection != nil {
-				entry = "volume_rejection"
-			} else if len(wd.FVGs) > 0 {
-				entry = models.EntryZoneTypeFVG
-			} else if len(wd.OrderBlocks) > 0 {
-				entry = models.EntryZoneTypeOB
-			} else if wd.CHOCH != nil && wd.CHOCH.HasCHOCH {
-				if wd.CHOCH.POIZone != nil && wd.CHOCH.POIZone.Algorithm != "" {
-					entry = wd.CHOCH.POIZone.Algorithm
-				} else {
-					entry = "structure_break"
-				}
-			}
-			if (wd.CHOCH != nil && wd.CHOCH.HasCHOCH) || wd.VolumeRejection != nil {
-				hasCHOCH = true
+			// Check for orderflow signals
+			if wd.Orderflow != nil {
+				entry = models.EntryZoneTypeOrderflow
 			}
 		}
 
 		results = append(results, models.VolumeProfileWithWatchlist{
 			VolumeProfileCacheData: vp,
 			HasWatchlist:           watchlistSymbols[vp.Symbol],
-			HasCHOCH:               hasCHOCH,
 			WatchlistEntry:         entry,
 		})
 	}
@@ -288,7 +272,7 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 
 // Watchlist fetches watchlist data for chart overlay.
 // @Summary Get watchlist data for a symbol
-// @Description Fetches FVGs, Order Blocks, and CHOCH data for a symbol
+// @Description Fetches orderflow signals for a symbol
 // @Tags Chart
 // @Accept json
 // @Produce json
@@ -312,354 +296,38 @@ func (c *Controller) Watchlist(w http.ResponseWriter, r *http.Request) {
 	handlers.OK(w, data)
 }
 
-// Execution fetches execution CHOCH data for a symbol from Redis.
-// @Summary Get execution CHOCH data
-// @Description Fetches LTF CHOCH detection data including BOS levels and internal levels
+// Execution returns empty data (legacy endpoint).
+// @Summary Get execution data (deprecated)
+// @Description Legacy endpoint - returns empty data
 // @Tags Liquidation
 // @Accept json
 // @Produce json
 // @Param symbol query string true "Trading symbol"
-// @Param exchange query string false "Exchange name" default(coindcx)
-// @Success 200 {object} models.LTFCHOCHCacheData
+// @Success 200 {object} map[string]interface{}
 // @Router /liquidation/execution [get]
 func (c *Controller) Execution(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
-	if symbol == "" {
-		handlers.Error(w, http.StatusBadRequest, "symbol is required")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	key := c.redis.BuildKey(c.exchangeName, "execution", symbol)
-	data, err := c.redis.Get(ctx, key)
-	if err != nil || data == "" {
-		handlers.OK(w, map[string]interface{}{
-			"symbol":          symbol,
-			"bos_levels":      []interface{}{},
-			"internal_levels": []interface{}{},
-			"message":         "No execution data found",
-		})
-		return
-	}
-
-	var result models.LTFCHOCHCacheData
-	if err := json.Unmarshal([]byte(data), &result); err != nil {
-		handlers.Error(w, http.StatusInternalServerError, "Failed to parse execution data")
-		return
-	}
-
-	handlers.OK(w, result)
+	handlers.OK(w, map[string]interface{}{
+		"symbol":  symbol,
+		"message": "Endpoint deprecated - use orderflow analysis",
+	})
 }
 
-// OrderManagerBOS calculates and returns the BOS chain for order manager CHOCH exit visualization.
-// @Summary Get Order Manager BOS chain
-// @Description Calculates BOS chain for order manager CHOCH exit visualization
+// OrderManagerBOS returns empty data (legacy endpoint).
+// @Summary Get Order Manager BOS chain (deprecated)
+// @Description Legacy endpoint - returns empty data
 // @Tags Chart
 // @Accept json
 // @Produce json
 // @Param symbol query string true "Trading symbol"
-// @Param timeframe query string false "Candle timeframe" default(5m)
-// @Param limit query int false "Number of candles" default(250)
-// @Param exchange query string false "Exchange name" default(coindcx)
 // @Success 200 {object} map[string]interface{}
 // @Router /chart/ordermanager-bos [get]
 func (c *Controller) OrderManagerBOS(w http.ResponseWriter, r *http.Request) {
 	symbol := r.URL.Query().Get("symbol")
-	if symbol == "" {
-		handlers.Error(w, http.StatusBadRequest, "symbol is required")
-		return
-	}
-
-	timeframe := r.URL.Query().Get("timeframe")
-	if timeframe == "" {
-		timeframe = "5m"
-	}
-
-	limitStr := r.URL.Query().Get("limit")
-	limit := 250
-	if limitStr != "" {
-		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
-			limit = l
-		}
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-
-	// Get trade entry info from Redis
-	pair := c.api.ConvertSymbolToPair(symbol)
-	tradeKey := c.redis.BuildKey(c.exchangeName, "trade", pair)
-	tradeData, err := c.redis.Get(ctx, tradeKey)
-
-	var entryTime time.Time
-	var entryPrice float64
-	var side string
-	var hasTradeData bool
-
-	if err == nil && tradeData != "" {
-		var trade models.Trade
-		if json.Unmarshal([]byte(tradeData), &trade) == nil {
-			entryTime = trade.CreatedAt
-			entryPrice = trade.Entry
-			side = trade.Side
-			hasTradeData = true
-		}
-	}
-
-	// Fetch candles
-	candles, err := c.api.GetKlines(ctx, symbol, timeframe, limit, false)
-	if err != nil {
-		handlers.Error(w, http.StatusInternalServerError, "Failed to fetch candles: "+err.Error())
-		return
-	}
-
-	if len(candles) < 10 {
-		handlers.OK(w, map[string]interface{}{
-			"symbol":          symbol,
-			"has_trade_data":  hasTradeData,
-			"bos_chain":       []interface{}{},
-			"internal_levels": []interface{}{},
-			"message":         "Not enough candles",
-		})
-		return
-	}
-
-	// Find entry candle index
-	entryIdx := 0
-	if hasTradeData {
-		entryIdx = findEntryCandleIndex(candles, entryTime)
-	}
-
-	// Build BOS chain based on side
-	// Use swing_lookback=5 to match order manager config
-	swingLookback := 5
-	var bosChain []map[string]interface{}
-	var internalLevels []map[string]interface{}
-
-	if side == models.TradeSideShort || side == models.OrderSideSell {
-		bosChain, internalLevels = buildBearishBOSChainForViz(candles, entryIdx, swingLookback)
-	} else {
-		bosChain, internalLevels = buildBullishBOSChainForViz(candles, entryIdx, swingLookback)
-	}
-
 	handlers.OK(w, map[string]interface{}{
-		"symbol":          symbol,
-		"has_trade_data":  hasTradeData,
-		"entry_time":      entryTime,
-		"entry_price":     entryPrice,
-		"entry_idx":       entryIdx,
-		"side":            side,
-		"bos_chain":       bosChain,
-		"internal_levels": internalLevels,
-		"candle_count":    len(candles),
+		"symbol":  symbol,
+		"message": "Endpoint deprecated - BOS/CHOCH no longer used",
 	})
-}
-
-// findEntryCandleIndex finds the candle index for the entry time.
-func findEntryCandleIndex(candles []models.Candle, entryTime time.Time) int {
-	if len(candles) == 0 {
-		return 0
-	}
-
-	entryTimeUTC := entryTime.UTC()
-
-	// Find candle that contains the entry time
-	for i, candle := range candles {
-		candleTimeUTC := candle.Timestamp.UTC()
-		candleEnd := candleTimeUTC.Add(5 * time.Minute)
-		if !entryTimeUTC.Before(candleTimeUTC) && entryTimeUTC.Before(candleEnd) {
-			return i
-		}
-	}
-
-	// Fallback: find closest candle
-	minDiff := time.Duration(1<<63 - 1)
-	closestIdx := 0
-	for i, candle := range candles {
-		candleTimeUTC := candle.Timestamp.UTC()
-		diff := entryTimeUTC.Sub(candleTimeUTC)
-		if diff < 0 {
-			diff = -diff
-		}
-		if diff < minDiff {
-			minDiff = diff
-			closestIdx = i
-		}
-	}
-
-	return closestIdx
-}
-
-// buildBullishBOSChainForViz builds a bullish BOS chain for visualization.
-func buildBullishBOSChainForViz(candles []models.Candle, startIdx int, swingLookback int) ([]map[string]interface{}, []map[string]interface{}) {
-	if startIdx >= len(candles)-1 || startIdx < 0 {
-		return nil, nil
-	}
-
-	var bosChain []map[string]interface{}
-	var internalLevels []map[string]interface{}
-	endIdx := len(candles) - 2 // Exclude developing candle
-
-	// Convert to CandleSlice for swing validation
-	candleSlice := models.CandleSlice(candles)
-
-	// First BOS is the entry candle
-	bosChain = append(bosChain, map[string]interface{}{
-		"index":     startIdx,
-		"price":     candles[startIdx].High,
-		"timestamp": candles[startIdx].Timestamp.Unix(),
-		"type":      models.BOSChainTypeEntry,
-	})
-
-	currentBOSHigh := candles[startIdx].High
-	prevBOSIdx := startIdx
-
-	// Find subsequent BOS
-	for i := startIdx + 1; i <= endIdx; i++ {
-		if candles[i].Close > currentBOSHigh {
-			// Extend to highest high
-			extendedIdx := i
-			extendedHigh := candles[i].High
-
-			for j := i + 1; j <= endIdx; j++ {
-				if candles[j].High > extendedHigh {
-					extendedHigh = candles[j].High
-					extendedIdx = j
-				} else {
-					break
-				}
-			}
-
-			// BOS Swing Validation: The extended BOS candle must be a valid swing high
-			if swingLookback > 0 {
-				if !core.IsValidSwingHigh(candleSlice, extendedIdx, swingLookback) {
-					// Skip this BOS but continue searching
-					i = extendedIdx
-					continue
-				}
-			}
-
-			// Calculate internal level between previous BOS and this one
-			if extendedIdx-prevBOSIdx >= 2 {
-				internalLow := candles[prevBOSIdx+1].Low
-				internalLowIdx := prevBOSIdx + 1
-				for k := prevBOSIdx + 1; k < extendedIdx; k++ {
-					if candles[k].Low < internalLow {
-						internalLow = candles[k].Low
-						internalLowIdx = k
-					}
-				}
-				internalLevels = append(internalLevels, map[string]interface{}{
-					"price":        internalLow,
-					"index":        internalLowIdx,
-					"timestamp":    candles[internalLowIdx].Timestamp.Unix(),
-					"from_bos_idx": prevBOSIdx,
-					"to_bos_idx":   extendedIdx,
-					"type":         "internal_low",
-				})
-			}
-
-			bosChain = append(bosChain, map[string]interface{}{
-				"index":     extendedIdx,
-				"price":     extendedHigh,
-				"timestamp": candles[extendedIdx].Timestamp.Unix(),
-				"type":      models.BOSChainTypeBOS,
-			})
-
-			prevBOSIdx = extendedIdx
-			currentBOSHigh = extendedHigh
-			i = extendedIdx
-		}
-	}
-
-	return bosChain, internalLevels
-}
-
-// buildBearishBOSChainForViz builds a bearish BOS chain for visualization.
-func buildBearishBOSChainForViz(candles []models.Candle, startIdx int, swingLookback int) ([]map[string]interface{}, []map[string]interface{}) {
-	if startIdx >= len(candles)-1 || startIdx < 0 {
-		return nil, nil
-	}
-
-	var bosChain []map[string]interface{}
-	var internalLevels []map[string]interface{}
-	endIdx := len(candles) - 2 // Exclude developing candle
-
-	// Convert to CandleSlice for swing validation
-	candleSlice := models.CandleSlice(candles)
-
-	// First BOS is the entry candle
-	bosChain = append(bosChain, map[string]interface{}{
-		"index":     startIdx,
-		"price":     candles[startIdx].Low,
-		"timestamp": candles[startIdx].Timestamp.Unix(),
-		"type":      models.BOSChainTypeEntry,
-	})
-
-	currentBOSLow := candles[startIdx].Low
-	prevBOSIdx := startIdx
-
-	// Find subsequent BOS
-	for i := startIdx + 1; i <= endIdx; i++ {
-		if candles[i].Close < currentBOSLow {
-			// Extend to lowest low
-			extendedIdx := i
-			extendedLow := candles[i].Low
-
-			for j := i + 1; j <= endIdx; j++ {
-				if candles[j].Low < extendedLow {
-					extendedLow = candles[j].Low
-					extendedIdx = j
-				} else {
-					break
-				}
-			}
-
-			// BOS Swing Validation: The extended BOS candle must be a valid swing low
-			if swingLookback > 0 {
-				if !core.IsValidSwingLow(candleSlice, extendedIdx, swingLookback) {
-					// Skip this BOS but continue searching
-					i = extendedIdx
-					continue
-				}
-			}
-
-			// Calculate internal level between previous BOS and this one
-			if extendedIdx-prevBOSIdx >= 2 {
-				internalHigh := candles[prevBOSIdx+1].High
-				internalHighIdx := prevBOSIdx + 1
-				for k := prevBOSIdx + 1; k < extendedIdx; k++ {
-					if candles[k].High > internalHigh {
-						internalHigh = candles[k].High
-						internalHighIdx = k
-					}
-				}
-				internalLevels = append(internalLevels, map[string]interface{}{
-					"price":        internalHigh,
-					"index":        internalHighIdx,
-					"timestamp":    candles[internalHighIdx].Timestamp.Unix(),
-					"from_bos_idx": prevBOSIdx,
-					"to_bos_idx":   extendedIdx,
-					"type":         "internal_high",
-				})
-			}
-
-			bosChain = append(bosChain, map[string]interface{}{
-				"index":     extendedIdx,
-				"price":     extendedLow,
-				"timestamp": candles[extendedIdx].Timestamp.Unix(),
-				"type":      models.BOSChainTypeBOS,
-			})
-
-			prevBOSIdx = extendedIdx
-			currentBOSLow = extendedLow
-			i = extendedIdx
-		}
-	}
-
-	return bosChain, internalLevels
 }
 
 // Ticker fetches real-time futures prices with short-term caching.

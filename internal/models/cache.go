@@ -2,16 +2,6 @@ package models
 
 import "time"
 
-// BOSLevelData represents a BOS level for cache storage.
-type BOSLevelData struct {
-	Index         int     `json:"index"`
-	Price         float64 `json:"price"`
-	BOSPrice      float64 `json:"bos_price"`
-	Timestamp     int64   `json:"timestamp"`
-	IsValid       bool    `json:"is_valid"`
-	InvalidatedBy int     `json:"invalidated_by"`
-}
-
 // CandleCacheData represents OHLCV candle data for cache storage.
 type CandleCacheData struct {
 	Timestamp string  `json:"timestamp"`
@@ -30,7 +20,6 @@ type LiquidationCacheData struct {
 	Timeframe         string                     `json:"timeframe"`
 	POIZones          interface{}                `json:"liquidation_zones"`
 	ServiceVersion    string                     `json:"service_version,omitempty"`
-	FVGZones          interface{}                `json:"fvg_zones,omitempty"`
 	CurrentPrice      float64                    `json:"current_price,omitempty"`
 	NearestSupport    *ZoneDistanceData          `json:"nearest_support,omitempty"`
 	NearestResistance *ZoneDistanceData          `json:"nearest_resistance,omitempty"`
@@ -43,7 +32,6 @@ type LiquidationCacheData struct {
 type LiquidationWithWatchlist struct {
 	LiquidationCacheData
 	HasWatchlist   bool   `json:"has_watchlist"`
-	HasCHOCH       bool   `json:"has_choch"`
 	WatchlistEntry string `json:"watchlist_entry,omitempty"`
 }
 
@@ -74,8 +62,7 @@ type LiquidationZoneCacheData struct {
 	CandlesAnalyzed int              `json:"candles_analyzed"`
 	LastPrice       float64          `json:"last_price"`
 	OriginCandle    *CandleCacheData `json:"origin_candle,omitempty"`
-	Origin          string           `json:"origin,omitempty"`            // "OB", "FVG", "OTE", "EQH", "EQL", "SWING"
-	OriginCandleIdx int              `json:"origin_candle_idx,omitempty"` // Candle index in HTF timeframe
+	Origin          string           `json:"origin,omitempty"` // "VP_POC", "VP_VAH", "VP_VAL", "VP_HVN"
 }
 
 // ZoneDistanceData represents distance calculation from current price to a zone.
@@ -168,161 +155,36 @@ type Signal struct {
 // Watchlist Cache Data (for service_watcher)
 // ============================================
 
-// WatchlistCacheData represents a symbol on the watchlist with all entry zones.
+// WatchlistCacheData represents a symbol on the watchlist with orderflow signals.
 // Published by service_watchlist, consumed by service_watcher.
 type WatchlistCacheData struct {
 	Symbol           string                     `json:"symbol"`
-	Direction        string                     `json:"direction"`                   // "long" or "short"
-	MarketStructure  string                     `json:"market_structure"`            // "bullish", "bearish", "ranged"
-	Zone             WatchlistZoneData          `json:"zone"`                        // HTF liquidation zone
-	CHOCH            *WatchlistCHOCHData        `json:"choch,omitempty"`             // CHOCH data if detected
-	VolumeRejection  *WatchlistVolumeRejection  `json:"volume_rejection,omitempty"`  // Volume rejection pattern if detected
-	FVGs             []WatchlistFVGData         `json:"fvgs"`                        // ALL valid FVGs (not just first/last)
-	OrderBlocks      []WatchlistOrderBlockData  `json:"order_blocks"`                // ALL valid Order Blocks
+	Direction        string                     `json:"direction"`        // "long" or "short"
+	MarketStructure  string                     `json:"market_structure"` // "bullish", "bearish", "ranged"
+	Zone             WatchlistZoneData          `json:"zone"`             // VP-based zone
+	Orderflow        *WatchlistOrderflowData    `json:"orderflow,omitempty"`
 	LiquidityTargets *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"` // TP targets
 	Timestamp        string                     `json:"timestamp"`
 	ExpiresAt        string                     `json:"expires_at"` // When this watchlist entry expires
-	Timeframe        string                     `json:"timeframe"`  // HTF timeframe used for analysis
+	Timeframe        string                     `json:"timeframe"`  // Timeframe used for analysis
 }
 
-// WatchlistZoneData represents the HTF liquidation zone.
+// WatchlistZoneData represents the trading zone.
 type WatchlistZoneData struct {
 	Low     float64 `json:"low"`
 	High    float64 `json:"high"`
 	Type    string  `json:"type"`     // "support" or "resistance"
-	ZoneIdx int     `json:"zone_idx"` // Zone index from liquidation service
+	ZoneIdx int     `json:"zone_idx"` // Zone index
 }
 
-// WatchlistCHOCHData represents CHOCH detection data.
-type WatchlistCHOCHData struct {
-	HasCHOCH       bool    `json:"has_choch"`
-	BreakPrice     float64 `json:"break_price"`
-	SwingPrice     float64 `json:"swing_price"`
-	SwingIndex     int     `json:"swing_index"`
-	BreakCandleIdx int     `json:"break_candle_idx"`
-	Timeframe      string  `json:"timeframe"`
-	CandleCount    int     `json:"candle_count"` // Number of candles used for CHOCH detection
-	// Internal level between last two BOS (the level that must be broken for CHOCH)
-	InternalLevel    float64 `json:"internal_level,omitempty"`     // The internal low/high between last two BOS
-	InternalLevelIdx int     `json:"internal_level_idx,omitempty"` // Index of the candle with the internal level
-	// POI Zone: Area from extreme swing to CHOCH break candle
-	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
-	// LTF BOS levels found during CHOCH analysis
-	BOSLevels []BOSLevel `json:"bos_levels,omitempty"`
-	// Internal levels between consecutive BOS pairs
-	InternalLevels []InternalLevel `json:"internal_levels,omitempty"`
-	// Liquidity Sweep specific fields
-	SweepCandleIdx  int     `json:"sweep_candle_idx,omitempty"`  // Index of the sweep candle
-	SweepCandleTime int64   `json:"sweep_candle_time,omitempty"` // Timestamp of the sweep candle
-	SweepHigh       float64 `json:"sweep_high,omitempty"`        // High of the sweep candle
-	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
-	// Pattern metadata for execution behavior
-	PatternName     string `json:"pattern_name,omitempty"`     // Display name (e.g., "Structure Break", "Liquidity Sweep")
-	PatternPriority int    `json:"pattern_priority,omitempty"` // Lower = higher priority
-	AggressiveEntry bool   `json:"aggressive_entry,omitempty"` // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    `json:"max_age_candles,omitempty"`  // Max age for aggressive entry
-}
-
-// WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.
-type WatchlistPOIZoneData struct {
-	High           float64 `json:"high"`
-	Low            float64 `json:"low"`
-	StartIdx       int     `json:"start_idx"`
-	EndIdx         int     `json:"end_idx"`
-	StartTimestamp string  `json:"start_timestamp"`
-	EndTimestamp   string  `json:"end_timestamp"`
-	Algorithm      string  `json:"algorithm"` // "structure_break" or "liquidity_sweep"
-}
-
-// WatchlistFVGData represents a Fair Value Gap entry zone.
-type WatchlistFVGData struct {
-	GapTop       float64 `json:"gap_top"`
-	GapBottom    float64 `json:"gap_bottom"`
-	FVGCandleIdx int     `json:"fvg_candle_idx"`
-	FVGType      string  `json:"fvg_type"`    // "bullish" or "bearish"
-	EntryPrice   float64 `json:"entry_price"` // Calculated entry at configured %
-	StopLoss     float64 `json:"stop_loss"`   // Calculated SL at opposite side of zone
-	GapSize      float64 `json:"gap_size"`
-	ATR          float64 `json:"atr"`
-	Timestamp    string  `json:"timestamp"` // When the FVG candle was formed (for dynamic LTF candle calculation)
-}
-
-// WatchlistOrderBlockData represents an Order Block entry zone.
-type WatchlistOrderBlockData struct {
-	High         float64 `json:"high"`
-	Low          float64 `json:"low"`
-	Open         float64 `json:"open"`
-	Close        float64 `json:"close"`
-	CandleIdx    int     `json:"candle_idx"`
-	OBType       string  `json:"ob_type"`      // "bullish" or "bearish"
-	EntryPrice   float64 `json:"entry_price"`  // Calculated entry at configured %
-	StopLoss     float64 `json:"stop_loss"`    // Calculated SL
-	Displacement float64 `json:"displacement"` // Price displacement after OB
-	Timestamp    string  `json:"timestamp"`    // When the OB candle was formed (for dynamic LTF candle calculation)
-}
-
-// WatchlistVolumeRejection represents a volume rejection pattern detected.
-type WatchlistVolumeRejection struct {
-	Direction string `json:"direction"` // "bullish" or "bearish"
-
-	// Rejection candle info
-	RejectionCandleIdx  int     `json:"rejection_candle_idx"`
-	RejectionCandleTime int64   `json:"rejection_candle_time"`
-	RejectionHigh       float64 `json:"rejection_high"`
-	RejectionLow        float64 `json:"rejection_low"`
-	RejectionVolume     float64 `json:"rejection_volume"`
-	RejectionWickPct    float64 `json:"rejection_wick_pct"`
-
-	// Confirmation candle info
-	ConfirmationCandleIdx  int     `json:"confirmation_candle_idx"`
-	ConfirmationCandleTime int64   `json:"confirmation_candle_time"`
-	ConfirmationHigh       float64 `json:"confirmation_high"`
-	ConfirmationLow        float64 `json:"confirmation_low"`
-	ConfirmationVolume     float64 `json:"confirmation_volume"`
-	ConfirmationBodyPct    float64 `json:"confirmation_body_pct"`
-
-	// Volume stats
-	AverageVolume float64 `json:"average_volume"`
-
-	// Trade levels
-	EntryPrice float64 `json:"entry_price"`
-	StopLoss   float64 `json:"stop_loss"`
-
-	// Pattern metadata
-	PatternName     string `json:"pattern_name"`
-	PatternPriority int    `json:"pattern_priority"`
-	AggressiveEntry bool   `json:"aggressive_entry"`
-	MaxAgeCandles   int    `json:"max_age_candles"`
-	Timeframe       string `json:"timeframe"`
-}
-
-// LTFCHOCHCacheData represents execution timeframe CHOCH data stored in cache.
-// This is the CHOCH detection on the execution timeframe, starting from the watchlist CHOCH break candle.
-type LTFCHOCHCacheData struct {
-	Symbol          string          `json:"symbol"`
-	HTFDirection    string          `json:"htf_direction"`     // HTF direction from watchlist: long, short
-	CHOCHDirection  string          `json:"choch_direction"`   // CHOCH direction we're looking for: bullish, bearish
-	HasCHOCH        bool            `json:"has_choch"`         // Whether CHOCH was detected
-	Algorithm       string          `json:"algorithm"`         // "structure_break" or "liquidity_sweep"
-	BreakPrice      float64         `json:"break_price"`       // Price at which CHOCH occurred
-	BreakCandleIdx  int             `json:"break_candle_idx"`  // Index of the break candle
-	BreakCandleTime int64           `json:"break_candle_time"` // Timestamp of the break candle
-	ProtectedSwing  float64         `json:"protected_swing"`   // The swing that was broken (SL level)
-	NewStructure    string          `json:"new_structure"`     // New market structure after CHOCH
-	BOSLevels       []BOSLevelData  `json:"bos_levels"`        // All BOS levels found
-	InternalLevels  []InternalLevel `json:"internal_levels"`   // Internal levels between BOS pairs
-	InternalLevel   float64         `json:"internal_level"`    // Current internal level (between last two BOS)
-	Timeframe       string          `json:"timeframe"`         // Execution timeframe used
-	StartTimestamp  int64           `json:"start_timestamp"`   // Timestamp we started CHOCH detection from
-	CandlesAnalyzed int             `json:"candles_analyzed"`  // Number of candles analyzed
-	Timestamp       string          `json:"timestamp"`         // When this data was generated
-	// Liquidity Sweep specific fields
-	SweepCandleIdx  int     `json:"sweep_candle_idx,omitempty"`  // Index of the sweep candle (for liquidity_sweep)
-	SweepCandleTime int64   `json:"sweep_candle_time,omitempty"` // Timestamp of the sweep candle
-	SweepHigh       float64 `json:"sweep_high,omitempty"`        // High of the sweep candle
-	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
-	// Internal level that was broken for confirmation (for liquidity_sweep)
-	InternalLevelTime int64 `json:"internal_level_time,omitempty"` // Timestamp of the internal level candle
+// WatchlistOrderflowData represents orderflow confirmation data.
+type WatchlistOrderflowData struct {
+	Signals     []string `json:"signals"`   // Names of triggered algorithms
+	Score       float64  `json:"score"`     // Combined score
+	Direction   string   `json:"direction"` // "long" or "short"
+	EntryPrice  float64  `json:"entry_price"`
+	StopLoss    float64  `json:"stop_loss"`
+	PatternName string   `json:"pattern_name"` // Display name
 }
 
 // =============================================================================
@@ -404,7 +266,6 @@ type VPTradingZoneCacheData struct {
 type VolumeProfileWithWatchlist struct {
 	VolumeProfileCacheData
 	HasWatchlist   bool   `json:"has_watchlist"`
-	HasCHOCH       bool   `json:"has_choch"`
 	WatchlistEntry string `json:"watchlist_entry,omitempty"`
 }
 

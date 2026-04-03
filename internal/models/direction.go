@@ -1,32 +1,5 @@
 package models
 
-// StructureEvent represents a BOS or CHOCH event in the market structure.
-type StructureEvent struct {
-	Type           string  // StructureEventBOS or StructureEventCHOCH
-	Direction      string  // Direction AFTER this event (bullish/bearish)
-	SwingType      string  // SwingTypeHigh or SwingTypeLow - which swing was broken
-	SwingPrice     float64 // Price of the broken swing
-	SwingIndex     int     // Index of the broken swing candle
-	BreakPrice     float64 // Price at which the break occurred
-	BreakIndex     int     // Index of the break candle
-	BreakTimestamp int64   // Timestamp of the break
-}
-
-// MarketStructureResult contains the result of market structure direction analysis.
-type MarketStructureResult struct {
-	Direction         string           // Current market direction (bullish/bearish/unknown)
-	PreviousDirection string           // Direction before the latest event
-	StructureEvents   []StructureEvent // All BOS/CHOCH events detected
-	LatestEvent       *StructureEvent  // Most recent structure event
-	SwingHighs        []SwingPoint     // All swing highs detected
-	SwingLows         []SwingPoint     // All swing lows detected
-	BOSLevels         []BOSLevel       // BOS levels for downstream use
-	InternalLevels    []InternalLevel  // Internal levels between BOS
-	HasCHOCH          bool             // Whether a CHOCH was detected
-	CHOCHFrom         string           // Direction before CHOCH
-	CHOCHTo           string           // Direction after CHOCH
-}
-
 // MarketStructureConfig holds configuration for market structure analysis.
 type MarketStructureConfig struct {
 	SwingLookback int  // Lookback for swing point detection (default: 5)
