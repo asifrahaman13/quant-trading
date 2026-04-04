@@ -82,17 +82,26 @@ type RedisConfig struct {
 
 // VolumeProfileConfig holds Volume Profile service configuration.
 type VolumeProfileConfig struct {
-	Enabled         bool    `yaml:"enabled"`
-	Timeframe       string  `yaml:"timeframe"`          // Timeframe for VP calculation (e.g., "5m")
-	TTL             int     `yaml:"ttl"`                // Cache TTL in seconds
-	MaxCandles      int     `yaml:"max_candles"`        // Candles to fetch for VP calculation
-	ValueAreaPct    float64 `yaml:"value_area_pct"`     // Value Area percentage (default 0.70)
-	NumLevels       int     `yaml:"num_levels"`         // Number of price levels
-	HVNMinVolumePct float64 `yaml:"hvn_min_volume_pct"` // Minimum volume % for HVN
-	LVNMaxVolumePct float64 `yaml:"lvn_max_volume_pct"` // Maximum volume % for LVN
-	MinNodeLevels   int     `yaml:"min_node_levels"`    // Minimum consecutive levels for a node
-	SessionType     string  `yaml:"session_type"`       // "daily", "weekly", "custom"
-	SessionHours    int     `yaml:"session_hours"`      // For custom session type
+	Enabled         bool                    `yaml:"enabled"`
+	Timeframe       string                  `yaml:"timeframe"`          // Legacy: Timeframe for VP calculation (e.g., "5m")
+	TTL             int                     `yaml:"ttl"`                // Cache TTL in seconds
+	MaxCandles      int                     `yaml:"max_candles"`        // Legacy: Candles to fetch for VP calculation
+	ValueAreaPct    float64                 `yaml:"value_area_pct"`     // Value Area percentage (default 0.70)
+	NumLevels       int                     `yaml:"num_levels"`         // Number of price levels
+	HVNMinVolumePct float64                 `yaml:"hvn_min_volume_pct"` // Minimum volume % for HVN
+	LVNMaxVolumePct float64                 `yaml:"lvn_max_volume_pct"` // Maximum volume % for LVN
+	MinNodeLevels   int                     `yaml:"min_node_levels"`    // Minimum consecutive levels for a node
+	SessionType     string                  `yaml:"session_type"`       // Legacy: "daily", "weekly", "custom"
+	SessionHours    int                     `yaml:"session_hours"`      // For custom session type
+	Timeframes      []VolumeProfileTFConfig `yaml:"timeframes"`         // Multiple timeframe configs
+}
+
+// VolumeProfileTFConfig holds configuration for a single VP timeframe.
+type VolumeProfileTFConfig struct {
+	Name        string `yaml:"name"`         // Display name (e.g., "1h", "4h", "daily")
+	CandleTF    string `yaml:"candle_tf"`    // Candle timeframe to fetch (e.g., "5m")
+	Candles     int    `yaml:"candles"`      // Number of candles to fetch
+	SessionType string `yaml:"session_type"` // Session type for this timeframe
 }
 
 // HTTPConfig holds HTTP client connection pool settings.

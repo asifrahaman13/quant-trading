@@ -36,6 +36,17 @@ type ServiceConfig struct {
 	MinNodeLevels   int     // Minimum consecutive levels for a node
 	SessionType     string  // "daily", "weekly", "custom"
 	SessionHours    int     // For custom session type
+
+	// Multiple timeframe configs
+	Timeframes []TimeframeConfig
+}
+
+// TimeframeConfig holds configuration for a single VP timeframe.
+type TimeframeConfig struct {
+	Name        string // Display name (e.g., "1h", "4h", "daily")
+	CandleTF    string // Candle timeframe to fetch
+	Candles     int    // Number of candles
+	SessionType string // Session type
 }
 
 // Service is the Volume Profile Service.
@@ -133,6 +144,30 @@ func NewServiceWithDeps(
 		if cfg.VolumeProfile.SessionType != "" {
 			svcCfg.SessionType = cfg.VolumeProfile.SessionType
 		}
+
+		// Parse multiple timeframes if configured
+		if len(cfg.VolumeProfile.Timeframes) > 0 {
+			for _, tf := range cfg.VolumeProfile.Timeframes {
+				svcCfg.Timeframes = append(svcCfg.Timeframes, TimeframeConfig{
+					Name:        tf.Name,
+					CandleTF:    tf.CandleTF,
+					Candles:     tf.Candles,
+					SessionType: tf.SessionType,
+				})
+			}
+		}
+	}
+
+	// If no timeframes configured, use legacy single timeframe
+	if len(svcCfg.Timeframes) == 0 {
+		svcCfg.Timeframes = []TimeframeConfig{
+			{
+				Name:        svcCfg.SessionType,
+				CandleTF:    svcCfg.Timeframe,
+				Candles:     svcCfg.MaxCandles,
+				SessionType: svcCfg.SessionType,
+			},
+		}
 	}
 
 	// Default max candles if not configured
@@ -186,13 +221,17 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 		intervalSeconds = 60 // Default 1 minute
 	}
 
+	// Build timeframe names for logging
+	tfNames := make([]string, len(s.config.Timeframes))
+	for i, tf := range s.config.Timeframes {
+		tfNames[i] = tf.Name
+	}
+
 	s.logger.Info().
 		Int("interval_seconds", intervalSeconds).
 		Int("symbols", len(s.symbols)).
-		Str("timeframe", s.config.Timeframe).
-		Int("max_candles", s.config.MaxCandles).
+		Strs("timeframes", tfNames).
 		Float64("value_area_pct", s.config.ValueAreaPct).
-		Str("session_type", s.config.SessionType).
 		Msg("🚀 Volume Profile Service starting")
 
 	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
@@ -229,10 +268,11 @@ func (s *Service) runAnalysisCycle(ctx context.Context) {
 	startTime := time.Now()
 	s.logger.Info().
 		Int("symbols", len(s.symbols)).
+		Int("timeframes", len(s.config.Timeframes)).
 		Msg("📊 Starting Volume Profile analysis cycle")
 
-	// Analyze all symbols in parallel
-	results := s.analyzeAllSymbols(ctx)
+	// Analyze all symbols for all timeframes in parallel
+	results := s.analyzeAllSymbolsAllTimeframes(ctx)
 
 	// Bulk write results to Redis
 	if len(results) > 0 {
@@ -242,20 +282,21 @@ func (s *Service) runAnalysisCycle(ctx context.Context) {
 		}
 
 		// Write new data
-		if err := s.bulkWriteResults(ctx, results); err != nil {
+		if err := s.bulkWriteResultsMultiTF(ctx, results); err != nil {
 			s.logger.Error().Err(err).Msg("Failed to write volume profile results")
 		}
 	}
 
 	elapsed := time.Since(startTime)
 	s.logger.Info().
-		Int("symbols_analyzed", len(results)).
+		Int("profiles_written", len(results)).
 		Dur("elapsed", elapsed).
 		Msg("✅ Volume Profile analysis cycle complete")
 }
 
-// analyzeAllSymbols analyzes all symbols in parallel.
-func (s *Service) analyzeAllSymbols(ctx context.Context) map[string]*models.VolumeProfileCacheData {
+// analyzeAllSymbolsAllTimeframes analyzes all symbols for all timeframes.
+// Returns a map of "symbol:timeframe" -> VolumeProfileCacheData
+func (s *Service) analyzeAllSymbolsAllTimeframes(ctx context.Context) map[string]*models.VolumeProfileCacheData {
 	results := make(map[string]*models.VolumeProfileCacheData)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -268,48 +309,66 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) map[string]*models.Volu
 	semaphore := make(chan struct{}, maxWorkers)
 
 	for _, symbol := range s.symbols {
-		wg.Add(1)
-		go func(sym string) {
-			defer wg.Done()
+		for _, tf := range s.config.Timeframes {
+			wg.Add(1)
+			go func(sym string, tfConfig TimeframeConfig) {
+				defer wg.Done()
 
-			// Acquire semaphore
-			semaphore <- struct{}{}
-			defer func() { <-semaphore }()
+				// Acquire semaphore
+				semaphore <- struct{}{}
+				defer func() { <-semaphore }()
 
-			// Analyze symbol
-			result := s.analyzeSymbol(ctx, sym)
-			if result != nil {
-				mu.Lock()
-				results[sym] = result
-				mu.Unlock()
-			}
-		}(symbol)
+				// Analyze symbol for this timeframe
+				result := s.analyzeSymbolForTimeframe(ctx, sym, tfConfig)
+				if result != nil {
+					key := fmt.Sprintf("%s:%s", sym, tfConfig.Name)
+					mu.Lock()
+					results[key] = result
+					mu.Unlock()
+				}
+			}(symbol, tf)
+		}
 	}
 
 	wg.Wait()
 	return results
 }
 
-// analyzeSymbol analyzes a single symbol and returns Volume Profile data.
-func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.VolumeProfileCacheData {
+// analyzeSymbolForTimeframe analyzes a single symbol for a specific timeframe.
+func (s *Service) analyzeSymbolForTimeframe(ctx context.Context, symbol string, tfConfig TimeframeConfig) *models.VolumeProfileCacheData {
 	log := s.logger.WithSymbol(symbol)
 
-	// Fetch candles
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles, true)
+	// Fetch candles for this timeframe
+	candles, err := s.api.GetKlines(ctx, symbol, tfConfig.CandleTF, tfConfig.Candles, true)
 	if err != nil {
-		log.Debug().Err(err).Msg("Failed to fetch candles")
+		log.Debug().Err(err).Str("timeframe", tfConfig.Name).Msg("Failed to fetch candles")
 		return nil
 	}
 
-	if len(candles) < 50 {
-		log.Debug().Int("candles", len(candles)).Msg("Insufficient candles for VP analysis")
+	minCandles := 10
+	if tfConfig.Candles < 50 {
+		minCandles = tfConfig.Candles / 2
+	}
+	if len(candles) < minCandles {
+		log.Debug().Int("candles", len(candles)).Str("timeframe", tfConfig.Name).Msg("Insufficient candles for VP analysis")
 		return nil
+	}
+
+	// Create VP config for this timeframe
+	vpConfig := vp.Config{
+		ValueAreaPct:    s.config.ValueAreaPct,
+		NumLevels:       s.config.NumLevels,
+		HVNMinVolumePct: s.config.HVNMinVolumePct,
+		LVNMaxVolumePct: s.config.LVNMaxVolumePct,
+		MinNodeLevels:   s.config.MinNodeLevels,
+		SessionType:     tfConfig.SessionType,
+		SessionHours:    s.config.SessionHours,
 	}
 
 	// Calculate Volume Profile
-	profile := vp.Calculate(candles, s.vpConfig)
+	profile := vp.Calculate(candles, vpConfig)
 	if profile == nil {
-		log.Debug().Msg("Failed to calculate Volume Profile")
+		log.Debug().Str("timeframe", tfConfig.Name).Msg("Failed to calculate Volume Profile")
 		return nil
 	}
 
@@ -325,7 +384,7 @@ func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.Volu
 	// Convert to cache data
 	cacheData := &models.VolumeProfileCacheData{
 		Symbol:       symbol,
-		Timeframe:    s.config.Timeframe,
+		Timeframe:    tfConfig.Name,
 		Timestamp:    time.Now().Format(time.RFC3339),
 		POC:          profile.POC,
 		VAH:          profile.VAH,
@@ -342,7 +401,7 @@ func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.Volu
 		CandlesUsed:  profile.CandlesUsed,
 		SessionStart: profile.StartTime.Format(time.RFC3339),
 		SessionEnd:   profile.EndTime.Format(time.RFC3339),
-		SessionType:  s.config.SessionType,
+		SessionType:  tfConfig.SessionType,
 		CurrentPrice: currentPrice,
 	}
 
@@ -350,6 +409,7 @@ func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.Volu
 	cacheData.PriceRelativeToVA = cacheData.GetPriceContext()
 
 	log.Debug().
+		Str("timeframe", tfConfig.Name).
 		Float64("poc", profile.POC).
 		Float64("vah", profile.VAH).
 		Float64("val", profile.VAL).
@@ -361,7 +421,37 @@ func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.Volu
 	return cacheData
 }
 
-// bulkWriteResults writes all results to Redis.
+// analyzeSymbol analyzes a single symbol using the first (default) timeframe.
+// Kept for backward compatibility.
+func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.VolumeProfileCacheData {
+	if len(s.config.Timeframes) == 0 {
+		return nil
+	}
+	return s.analyzeSymbolForTimeframe(ctx, symbol, s.config.Timeframes[0])
+}
+
+// bulkWriteResultsMultiTF writes all multi-timeframe results to Redis.
+// Keys are in format: volumeprofile:{symbol}:{timeframe}
+func (s *Service) bulkWriteResultsMultiTF(ctx context.Context, results map[string]*models.VolumeProfileCacheData) error {
+	for key, data := range results {
+		jsonData, err := json.Marshal(data)
+		if err != nil {
+			s.logger.Error().Err(err).Str("key", key).Msg("Failed to marshal VP data")
+			continue
+		}
+
+		// Key format: symbol:timeframe -> volumeprofile:symbol:timeframe
+		redisKey := s.redis.BuildKey("volumeprofile", key)
+		ttl := time.Duration(s.config.TTL) * time.Second
+		if err := s.redis.Set(ctx, redisKey, string(jsonData), ttl); err != nil {
+			s.logger.Error().Err(err).Str("key", key).Msg("Failed to write VP data to Redis")
+		}
+	}
+
+	return nil
+}
+
+// bulkWriteResults writes all results to Redis (legacy single-timeframe format).
 func (s *Service) bulkWriteResults(ctx context.Context, results map[string]*models.VolumeProfileCacheData) error {
 	for symbol, data := range results {
 		jsonData, err := json.Marshal(data)

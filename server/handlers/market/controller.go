@@ -937,6 +937,64 @@ func (c *Controller) VolumeProfile(w http.ResponseWriter, r *http.Request) {
 	handlers.OK(w, vpData)
 }
 
+// VolumeProfiles fetches all Volume Profile timeframes for a symbol.
+// @Summary Get all Volume Profile timeframes for a symbol
+// @Description Fetches Volume Profile analysis for all available timeframes (e.g., 1h, 4h, daily)
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string false "Trading symbol" default(BTCUSDT)
+// @Param exchange query string false "Exchange name" default(binance)
+// @Success 200 {array} models.VolumeProfileCacheData
+// @Router /chart/volume-profiles [get]
+func (c *Controller) VolumeProfiles(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	if symbol == "" {
+		symbol = "BTCUSDT"
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	var profiles []models.VolumeProfileCacheData
+
+	// Get all timeframe-specific keys for this symbol
+	// Pattern: {prefix}:{exchange}:volumeprofile:{symbol}:*
+	pattern := c.redis.BuildKey(c.exchangeName, "volumeprofile", symbol+":*")
+	keys, err := c.redis.Keys(ctx, pattern)
+	if err == nil {
+		for _, key := range keys {
+			data, err := c.redis.Get(ctx, key)
+			if err != nil || data == "" {
+				continue
+			}
+
+			var vpData models.VolumeProfileCacheData
+			if err := json.Unmarshal([]byte(data), &vpData); err == nil {
+				profiles = append(profiles, vpData)
+			}
+		}
+	}
+
+	// If no timeframe-specific profiles found, try legacy single-timeframe key
+	if len(profiles) == 0 {
+		legacyKey := c.redis.BuildKey(c.exchangeName, "volumeprofile", symbol)
+		if data, err := c.redis.Get(ctx, legacyKey); err == nil && data != "" {
+			var vpData models.VolumeProfileCacheData
+			if err := json.Unmarshal([]byte(data), &vpData); err == nil {
+				profiles = append(profiles, vpData)
+			}
+		}
+	}
+
+	if len(profiles) == 0 {
+		handlers.Error(w, http.StatusNotFound, "No Volume Profile data found for "+symbol)
+		return
+	}
+
+	handlers.OK(w, profiles)
+}
+
 // AllVolumeProfiles fetches Volume Profile data for all symbols.
 // @Summary Get all Volume Profile data
 // @Description Fetches Volume Profile analysis for all symbols with watchlist status

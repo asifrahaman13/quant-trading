@@ -211,20 +211,29 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 				atKeyLevel := false
 				levelType := ""
 
-				// Fetch Volume Profile and convert to liquidation format
-				vpData, vpErr := s.getVolumeProfile(ctx, symbol)
-				if vpErr == nil && vpData != nil {
+				// Fetch all Volume Profile timeframes
+				vpProfiles, vpErr := s.getAllVolumeProfiles(ctx, symbol)
+				if vpErr == nil && len(vpProfiles) > 0 {
 					// Get current price for conversion
 					ticker, tickerErr := s.api.GetTicker(ctx, symbol)
 					if tickerErr == nil && ticker != nil {
 						currentPrice := ticker.GetLastPrice()
-						zoneData = s.convertVPToLiquidationZones(vpData, currentPrice)
 
-						// Check if price is near a key VP level (VAH, VAL, POC, or HVN)
-						// Only these symbols will have orderflow fetched
-						atKeyLevel = s.isPriceAtKeyVPLevel(vpData, currentPrice)
-						if atKeyLevel {
-							levelType = s.getKeyLevelType(vpData, currentPrice)
+						// Use the first (shortest timeframe) profile for zone conversion
+						zoneData = s.convertVPToLiquidationZones(vpProfiles[0], currentPrice)
+
+						// Check if price is near a key VP level in ANY timeframe
+						// This makes the watchlist more sensitive to VP levels
+						for _, vpData := range vpProfiles {
+							if s.isPriceAtKeyVPLevel(vpData, currentPrice) {
+								atKeyLevel = true
+								levelType = s.getKeyLevelType(vpData, currentPrice)
+								if levelType != "" {
+									// Include timeframe in level type for clarity
+									levelType = levelType + "_" + vpData.Timeframe
+								}
+								break // Found a match, no need to check other timeframes
+							}
 						}
 					}
 				}
@@ -571,21 +580,46 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	}
 }
 
-// getVolumeProfile retrieves Volume Profile data from Redis.
-func (s *Service) getVolumeProfile(ctx context.Context, symbol string) (*models.VolumeProfileCacheData, error) {
-	key := s.redis.BuildKey("volumeprofile", symbol)
-	data, err := s.redis.Get(ctx, key)
-	if err != nil {
-		return nil, err
+// getAllVolumeProfiles retrieves all Volume Profile timeframes for a symbol from Redis.
+func (s *Service) getAllVolumeProfiles(ctx context.Context, symbol string) ([]*models.VolumeProfileCacheData, error) {
+	var profiles []*models.VolumeProfileCacheData
+
+	// Get all timeframe-specific keys for this symbol
+	// Pattern: volumeprofile:{symbol}:*
+	pattern := s.redis.BuildKey("volumeprofile", symbol+":*")
+	keys, err := s.redis.Keys(ctx, pattern)
+	if err == nil {
+		for _, key := range keys {
+			data, err := s.redis.Get(ctx, key)
+			if err != nil || data == "" {
+				continue
+			}
+
+			var vpData models.VolumeProfileCacheData
+			if err := json.Unmarshal([]byte(data), &vpData); err == nil {
+				profiles = append(profiles, &vpData)
+			}
+		}
 	}
-	if data == "" {
-		return nil, nil
+
+	// If no timeframe-specific profiles found, try legacy single-timeframe key
+	if len(profiles) == 0 {
+		legacyKey := s.redis.BuildKey("volumeprofile", symbol)
+		data, err := s.redis.Get(ctx, legacyKey)
+		if err != nil {
+			return nil, err
+		}
+		if data == "" {
+			return nil, nil
+		}
+		var result models.VolumeProfileCacheData
+		if err := json.Unmarshal([]byte(data), &result); err != nil {
+			return nil, err
+		}
+		profiles = append(profiles, &result)
 	}
-	var result models.VolumeProfileCacheData
-	if err := json.Unmarshal([]byte(data), &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
+
+	return profiles, nil
 }
 
 // convertVPToLiquidationZones converts Volume Profile data to liquidation zone format.

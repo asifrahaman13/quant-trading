@@ -131,9 +131,9 @@ function toggleOverlay(type) {
         if (legendVa) legendVa.style.display = showVolumeProfile ? 'flex' : 'none';
         if (legendOutside) legendOutside.style.display = showVolumeProfile ? 'flex' : 'none';
         
-        // Remove histogram if toggled off
+        // Remove overlay if toggled off
         if (!showVolumeProfile) {
-            removeVolumeProfileHistogram();
+            removeVolumeProfileOverlays();
         }
     }
     loadChart();
@@ -561,6 +561,9 @@ async function loadChart() {
         zoneSeriesList = [];
         sessionSeriesList.forEach(s => chart.removeSeries(s));
         sessionSeriesList = [];
+        
+        // Clear VP overlays when loading new chart
+        removeVolumeProfileOverlays();
 
         candleSeries.setData(candles);
         
@@ -1146,68 +1149,28 @@ async function loadChart() {
             candleSeries.setMarkers(swingMarkers);
         }
 
-        // Volume Profile rendering - Professional histogram on left side
+        // Volume Profile rendering - Overlay boxes on chart (like session boxes)
         let vpCount = 0;
         if (showVolumeProfile) {
             try {
-                const vpRes = await fetchWithExchange(`/api/chart/volume-profile?symbol=${symbol}`);
+                const vpRes = await fetchWithExchange(`/api/chart/volume-profiles?symbol=${symbol}`);
                 if (vpRes.ok) {
-                    const vpData = await vpRes.json();
+                    const vpProfiles = await vpRes.json();
                     
-                    // Render the volume profile histogram
-                    if (vpData.price_levels && vpData.price_levels.length > 0) {
-                        renderVolumeProfileHistogram(vpData, candles);
-                        vpCount = vpData.price_levels.length;
-                    }
-                    
-                    // POC - Point of Control (most important level)
-                    if (vpData.poc) {
-                        liquidationZones.push({
-                            priceLine: candleSeries.createPriceLine({
-                                price: vpData.poc,
-                                color: '#facc15',
-                                lineWidth: 2,
-                                lineStyle: LightweightCharts.LineStyle.Solid,
-                                axisLabelVisible: true,
-                                title: 'POC'
-                            })
+                    // Render each VP profile as overlay boxes
+                    if (vpProfiles && vpProfiles.length > 0) {
+                        vpProfiles.forEach((vpData, idx) => {
+                            renderVolumeProfileOverlay(vpData, candles, idx);
                         });
-                    }
-                    
-                    // VAH - Value Area High
-                    if (vpData.vah) {
-                        liquidationZones.push({
-                            priceLine: candleSeries.createPriceLine({
-                                price: vpData.vah,
-                                color: 'rgba(139, 92, 246, 0.8)',
-                                lineWidth: 1,
-                                lineStyle: LightweightCharts.LineStyle.Dashed,
-                                axisLabelVisible: true,
-                                title: 'VAH'
-                            })
-                        });
-                    }
-                    
-                    // VAL - Value Area Low
-                    if (vpData.val) {
-                        liquidationZones.push({
-                            priceLine: candleSeries.createPriceLine({
-                                price: vpData.val,
-                                color: 'rgba(139, 92, 246, 0.8)',
-                                lineWidth: 1,
-                                lineStyle: LightweightCharts.LineStyle.Dashed,
-                                axisLabelVisible: true,
-                                title: 'VAL'
-                            })
-                        });
+                        vpCount = vpProfiles.length;
                     }
                 }
             } catch (vpErr) {
-                console.warn('Failed to load Volume Profile:', vpErr);
+                console.warn('Failed to load Volume Profiles:', vpErr);
             }
         } else {
-            // Remove histogram if VP is toggled off
-            removeVolumeProfileHistogram();
+            // Remove VP overlays if toggled off
+            removeVolumeProfileOverlays();
         }
 
         let statusParts = [`${symbol}`, `${candles.length} candles`];
@@ -1232,7 +1195,7 @@ async function loadChart() {
             statusParts.push(`MS: ${msSwingCount} swings, ${msBosCount} BOS, ${msChochCount} CHOCH`);
         }
         if (showVolumeProfile && vpCount > 0) {
-            statusParts.push(`VP: ${vpCount} levels`);
+            statusParts.push(`VP: ${vpCount} profiles`);
         }
         statusMsg.textContent = statusParts.join(' · ');
 
@@ -1851,199 +1814,241 @@ function formatFootprintVol(vol) {
 }
 
 // ============================================================================
-// VOLUME PROFILE HISTOGRAM (Professional Left-Side Display)
+// VOLUME PROFILE HISTOGRAM (On-Chart Overlay - Moves with Candles)
 // ============================================================================
 
-let vpHistogramCanvas = null;
-let vpHistogramCtx = null;
-let currentVPData = null;
+let vpOverlayCanvas = null;
+let vpOverlayCtx = null;
+let currentVPProfiles = []; // Array of VP profiles to render
+let vpOverlaySubscribed = false;
 
-function renderVolumeProfileHistogram(vpData, candles) {
+// Colors for different VP profiles (cycle through for multiple timeframes)
+const vpProfileColors = [
+    { va: 'rgba(139, 92, 246, 0.4)', outside: 'rgba(100, 116, 139, 0.25)', poc: 'rgba(250, 204, 21, 0.9)', border: 'rgba(139, 92, 246, 0.6)' },
+    { va: 'rgba(59, 130, 246, 0.4)', outside: 'rgba(100, 116, 139, 0.25)', poc: 'rgba(250, 204, 21, 0.9)', border: 'rgba(59, 130, 246, 0.6)' },
+    { va: 'rgba(16, 185, 129, 0.4)', outside: 'rgba(100, 116, 139, 0.25)', poc: 'rgba(250, 204, 21, 0.9)', border: 'rgba(16, 185, 129, 0.6)' },
+    { va: 'rgba(244, 63, 94, 0.4)', outside: 'rgba(100, 116, 139, 0.25)', poc: 'rgba(250, 204, 21, 0.9)', border: 'rgba(244, 63, 94, 0.6)' },
+];
+
+function renderVolumeProfileOverlay(vpData, candles, profileIndex) {
     if (!chart || !candleSeries || !candles || candles.length === 0) return;
     
-    currentVPData = vpData;
-    currentCandles = candles;
+    // Add to profiles array
+    currentVPProfiles.push({ data: vpData, index: profileIndex });
     
-    // Create or get the histogram canvas
-    if (!vpHistogramCanvas) {
-        vpHistogramCanvas = document.createElement('canvas');
-        vpHistogramCanvas.id = 'vp-histogram';
-        vpHistogramCanvas.style.position = 'absolute';
-        vpHistogramCanvas.style.left = '0';
-        vpHistogramCanvas.style.top = '0';
-        vpHistogramCanvas.style.pointerEvents = 'none';
-        vpHistogramCanvas.style.zIndex = '10';
+    // Create canvas if not exists
+    if (!vpOverlayCanvas) {
+        vpOverlayCanvas = document.createElement('canvas');
+        vpOverlayCanvas.id = 'vp-overlay';
+        vpOverlayCanvas.style.position = 'absolute';
+        vpOverlayCanvas.style.left = '0';
+        vpOverlayCanvas.style.top = '0';
+        vpOverlayCanvas.style.pointerEvents = 'none';
+        vpOverlayCanvas.style.zIndex = '5'; // Below price lines but above candles
         
         const chartContainer = document.getElementById('chart');
         if (chartContainer) {
             chartContainer.style.position = 'relative';
-            chartContainer.appendChild(vpHistogramCanvas);
+            chartContainer.appendChild(vpOverlayCanvas);
         }
     }
     
-    // Size the canvas to match the chart
+    // Size the canvas
     const chartContainer = document.getElementById('chart');
     if (!chartContainer) return;
     
     const rect = chartContainer.getBoundingClientRect();
-    vpHistogramCanvas.width = rect.width;
-    vpHistogramCanvas.height = rect.height;
-    vpHistogramCanvas.style.width = rect.width + 'px';
-    vpHistogramCanvas.style.height = rect.height + 'px';
+    vpOverlayCanvas.width = rect.width;
+    vpOverlayCanvas.height = rect.height;
+    vpOverlayCanvas.style.width = rect.width + 'px';
+    vpOverlayCanvas.style.height = rect.height + 'px';
     
-    vpHistogramCtx = vpHistogramCanvas.getContext('2d');
+    vpOverlayCtx = vpOverlayCanvas.getContext('2d');
     
-    // Initial draw
-    drawVolumeProfileHistogram();
+    // Draw all profiles
+    drawAllVPOverlays();
     
-    // Subscribe to chart crosshair/visible range changes to redraw dynamically
-    if (!vpSubscribed) {
+    // Subscribe to chart changes to redraw
+    if (!vpOverlaySubscribed) {
         chart.subscribeCrosshairMove(() => {
-            if (showVolumeProfile && currentVPData) {
-                drawVolumeProfileHistogram();
+            if (showVolumeProfile && currentVPProfiles.length > 0) {
+                drawAllVPOverlays();
             }
         });
         chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-            if (showVolumeProfile && currentVPData) {
-                drawVolumeProfileHistogram();
+            if (showVolumeProfile && currentVPProfiles.length > 0) {
+                drawAllVPOverlays();
             }
         });
-        vpSubscribed = true;
+        vpOverlaySubscribed = true;
     }
 }
 
-let vpSubscribed = false;
-let currentCandles = null;
+function drawAllVPOverlays() {
+    if (!vpOverlayCtx || currentVPProfiles.length === 0 || !candleSeries) return;
+    
+    vpOverlayCtx.clearRect(0, 0, vpOverlayCanvas.width, vpOverlayCanvas.height);
+    
+    currentVPProfiles.forEach(profile => {
+        drawSingleVPOverlay(profile.data, profile.index);
+    });
+}
 
-function drawVolumeProfileHistogram() {
-    if (!vpHistogramCtx || !currentVPData || !candleSeries) return;
+function drawSingleVPOverlay(vpData, profileIndex) {
+    if (!vpOverlayCtx || !candleSeries) return;
     
-    const vpData = currentVPData;
-    
-    vpHistogramCtx.clearRect(0, 0, vpHistogramCanvas.width, vpHistogramCanvas.height);
-    
-    // Get price levels that have valid Y coordinates on the chart
     const priceLevels = vpData.price_levels || [];
     if (priceLevels.length === 0) return;
     
-    // Calculate histogram dimensions
-    const histogramWidth = 150;
+    // Get colors for this profile
+    const colors = vpProfileColors[profileIndex % vpProfileColors.length];
     
-    // Draw semi-transparent background for histogram area
-    vpHistogramCtx.fillStyle = 'rgba(17, 24, 39, 0.85)';
-    vpHistogramCtx.fillRect(0, 0, histogramWidth + 5, vpHistogramCanvas.height);
+    // Parse session start/end times to get X coordinates on chart
+    let startX, endX;
+    
+    if (vpData.session_start && vpData.session_end) {
+        // Parse ISO timestamps to unix seconds
+        const startTime = Math.floor(new Date(vpData.session_start).getTime() / 1000);
+        const endTime = Math.floor(new Date(vpData.session_end).getTime() / 1000);
+        
+        // Convert time to X coordinate using chart's timeScale
+        startX = chart.timeScale().timeToCoordinate(startTime);
+        endX = chart.timeScale().timeToCoordinate(endTime);
+    }
+    
+    // If no valid time range, skip this profile
+    if (startX === null || endX === null || startX === undefined || endX === undefined) {
+        return;
+    }
+    
+    // Calculate histogram width based on time range (bars extend from right edge leftward)
+    const timeRangeWidth = Math.abs(endX - startX);
+    const histogramMaxWidth = Math.max(timeRangeWidth * 0.8, 50); // 80% of time range, min 50px
     
     // Get the tick size (price step between levels)
     const tickSize = priceLevels.length > 1 ? Math.abs(priceLevels[1].price - priceLevels[0].price) : 1;
     
-    // Draw histogram bars using chart's coordinate system
-    let drawnCount = 0;
-    priceLevels.forEach(level => {
-        // Use TradingView's priceToCoordinate for exact Y position
-        const y = candleSeries.priceToCoordinate(level.price);
+    // Draw semi-transparent background for the VP region
+    const minPrice = Math.min(...priceLevels.map(l => l.price));
+    const maxPrice = Math.max(...priceLevels.map(l => l.price));
+    const topY = candleSeries.priceToCoordinate(maxPrice + tickSize);
+    const bottomY = candleSeries.priceToCoordinate(minPrice - tickSize);
+    
+    if (topY !== null && bottomY !== null) {
+        vpOverlayCtx.fillStyle = 'rgba(17, 24, 39, 0.3)';
+        vpOverlayCtx.fillRect(Math.min(startX, endX), topY, timeRangeWidth, bottomY - topY);
         
-        // Skip if price is not visible on chart (returns null)
-        if (y === null || y < 0 || y > vpHistogramCanvas.height) return;
+        // Draw border around VP region
+        vpOverlayCtx.strokeStyle = colors.border;
+        vpOverlayCtx.lineWidth = 1;
+        vpOverlayCtx.setLineDash([4, 4]);
+        vpOverlayCtx.strokeRect(Math.min(startX, endX), topY, timeRangeWidth, bottomY - topY);
+        vpOverlayCtx.setLineDash([]);
+    }
+    
+    // Draw histogram bars from the LEFT edge of the time range (extending right)
+    const barStartX = Math.min(startX, endX); // Left edge of time range
+    
+    priceLevels.forEach(level => {
+        const y = candleSeries.priceToCoordinate(level.price);
+        if (y === null || y < 0 || y > vpOverlayCanvas.height) return;
         
         // Calculate bar width based on volume percentage
-        const barWidth = (level.volume_pct / 100) * histogramWidth;
+        const barWidth = (level.volume_pct / 100) * histogramMaxWidth;
         
         // Determine bar color
         let barColor;
         if (level.is_poc) {
-            barColor = 'rgba(250, 204, 21, 0.95)'; // Yellow for POC
+            barColor = colors.poc;
         } else if (level.in_va) {
-            barColor = 'rgba(139, 92, 246, 0.7)'; // Purple for Value Area
+            barColor = colors.va;
         } else {
-            barColor = 'rgba(100, 116, 139, 0.5)'; // Gray for outside VA
+            barColor = colors.outside;
         }
         
-        // Calculate bar height based on tick size in chart coordinates
+        // Calculate bar height
         const yNext = candleSeries.priceToCoordinate(level.price - tickSize);
-        let barHeight = 3; // Default minimum
+        let barHeight = 3;
         if (yNext !== null && y !== null) {
-            barHeight = Math.max(2, Math.abs(yNext - y) * 0.9);
+            barHeight = Math.max(2, Math.abs(yNext - y) * 0.85);
         }
         
-        // Draw the bar (from left edge)
-        vpHistogramCtx.fillStyle = barColor;
-        vpHistogramCtx.fillRect(5, y - barHeight/2, barWidth, barHeight);
+        // Draw bar extending RIGHT from the left edge
+        vpOverlayCtx.fillStyle = barColor;
+        vpOverlayCtx.fillRect(barStartX, y - barHeight/2, barWidth, barHeight);
         
-        // Draw border for POC
+        // Highlight POC bar
         if (level.is_poc) {
-            vpHistogramCtx.strokeStyle = '#facc15';
-            vpHistogramCtx.lineWidth = 2;
-            vpHistogramCtx.strokeRect(5, y - barHeight/2, barWidth, barHeight);
+            vpOverlayCtx.strokeStyle = '#facc15';
+            vpOverlayCtx.lineWidth = 1.5;
+            vpOverlayCtx.strokeRect(barStartX, y - barHeight/2, barWidth, barHeight);
         }
-        
-        drawnCount++;
     });
     
-    // Draw POC, VAH, VAL labels at their exact positions
-    const drawLevelLabel = (price, label, color) => {
+    // Draw POC, VAH, VAL horizontal lines across the time range
+    const drawLevelLine = (price, label, color, lineStyle) => {
         const y = candleSeries.priceToCoordinate(price);
-        if (y === null || y < 20 || y > vpHistogramCanvas.height - 20) return;
+        if (y === null || y < 0 || y > vpOverlayCanvas.height) return;
         
-        // Draw label background
-        vpHistogramCtx.fillStyle = 'rgba(17, 24, 39, 0.95)';
-        const labelWidth = vpHistogramCtx.measureText(label).width + 8;
-        vpHistogramCtx.fillRect(histogramWidth - labelWidth - 2, y - 8, labelWidth + 4, 16);
+        vpOverlayCtx.strokeStyle = color;
+        vpOverlayCtx.lineWidth = label === 'POC' ? 2 : 1;
+        vpOverlayCtx.setLineDash(lineStyle);
         
-        // Draw label text
-        vpHistogramCtx.fillStyle = color;
-        vpHistogramCtx.font = 'bold 9px Inter';
-        vpHistogramCtx.textAlign = 'right';
-        vpHistogramCtx.fillText(label, histogramWidth, y + 3);
+        vpOverlayCtx.beginPath();
+        vpOverlayCtx.moveTo(Math.min(startX, endX), y);
+        vpOverlayCtx.lineTo(Math.max(startX, endX), y);
+        vpOverlayCtx.stroke();
+        vpOverlayCtx.setLineDash([]);
+        
+        // Draw label at the left edge
+        vpOverlayCtx.fillStyle = 'rgba(17, 24, 39, 0.9)';
+        vpOverlayCtx.font = 'bold 9px Inter';
+        const labelWidth = vpOverlayCtx.measureText(label).width + 6;
+        vpOverlayCtx.fillRect(Math.min(startX, endX) + 2, y - 7, labelWidth, 14);
+        
+        vpOverlayCtx.fillStyle = color;
+        vpOverlayCtx.textAlign = 'left';
+        vpOverlayCtx.fillText(label, Math.min(startX, endX) + 5, y + 3);
     };
     
-    drawLevelLabel(vpData.poc, 'POC', '#facc15');
-    drawLevelLabel(vpData.vah, 'VAH', '#a78bfa');
-    drawLevelLabel(vpData.val, 'VAL', '#a78bfa');
+    drawLevelLine(vpData.poc, 'POC', '#facc15', []);
+    drawLevelLine(vpData.vah, 'VAH', '#a78bfa', [4, 4]);
+    drawLevelLine(vpData.val, 'VAL', '#a78bfa', [4, 4]);
     
-    // Draw title header
-    vpHistogramCtx.fillStyle = '#ffffff';
-    vpHistogramCtx.font = 'bold 11px Inter';
-    vpHistogramCtx.textAlign = 'left';
-    vpHistogramCtx.fillText('Volume Profile', 5, 15);
-    
-    // Draw session info
-    vpHistogramCtx.fillStyle = '#9ca3af';
-    vpHistogramCtx.font = '9px Inter';
-    const sessionInfo = vpData.session_type ? vpData.session_type.charAt(0).toUpperCase() + vpData.session_type.slice(1) : 'Daily';
-    vpHistogramCtx.fillText(`${sessionInfo} | ${drawnCount} levels`, 5, 27);
-    
-    // Draw price info at bottom
-    vpHistogramCtx.fillStyle = '#6b7280';
-    vpHistogramCtx.font = '8px Inter';
-    vpHistogramCtx.textAlign = 'left';
-    const formatPrice = (p) => p >= 1000 ? p.toFixed(0) : p >= 1 ? p.toFixed(2) : p.toFixed(4);
-    vpHistogramCtx.fillText(`POC: ${formatPrice(vpData.poc)}`, 5, vpHistogramCanvas.height - 32);
-    vpHistogramCtx.fillText(`VAH: ${formatPrice(vpData.vah)}`, 5, vpHistogramCanvas.height - 20);
-    vpHistogramCtx.fillText(`VAL: ${formatPrice(vpData.val)}`, 5, vpHistogramCanvas.height - 8);
-}
-
-function removeVolumeProfileHistogram() {
-    if (vpHistogramCanvas) {
-        vpHistogramCanvas.remove();
-        vpHistogramCanvas = null;
-        vpHistogramCtx = null;
+    // Draw timeframe label at top of VP region
+    if (topY !== null) {
+        const timeframeLabel = vpData.timeframe || vpData.session_type || 'VP';
+        vpOverlayCtx.fillStyle = 'rgba(17, 24, 39, 0.9)';
+        vpOverlayCtx.font = 'bold 10px Inter';
+        const tfLabelWidth = vpOverlayCtx.measureText(timeframeLabel).width + 8;
+        vpOverlayCtx.fillRect(Math.min(startX, endX) + 2, topY + 2, tfLabelWidth, 16);
+        
+        vpOverlayCtx.fillStyle = colors.border;
+        vpOverlayCtx.textAlign = 'left';
+        vpOverlayCtx.fillText(timeframeLabel, Math.min(startX, endX) + 6, topY + 13);
     }
-    currentVPData = null;
-    currentCandles = null;
 }
 
-// Update histogram on chart resize
+function removeVolumeProfileOverlays() {
+    if (vpOverlayCanvas) {
+        vpOverlayCanvas.remove();
+        vpOverlayCanvas = null;
+        vpOverlayCtx = null;
+    }
+    currentVPProfiles = [];
+}
+
+// Update overlay on chart resize
 window.addEventListener('resize', () => {
-    if (showVolumeProfile && currentVPData && chart && vpHistogramCanvas) {
-        // Resize canvas and redraw
+    if (showVolumeProfile && currentVPProfiles.length > 0 && chart && vpOverlayCanvas) {
         const chartContainer = document.getElementById('chart');
         if (chartContainer) {
             const rect = chartContainer.getBoundingClientRect();
-            vpHistogramCanvas.width = rect.width;
-            vpHistogramCanvas.height = rect.height;
-            vpHistogramCanvas.style.width = rect.width + 'px';
-            vpHistogramCanvas.style.height = rect.height + 'px';
-            drawVolumeProfileHistogram();
+            vpOverlayCanvas.width = rect.width;
+            vpOverlayCanvas.height = rect.height;
+            vpOverlayCanvas.style.width = rect.width + 'px';
+            vpOverlayCanvas.style.height = rect.height + 'px';
+            drawAllVPOverlays();
         }
     }
 });

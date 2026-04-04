@@ -24,8 +24,7 @@
 # - LVNs are targets - price moves quickly through them
 #
 # SCALPING PROFILE:
-# - Uses 5m timeframe for granular volume distribution
-# - 288 candles = 24 hours of data (daily session)
+# - Multiple timeframes for comprehensive analysis
 # - 1-hour TTL for fresh data
 # - 60s analysis interval for responsive updates
 # =============================================================================
@@ -50,26 +49,13 @@ redis:
   max_workers: 400
   
   # =========================================================================
-  # VOLUME PROFILE TIMEFRAME
+  # VOLUME PROFILE TIMEFRAME (Legacy - used if timeframes not specified)
   # =========================================================================
-  # Timeframe for fetching candles to build volume profile.
-  # Smaller timeframes = more granular volume distribution
-  # Larger timeframes = smoother, more significant levels
-  #
-  # Scalping: 5m - captures intraday volume distribution
-  # Intraday: 15m - captures multi-day volume distribution
-  # Swing: 1h - captures weekly volume distribution
   analysis_timeframe: "5m"
   
   # =========================================================================
-  # MAX CANDLES
+  # MAX CANDLES (Legacy - used if timeframes not specified)
   # =========================================================================
-  # Number of candles to fetch for volume profile calculation.
-  # More candles = longer lookback period
-  #
-  # Scalping: 288 candles × 5m = 24 hours (daily session)
-  # Intraday: 192 candles × 15m = 48 hours (2 days)
-  # Swing: 168 candles × 1h = 1 week
   max_candles: 288
 
 # =============================================================================
@@ -78,6 +64,28 @@ redis:
 volume_profile:
   # Enable/disable the volume profile service
   enabled: true
+  
+  # -------------------------------------------------------------------------
+  # MULTIPLE TIMEFRAMES
+  # -------------------------------------------------------------------------
+  # Define multiple VP timeframes to analyze. Each timeframe creates a
+  # separate VP profile that can be displayed on the chart.
+  # The watchlist service will use ALL profiles for level detection.
+  timeframes:
+    - name: "1h"           # Display name / identifier
+      candle_tf: "5m"      # Candle timeframe to fetch
+      candles: 12          # 12 × 5m = 1 hour lookback
+      session_type: "1h"
+      
+    - name: "4h"
+      candle_tf: "5m"
+      candles: 48          # 48 × 5m = 4 hours lookback
+      session_type: "4h"
+      
+    - name: "daily"
+      candle_tf: "5m"
+      candles: 288         # 288 × 5m = 24 hours lookback
+      session_type: "daily"
   
   # -------------------------------------------------------------------------
   # VALUE AREA PERCENTAGE
@@ -115,22 +123,6 @@ volume_profile:
   # Minimum consecutive price levels to form a node.
   # Prevents single-level noise from being detected as nodes.
   min_node_levels: 3
-  
-  # -------------------------------------------------------------------------
-  # SESSION TYPE
-  # -------------------------------------------------------------------------
-  # Type of session for volume profile calculation.
-  # "daily" - 24-hour rolling session
-  # "weekly" - 7-day rolling session
-  # "custom" - custom duration specified by session_hours
-  session_type: "daily"
-  
-  # -------------------------------------------------------------------------
-  # SESSION HOURS (for custom session type)
-  # -------------------------------------------------------------------------
-  # Number of hours for custom session.
-  # Only used when session_type is "custom".
-  session_hours: 24
 
 # =============================================================================
 # EXCHANGE CONFIGURATION
