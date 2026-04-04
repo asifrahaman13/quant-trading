@@ -27,6 +27,7 @@ const (
 type Config struct {
 	Redis          RedisConfig          `yaml:"redis"`
 	HTTP           HTTPConfig           `yaml:"http"`
+	Binance        BinanceConfig        `yaml:"binance"`
 	PositionLimits PositionLimitsConfig `yaml:"position_limits"`
 	RiskManagement RiskManagementConfig `yaml:"risk_management"`
 	Strategy       StrategyConfig       `yaml:"strategy"`
@@ -123,6 +124,32 @@ type HTTPConfig struct {
 	MaxConnsPerHost     int `yaml:"max_conns_per_host"`      // Max total connections per host (default: 500)
 	IdleConnTimeoutSecs int `yaml:"idle_conn_timeout_secs"`  // Idle connection timeout in seconds (default: 90)
 	RequestTimeoutSecs  int `yaml:"request_timeout_secs"`    // Request timeout in seconds (default: 90)
+}
+
+// BinanceConfig holds Binance-specific API configuration.
+type BinanceConfig struct {
+	RateLimitPerSec     float64 `yaml:"rate_limit_per_sec"`      // Requests per second (default: 10, Binance allows 20)
+	MaxConcurrentReqs   int     `yaml:"max_concurrent_reqs"`     // Max concurrent requests (default: 5)
+	RequestTimeoutSecs  int     `yaml:"request_timeout_secs"`    // Request timeout in seconds (default: 10)
+	MaxIdleConnsPerHost int     `yaml:"max_idle_conns_per_host"` // Max idle connections (default: 20)
+}
+
+// GetBinanceConfigWithDefaults returns Binance config with sensible defaults.
+func (c *Config) GetBinanceConfigWithDefaults() BinanceConfig {
+	cfg := c.Binance
+	if cfg.RateLimitPerSec == 0 {
+		cfg.RateLimitPerSec = 7 // Binance allows 10, use 7 for safety
+	}
+	if cfg.MaxConcurrentReqs == 0 {
+		cfg.MaxConcurrentReqs = 5
+	}
+	if cfg.RequestTimeoutSecs == 0 {
+		cfg.RequestTimeoutSecs = 10
+	}
+	if cfg.MaxIdleConnsPerHost == 0 {
+		cfg.MaxIdleConnsPerHost = 20
+	}
+	return cfg
 }
 
 // GetHTTPConfigWithDefaults returns HTTP config with sensible defaults.

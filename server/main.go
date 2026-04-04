@@ -101,6 +101,18 @@ func main() {
 		}
 	}
 
+	// Load shared config for Binance rate limits (profile-specific)
+	sharedCfgPath := fmt.Sprintf("configs/%s/shared.yaml", tradingProfile)
+	sharedCfg, err := config.Load(sharedCfgPath)
+	if err != nil {
+		fmt.Printf("Warning: failed to load shared config from %s: %v\n", sharedCfgPath, err)
+	}
+	binanceRateLimit := 7.0 // Default
+	if sharedCfg != nil {
+		binanceCfg := sharedCfg.GetBinanceConfigWithDefaults()
+		binanceRateLimit = binanceCfg.RateLimitPerSec
+	}
+
 	// Build profile config from loaded configs
 	profileConfig := buildProfileConfig(tradingProfile, volumeProfileCfg, watchlistCfg, executionCfg)
 
@@ -185,8 +197,8 @@ func main() {
 	router.Use(loggingMiddleware())
 	router.Use(tracingMiddleware())
 
-	// Create controllers
-	controllers := routes.NewControllers(registry, redis)
+	// Create controllers with Binance rate limit from config
+	controllers := routes.NewControllersWithConfig(registry, redis, binanceRateLimit)
 	controllers.SetProfileConfig(profileConfig)
 
 	// Register routes

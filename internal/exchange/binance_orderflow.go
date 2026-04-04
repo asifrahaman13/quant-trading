@@ -305,6 +305,81 @@ func (p *BinanceOrderflowProvider) doFetchAggTrades(ctx context.Context, url str
 	return trades, nil
 }
 
+// FetchAggTradesRange fetches aggTrades for a time range with parallel chunking.
+// This is useful for CVD calculation where we need all trades in a range.
+func (p *BinanceOrderflowProvider) FetchAggTradesRange(ctx context.Context, symbol string, startTime, endTime time.Time, maxConcurrent int) ([]interfaces.AggTrade, error) {
+	if maxConcurrent <= 0 {
+		maxConcurrent = 5
+	}
+
+	// Chunk into 2-hour segments (Binance returns max 1000 trades per request)
+	chunkDuration := 2 * time.Hour
+
+	type chunkResult struct {
+		startTime int64
+		trades    []interfaces.AggTrade
+		err       error
+	}
+
+	var chunks []struct{ start, end time.Time }
+	currentEnd := endTime
+	for currentEnd.After(startTime) {
+		currentStart := currentEnd.Add(-chunkDuration)
+		if currentStart.Before(startTime) {
+			currentStart = startTime
+		}
+		chunks = append(chunks, struct{ start, end time.Time }{currentStart, currentEnd})
+		currentEnd = currentStart
+	}
+
+	// Fetch chunks in parallel with semaphore
+	results := make(chan chunkResult, len(chunks))
+	semaphore := make(chan struct{}, maxConcurrent)
+
+	var wg sync.WaitGroup
+	for _, chunk := range chunks {
+		wg.Add(1)
+		go func(start, end time.Time) {
+			defer wg.Done()
+			semaphore <- struct{}{}        // Acquire
+			defer func() { <-semaphore }() // Release
+
+			trades, err := p.fetchAggTradesByTime(ctx, symbol, start.UnixMilli(), end.UnixMilli())
+			results <- chunkResult{startTime: start.UnixMilli(), trades: trades, err: err}
+		}(chunk.start, chunk.end)
+	}
+
+	// Close results channel when all goroutines complete
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	// Collect results
+	chunkMap := make(map[int64][]interfaces.AggTrade)
+	for result := range results {
+		if result.err != nil {
+			log.Warn().Err(result.err).Str("symbol", symbol).Msg("Chunk fetch failed")
+			continue
+		}
+		chunkMap[result.startTime] = result.trades
+	}
+
+	// Sort chunks by start time and combine
+	var sortedKeys []int64
+	for k := range chunkMap {
+		sortedKeys = append(sortedKeys, k)
+	}
+	sort.Slice(sortedKeys, func(i, j int) bool { return sortedKeys[i] < sortedKeys[j] })
+
+	var allTrades []interfaces.AggTrade
+	for _, k := range sortedKeys {
+		allTrades = append(allTrades, chunkMap[k]...)
+	}
+
+	return allTrades, nil
+}
+
 // aggregateToFootprintCandles converts raw trades to footprint candles.
 func (p *BinanceOrderflowProvider) aggregateToFootprintCandles(trades []interfaces.AggTrade, timeframe time.Duration, limit int) []models.FootprintCandle {
 	timeframeSecs := int64(timeframe.Seconds())

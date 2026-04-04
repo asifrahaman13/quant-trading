@@ -100,6 +100,30 @@ http:
   request_timeout_secs: 90
 
 # =============================================================================
+# BINANCE API CONFIGURATION
+# =============================================================================
+# Binance-specific rate limiting and connection settings.
+# Binance Futures API limits: 2400 weight/min, 10 requests/sec for most endpoints.
+binance:
+  # RATE_LIMIT_PER_SEC
+  # Maximum requests per second to Binance API.
+  # Binance allows 10 req/s, use 7 for safety margin.
+  rate_limit_per_sec: 7
+  
+  # MAX_CONCURRENT_REQS
+  # Maximum concurrent requests to Binance.
+  # Higher = faster but more risk of rate limiting.
+  max_concurrent_reqs: 5
+  
+  # REQUEST_TIMEOUT_SECS
+  # Timeout for individual Binance API requests.
+  request_timeout_secs: 10
+  
+  # MAX_IDLE_CONNS_PER_HOST
+  # Connection pool size for Binance.
+  max_idle_conns_per_host: 20
+
+# =============================================================================
 # MULTI-EXCHANGE CONFIGURATION
 # =============================================================================
 # Configure multiple exchanges to run in parallel.

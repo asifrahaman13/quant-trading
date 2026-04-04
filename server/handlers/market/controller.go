@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/asifr/quant-trading/internal/exchange"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
@@ -21,11 +22,12 @@ import (
 
 // Controller handles market data API endpoints.
 type Controller struct {
-	api           interfaces.ExchangeAPI
-	redis         *repository.RedisRepository
-	symbols       []string
-	exchangeName  string
-	profileConfig *ProfileConfig
+	api             interfaces.ExchangeAPI
+	redis           *repository.RedisRepository
+	symbols         []string
+	exchangeName    string
+	profileConfig   *ProfileConfig
+	binanceProvider *exchange.BinanceOrderflowProvider // Binance API provider for aggTrades
 }
 
 // ProfileConfig holds timeframe settings from the trading profile.
@@ -45,10 +47,25 @@ type ProfileConfig struct {
 // NewController creates a new market controller.
 func NewController(api interfaces.ExchangeAPI, redis *repository.RedisRepository, symbols []string, exchangeName string) *Controller {
 	return &Controller{
-		api:          api,
-		redis:        redis,
-		symbols:      symbols,
-		exchangeName: exchangeName,
+		api:             api,
+		redis:           redis,
+		symbols:         symbols,
+		exchangeName:    exchangeName,
+		binanceProvider: exchange.NewBinanceOrderflowProviderWithConfig("", 10*time.Second, 7), // 7 req/s default
+	}
+}
+
+// NewControllerWithRateLimit creates a new market controller with custom Binance rate limit.
+func NewControllerWithRateLimit(api interfaces.ExchangeAPI, redis *repository.RedisRepository, symbols []string, exchangeName string, binanceRateLimit float64) *Controller {
+	if binanceRateLimit <= 0 {
+		binanceRateLimit = 7
+	}
+	return &Controller{
+		api:             api,
+		redis:           redis,
+		symbols:         symbols,
+		exchangeName:    exchangeName,
+		binanceProvider: exchange.NewBinanceOrderflowProviderWithConfig("", 10*time.Second, binanceRateLimit),
 	}
 }
 
@@ -577,124 +594,12 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 	endTime = endTime.Truncate(timeframe).Add(timeframe)
 	startTime := endTime.Add(-time.Duration(candleCount) * timeframe)
 
-	// Fetch in parallel chunks for speed
-	chunkDuration := 2 * time.Hour // Fetch 2 hours at a time
-
-	// Calculate chunks needed
-	type chunkResult struct {
-		startTime int64
-		trades    []struct {
-			AggTradeID   int64  `json:"a"`
-			Price        string `json:"p"`
-			Quantity     string `json:"q"`
-			FirstTradeID int64  `json:"f"`
-			LastTradeID  int64  `json:"l"`
-			Timestamp    int64  `json:"T"`
-			IsBuyerMaker bool   `json:"m"`
-		}
-		err error
-	}
-
-	var chunks []struct{ start, end time.Time }
-	currentEnd := endTime
-	for currentEnd.After(startTime) {
-		currentStart := currentEnd.Add(-chunkDuration)
-		if currentStart.Before(startTime) {
-			currentStart = startTime
-		}
-		chunks = append(chunks, struct{ start, end time.Time }{currentStart, currentEnd})
-		currentEnd = currentStart
-	}
-
-	// Fetch chunks in parallel (max 5 concurrent)
-	results := make(chan chunkResult, len(chunks))
-	semaphore := make(chan struct{}, 5) // Limit concurrent requests
-
-	var wg sync.WaitGroup
-	for _, chunk := range chunks {
-		wg.Add(1)
-		go func(start, end time.Time) {
-			defer wg.Done()
-			semaphore <- struct{}{}        // Acquire
-			defer func() { <-semaphore }() // Release
-
-			url := fmt.Sprintf("https://fapi.binance.com/fapi/v1/aggTrades?symbol=%s&startTime=%d&endTime=%d&limit=1000",
-				symbol, start.UnixMilli(), end.UnixMilli())
-
-			resp, err := http.Get(url)
-			if err != nil {
-				results <- chunkResult{startTime: start.UnixMilli(), err: err}
-				return
-			}
-			defer resp.Body.Close()
-
-			if resp.StatusCode != 200 {
-				results <- chunkResult{startTime: start.UnixMilli(), err: fmt.Errorf("status %d", resp.StatusCode)}
-				return
-			}
-
-			var trades []struct {
-				AggTradeID   int64  `json:"a"`
-				Price        string `json:"p"`
-				Quantity     string `json:"q"`
-				FirstTradeID int64  `json:"f"`
-				LastTradeID  int64  `json:"l"`
-				Timestamp    int64  `json:"T"`
-				IsBuyerMaker bool   `json:"m"`
-			}
-
-			if err := json.NewDecoder(resp.Body).Decode(&trades); err != nil {
-				results <- chunkResult{startTime: start.UnixMilli(), err: err}
-				return
-			}
-
-			results <- chunkResult{startTime: start.UnixMilli(), trades: trades}
-		}(chunk.start, chunk.end)
-	}
-
-	// Close results channel when all goroutines complete
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-
-	// Collect results
-	chunkMap := make(map[int64][]struct {
-		AggTradeID   int64  `json:"a"`
-		Price        string `json:"p"`
-		Quantity     string `json:"q"`
-		FirstTradeID int64  `json:"f"`
-		LastTradeID  int64  `json:"l"`
-		Timestamp    int64  `json:"T"`
-		IsBuyerMaker bool   `json:"m"`
-	})
-
-	for result := range results {
-		if result.err != nil {
-			log.Warn().Err(result.err).Str("symbol", symbol).Msg("Chunk fetch failed")
-			continue
-		}
-		chunkMap[result.startTime] = result.trades
-	}
-
-	// Sort chunks by start time and combine
-	var sortedKeys []int64
-	for k := range chunkMap {
-		sortedKeys = append(sortedKeys, k)
-	}
-	sort.Slice(sortedKeys, func(i, j int) bool { return sortedKeys[i] < sortedKeys[j] })
-
-	var allTrades []struct {
-		AggTradeID   int64  `json:"a"`
-		Price        string `json:"p"`
-		Quantity     string `json:"q"`
-		FirstTradeID int64  `json:"f"`
-		LastTradeID  int64  `json:"l"`
-		Timestamp    int64  `json:"T"`
-		IsBuyerMaker bool   `json:"m"`
-	}
-	for _, k := range sortedKeys {
-		allTrades = append(allTrades, chunkMap[k]...)
+	// Use the Binance provider to fetch aggTrades
+	ctx := context.Background()
+	allTrades, err := c.binanceProvider.FetchAggTradesRange(ctx, symbol, startTime, endTime, 5)
+	if err != nil {
+		log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to fetch aggTrades from Binance")
+		return []map[string]interface{}{}
 	}
 
 	if len(allTrades) == 0 {
@@ -717,8 +622,8 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 	})
 
 	for _, trade := range allTrades {
-		price, _ := strconv.ParseFloat(trade.Price, 64)
-		qty, _ := strconv.ParseFloat(trade.Quantity, 64)
+		price := trade.Price
+		qty := trade.Quantity
 		// Round to timeframe boundary (unix seconds)
 		candleTime := (trade.Timestamp / 1000 / timeframeSecs) * timeframeSecs
 		isBuy := !trade.IsBuyerMaker

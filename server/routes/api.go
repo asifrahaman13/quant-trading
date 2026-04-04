@@ -85,9 +85,10 @@ func (r *ExchangeRegistry) Names() []string {
 
 // Controllers holds all API controllers with exchange selection support.
 type Controllers struct {
-	Registry      *ExchangeRegistry
-	redis         *repository.RedisRepository
-	profileConfig *market.ProfileConfig
+	Registry         *ExchangeRegistry
+	redis            *repository.RedisRepository
+	profileConfig    *market.ProfileConfig
+	binanceRateLimit float64 // Binance API rate limit (requests per second)
 
 	marketControllers  map[string]*market.Controller
 	tradesControllers  map[string]*trades.Controller
@@ -100,6 +101,22 @@ func NewControllers(registry *ExchangeRegistry, redis *repository.RedisRepositor
 	return &Controllers{
 		Registry:           registry,
 		redis:              redis,
+		binanceRateLimit:   7, // Default 7 req/s
+		marketControllers:  make(map[string]*market.Controller),
+		tradesControllers:  make(map[string]*trades.Controller),
+		accountControllers: make(map[string]*account.Controller),
+	}
+}
+
+// NewControllersWithConfig creates controllers with exchange registry and config support.
+func NewControllersWithConfig(registry *ExchangeRegistry, redis *repository.RedisRepository, binanceRateLimit float64) *Controllers {
+	if binanceRateLimit <= 0 {
+		binanceRateLimit = 7
+	}
+	return &Controllers{
+		Registry:           registry,
+		redis:              redis,
+		binanceRateLimit:   binanceRateLimit,
 		marketControllers:  make(map[string]*market.Controller),
 		tradesControllers:  make(map[string]*trades.Controller),
 		accountControllers: make(map[string]*account.Controller),
@@ -136,7 +153,7 @@ func (c *Controllers) getMarketController(exchangeName string) *market.Controlle
 		return nil
 	}
 
-	ctrl := market.NewController(ex.API, c.redis, ex.Symbols, ex.Name)
+	ctrl := market.NewControllerWithRateLimit(ex.API, c.redis, ex.Symbols, ex.Name, c.binanceRateLimit)
 	if c.profileConfig != nil {
 		ctrl.SetProfileConfig(c.profileConfig)
 	}
