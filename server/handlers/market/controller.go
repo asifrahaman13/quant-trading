@@ -1033,6 +1033,14 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Get the watchlist symbols (symbols at key VP levels being monitored for orderflow)
+	watchlistKey := c.redis.BuildKey(c.exchangeName, "orderflow", "symbols")
+	watchlistData, _ := c.redis.Get(ctx, watchlistKey)
+	watchlistSymbols := make(map[string]string) // symbol -> vpLevelType
+	if watchlistData != "" {
+		json.Unmarshal([]byte(watchlistData), &watchlistSymbols)
+	}
+
 	var results []models.VolumeProfileWithWatchlist
 
 	for _, key := range keys {
@@ -1052,23 +1060,11 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Get the most recent structure's VP data for display
-		// Use the first structure (most recent) for POC/VAH/VAL
-		latestStructure := svpData.Structures[0]
+		// Use the LAST structure (most recent) for POC/VAH/VAL
+		latestStructure := svpData.Structures[len(svpData.Structures)-1]
 
-		// Check if symbol has watchlist entry
-		watchlistKey := c.redis.BuildKey(c.exchangeName, "watchlist", svpData.Symbol)
-		watchlistData, _ := c.redis.Get(ctx, watchlistKey)
-		hasWatchlist := watchlistData != ""
-
-		var watchlistEntry string
-		if hasWatchlist {
-			var wl map[string]interface{}
-			if json.Unmarshal([]byte(watchlistData), &wl) == nil {
-				if entry, ok := wl["entry_type"].(string); ok {
-					watchlistEntry = entry
-				}
-			}
-		}
+		// Check if symbol is in the watchlist (at key VP level)
+		vpLevelType, hasWatchlist := watchlistSymbols[svpData.Symbol]
 
 		// Build VolumeProfileCacheData from structure VP
 		vpData := models.VolumeProfileCacheData{
@@ -1093,7 +1089,7 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 		results = append(results, models.VolumeProfileWithWatchlist{
 			VolumeProfileCacheData: vpData,
 			HasWatchlist:           hasWatchlist,
-			WatchlistEntry:         watchlistEntry,
+			WatchlistEntry:         vpLevelType,
 			StructureVPCount:       len(svpData.Structures),
 			BullishStructures:      svpData.BullishCount,
 			BearishStructures:      svpData.BearishCount,

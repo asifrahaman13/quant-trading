@@ -188,9 +188,18 @@ function renderRow(data) {
         contextClass = 'bullish';
     }
 
+    // Watchlist badge - show VP level type if in watchlist
+    let watchlistBadge = '';
+    if (data.has_watchlist && data.watchlist_entry) {
+        watchlistBadge = `<span class="watchlist-badge" title="At ${data.watchlist_entry} level">${data.watchlist_entry}</span>`;
+    }
+
     return `
         <tr>
-            <td><span class="symbol-name">${data.symbol}</span></td>
+            <td>
+                <span class="symbol-name">${data.symbol}</span>
+                ${watchlistBadge}
+            </td>
             <td>
                 <span class="direction-badge ${contextClass}">
                     ${context === 'above_va' ? '↑' : context === 'below_va' ? '↓' : '↔'}

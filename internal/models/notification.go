@@ -54,14 +54,15 @@ type TradeNotification struct {
 	OrderflowScore float64  `json:"orderflow_score,omitempty"`
 
 	// Detailed orderflow metrics
-	BuyVolume       float64 `json:"buy_volume,omitempty"`       // Total buy volume
-	SellVolume      float64 `json:"sell_volume,omitempty"`      // Total sell volume
-	Delta           float64 `json:"delta,omitempty"`            // Buy - Sell
-	ImbalanceCount  int     `json:"imbalance_count,omitempty"`  // Number of imbalances
-	ImbalanceRatio  float64 `json:"imbalance_ratio,omitempty"`  // Avg imbalance ratio
-	AbsorptionLevel float64 `json:"absorption_level,omitempty"` // Absorption price level
-	VPLevelType     string  `json:"vp_level_type,omitempty"`    // POC, VAH, VAL, HVN, LVN
-	Confirmation    string  `json:"confirmation,omitempty"`     // Price action confirmation
+	BuyVolume        float64  `json:"buy_volume,omitempty"`        // Total buy volume
+	SellVolume       float64  `json:"sell_volume,omitempty"`       // Total sell volume
+	Delta            float64  `json:"delta,omitempty"`             // Buy - Sell
+	ImbalanceCount   int      `json:"imbalance_count,omitempty"`   // Number of imbalances
+	ImbalanceRatio   float64  `json:"imbalance_ratio,omitempty"`   // Avg imbalance ratio
+	AbsorptionLevel  float64  `json:"absorption_level,omitempty"`  // Absorption price level
+	VPLevelType      string   `json:"vp_level_type,omitempty"`     // POC, VAH, VAL, HVN, LVN
+	Confirmation     string   `json:"confirmation,omitempty"`      // Price action confirmation
+	AlgorithmDetails []string `json:"algorithm_details,omitempty"` // Detailed algorithm descriptions
 
 	// Chart URLs (for reference, actual screenshots captured separately)
 	HTFChartURL       string `json:"htf_chart_url,omitempty"`

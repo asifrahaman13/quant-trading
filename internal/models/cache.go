@@ -197,6 +197,9 @@ type WatchlistOrderflowData struct {
 	AbsorptionLevel float64 `json:"absorption_level"` // Price level of absorption
 	VPLevelType     string  `json:"vp_level_type"`    // POC, VAH, VAL, HVN, LVN
 	Confirmation    string  `json:"confirmation"`     // Price action confirmation type
+
+	// Algorithm-specific details (descriptions from each triggered algorithm)
+	AlgorithmDetails []string `json:"algorithm_details,omitempty"` // Detailed descriptions
 }
 
 // =============================================================================

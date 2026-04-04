@@ -215,28 +215,24 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 				levelType := ""
 				var currentPrice, levelPrice, distPct float64
 
-				// Fetch all Volume Profile timeframes
-				vpProfiles, vpErr := s.getAllVolumeProfiles(ctx, symbol)
-				if vpErr == nil && len(vpProfiles) > 0 {
+				// Fetch the LATEST Volume Profile only (previous ones are likely mitigated)
+				vpData, vpErr := s.getLatestVolumeProfile(ctx, symbol)
+				if vpErr == nil && vpData != nil {
 					// Get current price for conversion
 					ticker, tickerErr := s.api.GetTicker(ctx, symbol)
 					if tickerErr == nil && ticker != nil {
 						currentPrice = ticker.GetLastPrice()
 
-						// Use the first (shortest timeframe) profile for zone conversion
-						zoneData = s.convertVPToLiquidationZones(vpProfiles[0], currentPrice)
+						// Use the latest profile for zone conversion
+						zoneData = s.convertVPToLiquidationZones(vpData, currentPrice)
 
-						// Check if price is near a key VP level in ANY timeframe
-						// This makes the watchlist more sensitive to VP levels
-						for _, vpData := range vpProfiles {
-							if s.isPriceAtKeyVPLevel(vpData, currentPrice) {
-								atKeyLevel = true
-								levelType = s.getKeyLevelType(vpData, currentPrice)
-								levelPrice = s.getKeyLevelPrice(vpData, levelType)
-								if levelPrice > 0 {
-									distPct = ((currentPrice - levelPrice) / levelPrice) * 100
-								}
-								break // Found a match, no need to check other timeframes
+						// Check if price is near a key VP level
+						if s.isPriceAtKeyVPLevel(vpData, currentPrice) {
+							atKeyLevel = true
+							levelType = s.getKeyLevelType(vpData, currentPrice)
+							levelPrice = s.getKeyLevelPrice(vpData, levelType)
+							if levelPrice > 0 {
+								distPct = ((currentPrice - levelPrice) / levelPrice) * 100
 							}
 						}
 					}
@@ -647,11 +643,9 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	}
 }
 
-// getAllVolumeProfiles retrieves Structure VP data for a symbol from Redis.
-// Returns VolumeProfileCacheData built from the structure VP data.
-func (s *Service) getAllVolumeProfiles(ctx context.Context, symbol string) ([]*models.VolumeProfileCacheData, error) {
-	var profiles []*models.VolumeProfileCacheData
-
+// getLatestVolumeProfile retrieves the latest (most recent) Structure VP data for a symbol from Redis.
+// Only returns the latest structure since previous ones are likely mitigated.
+func (s *Service) getLatestVolumeProfile(ctx context.Context, symbol string) (*models.VolumeProfileCacheData, error) {
 	// Get structure VP data for this symbol
 	key := s.redis.BuildKey("structurevp", symbol)
 	data, err := s.redis.Get(ctx, key)
@@ -667,34 +661,37 @@ func (s *Service) getAllVolumeProfiles(ctx context.Context, symbol string) ([]*m
 		return nil, err
 	}
 
-	// Convert each structure to a VolumeProfileCacheData
-	for _, structure := range svpData.Structures {
-		vpData := &models.VolumeProfileCacheData{
-			Symbol:       svpData.Symbol,
-			Timestamp:    structure.Timestamp,
-			Timeframe:    svpData.Timeframe,
-			POC:          structure.POC,
-			VAH:          structure.VAH,
-			VAL:          structure.VAL,
-			CurrentPrice: structure.CurrentPrice,
-			PriceLevels:  structure.PriceLevels,
-			TotalVolume:  structure.TotalVolume,
-			ValueAreaPct: structure.ValueAreaPct,
-		}
-
-		// Set price context
-		if vpData.CurrentPrice > vpData.VAH {
-			vpData.PriceRelativeToVA = "above_va"
-		} else if vpData.CurrentPrice < vpData.VAL {
-			vpData.PriceRelativeToVA = "below_va"
-		} else {
-			vpData.PriceRelativeToVA = "inside_va"
-		}
-
-		profiles = append(profiles, vpData)
+	// No structures available
+	if len(svpData.Structures) == 0 {
+		return nil, nil
 	}
 
-	return profiles, nil
+	// Get the LATEST structure (last in the array - most recent, not yet mitigated)
+	latestStructure := svpData.Structures[len(svpData.Structures)-1]
+
+	vpData := &models.VolumeProfileCacheData{
+		Symbol:       svpData.Symbol,
+		Timestamp:    latestStructure.Timestamp,
+		Timeframe:    svpData.Timeframe,
+		POC:          latestStructure.POC,
+		VAH:          latestStructure.VAH,
+		VAL:          latestStructure.VAL,
+		CurrentPrice: latestStructure.CurrentPrice,
+		PriceLevels:  latestStructure.PriceLevels,
+		TotalVolume:  latestStructure.TotalVolume,
+		ValueAreaPct: latestStructure.ValueAreaPct,
+	}
+
+	// Set price context
+	if vpData.CurrentPrice > vpData.VAH {
+		vpData.PriceRelativeToVA = "above_va"
+	} else if vpData.CurrentPrice < vpData.VAL {
+		vpData.PriceRelativeToVA = "below_va"
+	} else {
+		vpData.PriceRelativeToVA = "inside_va"
+	}
+
+	return vpData, nil
 }
 
 // convertVPToLiquidationZones converts Volume Profile data to liquidation zone format.
