@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -59,6 +58,8 @@ type ExecutionConfig struct {
 	TradeCooldownMinutes int
 
 	// SL/TP
+	SLPercent       float64 // Stop loss distance as % of entry (e.g., 1.0 = 1%)
+	TPPercent       float64 // Take profit distance as % of entry (e.g., 3.0 = 3%)
 	SLBufferPercent float64
 	UseWatchlistTP  bool
 
@@ -139,6 +140,8 @@ func NewServiceForExchange(
 		OrderType:                   watcher.OrderType,
 		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
+		SLPercent:                   watcher.SLPercent,
+		TPPercent:                   watcher.TPPercent,
 		SLBufferPercent:             watcher.SLBufferPercent,
 		UseWatchlistTP:              watcher.UseWatchlistTP,
 		Leverage:                    cfg.RiskManagement.Leverage,
@@ -340,91 +343,6 @@ func (s *Service) executeFromWatchlistData(ctx context.Context, symbol string, w
 	s.executeOrderflowTrade(ctx, symbol, watchlistData, currentPrice, watchlistData.Orderflow.StopLoss, tradeSide, log)
 }
 
-// runCycle executes one cycle of the watcher service.
-func (s *Service) runCycle(ctx context.Context) {
-	startTime := time.Now()
-	cycleID := startTime.Unix()
-
-	// Start trace span for the execution cycle
-	tracer := otel.Tracer("execution-service")
-	ctx, span := tracer.Start(ctx, "execution.cycle",
-		trace.WithAttributes(
-			attribute.Int64("cycle.id", cycleID),
-			attribute.String("exchange", s.exchangeName),
-		),
-	)
-	defer span.End()
-
-	s.logger.Info().Msg("🔍 Execution cycle starting...")
-
-	// Check max open positions limit early to avoid unnecessary processing
-	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
-		return
-	}
-
-	// Get all symbols on watchlist
-	watchlistSymbols, err := s.getWatchlistSymbols(ctx)
-	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to get watchlist symbols")
-		span.RecordError(err)
-		return
-	}
-
-	if len(watchlistSymbols) == 0 {
-		s.logger.Info().Msg("No symbols on watchlist")
-		span.SetAttributes(attribute.Int("symbols.count", 0))
-		return
-	}
-
-	span.SetAttributes(attribute.Int("symbols.count", len(watchlistSymbols)))
-	s.logger.Info().Int("symbols", len(watchlistSymbols)).Msg("Processing watchlist symbols")
-
-	// Process symbols using worker pool for controlled concurrency
-	maxWorkers := s.config.MaxWorkers
-	jobs := make(chan string, len(watchlistSymbols))
-	var wg sync.WaitGroup
-
-	// Start workers
-	for w := 0; w < maxWorkers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for sym := range jobs {
-				s.processSymbol(ctx, sym)
-			}
-		}()
-	}
-
-	// Send jobs
-	for _, symbol := range watchlistSymbols {
-		jobs <- symbol
-	}
-	close(jobs)
-
-	// Wait for all workers to finish
-	wg.Wait()
-
-	cycleTime := time.Since(startTime)
-	span.SetAttributes(attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()))
-
-	s.logger.Info().Msg("✅ Execution cycle complete")
-	s.logCycleComplete(cycleID, cycleTime, len(watchlistSymbols))
-}
-
-// logCycleComplete logs the final cycle completion with total time prominently.
-func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
-	s.logger.Info().Msg("")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().
-		Int64("cycle_id", cycleID).
-		Int("symbols_processed", symbolCount).
-		Str("total_time", cycleTime.String()).
-		Float64("total_seconds", cycleTime.Seconds()).
-		Msg("✅ CYCLE COMPLETE")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().Msg("")
-}
-
 // Close closes the service resources.
 func (s *Service) Close() error {
 	return s.redis.Close()
@@ -607,119 +525,6 @@ func (s *Service) calculatePositionSize(ctx context.Context, entry, slDistance f
 	return positionSizeBase, nil
 }
 
-// processSymbol processes a single symbol from the watchlist.
-// Entry logic: Wait for CHOCH on LTF in the direction of HTF, then enter.
-func (s *Service) processSymbol(ctx context.Context, symbol string) {
-	log := s.logger.WithSymbol(symbol)
-
-	// Check if there's already an open position for this symbol - skip if so
-	hasPosition, err := s.hasOpenPosition(ctx, symbol)
-	if err != nil {
-		log.Warn().Err(err).Msg("Failed to check open positions, skipping symbol")
-		return
-	}
-	if hasPosition {
-		log.Debug().Msg("Already have open position for this symbol, skipping")
-		return
-	}
-
-	// Get watchlist data
-	watchlistData, err := s.getWatchlist(ctx, symbol)
-	if err != nil || watchlistData == nil {
-		log.Debug().Msg("No watchlist data found")
-		return
-	}
-
-	// Check trade cooldown
-	if s.config.TradeCooldownEnabled && s.config.TradeCooldownMinutes > 0 {
-		active, err := s.isTradeCooldownActive(ctx, symbol)
-		if err != nil {
-			log.Warn().Err(err).Msg("Failed to check trade cooldown")
-		} else if active {
-			log.Debug().Msg("Trade cooldown active, skipping")
-			return
-		}
-	}
-
-	// ============================================================================
-	// ORDERFLOW ENTRY
-	// ============================================================================
-	// Check if there's an orderflow signal
-	if watchlistData.Orderflow != nil {
-		s.processOrderflowEntry(ctx, symbol, watchlistData, log)
-		return
-	}
-
-	log.Debug().Msg("No orderflow signal in watchlist, skipping")
-}
-
-// processOrderflowEntry handles entry based on orderflow signals.
-func (s *Service) processOrderflowEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
-	ofData := watchlistData.Orderflow
-	htfDirection := watchlistData.Direction
-
-	log.Info().
-		Str("direction", htfDirection).
-		Str("pattern", ofData.PatternName).
-		Float64("score", ofData.Score).
-		Strs("signals", ofData.Signals).
-		Msg("🎯 Orderflow entry signal detected")
-
-	// Get current price
-	ticker, err := s.api.GetTicker(ctx, symbol)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to fetch ticker price")
-		return
-	}
-	currentPrice := ticker.GetLastPrice()
-
-	// Determine trade direction
-	var tradeSide string
-	if htfDirection == models.DirectionBullish || htfDirection == models.TradeSideLong || ofData.Direction == models.TradeSideLong {
-		tradeSide = models.TradeSideLong
-	} else {
-		tradeSide = models.TradeSideShort
-	}
-
-	// CVD Confirmation Check
-	log.Debug().
-		Bool("cvd_enabled", s.config.CVDConfirmationEnabled).
-		Bool("cvd_calculator_exists", s.cvdCalculator != nil).
-		Msg("CVD confirmation config check")
-
-	if s.config.CVDConfirmationEnabled && s.cvdCalculator != nil {
-		cvdConfirmed, cvdInfo := s.checkCVDConfirmation(ctx, symbol, tradeSide, log)
-		if !cvdConfirmed {
-			log.Warn().
-				Str("trade_side", tradeSide).
-				Str("cvd_direction", cvdInfo).
-				Msg("❌ CVD confirmation failed - slope not in trade direction, skipping trade")
-			return
-		}
-		log.Info().
-			Str("trade_side", tradeSide).
-			Str("cvd_direction", cvdInfo).
-			Msg("✅ CVD confirmation passed - slope confirms trade direction")
-	}
-
-	// Use orderflow entry/SL levels
-	entryPrice := ofData.EntryPrice
-	if entryPrice <= 0 {
-		entryPrice = currentPrice
-	}
-	stopLoss := ofData.StopLoss
-
-	log.Info().
-		Str("trade_side", tradeSide).
-		Float64("current_price", currentPrice).
-		Float64("entry_price", entryPrice).
-		Float64("stop_loss", stopLoss).
-		Msg("✅ ORDERFLOW ENTRY - executing trade")
-
-	// Execute trade
-	s.executeOrderflowTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, tradeSide, log)
-}
-
 // checkCVDConfirmation checks if CVD slope confirms the trade direction.
 // Returns (confirmed, direction_info_string).
 func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, tradeSide string, log *logger.Logger) (bool, string) {
@@ -776,18 +581,40 @@ func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, trade
 
 // executeOrderflowTrade executes a trade based on orderflow signals.
 func (s *Service) executeOrderflowTrade(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, currentPrice, stopLoss float64, tradeSide string, log *logger.Logger) {
-	// Fixed SL and TP percentages
-	const slPct = 0.0025 // 0.25%
-	const tpPct = 0.0055 // 0.55%
+	// Get SL and TP percentages from config (with defaults)
+	slPct := s.config.SLPercent / 100.0 // Convert from % to decimal (e.g., 1.0 -> 0.01)
+	tpPct := s.config.TPPercent / 100.0 // Convert from % to decimal (e.g., 3.0 -> 0.03)
 
-	// Calculate SL and TP based on fixed percentages
+	// Defaults if not configured
+	if slPct <= 0 {
+		slPct = 0.0025 // 0.25% default
+	}
+	if tpPct <= 0 {
+		tpPct = 0.0055 // 0.55% default
+	}
+
+	// Calculate SL and TP based on configured percentages
 	if tradeSide == models.TradeSideLong {
 		stopLoss = currentPrice * (1 - slPct)
 		takeProfit := currentPrice * (1 + tpPct)
+		log.Info().
+			Float64("entry", currentPrice).
+			Float64("sl", stopLoss).
+			Float64("sl_pct", slPct*100).
+			Float64("tp", takeProfit).
+			Float64("tp_pct", tpPct*100).
+			Msg("📊 Trade levels calculated")
 		s.executeTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, takeProfit, tradeSide, slPct, log)
 	} else {
 		stopLoss = currentPrice * (1 + slPct)
 		takeProfit := currentPrice * (1 - tpPct)
+		log.Info().
+			Float64("entry", currentPrice).
+			Float64("sl", stopLoss).
+			Float64("sl_pct", slPct*100).
+			Float64("tp", takeProfit).
+			Float64("tp_pct", tpPct*100).
+			Msg("📊 Trade levels calculated")
 		s.executeTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, takeProfit, tradeSide, slPct, log)
 	}
 }
@@ -918,44 +745,6 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlistData
 	}
 }
 
-// Redis helper functions
-
-func (s *Service) getWatchlistSymbols(ctx context.Context) ([]string, error) {
-	// Read from orderflow signals (published by orderflow service)
-	pattern := s.redis.BuildKey("orderflow", "signals", "*")
-	keys, err := s.redis.Keys(ctx, pattern)
-	if err != nil {
-		return nil, err
-	}
-
-	prefix := s.redis.BuildKey("orderflow", "signals") + ":"
-	var symbols []string
-	for _, key := range keys {
-		symbol := strings.TrimPrefix(key, prefix)
-		if symbol != "" {
-			symbols = append(symbols, symbol)
-		}
-	}
-	return symbols, nil
-}
-
-func (s *Service) getWatchlist(ctx context.Context, symbol string) (*models.WatchlistCacheData, error) {
-	// Read from orderflow signals (published by orderflow service)
-	key := s.redis.BuildKey("orderflow", "signals", symbol)
-	data, err := s.redis.Get(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	if data == "" {
-		return nil, nil
-	}
-	var result models.WatchlistCacheData
-	if err := json.Unmarshal([]byte(data), &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
 func (s *Service) isTradeCooldownActive(ctx context.Context, symbol string) (bool, error) {
 	key := s.redis.BuildKey("watcher_cooldown", symbol)
 	return s.redis.Exists(ctx, key)
@@ -1002,32 +791,4 @@ func (s *Service) saveTradeToRedis(ctx context.Context, pair, symbol, orderID, d
 		Float64("original_sl", sl).
 		Float64("sl_distance_pct", slDistancePct).
 		Msg("💾 Trade saved to Redis")
-}
-
-// hasOpenPosition checks if there's already an open position for the given symbol.
-func (s *Service) hasOpenPosition(ctx context.Context, symbol string) (bool, error) {
-	positions, err := s.api.GetOpenPositions(ctx)
-	if err != nil {
-		return false, fmt.Errorf("failed to get open positions: %w", err)
-	}
-
-	// Convert symbol to pair format for comparison (e.g., BTCUSDT -> B-BTC_USDT)
-	pair := s.api.ConvertSymbolToPair(symbol)
-
-	for _, pos := range positions {
-		// Check by pair
-		posPair, _ := pos["pair"].(string)
-		if posPair == pair {
-			// Check if there's an active position (non-zero)
-			activePos := 0.0
-			if v, ok := pos["active_pos"].(float64); ok {
-				activePos = v
-			}
-			if activePos != 0 {
-				return true, nil
-			}
-		}
-	}
-
-	return false, nil
 }

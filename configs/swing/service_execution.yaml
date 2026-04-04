@@ -171,6 +171,16 @@ strategy:
     # STOP LOSS & TAKE PROFIT
     # =========================================================================
     
+    # SL_PERCENT
+    # Stop loss distance as percentage of entry price.
+    # 2.0 = 2% stop loss distance (wider for swing trades)
+    sl_percent: 2.0
+    
+    # TP_PERCENT
+    # Take profit distance as percentage of entry price.
+    # 6.0 = 6% take profit distance (larger targets for swing)
+    tp_percent: 6.0
+    
     # SL_BUFFER_PERCENT
     # Buffer added beyond the calculated stop loss level.
     # Prevents stop hunting by giving some breathing room.

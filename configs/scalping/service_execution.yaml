@@ -172,6 +172,16 @@ strategy:
     # STOP LOSS & TAKE PROFIT
     # =========================================================================
     
+    # SL_PERCENT
+    # Stop loss distance as percentage of entry price.
+    # 0.25 = 0.25% stop loss distance (tight for scalping)
+    sl_percent: 0.25
+    
+    # TP_PERCENT
+    # Take profit distance as percentage of entry price.
+    # 0.55 = 0.55% take profit distance (quick profits)
+    tp_percent: 0.55
+    
     # SL_BUFFER_PERCENT
     # Buffer added beyond the calculated stop loss level.
     # Prevents stop hunting by giving some breathing room.

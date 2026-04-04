@@ -595,6 +595,8 @@ type WatcherConfig struct {
 	TradeCooldownMinutes int    `yaml:"trade_cooldown_minutes"`
 
 	// Stop Loss & Take Profit
+	SLPercent       float64 `yaml:"sl_percent"` // Stop loss distance as % of entry (e.g., 1.0 = 1%)
+	TPPercent       float64 `yaml:"tp_percent"` // Take profit distance as % of entry (e.g., 3.0 = 3%)
 	SLBufferPercent float64 `yaml:"sl_buffer_percent"`
 	UseWatchlistTP  bool    `yaml:"use_watchlist_tp"`
 }
