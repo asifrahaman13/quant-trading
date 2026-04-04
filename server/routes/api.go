@@ -284,6 +284,9 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 			chart.GET("/binance-footprint", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 				ctrl.BinanceFootprint(ctx.Writer, ctx.Request)
 			}))
+			chart.GET("/cvd", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.CVDData(ctx.Writer, ctx.Request)
+			}))
 			chart.GET("/volume-profile", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 				ctrl.VolumeProfile(ctx.Writer, ctx.Request)
 			}))

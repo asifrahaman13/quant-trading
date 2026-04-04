@@ -639,11 +639,6 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 		allTrades = append(trades, allTrades...) // Prepend older trades
 		currentEnd = currentStart
 
-		// Stop if we have enough data
-		if len(allTrades) > candleCount*100 {
-			break
-		}
-
 		// Rate limit: wait 100ms between requests
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -792,6 +787,162 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 	}
 
 	return result
+}
+
+// CVDData returns Cumulative Volume Delta data for a symbol.
+// @Summary Get CVD data
+// @Description Fetches Cumulative Volume Delta from real aggTrades data, starting from the last impulsive move
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string false "Trading symbol" default(BTCUSDT)
+// @Param timeframe query string false "Candle timeframe" default(15m)
+// @Param limit query int false "Number of candles" default(300)
+// @Success 200 {array} object "CVD data points"
+// @Router /chart/cvd [get]
+func (c *Controller) CVDData(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	timeframeStr := r.URL.Query().Get("timeframe")
+	limitStr := r.URL.Query().Get("limit")
+
+	if symbol == "" {
+		symbol = "BTCUSDT"
+	}
+
+	// Parse timeframe
+	timeframe := 15 * time.Minute
+	switch timeframeStr {
+	case "1m":
+		timeframe = time.Minute
+	case "3m":
+		timeframe = 3 * time.Minute
+	case "5m":
+		timeframe = 5 * time.Minute
+	case "15m":
+		timeframe = 15 * time.Minute
+	case "30m":
+		timeframe = 30 * time.Minute
+	case "1h":
+		timeframe = time.Hour
+	case "4h":
+		timeframe = 4 * time.Hour
+	case "1d":
+		timeframe = 24 * time.Hour
+	}
+
+	limit := 300
+	if limitStr != "" {
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 && l <= 1000 {
+			limit = l
+		}
+	}
+
+	// Try to get the last impulsive move time from structure VP data
+	var startFromTime time.Time
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	key := c.redis.BuildKey(c.exchangeName, "structurevp", symbol)
+	log.Debug().Str("key", key).Str("symbol", symbol).Msg("Looking up structure VP for CVD")
+	if data, err := c.redis.Get(ctx, key); err == nil && data != "" {
+		var vpCollection models.StructureVPCollection
+		if err := json.Unmarshal([]byte(data), &vpCollection); err == nil && len(vpCollection.Structures) > 0 {
+			// Find the most recent structure (last impulsive move)
+			var latestEndTime time.Time
+			for _, s := range vpCollection.Structures {
+				if endTime, err := time.Parse(time.RFC3339, s.EndTime); err == nil {
+					log.Debug().
+						Str("symbol", symbol).
+						Str("direction", s.Direction).
+						Str("end_time_str", s.EndTime).
+						Time("end_time_parsed", endTime).
+						Msg("Structure found")
+					if endTime.After(latestEndTime) {
+						latestEndTime = endTime
+					}
+				} else {
+					log.Warn().Err(err).Str("end_time", s.EndTime).Msg("Failed to parse end time")
+				}
+			}
+			if !latestEndTime.IsZero() {
+				startFromTime = latestEndTime
+				log.Info().
+					Str("symbol", symbol).
+					Time("impulsive_end", latestEndTime).
+					Str("impulsive_end_local", latestEndTime.Local().Format("2006-01-02 15:04:05")).
+					Int("structures", len(vpCollection.Structures)).
+					Msg("📊 CVD starting from last impulsive move")
+			}
+		}
+	} else {
+		log.Debug().Str("symbol", symbol).Msg("No structure VP data found, using default CVD range")
+	}
+
+	// Fetch footprint data
+	var footprintData []map[string]interface{}
+	if !startFromTime.IsZero() {
+		// Calculate how many candles from impulsive end to now
+		candlesSinceImpulsive := int(time.Since(startFromTime) / timeframe)
+		if candlesSinceImpulsive < 10 {
+			candlesSinceImpulsive = 10 // Minimum 10 candles
+		}
+		if candlesSinceImpulsive > 500 {
+			candlesSinceImpulsive = 500 // Cap at 500
+		}
+
+		log.Info().
+			Str("symbol", symbol).
+			Int("candles_requested", candlesSinceImpulsive).
+			Time("start_from", startFromTime).
+			Msg("📊 Fetching footprint data for CVD")
+
+		footprintData = c.fetchBinanceHistoricalFootprint(symbol, candlesSinceImpulsive, timeframe, timeframeStr, time.Now())
+
+		log.Info().
+			Str("symbol", symbol).
+			Int("candles_received", len(footprintData)).
+			Msg("📊 Footprint data received")
+
+		// Filter to only include candles from impulsive end onwards
+		filtered := make([]map[string]interface{}, 0)
+		for _, candle := range footprintData {
+			ts := candle["timestamp"].(int64)
+			candleTime := time.Unix(ts, 0)
+			if candleTime.After(startFromTime) || candleTime.Equal(startFromTime) {
+				filtered = append(filtered, candle)
+			}
+		}
+
+		log.Info().
+			Str("symbol", symbol).
+			Int("candles_after_filter", len(filtered)).
+			Msg("📊 Footprint data after filtering")
+
+		footprintData = filtered
+	} else {
+		// No structure VP data, use default limit
+		footprintData = c.fetchBinanceHistoricalFootprint(symbol, limit, timeframe, timeframeStr, time.Now())
+	}
+
+	// Calculate cumulative delta
+	var cvd float64
+	result := make([]map[string]interface{}, 0, len(footprintData))
+
+	for _, candle := range footprintData {
+		delta := candle["delta"].(float64)
+		cvd += delta
+
+		result = append(result, map[string]interface{}{
+			"time":  candle["timestamp"],
+			"delta": delta,
+			"cvd":   cvd,
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-CVD-Start", startFromTime.Format(time.RFC3339))
+	w.Header().Set("X-CVD-Candles", fmt.Sprintf("%d", len(result)))
+	json.NewEncoder(w).Encode(result)
 }
 
 // VolumeProfile fetches Volume Profile data for a symbol.

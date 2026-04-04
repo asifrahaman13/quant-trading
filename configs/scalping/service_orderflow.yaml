@@ -30,6 +30,9 @@ strategy:
     orderflow:
       enabled: true
       
+      # Data source: "websocket" for real-time (scalping), "rest" for polling (intraday/swing)
+      data_source: "websocket"
+      
       # Confirmation mode: "any" - any signal + price confirmation triggers
       confirmation_mode: "any"
       

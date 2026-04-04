@@ -424,12 +424,18 @@ type OrderflowConfig struct {
 	MinCombinedScore       float64 `yaml:"min_combined_score"`
 	RequireMultipleSignals bool    `yaml:"require_multiple_signals"`
 
+	// Data source: "websocket" (real-time, for scalping) or "rest" (polling, for intraday/swing)
+	DataSource string `yaml:"data_source"` // "websocket" or "rest", default: "websocket"
+
 	// Binance API rate limiting (requests per second)
 	// Binance allows 10 req/s, default is 7 for safety margin
 	BinanceRateLimit float64 `yaml:"binance_rate_limit"`
 
-	// WebSocket configuration
+	// WebSocket configuration (for scalping - real-time)
 	WebSocket WebSocketOrderflowConfig `yaml:"websocket"`
+
+	// REST API configuration (for intraday/swing - polling)
+	REST RESTOrderflowConfig `yaml:"rest"`
 
 	DeltaExhaustion         DeltaExhaustionConfig         `yaml:"delta_exhaustion"`
 	Absorption              AbsorptionConfig              `yaml:"absorption"`
@@ -437,6 +443,16 @@ type OrderflowConfig struct {
 	VolumeSpikeNoProgress   VolumeSpikeNoProgressConfig   `yaml:"volume_spike_no_progress"`
 	StackedImbalanceFailure StackedImbalanceFailureConfig `yaml:"stacked_imbalance_failure"`
 	ZoneImbalance           ZoneImbalanceConfig           `yaml:"zone_imbalance"`
+}
+
+// RESTOrderflowConfig holds REST API-specific orderflow configuration.
+type RESTOrderflowConfig struct {
+	Enabled         bool   `yaml:"enabled"`
+	PollInterval    int    `yaml:"poll_interval_seconds"` // How often to poll for data (default: 60)
+	CandleTimeframe string `yaml:"candle_timeframe"`      // Candle timeframe to fetch (default: "5m")
+	CandleLimit     int    `yaml:"candle_limit"`          // Number of candles to fetch (default: 50)
+	SignalTTL       int    `yaml:"signal_ttl_seconds"`    // Signal TTL in Redis (default: 300)
+	RateLimitPerSec int    `yaml:"rate_limit_per_sec"`    // Max requests per second (default: 5)
 }
 
 // WebSocketOrderflowConfig holds WebSocket-specific orderflow configuration.

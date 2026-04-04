@@ -1,6 +1,7 @@
 let chart = null;
 let candleSeries = null;
 let volumeSeries = null;
+let cvdSeries = null;
 let liquidationZones = [];
 let zoneSeriesList = [];
 
@@ -8,9 +9,11 @@ let showWatchlist = true;
 let showSessions = false;
 let showFootprint = false;
 let showVolumeProfile = false;
+let showCVD = false;
 let sessionSeriesList = [];
 let footprintOverlay = null;
 let binanceFootprintData = [];
+let cvdData = [];
 
 // Auto-refresh state
 let autoRefreshInterval = null;
@@ -68,6 +71,21 @@ function toggleOverlay(type) {
         if (!showVolumeProfile) {
             removeVolumeProfileOverlays();
         }
+    } else if (type === 'cvd') {
+        showCVD = !showCVD;
+        const btn = document.getElementById('toggle-cvd');
+        if (btn) btn.classList.toggle('active', showCVD);
+        
+        // Show/hide CVD legend
+        const legendCVD = document.getElementById('legend-cvd');
+        if (legendCVD) legendCVD.style.display = showCVD ? 'flex' : 'none';
+        
+        if (showCVD) {
+            loadCVDData();
+        } else {
+            clearCVDSeries();
+        }
+        return; // Don't reload chart
     }
     loadChart();
 }
@@ -254,6 +272,22 @@ function initChart() {
         borderVisible: false,
     });
 
+    // Add CVD line series (overlaid on volume area)
+    cvdSeries = chart.addLineSeries({
+        color: '#f59e0b',
+        lineWidth: 2,
+        priceScaleId: 'cvd',
+        lastValueVisible: true,
+        priceLineVisible: false,
+    });
+    
+    // Configure CVD scale to share the volume area
+    chart.priceScale('cvd').applyOptions({
+        scaleMargins: { top: 0.85, bottom: 0 },
+        borderVisible: false,
+        visible: false,
+    });
+
     window.addEventListener('resize', () => { chart.applyOptions({ width: container.clientWidth, height: container.clientHeight }); });
 
     chart.subscribeCrosshairMove((param) => {
@@ -261,6 +295,7 @@ function initChart() {
         if (param.time) {
             const data = param.seriesData.get(candleSeries);
             const volData = param.seriesData.get(volumeSeries);
+            const cvdDataPoint = param.seriesData.get(cvdSeries);
             if (data) {
                 const prec = window.currentPrecision || 2;
                 const fp = (p) => p.toFixed(prec);
@@ -273,6 +308,10 @@ function initChart() {
                 let html = `<span><span class="label">O</span> ${fp(data.open)}</span><span><span class="label">H</span> ${fp(data.high)}</span><span><span class="label">L</span> ${fp(data.low)}</span><span><span class="label">C</span> ${fp(data.close)}</span>`;
                 if (volData && volData.value) {
                     html += `<span><span class="label">V</span> ${fv(volData.value)}</span>`;
+                }
+                if (showCVD && cvdDataPoint && cvdDataPoint.value !== undefined) {
+                    const cvdColor = cvdDataPoint.value >= 0 ? '#22c55e' : '#ef4444';
+                    html += `<span style="color: ${cvdColor};"><span class="label">CVD</span> ${fv(cvdDataPoint.value)}</span>`;
                 }
                 priceInfo.innerHTML = html;
             }
@@ -645,6 +684,59 @@ function showMainChart() {
     const fpContainer = document.getElementById('footprint-container');
     if (fpContainer) {
         fpContainer.remove();
+    }
+}
+
+// CVD (Cumulative Volume Delta) functions
+async function loadCVDData() {
+    if (!chart || !cvdSeries) return;
+    
+    const symbol = document.getElementById('symbol').value.toUpperCase();
+    const timeframe = document.getElementById('timeframe').value;
+    const limit = allCandles.length > 0 ? allCandles.length : 300;
+    
+    try {
+        const res = await fetch(`/api/chart/cvd?symbol=${symbol}&timeframe=${timeframe}&limit=${limit}`);
+        if (!res.ok) {
+            console.error('Failed to load CVD data');
+            return;
+        }
+        cvdData = await res.json();
+        
+        // Format data for the line series
+        const lineData = cvdData.map(d => ({
+            time: d.time,
+            value: d.cvd
+        }));
+        
+        // Log CVD range for debugging
+        if (lineData.length > 0) {
+            const firstTime = new Date(lineData[0].time * 1000);
+            const lastTime = new Date(lineData[lineData.length - 1].time * 1000);
+            console.log(`📊 CVD: ${lineData.length} points from ${firstTime.toLocaleString()} to ${lastTime.toLocaleString()}`);
+        }
+        
+        cvdSeries.setData(lineData);
+        
+        // Make CVD scale visible when data is loaded
+        chart.priceScale('cvd').applyOptions({
+            visible: true,
+        });
+        
+    } catch (err) {
+        console.error('Error loading CVD data:', err);
+    }
+}
+
+function clearCVDSeries() {
+    if (cvdSeries) {
+        cvdSeries.setData([]);
+        cvdData = [];
+        if (chart) {
+            chart.priceScale('cvd').applyOptions({
+                visible: false,
+            });
+        }
     }
 }
 

@@ -57,6 +57,10 @@
                                 <span class="indicator" style="background: #8b5cf6;"></span>
                                 Volume Profile
                             </button>
+                            <button class="toggle-btn" id="toggle-cvd" onclick="toggleOverlay('cvd')">
+                                <span class="indicator" style="background: #f59e0b;"></span>
+                                CVD
+                            </button>
                             <button class="toggle-btn" id="toggle-sessions" onclick="toggleOverlay('sessions')">
                                 <span class="indicator" style="background: #60a5fa;"></span>
                                 Sessions
@@ -128,6 +132,10 @@
                         <div class="legend-item" id="legend-ob-bearish" style="display: none;">
                             <div class="legend-color" style="background: rgba(239, 68, 68, 0.4); border: 2px solid #ef4444; width: 12px; height: 10px;"></div>
                             <span>Bearish OB Zone</span>
+                        </div>
+                        <div class="legend-item" id="legend-cvd" style="display: none;">
+                            <div class="legend-color" style="background: #f59e0b; width: 12px; height: 3px;"></div>
+                            <span>CVD (Cumulative Volume Delta)</span>
                         </div>
                     </div>
                 </div>

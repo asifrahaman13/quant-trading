@@ -14,6 +14,7 @@ import (
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/core/orderflow"
+	"github.com/asifr/quant-trading/internal/exchange"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -28,7 +29,10 @@ type ServiceConfig struct {
 	// How often to check for symbol updates (seconds)
 	SymbolRefreshInterval int
 
-	// WebSocket configuration
+	// Data source mode: "websocket" or "rest"
+	DataSource string
+
+	// WebSocket configuration (for scalping)
 	WSEndpoint        string
 	MaxSubscriptions  int
 	SubscriptionTTL   time.Duration
@@ -38,6 +42,12 @@ type ServiceConfig struct {
 	CandleTimeframe   time.Duration
 	SignalTTL         time.Duration
 	CandleTTL         time.Duration
+
+	// REST configuration (for intraday/swing)
+	RESTPollInterval    time.Duration
+	RESTCandleTimeframe string
+	RESTCandleLimit     int
+	RESTRateLimitPerSec int
 
 	// Orderflow pattern detection config
 	OrderflowConfig orderflow.Config
@@ -49,13 +59,14 @@ type ServiceConfig struct {
 // Service is the Orderflow Service.
 // It monitors orderflow patterns for symbols at key VP levels and publishes trade signals.
 type Service struct {
-	config       ServiceConfig
-	exchangeName string
-	redis        *repository.RedisRepository
-	redisClient  *redis.Client
-	api          interfaces.ExchangeAPI
-	logger       *logger.Logger
-	wsService    *orderflow.WSService
+	config            ServiceConfig
+	exchangeName      string
+	redis             *repository.RedisRepository
+	redisClient       *redis.Client
+	api               interfaces.ExchangeAPI
+	logger            *logger.Logger
+	wsService         *orderflow.WSService
+	orderflowProvider *exchange.BinanceOrderflowProvider // For REST mode - real aggTrades
 
 	// Current symbols being monitored
 	symbolsMu sync.RWMutex
@@ -98,24 +109,39 @@ func NewService(
 	strategyCfg := cfg.Strategy.StrategyExecution
 	ofCfg := strategyCfg.Orderflow
 	wsCfg := ofCfg.WebSocket
+	restCfg := ofCfg.REST
+
+	// Determine data source mode
+	dataSource := ofCfg.DataSource
+	if dataSource == "" {
+		dataSource = "websocket" // Default to websocket for backward compatibility
+	}
 
 	svcConfig := ServiceConfig{
 		SymbolsKey:            "orderflow:symbols",
 		SymbolRefreshInterval: 30, // Check for new symbols every 30s
-		WSEndpoint:            wsCfg.Endpoint,
-		MaxSubscriptions:      wsCfg.MaxSubscriptions,
-		SubscriptionTTL:       time.Duration(wsCfg.SubscriptionTTL) * time.Second,
-		ReconnectDelay:        time.Duration(wsCfg.ReconnectDelay) * time.Second,
-		ReconnectMaxDelay:     time.Duration(wsCfg.ReconnectMaxDelay) * time.Second,
-		PingInterval:          time.Duration(wsCfg.PingInterval) * time.Second,
-		CandleTimeframe:       time.Duration(wsCfg.CandleTimeframe) * time.Second,
-		SignalTTL:             time.Duration(wsCfg.SignalTTL) * time.Second,
-		CandleTTL:             time.Duration(wsCfg.CandleTTL) * time.Second,
-		OrderflowConfig:       orderflow.ConfigFromYAML(ofCfg),
-		TradeTTL:              20 * time.Second,
+		DataSource:            dataSource,
+		// WebSocket config
+		WSEndpoint:        wsCfg.Endpoint,
+		MaxSubscriptions:  wsCfg.MaxSubscriptions,
+		SubscriptionTTL:   time.Duration(wsCfg.SubscriptionTTL) * time.Second,
+		ReconnectDelay:    time.Duration(wsCfg.ReconnectDelay) * time.Second,
+		ReconnectMaxDelay: time.Duration(wsCfg.ReconnectMaxDelay) * time.Second,
+		PingInterval:      time.Duration(wsCfg.PingInterval) * time.Second,
+		CandleTimeframe:   time.Duration(wsCfg.CandleTimeframe) * time.Second,
+		SignalTTL:         time.Duration(wsCfg.SignalTTL) * time.Second,
+		CandleTTL:         time.Duration(wsCfg.CandleTTL) * time.Second,
+		// REST config
+		RESTPollInterval:    time.Duration(restCfg.PollInterval) * time.Second,
+		RESTCandleTimeframe: restCfg.CandleTimeframe,
+		RESTCandleLimit:     restCfg.CandleLimit,
+		RESTRateLimitPerSec: restCfg.RateLimitPerSec,
+		// Common config
+		OrderflowConfig: orderflow.ConfigFromYAML(ofCfg),
+		TradeTTL:        20 * time.Second,
 	}
 
-	// Apply defaults
+	// Apply WebSocket defaults
 	if svcConfig.WSEndpoint == "" {
 		svcConfig.WSEndpoint = "wss://fstream.binance.com/stream"
 	}
@@ -144,37 +170,76 @@ func NewService(
 		svcConfig.CandleTTL = 30 * time.Minute
 	}
 
-	// Create WebSocket service config
-	wsServiceCfg := orderflow.WSServiceConfig{
-		WSEndpoint:        svcConfig.WSEndpoint,
-		MaxSubscriptions:  svcConfig.MaxSubscriptions,
-		SubscriptionTTL:   svcConfig.SubscriptionTTL,
-		ReconnectDelay:    svcConfig.ReconnectDelay,
-		ReconnectMaxDelay: svcConfig.ReconnectMaxDelay,
-		PingInterval:      svcConfig.PingInterval,
-		CandleTimeframe:   svcConfig.CandleTimeframe,
-		SignalTTL:         svcConfig.SignalTTL,
-		CandleTTL:         svcConfig.CandleTTL,
-		OrderflowConfig:   svcConfig.OrderflowConfig,
+	// Apply REST defaults
+	if svcConfig.RESTPollInterval <= 0 {
+		svcConfig.RESTPollInterval = 60 * time.Second
+	}
+	if svcConfig.RESTCandleTimeframe == "" {
+		svcConfig.RESTCandleTimeframe = "5m"
+	}
+	if svcConfig.RESTCandleLimit <= 0 {
+		svcConfig.RESTCandleLimit = 50
+	}
+	if svcConfig.RESTRateLimitPerSec <= 0 {
+		svcConfig.RESTRateLimitPerSec = 5
 	}
 
-	wsService := orderflow.NewWSService(wsServiceCfg, redisRepo.GetClient())
+	var wsService *orderflow.WSService
+	var orderflowProvider *exchange.BinanceOrderflowProvider
 
-	log.Info().
-		Str("endpoint", svcConfig.WSEndpoint).
-		Int("max_subscriptions", svcConfig.MaxSubscriptions).
-		Dur("candle_timeframe", svcConfig.CandleTimeframe).
-		Msg("🔌 Orderflow Service initialized")
+	// Only create WebSocket service if using websocket mode
+	if dataSource == "websocket" {
+		wsServiceCfg := orderflow.WSServiceConfig{
+			WSEndpoint:        svcConfig.WSEndpoint,
+			MaxSubscriptions:  svcConfig.MaxSubscriptions,
+			SubscriptionTTL:   svcConfig.SubscriptionTTL,
+			ReconnectDelay:    svcConfig.ReconnectDelay,
+			ReconnectMaxDelay: svcConfig.ReconnectMaxDelay,
+			PingInterval:      svcConfig.PingInterval,
+			CandleTimeframe:   svcConfig.CandleTimeframe,
+			SignalTTL:         svcConfig.SignalTTL,
+			CandleTTL:         svcConfig.CandleTTL,
+			OrderflowConfig:   svcConfig.OrderflowConfig,
+		}
+		wsService = orderflow.NewWSService(wsServiceCfg, redisRepo.GetClient())
+
+		log.Info().
+			Str("mode", "websocket").
+			Str("endpoint", svcConfig.WSEndpoint).
+			Int("max_subscriptions", svcConfig.MaxSubscriptions).
+			Dur("candle_timeframe", svcConfig.CandleTimeframe).
+			Msg("🔌 Orderflow Service initialized (WebSocket mode)")
+	} else {
+		// Create Binance orderflow provider for REST mode (real aggTrades data)
+		rateLimit := float64(svcConfig.RESTRateLimitPerSec)
+		if rateLimit <= 0 {
+			rateLimit = 5
+		}
+		orderflowProvider = exchange.NewBinanceOrderflowProviderWithConfig(
+			"https://fapi.binance.com",
+			10*time.Second,
+			rateLimit,
+		)
+
+		log.Info().
+			Str("mode", "rest").
+			Dur("poll_interval", svcConfig.RESTPollInterval).
+			Str("candle_timeframe", svcConfig.RESTCandleTimeframe).
+			Int("candle_limit", svcConfig.RESTCandleLimit).
+			Float64("rate_limit", rateLimit).
+			Msg("🔌 Orderflow Service initialized (REST API mode with real aggTrades)")
+	}
 
 	return &Service{
-		config:       svcConfig,
-		exchangeName: exchangeName,
-		redis:        redisRepo,
-		redisClient:  redisRepo.GetClient(),
-		api:          api,
-		logger:       log,
-		wsService:    wsService,
-		symbols:      make(map[string]string),
+		config:            svcConfig,
+		exchangeName:      exchangeName,
+		redis:             redisRepo,
+		redisClient:       redisRepo.GetClient(),
+		api:               api,
+		logger:            log,
+		wsService:         wsService,
+		orderflowProvider: orderflowProvider,
+		symbols:           make(map[string]string),
 	}, nil
 }
 
@@ -189,10 +254,19 @@ func (s *Service) Close() error {
 // Run runs the orderflow service continuously.
 func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	s.logger.Info().Msg("🎯 Starting Orderflow Service")
+	s.logger.Info().Msgf("   Mode: %s", s.config.DataSource)
 	s.logger.Info().Msg("   Monitors orderflow patterns for symbols at key VP levels")
 	s.logger.Info().Msg("   Publishes trade signals to Redis for execution")
 	s.logger.Info().Msg("================================================================================")
 
+	if s.config.DataSource == "websocket" {
+		return s.runWebSocketMode(ctx)
+	}
+	return s.runRESTMode(ctx)
+}
+
+// runWebSocketMode runs the service in WebSocket mode (real-time, for scalping).
+func (s *Service) runWebSocketMode(ctx context.Context) error {
 	// Start WebSocket service
 	if err := s.wsService.Start(ctx); err != nil {
 		return fmt.Errorf("failed to start WebSocket service: %w", err)
@@ -206,7 +280,7 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	defer refreshTicker.Stop()
 
 	// Initial symbol load
-	s.refreshSymbols(ctx)
+	s.refreshSymbolsWS(ctx)
 
 	for {
 		select {
@@ -214,14 +288,280 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 			s.logger.Info().Msg("🛑 Orderflow Service stopped")
 			return ctx.Err()
 		case <-refreshTicker.C:
-			s.refreshSymbols(ctx)
+			s.refreshSymbolsWS(ctx)
 		}
 	}
 }
 
-// refreshSymbols reads symbols from Redis and adds new subscriptions.
+// runRESTMode runs the service in REST API mode (polling, for intraday/swing).
+func (s *Service) runRESTMode(ctx context.Context) error {
+	// Start polling loop
+	pollTicker := time.NewTicker(s.config.RESTPollInterval)
+	defer pollTicker.Stop()
+
+	// Initial poll
+	s.pollSymbolsREST(ctx)
+
+	for {
+		select {
+		case <-ctx.Done():
+			s.logger.Info().Msg("🛑 Orderflow Service stopped")
+			return ctx.Err()
+		case <-pollTicker.C:
+			s.pollSymbolsREST(ctx)
+		}
+	}
+}
+
+// pollSymbolsREST fetches symbols from Redis and polls Binance REST API for orderflow data.
+func (s *Service) pollSymbolsREST(ctx context.Context) {
+	key := s.redis.BuildKey(s.config.SymbolsKey)
+	data, err := s.redis.Get(ctx, key)
+	if err != nil {
+		s.logger.Info().Str("key", key).Msg("⏳ Waiting for symbols from Watchlist Service...")
+		return
+	}
+	if data == "" {
+		s.logger.Info().Str("key", key).Msg("⏳ No symbols published yet by Watchlist Service")
+		return
+	}
+
+	var symbols map[string]string
+	if err := json.Unmarshal([]byte(data), &symbols); err != nil {
+		s.logger.Warn().Err(err).Msg("Failed to parse symbols from Redis")
+		return
+	}
+
+	if len(symbols) == 0 {
+		s.logger.Info().Msg("📭 No symbols at key VP levels currently")
+		return
+	}
+
+	s.logger.Info().Int("count", len(symbols)).Msg("📊 Polling orderflow data via REST API")
+
+	// Rate limit: process symbols with delay
+	delay := time.Second / time.Duration(s.config.RESTRateLimitPerSec)
+
+	for symbol, vpLevel := range symbols {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+
+		s.analyzeSymbolREST(ctx, symbol, vpLevel)
+		time.Sleep(delay)
+	}
+}
+
+// analyzeSymbolREST fetches real aggTrades data via REST API and analyzes orderflow patterns.
+func (s *Service) analyzeSymbolREST(ctx context.Context, symbol, vpLevel string) {
+	if s.orderflowProvider == nil {
+		s.logger.Error().Str("symbol", symbol).Msg("Orderflow provider not initialized")
+		return
+	}
+
+	// Parse candle timeframe to duration
+	timeframeDuration := s.parseTimeframeToDuration(s.config.RESTCandleTimeframe)
+	if timeframeDuration == 0 {
+		s.logger.Error().Str("timeframe", s.config.RESTCandleTimeframe).Msg("Invalid candle timeframe")
+		return
+	}
+
+	// Fetch real footprint candles from Binance aggTrades
+	footprintCandles, err := s.orderflowProvider.FetchFootprintCandles(
+		ctx,
+		symbol,
+		timeframeDuration,
+		s.config.RESTCandleLimit,
+		time.Now(),
+	)
+	if err != nil {
+		s.logger.Debug().Err(err).Str("symbol", symbol).Msg("Failed to fetch footprint candles")
+		return
+	}
+
+	if len(footprintCandles) < s.config.OrderflowConfig.LookbackCandles {
+		s.logger.Debug().
+			Str("symbol", symbol).
+			Int("got", len(footprintCandles)).
+			Int("need", s.config.OrderflowConfig.LookbackCandles).
+			Msg("Not enough footprint candles")
+		return
+	}
+
+	// Log CVD for debugging
+	var totalCVD float64
+	for _, c := range footprintCandles {
+		totalCVD += c.Delta
+	}
+	s.logger.Debug().
+		Str("symbol", symbol).
+		Int("candles", len(footprintCandles)).
+		Float64("cvd", totalCVD).
+		Float64("last_delta", footprintCandles[len(footprintCandles)-1].Delta).
+		Msg("📊 Real CVD from aggTrades")
+
+	// Analyze orderflow patterns using the analyzer
+	analyzer := orderflow.NewAnalyzer(s.config.OrderflowConfig)
+
+	// Calculate ATR for the analysis
+	atr := orderflow.CalculateATR(footprintCandles, 14)
+
+	// Analyze the candles
+	signal := analyzer.Analyze(footprintCandles, atr)
+	if signal == nil || !signal.IsValid {
+		return
+	}
+
+	// Convert footprint candles to regular candles for stop loss calculation
+	candles := s.footprintToCandles(footprintCandles)
+
+	// Process the signal
+	s.handleRESTSignal(ctx, symbol, vpLevel, signal, candles)
+}
+
+// parseTimeframeToDuration converts timeframe string to duration.
+func (s *Service) parseTimeframeToDuration(tf string) time.Duration {
+	switch tf {
+	case "1m":
+		return time.Minute
+	case "3m":
+		return 3 * time.Minute
+	case "5m":
+		return 5 * time.Minute
+	case "15m":
+		return 15 * time.Minute
+	case "30m":
+		return 30 * time.Minute
+	case "1h":
+		return time.Hour
+	case "2h":
+		return 2 * time.Hour
+	case "4h":
+		return 4 * time.Hour
+	default:
+		return 0
+	}
+}
+
+// footprintToCandles converts footprint candles to regular candles.
+func (s *Service) footprintToCandles(fps []models.FootprintCandle) models.CandleSlice {
+	candles := make(models.CandleSlice, len(fps))
+	for i, fp := range fps {
+		candles[i] = models.Candle{
+			Timestamp: fp.Timestamp,
+			Open:      fp.Open,
+			High:      fp.High,
+			Low:       fp.Low,
+			Close:     fp.Close,
+			Volume:    fp.BuyVolume + fp.SellVolume,
+		}
+	}
+	return candles
+}
+
+// handleRESTSignal processes an orderflow signal from REST analysis.
+func (s *Service) handleRESTSignal(ctx context.Context, symbol, vpLevel string, signal *models.CombinedOrderflowSignal, candles models.CandleSlice) {
+	log := s.logger.WithSymbol(symbol)
+
+	// Determine trade direction
+	var tradeDirection models.TradeDirection
+	switch signal.Direction {
+	case models.OrderflowDirectionLong:
+		tradeDirection = models.DirectionLong
+	case models.OrderflowDirectionShort:
+		tradeDirection = models.DirectionShort
+	default:
+		return
+	}
+
+	// Collect signal names
+	var signalNames []string
+	for _, sig := range signal.Signals {
+		signalNames = append(signalNames, string(sig.Algorithm))
+	}
+
+	log.Info().
+		Str("direction", signal.Direction.String()).
+		Str("vp_level", vpLevel).
+		Float64("score", signal.TotalScore).
+		Strs("signals", signalNames).
+		Msg("🎯 Orderflow signal detected (REST)!")
+
+	// Get current price from last candle
+	if len(candles) == 0 {
+		return
+	}
+	currentPrice := candles[len(candles)-1].Close
+
+	// Calculate stop loss
+	stopLoss := s.calculateStopLossFromCandles(candles, tradeDirection, currentPrice)
+
+	// Build trade signal
+	trade := &models.WatchlistCacheData{
+		Symbol:          symbol,
+		Direction:       string(tradeDirection),
+		MarketStructure: vpLevel,
+		Zone: models.WatchlistZoneData{
+			Type: vpLevel,
+		},
+		Orderflow: &models.WatchlistOrderflowData{
+			Signals:      signalNames,
+			Score:        signal.TotalScore,
+			Direction:    string(tradeDirection),
+			EntryPrice:   currentPrice,
+			StopLoss:     stopLoss,
+			Timestamp:    time.Now().Format(time.RFC3339),
+			VPLevelType:  vpLevel,
+			Confirmation: signal.Confirmation,
+		},
+		Timestamp: time.Now().Format(time.RFC3339),
+		ExpiresAt: time.Now().Add(s.config.TradeTTL).Format(time.RFC3339),
+	}
+
+	// Publish to Redis
+	s.publishTrade(ctx, symbol, trade, signalNames, signal.TotalScore)
+}
+
+// calculateStopLossFromCandles calculates stop loss from candle data.
+func (s *Service) calculateStopLossFromCandles(candles models.CandleSlice, direction models.TradeDirection, currentPrice float64) float64 {
+	if len(candles) == 0 {
+		if direction == models.DirectionLong {
+			return currentPrice * 0.995
+		}
+		return currentPrice * 1.005
+	}
+
+	// Use last 5 candles for swing high/low
+	lookback := 5
+	if len(candles) < lookback {
+		lookback = len(candles)
+	}
+	recentCandles := candles[len(candles)-lookback:]
+
+	if direction == models.DirectionLong {
+		lowestLow := recentCandles[0].Low
+		for _, c := range recentCandles {
+			if c.Low < lowestLow {
+				lowestLow = c.Low
+			}
+		}
+		return lowestLow * 0.999
+	}
+
+	highestHigh := recentCandles[0].High
+	for _, c := range recentCandles {
+		if c.High > highestHigh {
+			highestHigh = c.High
+		}
+	}
+	return highestHigh * 1.001
+}
+
+// refreshSymbolsWS reads symbols from Redis and adds new WebSocket subscriptions.
 // Does NOT unsubscribe - only adds new symbols if not already subscribed.
-func (s *Service) refreshSymbols(ctx context.Context) {
+func (s *Service) refreshSymbolsWS(ctx context.Context) {
 	key := s.redis.BuildKey(s.config.SymbolsKey)
 	data, err := s.redis.Get(ctx, key)
 	if err != nil {

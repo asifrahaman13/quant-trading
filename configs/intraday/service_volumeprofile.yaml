@@ -35,7 +35,7 @@ volume_profile:
   structure_num_levels: 80
   structure_min_impulsive: 4     # Minimum 4 impulsive candles (significant move)
   structure_max_opposite: 1      # Max 1 opposite candle in impulsive move
-  structure_poc_position_pct: 0.50  # POC must be in top/bottom 50% of range
+  structure_poc_position_pct: 0.30  # POC must be in top/bottom 30% of range
 
 exchanges:
   binance:

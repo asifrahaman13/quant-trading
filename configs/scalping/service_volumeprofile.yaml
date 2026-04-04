@@ -161,9 +161,9 @@ volume_profile:
   structure_max_opposite: 1
   
   # POC position filter: POC must be in top/bottom X% of range
-  # For bearish OB: POC in upper 50% (sellers accumulated high)
-  # For bullish OB: POC in lower 50% (buyers accumulated low)
-  structure_poc_position_pct: 0.50
+  # For bearish OB: POC in upper 30% (sellers accumulated high)
+  # For bullish OB: POC in lower 30% (buyers accumulated low)
+  structure_poc_position_pct: 0.30
 
 # =============================================================================
 # EXCHANGE CONFIGURATION
