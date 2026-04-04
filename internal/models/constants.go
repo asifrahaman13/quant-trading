@@ -94,3 +94,49 @@ const (
 	ChartTypeExecution   = "execution"
 	ChartTypeLiquidation = "liquidation"
 )
+
+// CVD direction constants
+const (
+	CVDDirectionBullish = "bullish"
+	CVDDirectionBearish = "bearish"
+	CVDDirectionNeutral = "neutral"
+	CVDDirectionUnknown = "unknown"
+)
+
+// VP level type constants
+const (
+	VPLevelPOC    = "POC"
+	VPLevelVAH    = "VAH"
+	VPLevelVAL    = "VAL"
+	VPLevelHVN    = "HVN"
+	VPLevelLVN    = "LVN"
+	VPLevelHVNTop = "HVN_TOP"
+	VPLevelHVNBot = "HVN_BOT"
+	VPLevelLVNTop = "LVN_TOP"
+	VPLevelLVNBot = "LVN_BOT"
+)
+
+// Price context constants (relative to Value Area)
+const (
+	PriceContextAboveVA  = "above_va"
+	PriceContextBelowVA  = "below_va"
+	PriceContextInsideVA = "inside_va"
+)
+
+// VP Zone type constants
+const (
+	VPZoneTypePOC           = "poc"
+	VPZoneTypeVAH           = "vah"
+	VPZoneTypeVAL           = "val"
+	VPZoneTypeHVN           = "hvn"
+	VPZoneTypeHVNSupport    = "hvn_support"
+	VPZoneTypeHVNResistance = "hvn_resistance"
+	VPZoneTypeLVN           = "lvn"
+)
+
+// Session type constants
+const (
+	SessionTypeDaily  = "daily"
+	SessionTypeWeekly = "weekly"
+	SessionTypeCustom = "custom"
+)

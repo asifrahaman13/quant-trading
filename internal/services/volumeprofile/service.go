@@ -521,7 +521,7 @@ func (s *Service) analyzeSymbolStructureVP(ctx context.Context, symbol string) *
 	bearishCount := 0
 	activeCount := 0
 	for _, svp := range structures {
-		if svp.Direction == "bullish" {
+		if svp.Direction == models.DirectionBullish {
 			bullishCount++
 		} else {
 			bearishCount++
@@ -608,7 +608,7 @@ func (s *Service) createStructureVPFromOB(candles models.CandleSlice, ob core.Or
 			// Calculate POC position as percentage from bottom (0 = at low, 1 = at high)
 			pocPositionFromBottom := (profile.POC - structureLow) / fullRange
 
-			if ob.Direction == "bearish" {
+			if ob.Direction == models.DirectionBearish {
 				// For bearish: POC must be in upper X% (e.g., above 60% if threshold is 40%)
 				if pocPositionFromBottom < (1 - s.config.StructurePOCPositionPct) {
 					return nil // POC too low for bearish OB

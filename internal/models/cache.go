@@ -290,11 +290,11 @@ type VolumeProfileWithWatchlist struct {
 // GetPriceContext returns the price position relative to Value Area.
 func (vp *VolumeProfileCacheData) GetPriceContext() string {
 	if vp.CurrentPrice > vp.VAH {
-		return "above_va"
+		return PriceContextAboveVA
 	} else if vp.CurrentPrice < vp.VAL {
-		return "below_va"
+		return PriceContextBelowVA
 	}
-	return "inside_va"
+	return PriceContextInsideVA
 }
 
 // GetNearestZone returns the nearest trading zone to current price.

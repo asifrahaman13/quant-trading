@@ -563,7 +563,7 @@ func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, trade
 	}
 
 	// Check confirmation based on trade direction
-	confirmation := cvdResult.CheckConfirmation(tradeSide, s.config.CVDLookbackCandles)
+	confirmation := cvd.CheckConfirmation(cvdResult, tradeSide, s.config.CVDLookbackCandles)
 
 	log.Debug().
 		Str("symbol", symbol).

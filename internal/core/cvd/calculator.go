@@ -19,42 +19,14 @@ func NewCalculator(provider interfaces.OrderflowDataProvider) *Calculator {
 	return &Calculator{provider: provider}
 }
 
-// CVDPoint represents a single CVD data point.
-type CVDPoint struct {
-	Time      time.Time `json:"time"`
-	Timestamp int64     `json:"timestamp"`
-	Delta     float64   `json:"delta"`    // Per-candle delta (buy - sell)
-	CVD       float64   `json:"cvd"`      // Cumulative delta
-	BuyVol    float64   `json:"buy_vol"`  // Buy volume for this candle
-	SellVol   float64   `json:"sell_vol"` // Sell volume for this candle
-}
-
-// CVDResult contains the full CVD calculation result.
-type CVDResult struct {
-	Symbol    string     `json:"symbol"`
-	Timeframe string     `json:"timeframe"`
-	StartTime time.Time  `json:"start_time"`
-	EndTime   time.Time  `json:"end_time"`
-	Points    []CVDPoint `json:"points"`
-
-	// Summary stats
-	TotalDelta    float64 `json:"total_delta"`    // Final CVD value
-	MaxCVD        float64 `json:"max_cvd"`        // Highest CVD reached
-	MinCVD        float64 `json:"min_cvd"`        // Lowest CVD reached
-	TotalBuyVol   float64 `json:"total_buy_vol"`  // Total buy volume
-	TotalSellVol  float64 `json:"total_sell_vol"` // Total sell volume
-	BuyDominance  float64 `json:"buy_dominance"`  // Buy volume / total volume
-	SellDominance float64 `json:"sell_dominance"` // Sell volume / total volume
-}
-
 // Calculate computes CVD from footprint candles.
-func (c *Calculator) Calculate(candles []models.FootprintCandle) *CVDResult {
+func (c *Calculator) Calculate(candles []models.FootprintCandle) *models.CVDResult {
 	if len(candles) == 0 {
 		return nil
 	}
 
-	result := &CVDResult{
-		Points: make([]CVDPoint, 0, len(candles)),
+	result := &models.CVDResult{
+		Points: make([]models.CVDPoint, 0, len(candles)),
 	}
 
 	var cvd float64
@@ -81,7 +53,7 @@ func (c *Calculator) Calculate(candles []models.FootprintCandle) *CVDResult {
 		totalBuy += candle.BuyVolume
 		totalSell += candle.SellVolume
 
-		result.Points = append(result.Points, CVDPoint{
+		result.Points = append(result.Points, models.CVDPoint{
 			Time:      candle.Timestamp,
 			Timestamp: candle.Timestamp.Unix(),
 			Delta:     delta,
@@ -109,7 +81,7 @@ func (c *Calculator) Calculate(candles []models.FootprintCandle) *CVDResult {
 }
 
 // CalculateFromProvider fetches footprint candles and calculates CVD.
-func (c *Calculator) CalculateFromProvider(ctx context.Context, symbol string, timeframe time.Duration, limit int, endTime time.Time) (*CVDResult, error) {
+func (c *Calculator) CalculateFromProvider(ctx context.Context, symbol string, timeframe time.Duration, limit int, endTime time.Time) (*models.CVDResult, error) {
 	candles, err := c.provider.FetchFootprintCandles(ctx, symbol, timeframe, limit, endTime)
 	if err != nil {
 		return nil, err
@@ -125,8 +97,7 @@ func (c *Calculator) CalculateFromProvider(ctx context.Context, symbol string, t
 }
 
 // CalculateFromTime calculates CVD starting from a specific time (e.g., impulsive move end).
-func (c *Calculator) CalculateFromTime(ctx context.Context, symbol string, timeframe time.Duration, startTime time.Time) (*CVDResult, error) {
-	// Calculate how many candles from startTime to now
+func (c *Calculator) CalculateFromTime(ctx context.Context, symbol string, timeframe time.Duration, startTime time.Time) (*models.CVDResult, error) {
 	candleCount := int(time.Since(startTime) / timeframe)
 	if candleCount < 10 {
 		candleCount = 10
@@ -140,7 +111,6 @@ func (c *Calculator) CalculateFromTime(ctx context.Context, symbol string, timef
 		return nil, err
 	}
 
-	// Filter candles to only include those after startTime
 	filtered := make([]models.FootprintCandle, 0)
 	for _, candle := range candles {
 		if candle.Timestamp.After(startTime) || candle.Timestamp.Equal(startTime) {
@@ -158,42 +128,38 @@ func (c *Calculator) CalculateFromTime(ctx context.Context, symbol string, timef
 }
 
 // IsBullishDivergence checks if price is falling but CVD is rising (bullish signal).
-func (r *CVDResult) IsBullishDivergence(priceChange float64) bool {
+func IsBullishDivergence(r *models.CVDResult, priceChange float64) bool {
 	if len(r.Points) < 2 {
 		return false
 	}
-	// Price falling (negative change) but CVD rising (positive total delta)
 	return priceChange < 0 && r.TotalDelta > 0
 }
 
 // IsBearishDivergence checks if price is rising but CVD is falling (bearish signal).
-func (r *CVDResult) IsBearishDivergence(priceChange float64) bool {
+func IsBearishDivergence(r *models.CVDResult, priceChange float64) bool {
 	if len(r.Points) < 2 {
 		return false
 	}
-	// Price rising (positive change) but CVD falling (negative total delta)
 	return priceChange > 0 && r.TotalDelta < 0
 }
 
-// GetTrend returns the CVD trend direction.
-func (r *CVDResult) GetTrend() string {
+// GetTrend returns the CVD trend direction using constants.
+func GetTrend(r *models.CVDResult) string {
 	if r.TotalDelta > 0 {
-		return "bullish"
+		return models.CVDDirectionBullish
 	} else if r.TotalDelta < 0 {
-		return "bearish"
+		return models.CVDDirectionBearish
 	}
-	return "neutral"
+	return models.CVDDirectionNeutral
 }
 
 // GetStrength returns the CVD strength as a percentage (0-100).
-// Based on how far CVD moved relative to its range.
-func (r *CVDResult) GetStrength() float64 {
+func GetStrength(r *models.CVDResult) float64 {
 	cvdRange := r.MaxCVD - r.MinCVD
 	if cvdRange == 0 {
 		return 0
 	}
 
-	// How far is current CVD from the midpoint?
 	midpoint := (r.MaxCVD + r.MinCVD) / 2
 	deviation := r.TotalDelta - midpoint
 	strength := (deviation / (cvdRange / 2)) * 100
@@ -208,58 +174,43 @@ func (r *CVDResult) GetStrength() float64 {
 	return strength
 }
 
-// CVDConfirmation holds the result of CVD slope confirmation check.
-type CVDConfirmation struct {
-	IsValid      bool    `json:"is_valid"`
-	Slope        float64 `json:"slope"`
-	Direction    string  `json:"direction"` // "bullish", "bearish", "neutral"
-	LookbackUsed int     `json:"lookback_used"`
-	StartCVD     float64 `json:"start_cvd"`
-	EndCVD       float64 `json:"end_cvd"`
-}
-
 // CheckBuyConfirmation checks if CVD slope confirms a BUY setup.
-// Returns true if CVD is increasing (slope > 0) over the lookback period.
-func (r *CVDResult) CheckBuyConfirmation(lookback int) *CVDConfirmation {
-	conf := r.calculateSlope(lookback)
+func CheckBuyConfirmation(r *models.CVDResult, lookback int) *models.CVDConfirmation {
+	conf := calculateSlope(r, lookback)
 	conf.IsValid = conf.Slope > 0
 	return conf
 }
 
 // CheckSellConfirmation checks if CVD slope confirms a SELL setup.
-// Returns true if CVD is decreasing (slope < 0) over the lookback period.
-func (r *CVDResult) CheckSellConfirmation(lookback int) *CVDConfirmation {
-	conf := r.calculateSlope(lookback)
+func CheckSellConfirmation(r *models.CVDResult, lookback int) *models.CVDConfirmation {
+	conf := calculateSlope(r, lookback)
 	conf.IsValid = conf.Slope < 0
 	return conf
 }
 
 // CheckConfirmation checks if CVD confirms the given direction.
-// direction should be "long"/"bullish" for buy, "short"/"bearish" for sell.
-func (r *CVDResult) CheckConfirmation(direction string, lookback int) *CVDConfirmation {
+func CheckConfirmation(r *models.CVDResult, direction string, lookback int) *models.CVDConfirmation {
 	switch direction {
-	case "long", "bullish", "buy":
-		return r.CheckBuyConfirmation(lookback)
-	case "short", "bearish", "sell":
-		return r.CheckSellConfirmation(lookback)
+	case models.TradeSideLong, models.DirectionBullish, models.OrderSideBuy:
+		return CheckBuyConfirmation(r, lookback)
+	case models.TradeSideShort, models.DirectionBearish, models.OrderSideSell:
+		return CheckSellConfirmation(r, lookback)
 	default:
-		return &CVDConfirmation{IsValid: false, Direction: "unknown"}
+		return &models.CVDConfirmation{IsValid: false, Direction: models.CVDDirectionUnknown}
 	}
 }
 
 // calculateSlope calculates the CVD slope over the lookback period.
-// slope = (CVD[current] - CVD[current - lookback]) / lookback
-func (r *CVDResult) calculateSlope(lookback int) *CVDConfirmation {
+func calculateSlope(r *models.CVDResult, lookback int) *models.CVDConfirmation {
 	if len(r.Points) < 2 {
-		return &CVDConfirmation{
+		return &models.CVDConfirmation{
 			IsValid:      false,
 			Slope:        0,
-			Direction:    "neutral",
+			Direction:    models.CVDDirectionNeutral,
 			LookbackUsed: 0,
 		}
 	}
 
-	// Adjust lookback if we don't have enough data
 	actualLookback := lookback
 	if actualLookback >= len(r.Points) {
 		actualLookback = len(r.Points) - 1
@@ -268,25 +219,22 @@ func (r *CVDResult) calculateSlope(lookback int) *CVDConfirmation {
 		actualLookback = 1
 	}
 
-	// Get CVD values
 	currentIdx := len(r.Points) - 1
 	startIdx := currentIdx - actualLookback
 
 	endCVD := r.Points[currentIdx].CVD
 	startCVD := r.Points[startIdx].CVD
 
-	// Calculate slope
 	slope := (endCVD - startCVD) / float64(actualLookback)
 
-	// Determine direction
-	direction := "neutral"
+	direction := models.CVDDirectionNeutral
 	if slope > 0 {
-		direction = "bullish"
+		direction = models.CVDDirectionBullish
 	} else if slope < 0 {
-		direction = "bearish"
+		direction = models.CVDDirectionBearish
 	}
 
-	return &CVDConfirmation{
+	return &models.CVDConfirmation{
 		Slope:        slope,
 		Direction:    direction,
 		LookbackUsed: actualLookback,

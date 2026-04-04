@@ -6,16 +6,14 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// OrderBlockConfig holds configuration for Order Block detection.
-type OrderBlockConfig struct {
-	MinImpulsive      int     // Minimum impulsive candles in the move (default: 2)
-	MaxLookback       int     // Maximum candles to look back for OB (default: 200)
-	DisplacementMult  float64 // Displacement must be >= this × OB body (default: 2.0)
-	MaxOppositeInMove int     // Max opposite candles allowed within impulsive move (default: 2)
-	ATRPeriod         int     // ATR period for zone selection (default: 14)
-	ATRMultiplier     float64 // If candle range > ATR × this, use body (default: 0.786)
-	SwingLookback     int     // Swing lookback for BOS validation (default: 5)
-}
+// OrderBlockConfig is an alias for models.OrderBlockConfig for backward compatibility.
+type OrderBlockConfig = models.OrderBlockConfig
+
+// OrderBlockResult is an alias for models.OrderBlockResult for backward compatibility.
+type OrderBlockResult = models.OrderBlockResult
+
+// ImpulsiveMove is an alias for models.ImpulsiveMove for backward compatibility.
+type ImpulsiveMove = models.ImpulsiveMove
 
 // DefaultOrderBlockConfig returns sensible defaults for Order Block detection.
 func DefaultOrderBlockConfig() OrderBlockConfig {
@@ -28,29 +26,6 @@ func DefaultOrderBlockConfig() OrderBlockConfig {
 		ATRMultiplier:     0.786,
 		SwingLookback:     5,
 	}
-}
-
-// OrderBlockResult represents a detected Order Block pattern.
-type OrderBlockResult struct {
-	CandleIdx         int           // Index of the OB candle in the slice
-	Candle            models.Candle // The OB candle itself
-	High              float64       // Zone high (may be body or full range)
-	Low               float64       // Zone low (may be body or full range)
-	Direction         string        // "bullish" or "bearish"
-	Strength          float64       // Displacement ratio (higher = stronger)
-	ImpulsiveCount    int           // Number of impulsive candles in the move
-	OppositeCount     int           // Number of opposite candles within the move
-	Age               int           // Candles since OB formed
-	ImpulsiveStartIdx int           // Start of impulsive move (OB candle)
-	ImpulsiveEndIdx   int           // End of impulsive move
-}
-
-// ImpulsiveMove tracks the impulsive move details.
-type ImpulsiveMove struct {
-	OBCandleIdx   int // Index of the Order Block candle
-	EndIdx        int // End of the impulsive move
-	Count         int // Number of impulsive candles
-	OppositeCount int // Number of opposite candles within the move
 }
 
 // OrderBlockDetector detects Order Blocks (consolidation followed by impulsive moves).
@@ -80,8 +55,8 @@ func (d *OrderBlockDetector) DetectOrderBlocks(candles models.CandleSlice, direc
 
 // DetectAllOrderBlocks finds Order Blocks in both directions.
 func (d *OrderBlockDetector) DetectAllOrderBlocks(candles models.CandleSlice) []OrderBlockResult {
-	bullish := d.DetectOrderBlocks(candles, "bullish")
-	bearish := d.DetectOrderBlocks(candles, "bearish")
+	bullish := d.DetectOrderBlocks(candles, models.DirectionBullish)
+	bearish := d.DetectOrderBlocks(candles, models.DirectionBearish)
 
 	all := make([]OrderBlockResult, 0, len(bullish)+len(bearish))
 	all = append(all, bullish...)
@@ -92,10 +67,10 @@ func (d *OrderBlockDetector) DetectAllOrderBlocks(candles models.CandleSlice) []
 
 // getImpulsiveColor determines which candle color to look for based on direction.
 func (d *OrderBlockDetector) getImpulsiveColor(direction string) string {
-	if direction == "bullish" {
-		return "bullish"
+	if direction == models.DirectionBullish {
+		return models.CandleColorBullish
 	}
-	return "bearish"
+	return models.CandleColorBearish
 }
 
 // findOrderBlocks scans candles for Order Blocks using the algorithm:
@@ -200,7 +175,7 @@ func (d *OrderBlockDetector) validateBreakOfStructure(candles models.CandleSlice
 		return false
 	}
 
-	if direction == "bearish" {
+	if direction == models.DirectionBearish {
 		var previousSwingLow float64
 		swingFound := false
 
@@ -347,7 +322,7 @@ func (d *OrderBlockDetector) isBodyEngulfedByAnchor(candle, anchor models.Candle
 func (d *OrderBlockDetector) findExtremeOppositeInRange(candles models.CandleSlice, startIdx, endIdx int, impulsiveColor string) int {
 	bestIdx := startIdx
 
-	if impulsiveColor == "bearish" {
+	if impulsiveColor == models.CandleColorBearish {
 		highestClose := candles[startIdx].Close
 		for i := startIdx; i <= endIdx; i++ {
 			if candles[i].IsBullish() {
@@ -383,7 +358,7 @@ func (d *OrderBlockDetector) calculateEarliestIdx(lastIdx int) int {
 
 // isImpulsiveCandle checks if a candle matches the impulsive color.
 func (d *OrderBlockDetector) isImpulsiveCandle(c models.Candle, impulsiveColor string) bool {
-	if impulsiveColor == "bearish" {
+	if impulsiveColor == models.CandleColorBearish {
 		return c.IsBearish()
 	}
 	return c.IsBullish()
@@ -396,7 +371,7 @@ func (d *OrderBlockDetector) calculateCandleRange(c models.Candle) float64 {
 
 // calculateDisplacement calculates the displacement from OB candle to the close of the last impulsive candle.
 func (d *OrderBlockDetector) calculateDisplacement(obCandle, lastImpulsiveCandle models.Candle, impulsiveColor string) float64 {
-	if impulsiveColor == "bearish" {
+	if impulsiveColor == models.CandleColorBearish {
 		return obCandle.Low - lastImpulsiveCandle.Close
 	}
 	return lastImpulsiveCandle.Close - obCandle.High

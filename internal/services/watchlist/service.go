@@ -684,11 +684,11 @@ func (s *Service) getLatestVolumeProfile(ctx context.Context, symbol string) (*m
 
 	// Set price context
 	if vpData.CurrentPrice > vpData.VAH {
-		vpData.PriceRelativeToVA = "above_va"
+		vpData.PriceRelativeToVA = models.PriceContextAboveVA
 	} else if vpData.CurrentPrice < vpData.VAL {
-		vpData.PriceRelativeToVA = "below_va"
+		vpData.PriceRelativeToVA = models.PriceContextBelowVA
 	} else {
-		vpData.PriceRelativeToVA = "inside_va"
+		vpData.PriceRelativeToVA = models.PriceContextInsideVA
 	}
 
 	return vpData, nil

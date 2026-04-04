@@ -19,8 +19,26 @@ type VolumeProfileService interface {
 	// GetAllVolumeProfiles retrieves all Volume Profile data.
 	GetAllVolumeProfiles(ctx context.Context) (map[string]*models.VolumeProfileCacheData, error)
 
+	// GetStructureVP retrieves structure-based VP data for a symbol.
+	GetStructureVP(ctx context.Context, symbol string) (*models.StructureVPCollection, error)
+
 	// Run runs the volume profile service continuously.
 	Run(ctx context.Context, intervalSeconds int) error
+
+	// Close closes all connections.
+	Close() error
+}
+
+// WatchlistService defines the contract for watchlist service.
+type WatchlistService interface {
+	// RunAnalysisCycle runs one complete analysis cycle for all symbols.
+	RunAnalysisCycle(ctx context.Context) error
+
+	// Run runs the watchlist service continuously.
+	Run(ctx context.Context, intervalSeconds int) error
+
+	// Close closes all connections.
+	Close() error
 }
 
 // ExecutionService defines the contract for execution service.
@@ -30,6 +48,15 @@ type ExecutionService interface {
 
 	// Run runs the execution service continuously.
 	Run(ctx context.Context, intervalSeconds int) error
+
+	// Close closes all connections.
+	Close() error
+}
+
+// OrderflowService defines the contract for orderflow monitoring service.
+type OrderflowService interface {
+	// Run runs the orderflow service continuously.
+	Run(ctx context.Context) error
 
 	// Close closes all connections.
 	Close() error
@@ -45,6 +72,37 @@ type OrderManagerService interface {
 
 	// Close closes all connections.
 	Close() error
+}
+
+// NotificationService defines the contract for trade notifications.
+type NotificationService interface {
+	// NotifyTradeExecution sends a notification for a trade execution.
+	NotifyTradeExecution(ctx context.Context, trade models.TradeNotification) error
+
+	// IsEnabled returns whether notifications are enabled.
+	IsEnabled() bool
+}
+
+// =============================================================================
+// Calculator Interfaces
+// =============================================================================
+
+// CVDCalculator defines the contract for CVD calculation.
+type CVDCalculator interface {
+	// Calculate computes CVD from footprint candles.
+	Calculate(candles []models.FootprintCandle) *models.CVDResult
+
+	// CalculateFromProvider fetches footprint candles and calculates CVD.
+	CalculateFromProvider(ctx context.Context, symbol string, timeframe interface{}, limit int, endTime interface{}) (*models.CVDResult, error)
+}
+
+// OrderBlockDetector defines the contract for Order Block detection.
+type OrderBlockDetector interface {
+	// DetectOrderBlocks finds all Order Blocks in the candle data for the given direction.
+	DetectOrderBlocks(candles models.CandleSlice, direction string) []models.OrderBlockResult
+
+	// DetectAllOrderBlocks finds Order Blocks in both directions.
+	DetectAllOrderBlocks(candles models.CandleSlice) []models.OrderBlockResult
 }
 
 // =============================================================================

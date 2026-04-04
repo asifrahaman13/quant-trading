@@ -93,7 +93,7 @@ func DefaultConfig() Config {
 		HVNMinVolumePct: 0.02,  // 2% of total volume = HVN
 		LVNMaxVolumePct: 0.005, // 0.5% of total volume = LVN
 		MinNodeLevels:   3,     // Minimum 3 consecutive levels for a node
-		SessionType:     "daily",
+		SessionType:     models.SessionTypeDaily,
 		SessionHours:    24,
 	}
 }
@@ -492,13 +492,13 @@ type TradingZone struct {
 type ZoneType string
 
 const (
-	ZoneTypePOC           ZoneType = "poc"
-	ZoneTypeVAH           ZoneType = "vah"
-	ZoneTypeVAL           ZoneType = "val"
-	ZoneTypeHVN           ZoneType = "hvn"
-	ZoneTypeHVNSupport    ZoneType = "hvn_support"
-	ZoneTypeHVNResistance ZoneType = "hvn_resistance"
-	ZoneTypeLVN           ZoneType = "lvn"
+	ZoneTypePOC           ZoneType = ZoneType(models.VPZoneTypePOC)
+	ZoneTypeVAH           ZoneType = ZoneType(models.VPZoneTypeVAH)
+	ZoneTypeVAL           ZoneType = ZoneType(models.VPZoneTypeVAL)
+	ZoneTypeHVN           ZoneType = ZoneType(models.VPZoneTypeHVN)
+	ZoneTypeHVNSupport    ZoneType = ZoneType(models.VPZoneTypeHVNSupport)
+	ZoneTypeHVNResistance ZoneType = ZoneType(models.VPZoneTypeHVNResistance)
+	ZoneTypeLVN           ZoneType = ZoneType(models.VPZoneTypeLVN)
 )
 
 // IsResistance returns true if this zone acts as resistance.
