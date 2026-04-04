@@ -1,6 +1,6 @@
 # Trading System Overview
 
-**Complete trading system with microservices architecture, implementing institutional-grade CHOCH detection, Fair Value Gap analysis, and HTF liquidity-based take profit targeting.**
+**Quantitative trading system using Volume Profile analysis and real-time Orderflow pattern detection for cryptocurrency futures scalping.**
 
 ---
 
@@ -9,161 +9,198 @@
 | Document | Description |
 |----------|-------------|
 | [Overview](./overview.md) | System architecture and core trading principles (this file) |
-| [Direction Service](./direction-service.md) | Market direction detection (4H timeframe) |
-| [Liquidation Service](./liquidation-service.md) | Liquidity zone detection and targets (4H timeframe) |
-| [Execution Service](./execution-service.md) | Pattern execution and trade entry (5M timeframe) |
-| [CHOCH Algorithm](./choch-algorithm.md) | Change of Character detection logic |
-| [FVG Algorithm](./fvg-algorithm.md) | Fair Value Gap detection and selection |
-| [Order Block Algorithm](./orderblock-algorithm.md) | Order Block detection, invalidation, and impulsive move tracking |
-| [Entry, SL, TP](./entry-sl-tp.md) | Entry price, stop loss, and take profit calculation |
-| [Risk Management](./risk-management.md) | R:R validation and trade filtering |
+| [Architecture](./architecture.md) | Service communication and data flow |
 | [Configuration](./configuration.md) | Complete configuration reference |
+| [Trading Profiles](./trading-profiles.md) | Profile-specific settings |
 
 ---
 
 ## System Architecture
 
-**Trading Strategy**: Higher Timeframe Context (4H) + Lower Timeframe Execution (5M)
+**Trading Strategy**: Volume Profile Zones + Real-time Orderflow Confirmation
 
 ```
-4H Analysis (Service A + B):        5M Execution (Service C):
-├── Market Direction Detection  →   ├── CHOCH Confirmation (Required)
-├── HTF CHOCH Detection         →   ├── FVG Detection (60% Entry) 
-├── Liquidity Zone Identification → ├── Order Block Detection (50% Entry)
-├── Liquidity Targets (TP)      →   └── Precise Limit Order Execution
-└── Zone Validation             →   
+Volume Profile Analysis:           Orderflow Detection:              Execution:
+├── POC (Point of Control)    →   ├── Delta Exhaustion          →   ├── Pub/Sub Signal
+├── VAH (Value Area High)     →   ├── Absorption                →   ├── Instant Execution
+├── VAL (Value Area Low)      →   ├── Imbalance Flip            →   ├── Market Order
+├── HVN (High Volume Nodes)   →   ├── Volume Spike No Progress  →   └── Telegram Notify
+└── LVN (Low Volume Nodes)    →   ├── Stacked Imbalance Failure →   
+                                  └── Zone Imbalance            →   
 ```
 
 ### Core Trading Principles
 
-- **4H Context**: Market direction, HTF CHOCH detection, and institutional liquidity zones
-- **5M Precision**: Structure change confirmation and precise entries  
-- **Institutional Entries**: 60% FVG mitigation, 50% Order Block mitigation
-- **Institutional SL**: Behind extreme swing points (CHOCH reference)
-- **HTF Liquidity TP**: Take profit at previous HTF swing highs/lows (liquidity targets)
-- **Minimum R:R Enforcement**: Trades skipped if R:R < 3.0 (configurable)
+- **Volume Profile Context**: Trade at key VP levels (POC, VAH, VAL, HVN, LVN)
+- **Orderflow Confirmation**: Real-time pattern detection on 15-second candles
+- **Price Action Validation**: Candle structure must confirm signal direction
+- **Ultra-Low Latency**: Redis pub/sub for instant signal delivery
+- **Risk Management**: Fixed SL/TP percentages (0.25% SL, 0.55% TP = 2.2 R:R)
 
 ---
 
 ## Service Overview
 
-### Service A: Direction Service (4H)
+### Volume Profile Service
 
-Determines market bias using swing point analysis and market structure detection.
+Analyzes volume distribution to identify key price levels.
 
-- Swing point detection with manipulation filtering
-- LIS/LDS (Longest Increasing/Decreasing Subsequence) analysis
-- Cascade detection for trend confirmation
-- HTF CHOCH detection for structure changes
+- **POC**: Price with highest traded volume (mean reversion level)
+- **VAH/VAL**: Value area boundaries (70% of volume)
+- **HVN**: High volume nodes (strong S/R)
+- **LVN**: Low volume nodes (fast price movement areas)
 
-**See**: [Direction Service Documentation](./direction-service.md)
+### Watchlist Service
 
-### Service B: Liquidation Service (4H)
+Monitors symbols and identifies those at key VP levels.
 
-Identifies institutional liquidity zones and targets.
+- Checks if current price is near POC, VAH, VAL, HVN, or LVN
+- Publishes qualifying symbols to Redis for orderflow monitoring
+- Uses 0.15% threshold for "at level" detection
 
-- Order Block zone detection
-- FVG zone detection
-- Liquidity targets for take profit calculation
-- Zone validation and filtering
+### Orderflow Service
 
-**See**: [Liquidation Service Documentation](./liquidation-service.md)
+Real-time WebSocket orderflow analysis.
 
-### Service C: Execution Service (5M)
+- Subscribes to Binance aggTrade stream
+- Aggregates trades into 15-second footprint candles
+- Runs 6 pattern detection algorithms
+- Requires price action confirmation
+- Publishes signals via Redis pub/sub
 
-Executes trades based on patterns within HTF context.
+### Execution Service
 
-- CHOCH confirmation on lower timeframe
-- FVG entry detection (60% mitigation)
-- Order Block entry detection (50% mitigation)
-- Precise limit order placement
+Instant trade execution via pub/sub subscription.
 
-**See**: [Execution Service Documentation](./execution-service.md)
+- Subscribes to `orderflow:signals:update` channel
+- Executes trades immediately on signal receipt
+- Calculates position size based on risk parameters
+- Sends Telegram notification with full trade details
 
----
+### Order Manager Service
 
-## Complete Integration Flow
+Position management and exits.
 
-```
-1. Market Analysis (Service A) → Direction: Bearish/Bullish
-2. Liquidation Zone Detection (Service B) → Zones: Support/Resistance
-3. CHOCH Detection (Service C):
-   ├─ Find Extreme Swing Point (highest SH / lowest SL)
-   ├─ Find Previous Same-Type Swing (SH before SH / SL before SL)
-   ├─ Find External Level (lowest between SHs / highest between SLs)
-   ├─ Detect First Break (candle CLOSE beyond external level)
-   └─ Validate Timing (max age check)
-4. FVG Analysis (if CHOCH confirmed):
-   ├─ Find all FVGs in candle history
-   ├─ Apply FVG Filters (timing, direction, zone overlap)
-   ├─ Select Best FVG (first or last based on strategy)
-   ├─ Calculate Entry Price (60% mitigation)
-   ├─ Validate Entry vs Zone (premium/discount)
-   └─ Calculate Stop Loss (behind protected swing)
-5. Order Execution:
-   ├─ Place Limit Order at Entry Price
-   ├─ Set Stop Loss behind Extreme Swing Point
-   └─ Monitor for Fill and Management
-```
+- Monitors open positions
+- Trailing stop loss management
+- Partial profit taking
+- Max TP payout enforcement
 
 ---
 
-## Technical Implementation Files
+## Orderflow Algorithms
 
-### Core Pattern Detection
+| Algorithm | Detection | Signal |
+|-----------|-----------|--------|
+| **Delta Exhaustion** | Buying/selling pressure exhausted after strong move | Reversal |
+| **Absorption** | Large orders absorbing opposing flow (hidden liquidity) | Reversal |
+| **Imbalance Flip** | Buy/sell imbalance reverses direction | Direction change |
+| **Volume Spike No Progress** | High volume but price doesn't move | Trapped traders reversal |
+| **Stacked Imbalance Failure** | Multiple consecutive imbalances fail to move price | Reversal |
+| **Zone Imbalance** | Imbalance at key VP price zone | Continuation |
+
+### Price Action Confirmation
+
+Signals require candle confirmation:
+
+**LONG Confirmation:**
+- Bullish candle (close > open) + positive delta
+- OR lower wick rejection + positive delta
+- OR hammer pattern + positive delta
+
+**SHORT Confirmation:**
+- Bearish candle (close < open) + negative delta
+- OR upper wick rejection + negative delta
+- OR shooting star pattern + negative delta
+
+---
+
+## Data Flow
+
+```
+1. Volume Profile Service
+   └── Analyzes volume distribution
+   └── Publishes VP data to Redis (POC, VAH, VAL, HVN, LVN)
+
+2. Watchlist Service
+   └── Reads VP data from Redis
+   └── Checks which symbols are at key levels
+   └── Publishes to Redis: orderflow:symbols
+
+3. Orderflow Service
+   └── Reads symbols from Redis
+   └── Subscribes to Binance WebSocket (aggTrade)
+   └── Aggregates into 15-second candles
+   └── Detects patterns + confirms with price action
+   └── Publishes to Redis channel: orderflow:signals:update
+
+4. Execution Service
+   └── Subscribes to Redis pub/sub channel
+   └── Receives signal instantly
+   └── Executes market order
+   └── Sends Telegram notification
+```
+
+---
+
+## Configuration
+
+### Key Settings
+
+```yaml
+# Orderflow (configs/scalping/service_orderflow.yaml)
+orderflow:
+  websocket:
+    candle_timeframe_seconds: 15   # Fast 15-second candles
+    max_subscriptions: 150         # Max symbols to monitor
+    
+  delta_exhaustion:
+    enabled: true
+    threshold: 0.85
+    
+  absorption:
+    enabled: true
+    threshold: 3.0
+
+# Execution (configs/scalping/service_execution.yaml)
+risk_management:
+  sl_pct: 0.25      # 0.25% stop loss
+  tp_pct: 0.55      # 0.55% take profit
+  leverage: 1       # No leverage
+```
+
+### Signal TTL
+
+- **20 seconds**: Signals expire quickly (scalping context)
+- Stale signals are not executed
+
+---
+
+## Technical Implementation
+
+### Core Files
 
 | File | Description |
 |------|-------------|
-| `internal/core/pattern_detection.go` | CHOCH + FVG + OB integration orchestrator |
-| `internal/core/orderblock.go` | Order Block detection with impulsive move tracking |
-| `internal/core/fvg_analysis.go` | Core FVG detection and gap testing |
-| `internal/core/fvg_detection.go` | FVG detection pipeline with modular components |
-| `internal/core/swing_analysis.go` | Swing point detection algorithms |
-
-### Interfaces
-
-| File | Description |
-|------|-------------|
-| `internal/interfaces/services.go` | Service, pattern detector, and FVG interfaces |
-| `internal/interfaces/exchange.go` | Exchange API interfaces |
-| `internal/interfaces/repository.go` | Repository interfaces |
+| `internal/core/orderflow/algorithms.go` | 6 orderflow detection algorithms |
+| `internal/core/orderflow/streaming.go` | Real-time candle aggregation and pattern detection |
+| `internal/core/orderflow/ws_service.go` | WebSocket management and signal emission |
+| `internal/services/orderflow/service.go` | Orderflow service orchestration |
+| `internal/services/execution/service.go` | Pub/sub execution with Telegram notifications |
+| `internal/services/watchlist/service.go` | VP level detection and symbol publishing |
 
 ### Models
 
 | File | Description |
 |------|-------------|
-| `internal/models/fvg.go` | FVG data structures |
-| `internal/models/pattern.go` | Pattern result structures |
-| `internal/models/liquidation.go` | Liquidation zone and liquidity target models |
-| `internal/models/order_manager.go` | Order manager data structures |
-
-### Services
-
-| File | Description |
-|------|-------------|
-| `internal/services/direction/service.go` | Direction detection with HTF CHOCH |
-| `internal/services/liquidation/service.go` | Liquidation zone and liquidity target generation |
-| `internal/services/liquidation/zone_generators.go` | Modular zone generators (OTE, OB, FVG) |
-| `internal/services/execution/service.go` | Trade execution with LTF confirmation |
-| `internal/services/order_manager/service.go` | Order management and trailing SL |
-
-### Repository
-
-| File | Description |
-|------|-------------|
-| `internal/repository/redis.go` | Redis data structures including LiquidityTargets |
-
-### Configuration Files
-
-| File | Description |
-|------|-------------|
-| `configs/service_execution.yaml` | Execution service configuration |
-| `configs/service_liquidation.yaml` | Liquidation service configuration |
-| `configs/shared.yaml` | Shared configuration (risk management, direction cascade, symbols) |
+| `internal/models/orderflow.go` | FootprintCandle, OrderflowSignal, CombinedOrderflowSignal |
+| `internal/models/cache.go` | WatchlistCacheData, WatchlistOrderflowData |
+| `internal/models/notification.go` | TradeNotification with orderflow details |
 
 ---
 
 ## Related Documentation
 
-- [Architecture Overview](./architecture.md) - System architecture and service communication
-- [Multi-Exchange Support](./multi-exchange.md) - Exchange integration details
+- [Architecture](./architecture.md) - Detailed service architecture
+- [Configuration](./configuration.md) - Full configuration reference
+- [Trading Profiles](./trading-profiles.md) - Scalping/Intraday/Swing profiles

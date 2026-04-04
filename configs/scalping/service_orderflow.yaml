@@ -50,7 +50,7 @@ strategy:
         reconnect_delay_seconds: 5
         reconnect_max_delay_seconds: 60
         ping_interval_seconds: 30
-        candle_timeframe_seconds: 60   # 1 minute candles
+        candle_timeframe_seconds: 15   # 15 second candles for faster signals
         signal_ttl_seconds: 300        # 5 minutes
         candle_ttl_seconds: 1800       # 30 minutes
       
