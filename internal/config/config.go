@@ -99,10 +99,13 @@ type VolumeProfileConfig struct {
 	StructureVPEnabled             *bool   `yaml:"structure_vp_enabled"`             // Enable structure-based VP detection
 	StructureLookbackH             int     `yaml:"structure_lookback_h"`             // Hours to look back for structures (default: 72)
 	StructureTimeframe             string  `yaml:"structure_timeframe"`              // Timeframe for structure detection (default: "5m")
-	StructureMinStrength           float64 `yaml:"structure_min_strength"`           // Minimum OB strength to consider (default: 1.5)
+	StructureMinStrength           float64 `yaml:"structure_min_strength"`           // Minimum OB strength/displacement (default: 1.5)
 	StructureConsolidationLookback int     `yaml:"structure_consolidation_lookback"` // Candles to look back for consolidation start (default: 15)
 	StructureMinCandles            int     `yaml:"structure_min_candles"`            // Minimum candles in structure to be valid (default: 5)
 	StructureNumLevels             int     `yaml:"structure_num_levels"`             // Number of price levels for structure VP (default: 80)
+	StructureMinImpulsive          int     `yaml:"structure_min_impulsive"`          // Minimum impulsive candles in move (default: 3)
+	StructureMaxOpposite           int     `yaml:"structure_max_opposite"`           // Max opposite candles in impulsive move (default: 1)
+	StructurePOCPositionPct        float64 `yaml:"structure_poc_position_pct"`       // POC must be in top/bottom X% of range (default: 0.30 = 30%)
 }
 
 // VolumeProfileTFConfig holds configuration for a single VP timeframe.

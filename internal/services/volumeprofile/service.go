@@ -46,10 +46,13 @@ type ServiceConfig struct {
 	StructureVPEnabled             bool    // Enable structure-based VP detection
 	StructureLookbackH             int     // Hours to look back for structures (default: 72)
 	StructureTimeframe             string  // Timeframe for structure detection (default: "5m")
-	StructureMinStrength           float64 // Minimum OB strength to consider
+	StructureMinStrength           float64 // Minimum OB strength/displacement (default: 2.0)
 	StructureConsolidationLookback int     // Candles to look back for consolidation start (default: 15)
 	StructureMinCandles            int     // Minimum candles in structure to be valid (default: 5)
 	StructureNumLevels             int     // Number of price levels for structure VP (default: 80)
+	StructureMinImpulsive          int     // Minimum impulsive candles in move (default: 3)
+	StructureMaxOpposite           int     // Max opposite candles in impulsive move (default: 1)
+	StructurePOCPositionPct        float64 // POC must be in top/bottom X% of range (default: 0.30)
 }
 
 // TimeframeConfig holds configuration for a single VP timeframe.
@@ -188,13 +191,16 @@ func NewServiceWithDeps(
 	}
 
 	// Structure-based VP defaults
-	svcCfg.StructureVPEnabled = true // Enable by default
-	svcCfg.StructureLookbackH = 72   // 72 hours lookback
-	svcCfg.StructureTimeframe = "5m" // 5-minute candles for structure detection
-	svcCfg.StructureMinStrength = 1.5
+	svcCfg.StructureVPEnabled = true           // Enable by default
+	svcCfg.StructureLookbackH = 72             // 72 hours lookback
+	svcCfg.StructureTimeframe = "5m"           // 5-minute candles for structure detection
+	svcCfg.StructureMinStrength = 2.0          // Displacement must be 2× OB body (stricter)
 	svcCfg.StructureConsolidationLookback = 15 // Look back 15 candles for consolidation
 	svcCfg.StructureMinCandles = 5             // Minimum 5 candles in structure
 	svcCfg.StructureNumLevels = 80             // 80 price levels for structure VP
+	svcCfg.StructureMinImpulsive = 3           // Minimum 3 impulsive candles (stricter)
+	svcCfg.StructureMaxOpposite = 1            // Max 1 opposite candle in move (stricter)
+	svcCfg.StructurePOCPositionPct = 0.30      // POC must be in top/bottom 30% of range
 
 	// Override with config if available
 	if cfg.VolumeProfile != nil {
@@ -218,6 +224,15 @@ func NewServiceWithDeps(
 		}
 		if cfg.VolumeProfile.StructureNumLevels > 0 {
 			svcCfg.StructureNumLevels = cfg.VolumeProfile.StructureNumLevels
+		}
+		if cfg.VolumeProfile.StructureMinImpulsive > 0 {
+			svcCfg.StructureMinImpulsive = cfg.VolumeProfile.StructureMinImpulsive
+		}
+		if cfg.VolumeProfile.StructureMaxOpposite > 0 {
+			svcCfg.StructureMaxOpposite = cfg.VolumeProfile.StructureMaxOpposite
+		}
+		if cfg.VolumeProfile.StructurePOCPositionPct > 0 {
+			svcCfg.StructurePOCPositionPct = cfg.VolumeProfile.StructurePOCPositionPct
 		}
 	}
 
@@ -246,12 +261,12 @@ func NewServiceWithDeps(
 		SessionHours:    svcCfg.SessionHours,
 	}
 
-	// Create Order Block detection config
+	// Create Order Block detection config (use configurable values)
 	obConfig := core.OrderBlockConfig{
-		MinImpulsive:      2,
+		MinImpulsive:      svcCfg.StructureMinImpulsive, // Minimum impulsive candles (default: 3)
 		MaxLookback:       200,
-		DisplacementMult:  svcCfg.StructureMinStrength,
-		MaxOppositeInMove: 2,
+		DisplacementMult:  svcCfg.StructureMinStrength, // Displacement multiplier (default: 2.0)
+		MaxOppositeInMove: svcCfg.StructureMaxOpposite, // Max opposite candles (default: 1)
 		ATRPeriod:         14,
 		ATRMultiplier:     0.786,
 		SwingLookback:     5,
@@ -546,6 +561,42 @@ func (s *Service) createStructureVPFromOB(candles models.CandleSlice, ob core.Or
 		return nil
 	}
 
+	// POC Position Filter:
+	// For bearish OB: POC should be in the UPPER part of the range (sellers accumulated high)
+	// For bullish OB: POC should be in the LOWER part of the range (buyers accumulated low)
+	// Use the FULL price range of the structure, not just the value area
+	if s.config.StructurePOCPositionPct > 0 {
+		// Calculate full price range of the structure
+		structureHigh := structureCandles[0].High
+		structureLow := structureCandles[0].Low
+		for _, c := range structureCandles {
+			if c.High > structureHigh {
+				structureHigh = c.High
+			}
+			if c.Low < structureLow {
+				structureLow = c.Low
+			}
+		}
+		fullRange := structureHigh - structureLow
+
+		if fullRange > 0 {
+			// Calculate POC position as percentage from bottom (0 = at low, 1 = at high)
+			pocPositionFromBottom := (profile.POC - structureLow) / fullRange
+
+			if ob.Direction == "bearish" {
+				// For bearish: POC must be in upper X% (e.g., above 60% if threshold is 40%)
+				if pocPositionFromBottom < (1 - s.config.StructurePOCPositionPct) {
+					return nil // POC too low for bearish OB
+				}
+			} else {
+				// For bullish: POC must be in lower X% (e.g., below 40% if threshold is 40%)
+				if pocPositionFromBottom > s.config.StructurePOCPositionPct {
+					return nil // POC too high for bullish OB
+				}
+			}
+		}
+	}
+
 	// Generate unique structure ID
 	structureID := generateStructureID(symbol, ob.Candle.Timestamp, ob.Direction)
 
@@ -639,7 +690,10 @@ func (s *Service) findConsolidationStart(candles models.CandleSlice, obIdx int) 
 	}
 
 	// Initial lookback for first VP calculation
-	initialLookback := 20
+	initialLookback := s.config.StructureConsolidationLookback
+	if initialLookback <= 0 {
+		initialLookback = 10
+	}
 	startIdx := obIdx - initialLookback
 	if startIdx < 0 {
 		startIdx = 0
@@ -650,7 +704,7 @@ func (s *Service) findConsolidationStart(candles models.CandleSlice, obIdx int) 
 		return startIdx
 	}
 
-	// Calculate initial VP and POC
+	// Calculate initial VP and POC from the initial window (OB back to startIdx)
 	initialCandles := candles[startIdx : obIdx+1]
 	initialPOC := s.calculatePOC(initialCandles)
 	if initialPOC == 0 {
@@ -677,11 +731,8 @@ func (s *Service) findConsolidationStart(candles models.CandleSlice, obIdx int) 
 	// POC shift threshold: 20% of the initial range
 	pocShiftThreshold := initialRange * 0.20
 
-	// Max lookback
-	maxLookback := s.config.StructureConsolidationLookback
-	if maxLookback <= 0 {
-		maxLookback = 50
-	}
+	// Max lookback: allow walking back up to 5x the initial lookback
+	maxLookback := initialLookback * 5
 	earliestIdx := obIdx - maxLookback
 	if earliestIdx < 0 {
 		earliestIdx = 0

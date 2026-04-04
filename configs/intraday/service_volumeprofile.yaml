@@ -29,10 +29,13 @@ volume_profile:
   structure_vp_enabled: true
   structure_lookback_h: 500      # 500 hours (~21 days)
   structure_timeframe: "30m"     # 30-minute candles
-  structure_min_strength: 1.5
-  structure_consolidation_lookback: 20  # More lookback for 30m candles
+  structure_min_strength: 3.0    # Displacement must be 3× OB body
+  structure_consolidation_lookback: 10  # Initial lookback for POC calculation
   structure_min_candles: 5
   structure_num_levels: 80
+  structure_min_impulsive: 4     # Minimum 4 impulsive candles (significant move)
+  structure_max_opposite: 1      # Max 1 opposite candle in impulsive move
+  structure_poc_position_pct: 0.50  # POC must be in top/bottom 50% of range
 
 exchanges:
   binance:
