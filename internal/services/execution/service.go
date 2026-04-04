@@ -315,6 +315,27 @@ func (s *Service) executeFromWatchlistData(ctx context.Context, symbol string, w
 		tradeSide = models.TradeSideShort
 	}
 
+	// CVD Confirmation Check
+	log.Debug().
+		Bool("cvd_enabled", s.config.CVDConfirmationEnabled).
+		Bool("cvd_calculator_exists", s.cvdCalculator != nil).
+		Msg("CVD confirmation config check")
+
+	if s.config.CVDConfirmationEnabled && s.cvdCalculator != nil {
+		cvdConfirmed, cvdInfo := s.checkCVDConfirmation(ctx, symbol, tradeSide, log)
+		if !cvdConfirmed {
+			log.Warn().
+				Str("trade_side", tradeSide).
+				Str("cvd_direction", cvdInfo).
+				Msg("❌ CVD confirmation failed - slope not in trade direction, skipping trade")
+			return
+		}
+		log.Info().
+			Str("trade_side", tradeSide).
+			Str("cvd_direction", cvdInfo).
+			Msg("✅ CVD confirmation passed - slope confirms trade direction")
+	}
+
 	// Execute the orderflow trade
 	s.executeOrderflowTrade(ctx, symbol, watchlistData, currentPrice, watchlistData.Orderflow.StopLoss, tradeSide, log)
 }
@@ -661,6 +682,11 @@ func (s *Service) processOrderflowEntry(ctx context.Context, symbol string, watc
 	}
 
 	// CVD Confirmation Check
+	log.Debug().
+		Bool("cvd_enabled", s.config.CVDConfirmationEnabled).
+		Bool("cvd_calculator_exists", s.cvdCalculator != nil).
+		Msg("CVD confirmation config check")
+
 	if s.config.CVDConfirmationEnabled && s.cvdCalculator != nil {
 		cvdConfirmed, cvdInfo := s.checkCVDConfirmation(ctx, symbol, tradeSide, log)
 		if !cvdConfirmed {
