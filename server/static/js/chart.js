@@ -4,20 +4,10 @@ let volumeSeries = null;
 let liquidationZones = [];
 let zoneSeriesList = [];
 
-let showZones = false;
-let showTargets = false;
 let showWatchlist = true;
-let showMarketStructure = false;
-let showBOS = false;
-let showOMBOS = false;
-let showExecution = false;
 let showSessions = false;
 let showFootprint = false;
 let showVolumeProfile = false;
-let activeZoneFilters = new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']);
-let showFVG = true;
-let showOB = true;
-let showPOI = true;
 let sessionSeriesList = [];
 let footprintOverlay = null;
 let binanceFootprintData = [];
@@ -32,71 +22,10 @@ let oldestCandleTime = 0;
 let allCandles = [];
 let hasMoreHistory = true;
 
-function toggleFilterPill(btn) {
-    btn.classList.toggle('active');
-    const group = btn.dataset.filter;
-    if (group === 'zone') {
-        activeZoneFilters = new Set();
-        document.querySelectorAll('#zone-filters .filter-pill.active').forEach(b => activeZoneFilters.add(b.dataset.value));
-    } else if (group === 'watchlist') {
-        document.querySelectorAll('#watchlist-filters .filter-pill').forEach(b => {
-            const on = b.classList.contains('active');
-            if (b.dataset.value === 'fvg') showFVG = on;
-            else if (b.dataset.value === 'ob') showOB = on;
-            else if (b.dataset.value === 'poi') showPOI = on;
-        });
-    }
-    loadChart();
-}
-
 function toggleOverlay(type) {
-    if (type === 'zones') {
-        showZones = !showZones;
-        document.getElementById('toggle-zones').classList.toggle('active', showZones);
-        document.getElementById('zone-filters').style.display = showZones ? 'flex' : 'none';
-        document.getElementById('legend-support').style.display = showZones ? 'flex' : 'none';
-        document.getElementById('legend-resistance').style.display = showZones ? 'flex' : 'none';
-    } else if (type === 'targets') {
-        showTargets = !showTargets;
-        document.getElementById('toggle-targets').classList.toggle('active', showTargets);
-        document.getElementById('legend-bsl').style.display = showTargets ? 'flex' : 'none';
-        document.getElementById('legend-ssl').style.display = showTargets ? 'flex' : 'none';
-    } else if (type === 'watchlist') {
+    if (type === 'watchlist') {
         showWatchlist = !showWatchlist;
         document.getElementById('toggle-watchlist').classList.toggle('active', showWatchlist);
-        document.getElementById('watchlist-filters').style.display = showWatchlist ? 'flex' : 'none';
-        document.getElementById('legend-fvg').style.display = showWatchlist ? 'flex' : 'none';
-        document.getElementById('legend-ob').style.display = showWatchlist ? 'flex' : 'none';
-    } else if (type === 'marketstructure') {
-        showMarketStructure = !showMarketStructure;
-        document.getElementById('toggle-marketstructure').classList.toggle('active', showMarketStructure);
-        document.getElementById('legend-ms-swing').style.display = showMarketStructure ? 'flex' : 'none';
-        document.getElementById('legend-ms-bos').style.display = showMarketStructure ? 'flex' : 'none';
-        document.getElementById('legend-ms-choch').style.display = showMarketStructure ? 'flex' : 'none';
-    } else if (type === 'bos') {
-        showBOS = !showBOS;
-        document.getElementById('toggle-bos').classList.toggle('active', showBOS);
-        document.getElementById('legend-bos').style.display = showBOS ? 'flex' : 'none';
-    } else if (type === 'ombos') {
-        showOMBOS = !showOMBOS;
-        document.getElementById('toggle-ombos').classList.toggle('active', showOMBOS);
-        document.getElementById('legend-ombos-entry').style.display = showOMBOS ? 'flex' : 'none';
-        document.getElementById('legend-ombos-bos').style.display = showOMBOS ? 'flex' : 'none';
-        document.getElementById('legend-ombos-internal').style.display = showOMBOS ? 'flex' : 'none';
-    } else if (type === 'execution') {
-        showExecution = !showExecution;
-        document.getElementById('toggle-execution').classList.toggle('active', showExecution);
-        document.getElementById('legend-execution-bos').style.display = showExecution ? 'flex' : 'none';
-        document.getElementById('legend-execution-internal').style.display = showExecution ? 'flex' : 'none';
-        document.getElementById('legend-execution-choch').style.display = showExecution ? 'flex' : 'none';
-        document.getElementById('legend-execution-sl').style.display = showExecution ? 'flex' : 'none';
-        document.getElementById('legend-execution-sweep').style.display = showExecution ? 'flex' : 'none';
-        document.getElementById('legend-execution-ls-int').style.display = showExecution ? 'flex' : 'none';
-        
-        // When execution is toggled ON, switch to the execution timeframe (LTF)
-        if (showExecution) {
-            switchToExecutionTimeframe();
-        }
     } else if (type === 'sessions') {
         showSessions = !showSessions;
         document.getElementById('toggle-sessions').classList.toggle('active', showSessions);
@@ -137,31 +66,6 @@ function toggleOverlay(type) {
         }
     }
     loadChart();
-}
-
-// Switch chart to execution timeframe (LTF) when execution toggle is enabled
-async function switchToExecutionTimeframe() {
-    const symbol = document.getElementById('symbol').value;
-    if (!symbol) return;
-    
-    try {
-        const execRes = await fetchWithExchange(`/api/liquidation/execution?symbol=${symbol}`);
-        const execData = execRes.ok ? await execRes.json() : null;
-        
-        if (execData && execData.timeframe) {
-            const timeframeSelect = document.getElementById('timeframe');
-            const execTimeframe = execData.timeframe;
-            
-            // Check if the execution timeframe exists in the dropdown
-            const options = Array.from(timeframeSelect.options).map(o => o.value);
-            if (options.includes(execTimeframe) && timeframeSelect.value !== execTimeframe) {
-                console.log(`Switching to execution timeframe: ${execTimeframe}`);
-                timeframeSelect.value = execTimeframe;
-            }
-        }
-    } catch (e) {
-        console.error('Failed to fetch execution timeframe:', e);
-    }
 }
 
 // Trading Sessions in IST (India Standard Time = UTC+5:30)
@@ -275,7 +179,7 @@ function formatPrice(price) {
 function updateInfoPanel(watchData, symbol) {
     const panel = document.getElementById('chart-info-panel');
     
-    // Show panel if we have watchlist data
+    // Show panel if we have watchlist data with VP info
     const hasWatchData = watchData && watchData.symbol;
     
     if (!hasWatchData) { 
@@ -286,51 +190,27 @@ function updateInfoPanel(watchData, symbol) {
     
     document.getElementById('info-symbol').textContent = symbol;
     
-    const htfDir = document.getElementById('info-htf-direction');
-    const marketStructure = watchData.market_structure || '--';
-    htfDir.textContent = marketStructure.toUpperCase();
-    htfDir.className = 'info-panel-value ' + marketStructure;
+    // VP Level info
+    const vpLevel = document.getElementById('info-vp-level');
+    if (vpLevel) {
+        vpLevel.textContent = watchData.vp_level_type || '--';
+    }
     
-    const tradeDir = document.getElementById('info-trade-direction');
-    const direction = watchData.direction || '--';
-    tradeDir.textContent = direction.toUpperCase();
-    tradeDir.className = 'info-panel-value ' + direction;
+    // Price context (above/inside/below VA)
+    const priceContext = document.getElementById('info-price-context');
+    if (priceContext) {
+        priceContext.textContent = watchData.price_relative_to_va || '--';
+    }
     
-    document.getElementById('info-zone-type').textContent = watchData.zone ? (watchData.zone.type || '--') : '--';
-    document.getElementById('info-zone-range').textContent = watchData.zone ? `${formatPrice(watchData.zone.low)} - ${formatPrice(watchData.zone.high)}` : '--';
-    
+    // Algorithm badge for orderflow signals
     const algoBadge = document.getElementById('info-algorithm');
-    if (watchData.volume_rejection) {
+    if (watchData.orderflow && watchData.orderflow.signals && watchData.orderflow.signals.length > 0) {
         algoBadge.style.display = 'inline-block';
-        algoBadge.textContent = 'Volume Rejection';
-        algoBadge.className = 'info-badge volume-rejection';
-    } else if (watchData.choch && watchData.choch.poi_zone && watchData.choch.poi_zone.algorithm) {
-        const algo = watchData.choch.poi_zone.algorithm;
-        algoBadge.style.display = 'inline-block';
-        algoBadge.textContent = algo === 'structure_break' ? 'Structure Break' : algo === 'liquidity_sweep' ? 'Liquidity Sweep' : algo;
-        algoBadge.className = 'info-badge ' + (algo === 'structure_break' ? 'structure-break' : algo === 'liquidity_sweep' ? 'liquidity-sweep' : '');
-    } else { algoBadge.style.display = 'none'; }
-    
-    const chochRow = document.getElementById('info-choch-row');
-    if (watchData.choch && watchData.choch.has_choch) {
-        chochRow.style.display = 'flex';
-        document.getElementById('info-choch-tf').textContent = (watchData.choch.timeframe || '--').toUpperCase();
-    } else { chochRow.style.display = 'none'; }
-    
-    const bosRow = document.getElementById('info-bos-row');
-    const bosLevels = watchData.choch?.bos_levels;
-    const internalLevel = watchData.choch?.internal_level;
-    const tradeDirection = watchData.direction;
-    
-    if (bosLevels && bosLevels.length > 0) {
-        bosRow.style.display = 'flex';
-        document.getElementById('info-bos-count').textContent = bosLevels.length;
-        if (internalLevel && internalLevel > 0) {
-            const isShort = tradeDirection === 'short' || tradeDirection === 'bearish';
-            document.getElementById('info-bos-count').textContent = 
-                `${bosLevels.length} (${isShort ? 'INT-H' : 'INT-L'}: ${formatPrice(internalLevel)})`;
-        }
-    } else { bosRow.style.display = 'none'; }
+        algoBadge.textContent = watchData.orderflow.signals[0];
+        algoBadge.className = 'info-badge';
+    } else {
+        algoBadge.style.display = 'none';
+    }
 }
 
 function initChart() {
