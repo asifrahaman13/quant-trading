@@ -281,12 +281,6 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 			chart.GET("/watchlist", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 				ctrl.Watchlist(ctx.Writer, ctx.Request)
 			}))
-			chart.GET("/swingpoints", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
-				ctrl.SwingPoints(ctx.Writer, ctx.Request)
-			}))
-			chart.GET("/ordermanager-bos", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
-				ctrl.OrderManagerBOS(ctx.Writer, ctx.Request)
-			}))
 			chart.GET("/binance-footprint", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 				ctrl.BinanceFootprint(ctx.Writer, ctx.Request)
 			}))
@@ -301,14 +295,6 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 		// Volume Profile endpoints
 		api.GET("/volumeprofile/all", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 			ctrl.AllVolumeProfiles(ctx.Writer, ctx.Request)
-		}))
-
-		// Liquidation endpoints
-		api.GET("/liquidation/all", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
-			ctrl.AllLiquidation(ctx.Writer, ctx.Request)
-		}))
-		api.GET("/liquidation/execution", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
-			ctrl.Execution(ctx.Writer, ctx.Request)
 		}))
 
 		// Account endpoints

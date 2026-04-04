@@ -302,35 +302,6 @@ func (c *Controller) Watchlist(w http.ResponseWriter, r *http.Request) {
 // @Description Legacy endpoint - returns empty data
 // @Tags Liquidation
 // @Accept json
-// @Produce json
-// @Param symbol query string true "Trading symbol"
-// @Success 200 {object} map[string]interface{}
-// @Router /liquidation/execution [get]
-func (c *Controller) Execution(w http.ResponseWriter, r *http.Request) {
-	symbol := r.URL.Query().Get("symbol")
-	handlers.OK(w, map[string]interface{}{
-		"symbol":  symbol,
-		"message": "Endpoint deprecated - use orderflow analysis",
-	})
-}
-
-// OrderManagerBOS returns empty data (legacy endpoint).
-// @Summary Get Order Manager BOS chain (deprecated)
-// @Description Legacy endpoint - returns empty data
-// @Tags Chart
-// @Accept json
-// @Produce json
-// @Param symbol query string true "Trading symbol"
-// @Success 200 {object} map[string]interface{}
-// @Router /chart/ordermanager-bos [get]
-func (c *Controller) OrderManagerBOS(w http.ResponseWriter, r *http.Request) {
-	symbol := r.URL.Query().Get("symbol")
-	handlers.OK(w, map[string]interface{}{
-		"symbol":  symbol,
-		"message": "Endpoint deprecated - BOS/CHOCH no longer used",
-	})
-}
-
 // Ticker fetches real-time futures prices with short-term caching.
 // @Summary Get real-time ticker prices
 // @Description Fetches current prices for all trading symbols with 5-second caching
@@ -407,23 +378,7 @@ func (c *Controller) MarketPrecision(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// SwingPoints fetches swing points data including external highs/lows for chart overlay.
-// @Summary Get swing points data
-// @Description Fetches market structure swing points and direction data
 // SwingPoints is deprecated - direction service has been removed.
-// @Summary Get swing points (DEPRECATED)
-// @Description Returns nil - direction service has been removed
-// @Tags Chart
-// @Accept json
-// @Produce json
-// @Param symbol query string true "Trading symbol"
-// @Param exchange query string false "Exchange name" default(coindcx)
-// @Success 200 {object} nil
-// @Router /chart/swingpoints [get]
-func (c *Controller) SwingPoints(w http.ResponseWriter, r *http.Request) {
-	handlers.OK(w, nil)
-}
-
 // ChartConfig returns configuration values for the chart UI.
 // @Summary Get chart configuration
 // @Description Returns timeframe and candle configuration for the chart UI
@@ -434,74 +389,11 @@ func (c *Controller) SwingPoints(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} map[string]interface{}
 // @Router /config/chart [get]
 func (c *Controller) ChartConfig(w http.ResponseWriter, r *http.Request) {
-	// Use profile config if available, otherwise use defaults
-	dirTF := "4h"
-	dirCandles := 186
-	liqTF := "4h"
-	liqCandles := 400
-	chochTF := "5m"
-	chochMaxAge := 180
-	execTF := "15m"
-	ltfTF := "5m"
-	ltfCandles := 5
-	profile := "swing"
-
-	if c.profileConfig != nil {
-		profile = c.profileConfig.Profile
-		if c.profileConfig.DirectionTimeframe != "" {
-			dirTF = c.profileConfig.DirectionTimeframe
-		}
-		if c.profileConfig.DirectionMaxCandles > 0 {
-			dirCandles = c.profileConfig.DirectionMaxCandles
-		}
-		if c.profileConfig.LiquidationTimeframe != "" {
-			liqTF = c.profileConfig.LiquidationTimeframe
-		}
-		if c.profileConfig.LiquidationMaxCandles > 0 {
-			liqCandles = c.profileConfig.LiquidationMaxCandles
-		}
-		if c.profileConfig.CHOCHTimeframe != "" {
-			chochTF = c.profileConfig.CHOCHTimeframe
-		}
-		if c.profileConfig.CHOCHMaxAgeCandles > 0 {
-			chochMaxAge = c.profileConfig.CHOCHMaxAgeCandles
-		}
-		if c.profileConfig.ExecutionTimeframe != "" {
-			execTF = c.profileConfig.ExecutionTimeframe
-		}
-		if c.profileConfig.LTFTimeframe != "" {
-			ltfTF = c.profileConfig.LTFTimeframe
-		}
-		if c.profileConfig.LTFCandles > 0 {
-			ltfCandles = c.profileConfig.LTFCandles
-		}
-	}
-
 	config := map[string]interface{}{
-		"profile": profile,
-		"direction": map[string]interface{}{
-			"timeframe":      dirTF,
-			"max_candles":    dirCandles,
-			"swing_lookback": 5,
-		},
-		"liquidation": map[string]interface{}{
-			"timeframe":      liqTF,
-			"max_candles":    liqCandles,
-			"swing_lookback": 5,
-		},
-		"watchlist": map[string]interface{}{
-			"choch_timeframe":       chochTF,
-			"choch_max_age_candles": chochMaxAge,
-			"execution_timeframe":   execTF,
-		},
-		"execution": map[string]interface{}{
-			"ltf_timeframe": ltfTF,
-			"ltf_candles":   ltfCandles,
-		},
 		"chart": map[string]interface{}{
-			"default_timeframe": dirTF,
-			"default_candles":   dirCandles,
-			"candle_options":    []int{100, 186, 200, 300, 400, 500, 1000, 1500, 2000, 3000, 5000},
+			"default_timeframe": "15m",
+			"default_candles":   1000,
+			"candle_options":    []int{100, 200, 500, 1000, 2000, 5000},
 			"timeframe_options": []string{"1m", "5m", "15m", "30m", "1h", "4h", "1d"},
 		},
 	}
@@ -682,7 +574,8 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 	}
 
 	// Calculate time range based on timeframe
-	endTime = endTime.Truncate(timeframe)
+	// Add one timeframe to include the current (potentially incomplete) candle
+	endTime = endTime.Truncate(timeframe).Add(timeframe)
 	startTime := endTime.Add(-time.Duration(candleCount) * timeframe)
 
 	// Binance aggTrades limit is 1000 per request, may need multiple requests for longer timeframes
