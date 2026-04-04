@@ -5,7 +5,7 @@ async function loadData() {
     content.innerHTML = '<div class="loading-spinner"><div class="spinner"></div></div>';
 
     try {
-        const res = await fetchWithExchange('/api/liquidation/all');
+        const res = await fetchWithExchange('/api/volumeprofile/all');
         if (!res.ok) throw new Error('Failed to fetch');
         allData = await res.json();
 
@@ -35,7 +35,7 @@ function updateStats() {
     const bullish = allData.filter(d => getPriceContext(d) === 'below_va').length; // Below VA = bullish bias (looking for longs)
     const bearish = allData.filter(d => getPriceContext(d) === 'above_va').length; // Above VA = bearish bias (looking for shorts)
     const ranged = allData.filter(d => getPriceContext(d) === 'inside_va').length;
-    const watchlist = allData.filter(d => d.has_choch).length;
+    const watchlist = allData.filter(d => d.has_watchlist).length;
     const inzone = allData.filter(d => isNearKeyLevel(d)).length;
 
     document.getElementById('total-count').textContent = allData.length;
@@ -96,7 +96,7 @@ function renderCards() {
     let filtered = allData;
 
     if (watchlistOnly) {
-        filtered = filtered.filter(d => d.has_choch);
+        filtered = filtered.filter(d => d.has_watchlist);
     }
     
     if (inzoneOnly) {
@@ -151,7 +151,7 @@ function renderRow(data) {
     const poc = data.poc || 0;
     const vah = data.vah || 0;
     const val = data.val || 0;
-    const hasWatchlist = data.has_choch || false;
+    const hasWatchlist = data.has_watchlist || false;
     const watchlistEntry = data.watchlist_entry || '';
 
     // Calculate distance from POC
