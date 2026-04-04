@@ -413,6 +413,12 @@ func (s *Service) analyzeAllSymbolsStructureVP(ctx context.Context) map[string]*
 	if maxWorkers <= 0 {
 		maxWorkers = 50
 	}
+
+	s.logger.Info().
+		Int("max_workers", maxWorkers).
+		Int("symbols", len(s.symbols)).
+		Msg("🚀 Starting parallel structure VP analysis")
+
 	semaphore := make(chan struct{}, maxWorkers)
 
 	for _, symbol := range s.symbols {
@@ -442,18 +448,25 @@ func (s *Service) analyzeSymbolStructureVP(ctx context.Context, symbol string) *
 
 	// Calculate candles needed for lookback period
 	// For 5m candles: 72 hours = 72 * 12 = 864 candles
-	candlesPerHour := 12 // 5-minute candles
-	if s.config.StructureTimeframe == "1m" {
+	candlesPerHour := 12 // 5-minute candles default
+
+	switch s.config.StructureTimeframe {
+	case "1m":
 		candlesPerHour = 60
-	} else if s.config.StructureTimeframe == "15m" {
+	case "15m":
 		candlesPerHour = 4
-	} else if s.config.StructureTimeframe == "1h" {
+	case "30m":
+		candlesPerHour = 2
+	case "1h":
 		candlesPerHour = 1
 	}
 	candlesNeeded := s.config.StructureLookbackH * candlesPerHour
 
 	// Fetch candles
+	fetchStart := time.Now()
 	candles, err := s.api.GetKlines(ctx, symbol, s.config.StructureTimeframe, candlesNeeded, true)
+	fetchDuration := time.Since(fetchStart)
+
 	if err != nil {
 		log.Debug().Err(err).Msg("Failed to fetch candles for structure VP")
 		return nil
@@ -465,12 +478,24 @@ func (s *Service) analyzeSymbolStructureVP(ctx context.Context, symbol string) *
 	}
 
 	// Detect Order Blocks (consolidation → impulsive move patterns)
+	obStart := time.Now()
 	obDetector := core.NewOrderBlockDetector(s.obConfig, s.logger.Logger)
 	orderBlocks := obDetector.DetectAllOrderBlocks(candles)
+	obDuration := time.Since(obStart)
 
 	if len(orderBlocks) == 0 {
 		log.Debug().Msg("No Order Blocks found for structure VP")
 		return nil
+	}
+
+	// Log timing if slow
+	if fetchDuration > 500*time.Millisecond || obDuration > 100*time.Millisecond {
+		log.Debug().
+			Dur("fetch_ms", fetchDuration).
+			Dur("ob_detect_ms", obDuration).
+			Int("candles", len(candles)).
+			Int("order_blocks", len(orderBlocks)).
+			Msg("⏱️ Symbol analysis timing")
 	}
 
 	log.Debug().Int("order_blocks", len(orderBlocks)).Msg("Order Blocks detected")

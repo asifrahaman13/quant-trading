@@ -77,17 +77,17 @@ http:
   # MAX_IDLE_CONNS
   # Total maximum idle connections across all hosts.
   # Higher values = more connections ready for reuse.
-  max_idle_conns: 100
+  max_idle_conns: 500
   
   # MAX_IDLE_CONNS_PER_HOST
   # Maximum idle connections per exchange host.
   # Should be high enough to handle parallel requests to one exchange.
-  max_idle_conns_per_host: 10
+  max_idle_conns_per_host: 400
   
   # MAX_CONNS_PER_HOST
   # Maximum total connections per exchange host.
   # 0 = unlimited (let the system manage).
-  max_conns_per_host: 0
+  max_conns_per_host: 500
   
   # IDLE_CONN_TIMEOUT_SECS
   # Close idle connections after this many seconds.
