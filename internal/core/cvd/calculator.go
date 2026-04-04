@@ -207,3 +207,90 @@ func (r *CVDResult) GetStrength() float64 {
 
 	return strength
 }
+
+// CVDConfirmation holds the result of CVD slope confirmation check.
+type CVDConfirmation struct {
+	IsValid      bool    `json:"is_valid"`
+	Slope        float64 `json:"slope"`
+	Direction    string  `json:"direction"` // "bullish", "bearish", "neutral"
+	LookbackUsed int     `json:"lookback_used"`
+	StartCVD     float64 `json:"start_cvd"`
+	EndCVD       float64 `json:"end_cvd"`
+}
+
+// CheckBuyConfirmation checks if CVD slope confirms a BUY setup.
+// Returns true if CVD is increasing (slope > 0) over the lookback period.
+func (r *CVDResult) CheckBuyConfirmation(lookback int) *CVDConfirmation {
+	conf := r.calculateSlope(lookback)
+	conf.IsValid = conf.Slope > 0
+	return conf
+}
+
+// CheckSellConfirmation checks if CVD slope confirms a SELL setup.
+// Returns true if CVD is decreasing (slope < 0) over the lookback period.
+func (r *CVDResult) CheckSellConfirmation(lookback int) *CVDConfirmation {
+	conf := r.calculateSlope(lookback)
+	conf.IsValid = conf.Slope < 0
+	return conf
+}
+
+// CheckConfirmation checks if CVD confirms the given direction.
+// direction should be "long"/"bullish" for buy, "short"/"bearish" for sell.
+func (r *CVDResult) CheckConfirmation(direction string, lookback int) *CVDConfirmation {
+	switch direction {
+	case "long", "bullish", "buy":
+		return r.CheckBuyConfirmation(lookback)
+	case "short", "bearish", "sell":
+		return r.CheckSellConfirmation(lookback)
+	default:
+		return &CVDConfirmation{IsValid: false, Direction: "unknown"}
+	}
+}
+
+// calculateSlope calculates the CVD slope over the lookback period.
+// slope = (CVD[current] - CVD[current - lookback]) / lookback
+func (r *CVDResult) calculateSlope(lookback int) *CVDConfirmation {
+	if len(r.Points) < 2 {
+		return &CVDConfirmation{
+			IsValid:      false,
+			Slope:        0,
+			Direction:    "neutral",
+			LookbackUsed: 0,
+		}
+	}
+
+	// Adjust lookback if we don't have enough data
+	actualLookback := lookback
+	if actualLookback >= len(r.Points) {
+		actualLookback = len(r.Points) - 1
+	}
+	if actualLookback < 1 {
+		actualLookback = 1
+	}
+
+	// Get CVD values
+	currentIdx := len(r.Points) - 1
+	startIdx := currentIdx - actualLookback
+
+	endCVD := r.Points[currentIdx].CVD
+	startCVD := r.Points[startIdx].CVD
+
+	// Calculate slope
+	slope := (endCVD - startCVD) / float64(actualLookback)
+
+	// Determine direction
+	direction := "neutral"
+	if slope > 0 {
+		direction = "bullish"
+	} else if slope < 0 {
+		direction = "bearish"
+	}
+
+	return &CVDConfirmation{
+		Slope:        slope,
+		Direction:    direction,
+		LookbackUsed: actualLookback,
+		StartCVD:     startCVD,
+		EndCVD:       endCVD,
+	}
+}

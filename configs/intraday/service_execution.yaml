@@ -114,6 +114,29 @@ strategy:
     choch_max_age_candles: 5
     
     # =========================================================================
+    # CVD CONFIRMATION
+    # =========================================================================
+    # Cumulative Volume Delta confirmation ensures momentum is building
+    # in the trade direction before entry.
+    
+    # CVD_CONFIRMATION_ENABLED
+    # If true, checks CVD slope before executing trades.
+    # Trade is only executed if CVD slope confirms direction:
+    # - BUY: CVD must be increasing (slope > 0)
+    # - SELL: CVD must be decreasing (slope < 0)
+    cvd_confirmation_enabled: true
+    
+    # CVD_LOOKBACK_CANDLES
+    # Number of candles to calculate CVD slope.
+    # slope = (CVD[current] - CVD[current - lookback]) / lookback
+    cvd_lookback_candles: 5
+    
+    # CVD_TIMEFRAME
+    # Timeframe for CVD calculation.
+    # Use lower timeframe to catch momentum shift quickly before entry.
+    cvd_timeframe: "5m"
+    
+    # =========================================================================
     # ORDER SETTINGS
     # =========================================================================
     

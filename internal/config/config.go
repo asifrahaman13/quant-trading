@@ -584,6 +584,11 @@ type WatcherConfig struct {
 	CHOCHMaxAgeCandles          int     `yaml:"choch_max_age_candles"`          // Max age of CHOCH to be valid
 	CHOCHPOIZoneFibLevel        float64 `yaml:"choch_poi_zone_fib_level"`       // POI Zone Fibonacci level (0.382 = 38.2%)
 
+	// CVD Confirmation settings
+	CVDConfirmationEnabled bool   `yaml:"cvd_confirmation_enabled"` // Enable CVD slope confirmation before trade
+	CVDLookbackCandles     int    `yaml:"cvd_lookback_candles"`     // Number of candles for CVD slope (default: 5)
+	CVDTimeframe           string `yaml:"cvd_timeframe"`            // Timeframe for CVD calculation (default: "15m")
+
 	// Order Execution
 	OrderType            string `yaml:"order_type"`
 	TradeCooldownEnabled bool   `yaml:"trade_cooldown_enabled"`

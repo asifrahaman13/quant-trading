@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/core/cvd"
+	"github.com/asifr/quant-trading/internal/exchange"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -45,6 +47,11 @@ type ExecutionConfig struct {
 	CHOCHInternalRetracementPct float64 // Min retracement % for valid internal level (0.5 = 50%)
 	CHOCHMaxAgeCandles          int     // Max age of CHOCH to be valid
 	CHOCHPOIZoneFibLevel        float64 // POI Zone Fibonacci level (0.382 = 38.2%)
+
+	// CVD confirmation settings
+	CVDConfirmationEnabled bool   // Enable CVD slope confirmation
+	CVDLookbackCandles     int    // Number of candles for CVD slope calculation (default: 5)
+	CVDTimeframe           string // Timeframe for CVD calculation (default: "15m")
 
 	// Order execution
 	OrderType            string
@@ -77,6 +84,7 @@ type Service struct {
 	logger               *logger.Logger
 	positionLimitChecker *common.PositionLimitChecker
 	notificationService  NotificationService
+	cvdCalculator        *cvd.Calculator // CVD calculator for confirmation
 }
 
 // NewServiceForExchange creates a new watcher service for a specific exchange.
@@ -125,6 +133,9 @@ func NewServiceForExchange(
 		CHOCHInternalRetracementPct: watcher.CHOCHInternalRetracementPct,
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
 		CHOCHPOIZoneFibLevel:        watcher.CHOCHPOIZoneFibLevel,
+		CVDConfirmationEnabled:      watcher.CVDConfirmationEnabled,
+		CVDLookbackCandles:          watcher.CVDLookbackCandles,
+		CVDTimeframe:                watcher.CVDTimeframe,
 		OrderType:                   watcher.OrderType,
 		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
@@ -140,8 +151,25 @@ func NewServiceForExchange(
 		MaxWorkers:                  watcher.MaxWorkers,
 	}
 
+	// Set CVD defaults if not configured
+	if execCfg.CVDLookbackCandles <= 0 {
+		execCfg.CVDLookbackCandles = 5
+	}
+	if execCfg.CVDTimeframe == "" {
+		execCfg.CVDTimeframe = "15m"
+	}
+
 	// Create position limit checker using shared config
 	positionLimitChecker := common.NewPositionLimitChecker(api, cfg.PositionLimits.MaxOpenPositions, log)
+
+	// Create CVD calculator with Binance provider
+	binanceCfg := cfg.GetBinanceConfigWithDefaults()
+	binanceProvider := exchange.NewBinanceOrderflowProviderWithConfig(
+		"",
+		time.Duration(binanceCfg.RequestTimeoutSecs)*time.Second,
+		binanceCfg.RateLimitPerSec,
+	)
+	cvdCalc := cvd.NewCalculator(binanceProvider)
 
 	return &Service{
 		config:               execCfg,
@@ -150,6 +178,7 @@ func NewServiceForExchange(
 		api:                  api,
 		logger:               log,
 		positionLimitChecker: positionLimitChecker,
+		cvdCalculator:        cvdCalc,
 	}, nil
 }
 
@@ -631,6 +660,22 @@ func (s *Service) processOrderflowEntry(ctx context.Context, symbol string, watc
 		tradeSide = models.TradeSideShort
 	}
 
+	// CVD Confirmation Check
+	if s.config.CVDConfirmationEnabled && s.cvdCalculator != nil {
+		cvdConfirmed, cvdInfo := s.checkCVDConfirmation(ctx, symbol, tradeSide, log)
+		if !cvdConfirmed {
+			log.Warn().
+				Str("trade_side", tradeSide).
+				Str("cvd_direction", cvdInfo).
+				Msg("❌ CVD confirmation failed - slope not in trade direction, skipping trade")
+			return
+		}
+		log.Info().
+			Str("trade_side", tradeSide).
+			Str("cvd_direction", cvdInfo).
+			Msg("✅ CVD confirmation passed - slope confirms trade direction")
+	}
+
 	// Use orderflow entry/SL levels
 	entryPrice := ofData.EntryPrice
 	if entryPrice <= 0 {
@@ -647,6 +692,60 @@ func (s *Service) processOrderflowEntry(ctx context.Context, symbol string, watc
 
 	// Execute trade
 	s.executeOrderflowTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, tradeSide, log)
+}
+
+// checkCVDConfirmation checks if CVD slope confirms the trade direction.
+// Returns (confirmed, direction_info_string).
+func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, tradeSide string, log *logger.Logger) (bool, string) {
+	// Parse CVD timeframe
+	timeframe := 15 * time.Minute // default
+	switch s.config.CVDTimeframe {
+	case "1m":
+		timeframe = time.Minute
+	case "3m":
+		timeframe = 3 * time.Minute
+	case "5m":
+		timeframe = 5 * time.Minute
+	case "15m":
+		timeframe = 15 * time.Minute
+	case "30m":
+		timeframe = 30 * time.Minute
+	case "1h":
+		timeframe = time.Hour
+	}
+
+	// Fetch CVD data - need enough candles for lookback
+	candleCount := s.config.CVDLookbackCandles + 5 // extra buffer
+	if candleCount < 10 {
+		candleCount = 10
+	}
+
+	cvdResult, err := s.cvdCalculator.CalculateFromProvider(ctx, symbol, timeframe, candleCount, time.Now())
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to fetch CVD data for confirmation")
+		return true, "error_fetching" // Don't block trade on CVD fetch error
+	}
+
+	if cvdResult == nil || len(cvdResult.Points) < 2 {
+		log.Warn().Msg("Insufficient CVD data for confirmation")
+		return true, "insufficient_data" // Don't block trade on insufficient data
+	}
+
+	// Check confirmation based on trade direction
+	confirmation := cvdResult.CheckConfirmation(tradeSide, s.config.CVDLookbackCandles)
+
+	log.Debug().
+		Str("symbol", symbol).
+		Str("trade_side", tradeSide).
+		Float64("cvd_slope", confirmation.Slope).
+		Str("cvd_direction", confirmation.Direction).
+		Int("lookback", confirmation.LookbackUsed).
+		Float64("start_cvd", confirmation.StartCVD).
+		Float64("end_cvd", confirmation.EndCVD).
+		Bool("confirmed", confirmation.IsValid).
+		Msg("📊 CVD confirmation check")
+
+	return confirmation.IsValid, fmt.Sprintf("%s (slope: %.2f)", confirmation.Direction, confirmation.Slope)
 }
 
 // executeOrderflowTrade executes a trade based on orderflow signals.
