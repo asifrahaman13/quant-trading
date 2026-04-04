@@ -132,7 +132,7 @@ function renderCards() {
                     <th>POC</th>
                     <th>VAH</th>
                     <th>VAL</th>
-                    <th>Watchlist</th>
+                    <th>Volume Profiles</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -151,8 +151,9 @@ function renderRow(data) {
     const poc = data.poc || 0;
     const vah = data.vah || 0;
     const val = data.val || 0;
-    const hasWatchlist = data.has_watchlist || false;
-    const watchlistEntry = data.watchlist_entry || '';
+    const structureVPCount = data.structure_vp_count || 0;
+    const bullishStructures = data.bullish_structures || 0;
+    const bearishStructures = data.bearish_structures || 0;
 
     // Calculate distance from POC
     let pocDist = '--';
@@ -161,29 +162,18 @@ function renderRow(data) {
         pocDist = (dist >= 0 ? '+' : '') + dist.toFixed(2) + '%';
     }
 
-    let watchlistBadge = '-';
-    if (hasWatchlist && watchlistEntry) {
-        let displayText = watchlistEntry;
-        let badgeClass = 'watchlist';
-        
-        if (watchlistEntry === 'volume_rejection' || watchlistEntry === 'Volume Rejection') {
-            displayText = 'Vol Reject';
-            badgeClass = 'volume-rejection';
-        } else if (watchlistEntry === 'FVG') {
-            badgeClass = 'fvg';
-        } else if (watchlistEntry === 'OB') {
-            badgeClass = 'ob';
-        } else if (watchlistEntry === 'CHOCH' || watchlistEntry === 'structure_break' || watchlistEntry === 'Change of Character') {
-            displayText = 'CHOCH';
-            badgeClass = 'structure-break';
-        } else if (watchlistEntry === 'liquidity_sweep' || watchlistEntry === 'Liquidity Sweep') {
-            displayText = 'Liq Sweep';
-            badgeClass = 'liquidity-sweep';
-        }
-        
-        watchlistBadge = `<span class="entry-badge ${badgeClass}">${displayText}</span>`;
-    } else if (hasWatchlist) {
-        watchlistBadge = '<span class="table-value positive symbol">✓</span>';
+    // Structure VP badge
+    let vpBadge = '<span class="table-value" style="color: var(--text-muted);">0</span>';
+    if (structureVPCount > 0) {
+        vpBadge = `
+            <span class="vp-count-badge">
+                <span class="vp-total">${structureVPCount}</span>
+                <span class="vp-breakdown">
+                    <span class="vp-bullish" title="Bullish OB zones">↑${bullishStructures}</span>
+                    <span class="vp-bearish" title="Bearish OB zones">↓${bearishStructures}</span>
+                </span>
+            </span>
+        `;
     }
 
     // Context badge based on price position
@@ -211,7 +201,7 @@ function renderRow(data) {
             <td><span class="table-value" style="color: #facc15;">${formatPrice(poc)}</span></td>
             <td><span class="table-value negative">${formatPrice(vah)}</span></td>
             <td><span class="table-value positive">${formatPrice(val)}</span></td>
-            <td>${watchlistBadge}</td>
+            <td>${vpBadge}</td>
             <td>
                 <div class="table-actions">
                     <button class="btn-table" onclick="openChart('${data.symbol}')">Chart</button>

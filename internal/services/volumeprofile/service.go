@@ -5,6 +5,7 @@ package volumeprofile
 
 import (
 	"context"
+	"crypto/md5"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/core"
 	vp "github.com/asifr/quant-trading/internal/core/volumeprofile"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
@@ -39,6 +41,15 @@ type ServiceConfig struct {
 
 	// Multiple timeframe configs
 	Timeframes []TimeframeConfig
+
+	// Structure-based VP config
+	StructureVPEnabled             bool    // Enable structure-based VP detection
+	StructureLookbackH             int     // Hours to look back for structures (default: 72)
+	StructureTimeframe             string  // Timeframe for structure detection (default: "5m")
+	StructureMinStrength           float64 // Minimum OB strength to consider
+	StructureConsolidationLookback int     // Candles to look back for consolidation start (default: 15)
+	StructureMinCandles            int     // Minimum candles in structure to be valid (default: 5)
+	StructureNumLevels             int     // Number of price levels for structure VP (default: 80)
 }
 
 // TimeframeConfig holds configuration for a single VP timeframe.
@@ -59,6 +70,7 @@ type Service struct {
 	logger            *logger.Logger
 	analysisCycleLock *common.AnalysisCycleLock
 	vpConfig          vp.Config
+	obConfig          core.OrderBlockConfig
 }
 
 // NewServiceForExchange creates a new Volume Profile Service for a specific exchange.
@@ -175,6 +187,40 @@ func NewServiceWithDeps(
 		svcCfg.MaxCandles = 288 // 24 hours of 5-minute candles
 	}
 
+	// Structure-based VP defaults
+	svcCfg.StructureVPEnabled = true // Enable by default
+	svcCfg.StructureLookbackH = 72   // 72 hours lookback
+	svcCfg.StructureTimeframe = "5m" // 5-minute candles for structure detection
+	svcCfg.StructureMinStrength = 1.5
+	svcCfg.StructureConsolidationLookback = 15 // Look back 15 candles for consolidation
+	svcCfg.StructureMinCandles = 5             // Minimum 5 candles in structure
+	svcCfg.StructureNumLevels = 80             // 80 price levels for structure VP
+
+	// Override with config if available
+	if cfg.VolumeProfile != nil {
+		if cfg.VolumeProfile.StructureVPEnabled != nil {
+			svcCfg.StructureVPEnabled = *cfg.VolumeProfile.StructureVPEnabled
+		}
+		if cfg.VolumeProfile.StructureLookbackH > 0 {
+			svcCfg.StructureLookbackH = cfg.VolumeProfile.StructureLookbackH
+		}
+		if cfg.VolumeProfile.StructureTimeframe != "" {
+			svcCfg.StructureTimeframe = cfg.VolumeProfile.StructureTimeframe
+		}
+		if cfg.VolumeProfile.StructureMinStrength > 0 {
+			svcCfg.StructureMinStrength = cfg.VolumeProfile.StructureMinStrength
+		}
+		if cfg.VolumeProfile.StructureConsolidationLookback > 0 {
+			svcCfg.StructureConsolidationLookback = cfg.VolumeProfile.StructureConsolidationLookback
+		}
+		if cfg.VolumeProfile.StructureMinCandles > 0 {
+			svcCfg.StructureMinCandles = cfg.VolumeProfile.StructureMinCandles
+		}
+		if cfg.VolumeProfile.StructureNumLevels > 0 {
+			svcCfg.StructureNumLevels = cfg.VolumeProfile.StructureNumLevels
+		}
+	}
+
 	// Use provided symbols or fall back to config
 	if len(symbols) == 0 {
 		symbols = cfg.Market.Symbols
@@ -200,6 +246,17 @@ func NewServiceWithDeps(
 		SessionHours:    svcCfg.SessionHours,
 	}
 
+	// Create Order Block detection config
+	obConfig := core.OrderBlockConfig{
+		MinImpulsive:      2,
+		MaxLookback:       200,
+		DisplacementMult:  svcCfg.StructureMinStrength,
+		MaxOppositeInMove: 2,
+		ATRPeriod:         14,
+		ATRMultiplier:     0.786,
+		SwingLookback:     5,
+	}
+
 	return &Service{
 		config:            svcCfg,
 		exchangeName:      exchangeName,
@@ -209,6 +266,7 @@ func NewServiceWithDeps(
 		logger:            serviceLog,
 		analysisCycleLock: analysisCycleLock,
 		vpConfig:          vpConfig,
+		obConfig:          obConfig,
 	}, nil
 }
 
@@ -221,18 +279,13 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 		intervalSeconds = 60 // Default 1 minute
 	}
 
-	// Build timeframe names for logging
-	tfNames := make([]string, len(s.config.Timeframes))
-	for i, tf := range s.config.Timeframes {
-		tfNames[i] = tf.Name
-	}
-
 	s.logger.Info().
 		Int("interval_seconds", intervalSeconds).
 		Int("symbols", len(s.symbols)).
-		Strs("timeframes", tfNames).
-		Float64("value_area_pct", s.config.ValueAreaPct).
-		Msg("🚀 Volume Profile Service starting")
+		Int("lookback_hours", s.config.StructureLookbackH).
+		Str("structure_timeframe", s.config.StructureTimeframe).
+		Float64("min_strength", s.config.StructureMinStrength).
+		Msg("🚀 Structure-based Volume Profile Service starting")
 
 	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
 	defer ticker.Stop()
@@ -252,6 +305,7 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 }
 
 // runAnalysisCycle runs a single analysis cycle for all symbols.
+// Only runs structure-based VP analysis (consolidation → impulsive move patterns).
 func (s *Service) runAnalysisCycle(ctx context.Context) {
 	// Try to acquire distributed lock
 	acquired, err := s.analysisCycleLock.TryAcquire(ctx)
@@ -268,284 +322,39 @@ func (s *Service) runAnalysisCycle(ctx context.Context) {
 	startTime := time.Now()
 	s.logger.Info().
 		Int("symbols", len(s.symbols)).
-		Int("timeframes", len(s.config.Timeframes)).
-		Msg("📊 Starting Volume Profile analysis cycle")
+		Int("lookback_hours", s.config.StructureLookbackH).
+		Str("timeframe", s.config.StructureTimeframe).
+		Msg("📊 Starting Structure-based Volume Profile analysis")
 
-	// Analyze all symbols for all timeframes in parallel
-	results := s.analyzeAllSymbolsAllTimeframes(ctx)
+	// Run structure-based VP analysis
+	structureResults := s.analyzeAllSymbolsStructureVP(ctx)
 
-	// Bulk write results to Redis
-	if len(results) > 0 {
-		// Clear old data first
-		if _, err := s.redis.DeleteByPattern(ctx, s.redis.BuildKey("volumeprofile", "*")); err != nil {
-			s.logger.Error().Err(err).Msg("Failed to clear old volume profile data")
+	structureCount := 0
+	if len(structureResults) > 0 {
+		// Clear old structure VP data
+		if _, err := s.redis.DeleteByPattern(ctx, s.redis.BuildKey("structurevp", "*")); err != nil {
+			s.logger.Error().Err(err).Msg("Failed to clear old structure VP data")
 		}
 
-		// Write new data
-		if err := s.bulkWriteResultsMultiTF(ctx, results); err != nil {
-			s.logger.Error().Err(err).Msg("Failed to write volume profile results")
+		// Write new structure VP data
+		if err := s.bulkWriteStructureVP(ctx, structureResults); err != nil {
+			s.logger.Error().Err(err).Msg("Failed to write structure VP results")
 		}
+		structureCount = len(structureResults)
 	}
 
 	elapsed := time.Since(startTime)
 	s.logger.Info().
-		Int("profiles_written", len(results)).
+		Int("symbols_with_structures", structureCount).
 		Dur("elapsed", elapsed).
-		Msg("✅ Volume Profile analysis cycle complete")
+		Msg("✅ Structure VP analysis cycle complete")
 }
 
-// analyzeAllSymbolsAllTimeframes analyzes all symbols for all timeframes.
-// Returns a map of "symbol:timeframe" -> VolumeProfileCacheData
-func (s *Service) analyzeAllSymbolsAllTimeframes(ctx context.Context) map[string]*models.VolumeProfileCacheData {
-	results := make(map[string]*models.VolumeProfileCacheData)
-	var mu sync.Mutex
-	var wg sync.WaitGroup
+// =============================================================================
+// STRUCTURE-BASED VOLUME PROFILE (Consolidation → Impulsive Move)
+// =============================================================================
 
-	// Create worker pool
-	maxWorkers := s.config.MaxWorkers
-	if maxWorkers <= 0 {
-		maxWorkers = 50
-	}
-	semaphore := make(chan struct{}, maxWorkers)
-
-	for _, symbol := range s.symbols {
-		for _, tf := range s.config.Timeframes {
-			wg.Add(1)
-			go func(sym string, tfConfig TimeframeConfig) {
-				defer wg.Done()
-
-				// Acquire semaphore
-				semaphore <- struct{}{}
-				defer func() { <-semaphore }()
-
-				// Analyze symbol for this timeframe
-				result := s.analyzeSymbolForTimeframe(ctx, sym, tfConfig)
-				if result != nil {
-					key := fmt.Sprintf("%s:%s", sym, tfConfig.Name)
-					mu.Lock()
-					results[key] = result
-					mu.Unlock()
-				}
-			}(symbol, tf)
-		}
-	}
-
-	wg.Wait()
-	return results
-}
-
-// analyzeSymbolForTimeframe analyzes a single symbol for a specific timeframe.
-func (s *Service) analyzeSymbolForTimeframe(ctx context.Context, symbol string, tfConfig TimeframeConfig) *models.VolumeProfileCacheData {
-	log := s.logger.WithSymbol(symbol)
-
-	// Fetch candles for this timeframe
-	candles, err := s.api.GetKlines(ctx, symbol, tfConfig.CandleTF, tfConfig.Candles, true)
-	if err != nil {
-		log.Debug().Err(err).Str("timeframe", tfConfig.Name).Msg("Failed to fetch candles")
-		return nil
-	}
-
-	minCandles := 10
-	if tfConfig.Candles < 50 {
-		minCandles = tfConfig.Candles / 2
-	}
-	if len(candles) < minCandles {
-		log.Debug().Int("candles", len(candles)).Str("timeframe", tfConfig.Name).Msg("Insufficient candles for VP analysis")
-		return nil
-	}
-
-	// Create VP config for this timeframe
-	vpConfig := vp.Config{
-		ValueAreaPct:    s.config.ValueAreaPct,
-		NumLevels:       s.config.NumLevels,
-		HVNMinVolumePct: s.config.HVNMinVolumePct,
-		LVNMaxVolumePct: s.config.LVNMaxVolumePct,
-		MinNodeLevels:   s.config.MinNodeLevels,
-		SessionType:     tfConfig.SessionType,
-		SessionHours:    s.config.SessionHours,
-	}
-
-	// Calculate Volume Profile
-	profile := vp.Calculate(candles, vpConfig)
-	if profile == nil {
-		log.Debug().Str("timeframe", tfConfig.Name).Msg("Failed to calculate Volume Profile")
-		return nil
-	}
-
-	// Get current price
-	currentPrice := candles[len(candles)-1].Close
-
-	// Get trading zones
-	tradingZones := profile.GetZonesForTrading(currentPrice)
-
-	// Convert price levels for histogram (limit to reasonable number for JSON size)
-	priceLevels := convertPriceLevels(profile.PriceLevels, profile.POC, profile.VAH, profile.VAL)
-
-	// Convert to cache data
-	cacheData := &models.VolumeProfileCacheData{
-		Symbol:       symbol,
-		Timeframe:    tfConfig.Name,
-		Timestamp:    time.Now().Format(time.RFC3339),
-		POC:          profile.POC,
-		VAH:          profile.VAH,
-		VAL:          profile.VAL,
-		HVNs:         convertVolumeNodes(profile.HVNs),
-		LVNs:         convertVolumeNodes(profile.LVNs),
-		PriceLevels:  priceLevels,
-		TradingZones: convertTradingZones(tradingZones),
-		TotalVolume:  profile.TotalVolume,
-		ValueAreaPct: profile.ValueAreaPct,
-		PriceRange:   profile.PriceRange,
-		TickSize:     profile.TickSize,
-		LevelCount:   profile.LevelCount,
-		CandlesUsed:  profile.CandlesUsed,
-		SessionStart: profile.StartTime.Format(time.RFC3339),
-		SessionEnd:   profile.EndTime.Format(time.RFC3339),
-		SessionType:  tfConfig.SessionType,
-		CurrentPrice: currentPrice,
-	}
-
-	// Set price context
-	cacheData.PriceRelativeToVA = cacheData.GetPriceContext()
-
-	log.Debug().
-		Str("timeframe", tfConfig.Name).
-		Float64("poc", profile.POC).
-		Float64("vah", profile.VAH).
-		Float64("val", profile.VAL).
-		Int("hvns", len(profile.HVNs)).
-		Int("lvns", len(profile.LVNs)).
-		Str("price_context", cacheData.PriceRelativeToVA).
-		Msg("Volume Profile calculated")
-
-	return cacheData
-}
-
-// analyzeSymbol analyzes a single symbol using the first (default) timeframe.
-// Kept for backward compatibility.
-func (s *Service) analyzeSymbol(ctx context.Context, symbol string) *models.VolumeProfileCacheData {
-	if len(s.config.Timeframes) == 0 {
-		return nil
-	}
-	return s.analyzeSymbolForTimeframe(ctx, symbol, s.config.Timeframes[0])
-}
-
-// bulkWriteResultsMultiTF writes all multi-timeframe results to Redis.
-// Keys are in format: volumeprofile:{symbol}:{timeframe}
-func (s *Service) bulkWriteResultsMultiTF(ctx context.Context, results map[string]*models.VolumeProfileCacheData) error {
-	for key, data := range results {
-		jsonData, err := json.Marshal(data)
-		if err != nil {
-			s.logger.Error().Err(err).Str("key", key).Msg("Failed to marshal VP data")
-			continue
-		}
-
-		// Key format: symbol:timeframe -> volumeprofile:symbol:timeframe
-		redisKey := s.redis.BuildKey("volumeprofile", key)
-		ttl := time.Duration(s.config.TTL) * time.Second
-		if err := s.redis.Set(ctx, redisKey, string(jsonData), ttl); err != nil {
-			s.logger.Error().Err(err).Str("key", key).Msg("Failed to write VP data to Redis")
-		}
-	}
-
-	return nil
-}
-
-// bulkWriteResults writes all results to Redis (legacy single-timeframe format).
-func (s *Service) bulkWriteResults(ctx context.Context, results map[string]*models.VolumeProfileCacheData) error {
-	for symbol, data := range results {
-		jsonData, err := json.Marshal(data)
-		if err != nil {
-			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal VP data")
-			continue
-		}
-
-		key := s.redis.BuildKey("volumeprofile", symbol)
-		ttl := time.Duration(s.config.TTL) * time.Second
-		if err := s.redis.Set(ctx, key, string(jsonData), ttl); err != nil {
-			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to write VP data to Redis")
-		}
-	}
-
-	return nil
-}
-
-// GetVolumeProfile retrieves Volume Profile data for a symbol from Redis.
-func (s *Service) GetVolumeProfile(ctx context.Context, symbol string) (*models.VolumeProfileCacheData, error) {
-	key := s.redis.BuildKey("volumeprofile", symbol)
-	data, err := s.redis.Get(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-
-	var vpData models.VolumeProfileCacheData
-	if err := json.Unmarshal([]byte(data), &vpData); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal VP data: %w", err)
-	}
-
-	return &vpData, nil
-}
-
-// GetAllVolumeProfiles retrieves all Volume Profile data from Redis.
-func (s *Service) GetAllVolumeProfiles(ctx context.Context) (map[string]*models.VolumeProfileCacheData, error) {
-	pattern := s.redis.BuildKey("volumeprofile", "*")
-	keys, err := s.redis.Keys(ctx, pattern)
-	if err != nil {
-		return nil, err
-	}
-
-	results := make(map[string]*models.VolumeProfileCacheData)
-	for _, key := range keys {
-		data, err := s.redis.Get(ctx, key)
-		if err != nil {
-			continue
-		}
-
-		var vpData models.VolumeProfileCacheData
-		if err := json.Unmarshal([]byte(data), &vpData); err != nil {
-			continue
-		}
-
-		results[vpData.Symbol] = &vpData
-	}
-
-	return results, nil
-}
-
-// Helper functions
-
-func convertVolumeNodes(nodes []vp.VolumeNode) []models.VolumeNodeCacheData {
-	result := make([]models.VolumeNodeCacheData, len(nodes))
-	for i, node := range nodes {
-		result[i] = models.VolumeNodeCacheData{
-			Price:      node.Price,
-			Low:        node.Low,
-			High:       node.High,
-			Volume:     node.Volume,
-			VolumePct:  node.VolumePct,
-			Strength:   node.Strength,
-			LevelCount: node.LevelCount,
-		}
-	}
-	return result
-}
-
-func convertTradingZones(zones []vp.TradingZone) []models.VPTradingZoneCacheData {
-	result := make([]models.VPTradingZoneCacheData, len(zones))
-	for i, zone := range zones {
-		result[i] = models.VPTradingZoneCacheData{
-			Type:     string(zone.Type),
-			Low:      zone.Low,
-			High:     zone.High,
-			Price:    zone.Price,
-			Strength: zone.Strength,
-			Volume:   zone.Volume,
-			IsTarget: zone.IsTarget,
-		}
-	}
-	return result
-}
-
+// convertPriceLevels converts VP price levels to cache format.
 func convertPriceLevels(levels []vp.PriceLevel, poc, vah, val float64) []models.PriceLevelCacheData {
 	if len(levels) == 0 {
 		return nil
@@ -577,4 +386,402 @@ func convertPriceLevels(levels []vp.PriceLevel, poc, vah, val float64) []models.
 		}
 	}
 	return result
+}
+
+// analyzeAllSymbolsStructureVP analyzes all symbols for structure-based VP patterns.
+func (s *Service) analyzeAllSymbolsStructureVP(ctx context.Context) map[string]*models.StructureVPCollection {
+	results := make(map[string]*models.StructureVPCollection)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	maxWorkers := s.config.MaxWorkers
+	if maxWorkers <= 0 {
+		maxWorkers = 50
+	}
+	semaphore := make(chan struct{}, maxWorkers)
+
+	for _, symbol := range s.symbols {
+		wg.Add(1)
+		go func(sym string) {
+			defer wg.Done()
+
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+
+			result := s.analyzeSymbolStructureVP(ctx, sym)
+			if result != nil && len(result.Structures) > 0 {
+				mu.Lock()
+				results[sym] = result
+				mu.Unlock()
+			}
+		}(symbol)
+	}
+
+	wg.Wait()
+	return results
+}
+
+// analyzeSymbolStructureVP analyzes a single symbol for structure-based VP patterns.
+func (s *Service) analyzeSymbolStructureVP(ctx context.Context, symbol string) *models.StructureVPCollection {
+	log := s.logger.WithSymbol(symbol)
+
+	// Calculate candles needed for lookback period
+	// For 5m candles: 72 hours = 72 * 12 = 864 candles
+	candlesPerHour := 12 // 5-minute candles
+	if s.config.StructureTimeframe == "1m" {
+		candlesPerHour = 60
+	} else if s.config.StructureTimeframe == "15m" {
+		candlesPerHour = 4
+	} else if s.config.StructureTimeframe == "1h" {
+		candlesPerHour = 1
+	}
+	candlesNeeded := s.config.StructureLookbackH * candlesPerHour
+
+	// Fetch candles
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.StructureTimeframe, candlesNeeded, true)
+	if err != nil {
+		log.Debug().Err(err).Msg("Failed to fetch candles for structure VP")
+		return nil
+	}
+
+	if len(candles) < 50 {
+		log.Debug().Int("candles", len(candles)).Msg("Insufficient candles for structure VP")
+		return nil
+	}
+
+	// Detect Order Blocks (consolidation → impulsive move patterns)
+	obDetector := core.NewOrderBlockDetector(s.obConfig, s.logger.Logger)
+	orderBlocks := obDetector.DetectAllOrderBlocks(candles)
+
+	if len(orderBlocks) == 0 {
+		log.Debug().Msg("No Order Blocks found for structure VP")
+		return nil
+	}
+
+	log.Debug().Int("order_blocks", len(orderBlocks)).Msg("Order Blocks detected")
+
+	// Get current price
+	currentPrice := candles[len(candles)-1].Close
+
+	// Convert Order Blocks to Structure VPs
+	var structures []models.StructureVPCacheData
+	for _, ob := range orderBlocks {
+		structureVP := s.createStructureVPFromOB(candles, ob, symbol, currentPrice)
+		if structureVP != nil {
+			structures = append(structures, *structureVP)
+		}
+	}
+
+	if len(structures) == 0 {
+		return nil
+	}
+
+	// Count stats
+	bullishCount := 0
+	bearishCount := 0
+	activeCount := 0
+	for _, svp := range structures {
+		if svp.Direction == "bullish" {
+			bullishCount++
+		} else {
+			bearishCount++
+		}
+		if !svp.IsMitigated {
+			activeCount++
+		}
+	}
+
+	return &models.StructureVPCollection{
+		Symbol:       symbol,
+		Timestamp:    time.Now().Format(time.RFC3339),
+		Timeframe:    s.config.StructureTimeframe,
+		LookbackH:    s.config.StructureLookbackH,
+		Structures:   structures,
+		BullishCount: bullishCount,
+		BearishCount: bearishCount,
+		ActiveCount:  activeCount,
+	}
+}
+
+// createStructureVPFromOB creates a StructureVPCacheData from an Order Block.
+// VP is calculated from the start of consolidation to the end of the impulsive move.
+func (s *Service) createStructureVPFromOB(candles models.CandleSlice, ob core.OrderBlockResult, symbol string, currentPrice float64) *models.StructureVPCacheData {
+	// The OB candle is the last opposite candle before the impulsive move
+	// We need to find the TRUE start of consolidation (where price started ranging)
+	// and include the full impulsive move
+
+	// Find consolidation start by detecting where the ranging/sideways movement began
+	consolidationStartIdx := s.findConsolidationStart(candles, ob.CandleIdx)
+
+	// The range ends at the last candle of the impulsive move
+	rangeEndIdx := ob.ImpulsiveEndIdx
+	if rangeEndIdx >= len(candles) {
+		rangeEndIdx = len(candles) - 1
+	}
+
+	// Validate indices
+	if consolidationStartIdx >= rangeEndIdx || consolidationStartIdx < 0 {
+		return nil
+	}
+
+	// Extract ALL candles from consolidation start to impulsive move end
+	// This is the full structure: consolidation + OB + impulsive move
+	structureCandles := candles[consolidationStartIdx : rangeEndIdx+1]
+	if len(structureCandles) < s.config.StructureMinCandles {
+		return nil
+	}
+
+	// Calculate VP for the ENTIRE structure (consolidation + impulsive move)
+	vpConfig := vp.Config{
+		ValueAreaPct:    s.config.ValueAreaPct,
+		NumLevels:       s.config.StructureNumLevels,
+		HVNMinVolumePct: s.config.HVNMinVolumePct,
+		LVNMaxVolumePct: s.config.LVNMaxVolumePct,
+		MinNodeLevels:   s.config.MinNodeLevels,
+		SessionType:     "custom",
+	}
+
+	profile := vp.Calculate(structureCandles, vpConfig)
+	if profile == nil {
+		return nil
+	}
+
+	// Generate unique structure ID
+	structureID := generateStructureID(symbol, ob.Candle.Timestamp, ob.Direction)
+
+	// Calculate displacement percentage
+	displacementPct := 0.0
+	if ob.CandleIdx < len(candles) && ob.ImpulsiveEndIdx < len(candles) {
+		obPrice := ob.Candle.Close
+		endPrice := candles[ob.ImpulsiveEndIdx].Close
+		if obPrice > 0 {
+			displacementPct = ((endPrice - obPrice) / obPrice) * 100
+			if displacementPct < 0 {
+				displacementPct = -displacementPct
+			}
+		}
+	}
+
+	// Check if price is in zone
+	isInZone := currentPrice >= ob.Low && currentPrice <= ob.High
+
+	// Check if zone has been mitigated (price returned to zone after impulsive move)
+	isMitigated := false
+	for i := ob.ImpulsiveEndIdx + 1; i < len(candles); i++ {
+		if candles[i].Low <= ob.High && candles[i].High >= ob.Low {
+			isMitigated = true
+			break
+		}
+	}
+
+	// Calculate distance to zone
+	distanceToZone := 0.0
+	if currentPrice > ob.High {
+		distanceToZone = ((currentPrice - ob.High) / ob.High) * 100
+	} else if currentPrice < ob.Low {
+		distanceToZone = ((ob.Low - currentPrice) / ob.Low) * 100
+	}
+
+	// Convert price levels
+	priceLevels := convertPriceLevels(profile.PriceLevels, profile.POC, profile.VAH, profile.VAL)
+
+	return &models.StructureVPCacheData{
+		Symbol:    symbol,
+		Timestamp: time.Now().Format(time.RFC3339),
+
+		StructureID:   structureID,
+		StructureType: "orderblock",
+		Direction:     ob.Direction,
+
+		StartTime: candles[consolidationStartIdx].Timestamp.Format(time.RFC3339),
+		EndTime:   candles[rangeEndIdx].Timestamp.Format(time.RFC3339),
+
+		ConsolidationStartIdx: consolidationStartIdx,
+		ConsolidationEndIdx:   ob.CandleIdx, // OB candle is end of consolidation
+		ImpulsiveStartIdx:     ob.ImpulsiveStartIdx,
+		ImpulsiveEndIdx:       rangeEndIdx,
+
+		POC: profile.POC,
+		VAH: profile.VAH,
+		VAL: profile.VAL,
+
+		ZoneHigh: ob.High,
+		ZoneLow:  ob.Low,
+
+		PriceLevels: priceLevels,
+
+		TotalVolume:     profile.TotalVolume,
+		ValueAreaPct:    profile.ValueAreaPct,
+		CandlesInRange:  len(structureCandles), // Full structure range
+		ImpulsiveCount:  ob.ImpulsiveCount,
+		DisplacementPct: displacementPct,
+
+		Strength: ob.Strength,
+
+		CurrentPrice:   currentPrice,
+		DistanceToZone: distanceToZone,
+		IsInZone:       isInZone,
+		IsMitigated:    isMitigated,
+	}
+}
+
+// findConsolidationStart finds where the consolidation/ranging period began before the OB.
+//
+// Algorithm:
+// 1. Find the OB (already done)
+// 2. Start with N=20 candles before OB, calculate VP and get POC
+// 3. Keep moving backward (adding candles), recalculating VP each time
+// 4. When POC shifts significantly, we've found the consolidation boundary
+// 5. The consolidation is from that candle to the last impulsive candle
+func (s *Service) findConsolidationStart(candles models.CandleSlice, obIdx int) int {
+	if obIdx <= 0 || obIdx >= len(candles) {
+		return 0
+	}
+
+	// Initial lookback for first VP calculation
+	initialLookback := 20
+	startIdx := obIdx - initialLookback
+	if startIdx < 0 {
+		startIdx = 0
+	}
+
+	// Need at least 5 candles
+	if obIdx-startIdx < 5 {
+		return startIdx
+	}
+
+	// Calculate initial VP and POC
+	initialCandles := candles[startIdx : obIdx+1]
+	initialPOC := s.calculatePOC(initialCandles)
+	if initialPOC == 0 {
+		return startIdx
+	}
+
+	// POC shift threshold: if POC moves more than this %, it's a significant shift
+	// Use percentage of the initial range
+	initialHigh := initialCandles[0].High
+	initialLow := initialCandles[0].Low
+	for _, c := range initialCandles {
+		if c.High > initialHigh {
+			initialHigh = c.High
+		}
+		if c.Low < initialLow {
+			initialLow = c.Low
+		}
+	}
+	initialRange := initialHigh - initialLow
+	if initialRange == 0 {
+		return startIdx
+	}
+
+	// POC shift threshold: 20% of the initial range
+	pocShiftThreshold := initialRange * 0.20
+
+	// Max lookback
+	maxLookback := s.config.StructureConsolidationLookback
+	if maxLookback <= 0 {
+		maxLookback = 50
+	}
+	earliestIdx := obIdx - maxLookback
+	if earliestIdx < 0 {
+		earliestIdx = 0
+	}
+
+	consolidationStart := startIdx
+	previousPOC := initialPOC
+
+	// Walk backwards, adding one candle at a time and recalculating POC
+	for i := startIdx - 1; i >= earliestIdx; i-- {
+		// Calculate VP with candles from i to obIdx
+		expandedCandles := candles[i : obIdx+1]
+		newPOC := s.calculatePOC(expandedCandles)
+
+		if newPOC == 0 {
+			consolidationStart = i + 1
+			break
+		}
+
+		// Check if POC has shifted significantly
+		pocShift := newPOC - previousPOC
+		if pocShift < 0 {
+			pocShift = -pocShift
+		}
+
+		if pocShift > pocShiftThreshold {
+			// POC shifted - consolidation starts at the next candle (not this one)
+			consolidationStart = i + 1
+			break
+		}
+
+		// POC stable - this candle is part of consolidation
+		consolidationStart = i
+		previousPOC = newPOC
+	}
+
+	return consolidationStart
+}
+
+// calculatePOC calculates the Point of Control (price with highest volume) for given candles.
+func (s *Service) calculatePOC(candles models.CandleSlice) float64 {
+	if len(candles) < 3 {
+		return 0
+	}
+
+	vpConfig := vp.Config{
+		ValueAreaPct:    0.70,
+		NumLevels:       50,
+		HVNMinVolumePct: 0.02,
+		LVNMaxVolumePct: 0.005,
+		MinNodeLevels:   2,
+		SessionType:     "custom",
+	}
+
+	profile := vp.Calculate(candles, vpConfig)
+	if profile == nil {
+		return 0
+	}
+
+	return profile.POC
+}
+
+// bulkWriteStructureVP writes all structure VP results to Redis.
+func (s *Service) bulkWriteStructureVP(ctx context.Context, results map[string]*models.StructureVPCollection) error {
+	for symbol, data := range results {
+		jsonData, err := json.Marshal(data)
+		if err != nil {
+			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal structure VP data")
+			continue
+		}
+
+		key := s.redis.BuildKey("structurevp", symbol)
+		ttl := time.Duration(s.config.TTL) * time.Second
+		if err := s.redis.Set(ctx, key, string(jsonData), ttl); err != nil {
+			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to write structure VP to Redis")
+		}
+	}
+
+	return nil
+}
+
+// GetStructureVP retrieves structure-based VP data for a symbol from Redis.
+func (s *Service) GetStructureVP(ctx context.Context, symbol string) (*models.StructureVPCollection, error) {
+	key := s.redis.BuildKey("structurevp", symbol)
+	data, err := s.redis.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+
+	var svpData models.StructureVPCollection
+	if err := json.Unmarshal([]byte(data), &svpData); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal structure VP data: %w", err)
+	}
+
+	return &svpData, nil
+}
+
+// generateStructureID creates a unique ID for a structure pattern.
+func generateStructureID(symbol string, timestamp time.Time, direction string) string {
+	input := fmt.Sprintf("%s:%s:%s", symbol, timestamp.Format(time.RFC3339), direction)
+	hash := md5.Sum([]byte(input))
+	return fmt.Sprintf("%x", hash[:8])
 }

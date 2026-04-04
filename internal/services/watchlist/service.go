@@ -187,10 +187,13 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 
 	// Fetch zone data in parallel
 	type result struct {
-		symbol    string
-		zoneData  *models.LiquidationCacheDataFull
-		atKey     bool   // Whether price is at a key VP level (for orderflow filtering)
-		levelType string // Which level: VAH, VAL, POC, HVN
+		symbol     string
+		zoneData   *models.LiquidationCacheDataFull
+		atKey      bool    // Whether price is at a key VP level (for orderflow filtering)
+		levelType  string  // Which level: VAH, VAL, POC, HVN
+		price      float64 // Current price
+		levelPrice float64 // Price of the key level
+		distPct    float64 // Distance to level as percentage
 	}
 
 	resultsChan := make(chan result, len(symbols))
@@ -210,6 +213,7 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 				var zoneData *models.LiquidationCacheDataFull
 				atKeyLevel := false
 				levelType := ""
+				var currentPrice, levelPrice, distPct float64
 
 				// Fetch all Volume Profile timeframes
 				vpProfiles, vpErr := s.getAllVolumeProfiles(ctx, symbol)
@@ -217,7 +221,7 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 					// Get current price for conversion
 					ticker, tickerErr := s.api.GetTicker(ctx, symbol)
 					if tickerErr == nil && ticker != nil {
-						currentPrice := ticker.GetLastPrice()
+						currentPrice = ticker.GetLastPrice()
 
 						// Use the first (shortest timeframe) profile for zone conversion
 						zoneData = s.convertVPToLiquidationZones(vpProfiles[0], currentPrice)
@@ -228,9 +232,9 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 							if s.isPriceAtKeyVPLevel(vpData, currentPrice) {
 								atKeyLevel = true
 								levelType = s.getKeyLevelType(vpData, currentPrice)
-								if levelType != "" {
-									// Include timeframe in level type for clarity
-									levelType = levelType + "_" + vpData.Timeframe
+								levelPrice = s.getKeyLevelPrice(vpData, levelType)
+								if levelPrice > 0 {
+									distPct = ((currentPrice - levelPrice) / levelPrice) * 100
 								}
 								break // Found a match, no need to check other timeframes
 							}
@@ -242,7 +246,7 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 					// Mark whether this symbol should have orderflow checked
 					zoneData.AtKeyLevel = atKeyLevel
 					zoneData.VPLevelType = levelType
-					resultsChan <- result{symbol: symbol, zoneData: zoneData, atKey: atKeyLevel, levelType: levelType}
+					resultsChan <- result{symbol: symbol, zoneData: zoneData, atKey: atKeyLevel, levelType: levelType, price: currentPrice, levelPrice: levelPrice, distPct: distPct}
 				} else {
 					resultsChan <- result{symbol: symbol, zoneData: nil, atKey: false, levelType: ""}
 				}
@@ -268,7 +272,10 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 	// Track stats by level type
 	levelCounts := map[string]int{"POC": 0, "VAH": 0, "VAL": 0, "HVN_TOP": 0, "HVN_BOT": 0, "LVN_TOP": 0, "LVN_BOT": 0}
 	var symbolsAtKeyLevels []string
-	symbolLevelMap := make(map[string]string) // symbol -> level type
+	symbolLevelMap := make(map[string]string)       // symbol -> level type
+	symbolPriceMap := make(map[string]float64)      // symbol -> current price
+	symbolLevelPriceMap := make(map[string]float64) // symbol -> level price
+	symbolDistMap := make(map[string]float64)       // symbol -> distance %
 
 	for r := range resultsChan {
 		if r.zoneData != nil {
@@ -276,6 +283,9 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 			if r.atKey {
 				symbolsAtKeyLevels = append(symbolsAtKeyLevels, r.symbol)
 				symbolLevelMap[r.symbol] = r.levelType
+				symbolPriceMap[r.symbol] = r.price
+				symbolLevelPriceMap[r.symbol] = r.levelPrice
+				symbolDistMap[r.symbol] = r.distPct
 				if r.levelType != "" {
 					levelCounts[r.levelType]++
 				}
@@ -296,37 +306,42 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 		Int("at_LVN_BOT", levelCounts["LVN_BOT"]).
 		Msg("🎯 Symbols filtered for orderflow")
 
-	// DRY RUN: Print table of all symbols at key levels
-	if s.config.DryRun && len(symbolsAtKeyLevels) > 0 {
+	// Print table of symbols at key levels (always show, not just DryRun)
+	if len(symbolsAtKeyLevels) > 0 {
 		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌────────────────────────────────────────────────────────────────┐")
-		s.logger.Info().Msg("│           📊 SYMBOLS AT KEY VP LEVELS (DRY RUN)                │")
-		s.logger.Info().Msg("├──────────────────┬─────────────────────────────────────────────┤")
-		s.logger.Info().Msg("│ Symbol           │ Level Type                                  │")
-		s.logger.Info().Msg("├──────────────────┼─────────────────────────────────────────────┤")
+		s.logger.Info().Msg("┌──────────────────┬────────┬──────────────┬──────────────┬──────────┐")
+		s.logger.Info().Msg("│ Symbol           │ Level  │ Price        │ Level Price  │ Dist %   │")
+		s.logger.Info().Msg("├──────────────────┼────────┼──────────────┼──────────────┼──────────┤")
 
 		// Sort symbols by level type for better readability
 		levelOrder := []string{"POC", "VAH", "VAL", "HVN_TOP", "HVN_BOT", "LVN_TOP", "LVN_BOT"}
+		displayed := 0
+		maxDisplay := 50 // Limit to 50 rows
+
 		for _, level := range levelOrder {
 			for _, symbol := range symbolsAtKeyLevels {
-				if symbolLevelMap[symbol] == level {
-					s.logger.Info().Msgf("│ %-16s │ %-43s │", symbol, level)
+				if symbolLevelMap[symbol] == level && displayed < maxDisplay {
+					price := symbolPriceMap[symbol]
+					levelPrice := symbolLevelPriceMap[symbol]
+					dist := symbolDistMap[symbol]
+
+					// Format price based on magnitude
+					priceStr := s.formatPrice(price)
+					levelPriceStr := s.formatPrice(levelPrice)
+					distStr := fmt.Sprintf("%+.2f%%", dist)
+
+					s.logger.Info().Msgf("│ %-16s │ %-6s │ %12s │ %12s │ %8s │", symbol, level, priceStr, levelPriceStr, distStr)
+					displayed++
 				}
 			}
 		}
 
-		s.logger.Info().Msg("└──────────────────┴─────────────────────────────────────────────┘")
+		s.logger.Info().Msg("└──────────────────┴────────┴──────────────┴──────────────┴──────────┘")
+		if len(symbolsAtKeyLevels) > maxDisplay {
+			s.logger.Info().Msgf("... and %d more symbols (showing first %d)", len(symbolsAtKeyLevels)-maxDisplay, maxDisplay)
+		}
 		s.logger.Info().Msgf("Total: %d symbols at key levels", len(symbolsAtKeyLevels))
 		s.logger.Info().Msg("")
-	} else if len(symbolsAtKeyLevels) > 0 && len(symbolsAtKeyLevels) <= 50 {
-		s.logger.Info().
-			Strs("symbols", symbolsAtKeyLevels).
-			Msg("📊 Symbols at key VP levels (will fetch orderflow)")
-	} else if len(symbolsAtKeyLevels) > 50 {
-		s.logger.Info().
-			Strs("symbols_sample", symbolsAtKeyLevels[:20]).
-			Int("total", len(symbolsAtKeyLevels)).
-			Msg("📊 Symbols at key VP levels (showing first 20)")
 	}
 
 	return activeSymbols
@@ -417,6 +432,58 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 		}
 	}
 	return ""
+}
+
+// getKeyLevelPrice returns the price of the specified key level.
+func (s *Service) getKeyLevelPrice(vp *models.VolumeProfileCacheData, levelType string) float64 {
+	if vp == nil {
+		return 0
+	}
+	switch levelType {
+	case "POC":
+		return vp.POC
+	case "VAH":
+		return vp.VAH
+	case "VAL":
+		return vp.VAL
+	case "HVN_TOP":
+		for _, hvn := range vp.HVNs {
+			return hvn.High
+		}
+	case "HVN_BOT":
+		for _, hvn := range vp.HVNs {
+			return hvn.Low
+		}
+	case "LVN_TOP":
+		for _, lvn := range vp.LVNs {
+			return lvn.High
+		}
+	case "LVN_BOT":
+		for _, lvn := range vp.LVNs {
+			return lvn.Low
+		}
+	}
+	return 0
+}
+
+// formatPrice formats a price for display in the table.
+func (s *Service) formatPrice(price float64) string {
+	if price == 0 {
+		return "--"
+	}
+	if price < 0.0001 {
+		return fmt.Sprintf("%.8f", price)
+	}
+	if price < 0.01 {
+		return fmt.Sprintf("%.6f", price)
+	}
+	if price < 1 {
+		return fmt.Sprintf("%.4f", price)
+	}
+	if price < 100 {
+		return fmt.Sprintf("%.3f", price)
+	}
+	return fmt.Sprintf("%.2f", price)
 }
 
 func abs(x float64) float64 {
@@ -580,43 +647,51 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	}
 }
 
-// getAllVolumeProfiles retrieves all Volume Profile timeframes for a symbol from Redis.
+// getAllVolumeProfiles retrieves Structure VP data for a symbol from Redis.
+// Returns VolumeProfileCacheData built from the structure VP data.
 func (s *Service) getAllVolumeProfiles(ctx context.Context, symbol string) ([]*models.VolumeProfileCacheData, error) {
 	var profiles []*models.VolumeProfileCacheData
 
-	// Get all timeframe-specific keys for this symbol
-	// Pattern: volumeprofile:{symbol}:*
-	pattern := s.redis.BuildKey("volumeprofile", symbol+":*")
-	keys, err := s.redis.Keys(ctx, pattern)
-	if err == nil {
-		for _, key := range keys {
-			data, err := s.redis.Get(ctx, key)
-			if err != nil || data == "" {
-				continue
-			}
-
-			var vpData models.VolumeProfileCacheData
-			if err := json.Unmarshal([]byte(data), &vpData); err == nil {
-				profiles = append(profiles, &vpData)
-			}
-		}
+	// Get structure VP data for this symbol
+	key := s.redis.BuildKey("structurevp", symbol)
+	data, err := s.redis.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if data == "" {
+		return nil, nil
 	}
 
-	// If no timeframe-specific profiles found, try legacy single-timeframe key
-	if len(profiles) == 0 {
-		legacyKey := s.redis.BuildKey("volumeprofile", symbol)
-		data, err := s.redis.Get(ctx, legacyKey)
-		if err != nil {
-			return nil, err
+	var svpData models.StructureVPCollection
+	if err := json.Unmarshal([]byte(data), &svpData); err != nil {
+		return nil, err
+	}
+
+	// Convert each structure to a VolumeProfileCacheData
+	for _, structure := range svpData.Structures {
+		vpData := &models.VolumeProfileCacheData{
+			Symbol:       svpData.Symbol,
+			Timestamp:    structure.Timestamp,
+			Timeframe:    svpData.Timeframe,
+			POC:          structure.POC,
+			VAH:          structure.VAH,
+			VAL:          structure.VAL,
+			CurrentPrice: structure.CurrentPrice,
+			PriceLevels:  structure.PriceLevels,
+			TotalVolume:  structure.TotalVolume,
+			ValueAreaPct: structure.ValueAreaPct,
 		}
-		if data == "" {
-			return nil, nil
+
+		// Set price context
+		if vpData.CurrentPrice > vpData.VAH {
+			vpData.PriceRelativeToVA = "above_va"
+		} else if vpData.CurrentPrice < vpData.VAL {
+			vpData.PriceRelativeToVA = "below_va"
+		} else {
+			vpData.PriceRelativeToVA = "inside_va"
 		}
-		var result models.VolumeProfileCacheData
-		if err := json.Unmarshal([]byte(data), &result); err != nil {
-			return nil, err
-		}
-		profiles = append(profiles, &result)
+
+		profiles = append(profiles, vpData)
 	}
 
 	return profiles, nil
@@ -711,15 +786,16 @@ func (s *Service) convertVPToLiquidationZones(vp *models.VolumeProfileCacheData,
 	}
 }
 
-// getActiveVolumeProfileSymbols returns all symbols with active Volume Profile data.
+// getActiveVolumeProfileSymbols returns all symbols with active Structure VP data.
 func (s *Service) getActiveVolumeProfileSymbols(ctx context.Context) ([]string, error) {
-	pattern := s.redis.BuildKey("volumeprofile", "*")
+	// Use structurevp keys instead of volumeprofile
+	pattern := s.redis.BuildKey("structurevp", "*")
 	keys, err := s.redis.Keys(ctx, pattern)
 	if err != nil {
 		return nil, err
 	}
 
-	prefix := s.redis.BuildKey("volumeprofile") + ":"
+	prefix := s.redis.BuildKey("structurevp") + ":"
 	var symbols []string
 	for _, key := range keys {
 		if len(key) > len(prefix) {

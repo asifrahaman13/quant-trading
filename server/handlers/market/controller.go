@@ -901,11 +901,11 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	// Get all volume profile keys (include exchange name in pattern)
-	pattern := c.redis.BuildKey(c.exchangeName, "volumeprofile", "*")
+	// Get all structure VP keys (include exchange name in pattern)
+	pattern := c.redis.BuildKey(c.exchangeName, "structurevp", "*")
 	keys, err := c.redis.Keys(ctx, pattern)
 	if err != nil {
-		handlers.Error(w, http.StatusInternalServerError, "Failed to fetch Volume Profile keys")
+		handlers.Error(w, http.StatusInternalServerError, "Failed to fetch Structure VP keys")
 		return
 	}
 
@@ -917,13 +917,22 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		var vpData models.VolumeProfileCacheData
-		if err := json.Unmarshal([]byte(data), &vpData); err != nil {
+		var svpData models.StructureVPCollection
+		if err := json.Unmarshal([]byte(data), &svpData); err != nil {
 			continue
 		}
 
-		// Check if symbol has watchlist entry (include exchange name)
-		watchlistKey := c.redis.BuildKey(c.exchangeName, "watchlist", vpData.Symbol)
+		// Skip if no structures found
+		if len(svpData.Structures) == 0 {
+			continue
+		}
+
+		// Get the most recent structure's VP data for display
+		// Use the first structure (most recent) for POC/VAH/VAL
+		latestStructure := svpData.Structures[0]
+
+		// Check if symbol has watchlist entry
+		watchlistKey := c.redis.BuildKey(c.exchangeName, "watchlist", svpData.Symbol)
 		watchlistData, _ := c.redis.Get(ctx, watchlistKey)
 		hasWatchlist := watchlistData != ""
 
@@ -937,10 +946,33 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		// Build VolumeProfileCacheData from structure VP
+		vpData := models.VolumeProfileCacheData{
+			Symbol:       svpData.Symbol,
+			Timestamp:    svpData.Timestamp,
+			Timeframe:    svpData.Timeframe,
+			POC:          latestStructure.POC,
+			VAH:          latestStructure.VAH,
+			VAL:          latestStructure.VAL,
+			CurrentPrice: latestStructure.CurrentPrice,
+		}
+
+		// Determine price context
+		if vpData.CurrentPrice > vpData.VAH {
+			vpData.PriceRelativeToVA = "above_va"
+		} else if vpData.CurrentPrice < vpData.VAL {
+			vpData.PriceRelativeToVA = "below_va"
+		} else {
+			vpData.PriceRelativeToVA = "inside_va"
+		}
+
 		results = append(results, models.VolumeProfileWithWatchlist{
 			VolumeProfileCacheData: vpData,
 			HasWatchlist:           hasWatchlist,
 			WatchlistEntry:         watchlistEntry,
+			StructureVPCount:       len(svpData.Structures),
+			BullishStructures:      svpData.BullishCount,
+			BearishStructures:      svpData.BearishCount,
 		})
 	}
 
@@ -950,4 +982,46 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 	})
 
 	handlers.OK(w, results)
+}
+
+// StructureVP fetches structure-based Volume Profile data for a symbol.
+// @Summary Get structure-based Volume Profile
+// @Description Fetches VP data anchored to consolidation → impulsive move patterns (Order Blocks)
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol query string true "Trading symbol"
+// @Param exchange query string false "Exchange name" default(binance)
+// @Success 200 {object} models.StructureVPCollection
+// @Router /chart/structure-vp [get]
+func (c *Controller) StructureVP(w http.ResponseWriter, r *http.Request) {
+	symbol := strings.ToUpper(r.URL.Query().Get("symbol"))
+	if symbol == "" {
+		handlers.Error(w, http.StatusBadRequest, "symbol parameter is required")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	// Get structure VP data from Redis
+	key := c.redis.BuildKey(c.exchangeName, "structurevp", symbol)
+	data, err := c.redis.Get(ctx, key)
+	if err != nil || data == "" {
+		// Return empty collection if no data
+		handlers.OK(w, models.StructureVPCollection{
+			Symbol:     symbol,
+			Timestamp:  time.Now().Format(time.RFC3339),
+			Structures: []models.StructureVPCacheData{},
+		})
+		return
+	}
+
+	var svpData models.StructureVPCollection
+	if err := json.Unmarshal([]byte(data), &svpData); err != nil {
+		handlers.Error(w, http.StatusInternalServerError, "Failed to parse structure VP data")
+		return
+	}
+
+	handlers.OK(w, svpData)
 }

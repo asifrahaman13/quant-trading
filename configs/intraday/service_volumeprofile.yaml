@@ -3,22 +3,19 @@
 # =============================================================================
 #
 # PURPOSE:
-# Volume Profile analysis for intraday trading with 15m timeframe.
-# Captures multi-day volume distribution for identifying key levels.
+# Structure-based Volume Profile analysis for intraday trading.
+# Detects Order Blocks (consolidation → impulsive move) and calculates VP.
 #
 # INTRADAY PROFILE:
-# - Uses 15m timeframe for volume distribution
-# - 192 candles = 48 hours of data (2 days)
-# - 2-hour TTL for stable data
-# - 5-minute analysis interval
+# - Uses 30m timeframe for structure detection
+# - 500 hours lookback (~21 days)
+# - Identifies key OB zones for intraday entries
 # =============================================================================
 
 redis:
   direction_ttl: 7200  # 2 hours
   analysis_interval_seconds: 300  # 5 minutes
   max_workers: 400
-  analysis_timeframe: "15m"
-  max_candles: 192  # 48 hours of 15m candles
 
 volume_profile:
   enabled: true
@@ -27,8 +24,15 @@ volume_profile:
   hvn_min_volume_pct: 0.02
   lvn_max_volume_pct: 0.005
   min_node_levels: 3
-  session_type: "daily"
-  session_hours: 48
+
+  # Structure-based VP for intraday
+  structure_vp_enabled: true
+  structure_lookback_h: 500      # 500 hours (~21 days)
+  structure_timeframe: "30m"     # 30-minute candles
+  structure_min_strength: 1.5
+  structure_consolidation_lookback: 20  # More lookback for 30m candles
+  structure_min_candles: 5
+  structure_num_levels: 80
 
 exchanges:
   binance:

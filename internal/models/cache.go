@@ -277,8 +277,11 @@ type VPTradingZoneCacheData struct {
 // VolumeProfileWithWatchlist extends VolumeProfileCacheData with watchlist info.
 type VolumeProfileWithWatchlist struct {
 	VolumeProfileCacheData
-	HasWatchlist   bool   `json:"has_watchlist"`
-	WatchlistEntry string `json:"watchlist_entry,omitempty"`
+	HasWatchlist      bool   `json:"has_watchlist"`
+	WatchlistEntry    string `json:"watchlist_entry,omitempty"`
+	StructureVPCount  int    `json:"structure_vp_count"` // Number of structure-based VPs
+	BullishStructures int    `json:"bullish_structures"` // Bullish OB zones
+	BearishStructures int    `json:"bearish_structures"` // Bearish OB zones
 }
 
 // GetPriceContext returns the price position relative to Value Area.
@@ -335,4 +338,72 @@ func (vp *VolumeProfileCacheData) GetZonesBelowPrice(price float64) []VPTradingZ
 		}
 	}
 	return zones
+}
+
+// =============================================================================
+// STRUCTURE-BASED VOLUME PROFILE (Consolidation → Impulsive Move)
+// =============================================================================
+
+// StructureVPCacheData represents a Volume Profile anchored to a market structure pattern.
+// This is calculated from consolidation zones followed by impulsive moves (Order Blocks).
+type StructureVPCacheData struct {
+	Symbol    string `json:"symbol"`
+	Timestamp string `json:"timestamp"`
+
+	// Structure identification
+	StructureID   string `json:"structure_id"`   // Unique ID for this structure
+	StructureType string `json:"structure_type"` // "orderblock", "consolidation", "swing"
+	Direction     string `json:"direction"`      // "bullish" or "bearish"
+
+	// Time range of the structure
+	StartTime string `json:"start_time"` // When the consolidation started
+	EndTime   string `json:"end_time"`   // When the impulsive move ended
+
+	// Candle indices (relative to the fetched data)
+	ConsolidationStartIdx int `json:"consolidation_start_idx"`
+	ConsolidationEndIdx   int `json:"consolidation_end_idx"`
+	ImpulsiveStartIdx     int `json:"impulsive_start_idx"`
+	ImpulsiveEndIdx       int `json:"impulsive_end_idx"`
+
+	// Key levels from the consolidation zone
+	POC float64 `json:"poc"` // Point of Control within consolidation
+	VAH float64 `json:"vah"` // Value Area High
+	VAL float64 `json:"val"` // Value Area Low
+
+	// Zone boundaries (from the Order Block candle)
+	ZoneHigh float64 `json:"zone_high"`
+	ZoneLow  float64 `json:"zone_low"`
+
+	// Volume distribution within the consolidation
+	PriceLevels []PriceLevelCacheData `json:"price_levels"`
+
+	// Statistics
+	TotalVolume     float64 `json:"total_volume"`
+	ValueAreaPct    float64 `json:"value_area_pct"`
+	CandlesInRange  int     `json:"candles_in_range"`
+	ImpulsiveCount  int     `json:"impulsive_count"`  // Number of impulsive candles
+	DisplacementPct float64 `json:"displacement_pct"` // How far price moved from consolidation
+
+	// Strength metrics
+	Strength float64 `json:"strength"` // Overall pattern strength (0-1)
+
+	// Current price context
+	CurrentPrice   float64 `json:"current_price"`
+	DistanceToZone float64 `json:"distance_to_zone"` // % distance from current price to zone
+	IsInZone       bool    `json:"is_in_zone"`       // Is price currently in the zone?
+	IsMitigated    bool    `json:"is_mitigated"`     // Has price returned to the zone?
+}
+
+// StructureVPCollection holds all structure-based VPs for a symbol.
+type StructureVPCollection struct {
+	Symbol     string                 `json:"symbol"`
+	Timestamp  string                 `json:"timestamp"`
+	Timeframe  string                 `json:"timeframe"`  // Analysis timeframe (e.g., "5m")
+	LookbackH  int                    `json:"lookback_h"` // Hours of lookback (e.g., 72)
+	Structures []StructureVPCacheData `json:"structures"`
+
+	// Summary stats
+	BullishCount int `json:"bullish_count"`
+	BearishCount int `json:"bearish_count"`
+	ActiveCount  int `json:"active_count"` // Not yet mitigated
 }

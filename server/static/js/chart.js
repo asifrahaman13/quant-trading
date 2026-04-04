@@ -56,9 +56,13 @@ function toggleOverlay(type) {
         const legendPoc = document.getElementById('legend-vp-poc');
         const legendVa = document.getElementById('legend-vp-va');
         const legendOutside = document.getElementById('legend-vp-outside');
+        const legendOBBullish = document.getElementById('legend-ob-bullish');
+        const legendOBBearish = document.getElementById('legend-ob-bearish');
         if (legendPoc) legendPoc.style.display = showVolumeProfile ? 'flex' : 'none';
         if (legendVa) legendVa.style.display = showVolumeProfile ? 'flex' : 'none';
         if (legendOutside) legendOutside.style.display = showVolumeProfile ? 'flex' : 'none';
+        if (legendOBBullish) legendOBBullish.style.display = showVolumeProfile ? 'flex' : 'none';
+        if (legendOBBearish) legendOBBearish.style.display = showVolumeProfile ? 'flex' : 'none';
         
         // Remove overlay if toggled off
         if (!showVolumeProfile) {
@@ -471,24 +475,15 @@ async function loadChart() {
         const watchData = watchRes.ok ? await watchRes.json() : {};
         updateInfoPanel(watchData, symbol);
         
-        // Volume Profile rendering - Overlay boxes on chart (like session boxes)
-        let vpCount = 0;
+        // Structure-based Volume Profile rendering (consolidation → impulsive move)
+        let structureVPCount = 0;
         if (showVolumeProfile) {
             try {
-                const vpRes = await fetchWithExchange(`/api/chart/volume-profiles?symbol=${symbol}`);
-                if (vpRes.ok) {
-                    const vpProfiles = await vpRes.json();
-                    
-                    // Render each VP profile as overlay boxes
-                    if (vpProfiles && vpProfiles.length > 0) {
-                        vpProfiles.forEach((vpData, idx) => {
-                            renderVolumeProfileOverlay(vpData, candles, idx);
-                        });
-                        vpCount = vpProfiles.length;
-                    }
-                }
+                // Load structure-based VPs (Order Blocks with VP)
+                await loadStructureVP();
+                structureVPCount = currentStructureVPs.length;
             } catch (vpErr) {
-                console.warn('Failed to load Volume Profiles:', vpErr);
+                console.warn('Failed to load Structure VPs:', vpErr);
             }
         } else {
             // Remove VP overlays if toggled off
@@ -496,8 +491,8 @@ async function loadChart() {
         }
 
         let statusParts = [`${symbol}`, `${candles.length} candles`];
-        if (showVolumeProfile && vpCount > 0) {
-            statusParts.push(`VP: ${vpCount} profiles`);
+        if (showVolumeProfile && structureVPCount > 0) {
+            statusParts.push(`VP: ${structureVPCount} OB zones`);
         }
         if (showSessions) {
             statusParts.push('Sessions');
@@ -1190,13 +1185,12 @@ function renderVolumeProfileOverlay(vpData, candles, profileIndex) {
 }
 
 function drawAllVPOverlays() {
-    if (!vpOverlayCtx || currentVPProfiles.length === 0 || !candleSeries) return;
+    if (!vpOverlayCtx || !candleSeries) return;
     
     vpOverlayCtx.clearRect(0, 0, vpOverlayCanvas.width, vpOverlayCanvas.height);
     
-    currentVPProfiles.forEach(profile => {
-        drawSingleVPOverlay(profile.data, profile.index);
-    });
+    // Draw structure VPs (Order Block zones with VP)
+    drawStructureVPOverlays();
 }
 
 function drawSingleVPOverlay(vpData, profileIndex) {
@@ -1341,11 +1335,248 @@ function removeVolumeProfileOverlays() {
         vpOverlayCtx = null;
     }
     currentVPProfiles = [];
+    currentStructureVPs = [];
+}
+
+// ============================================================================
+// STRUCTURE-BASED VOLUME PROFILE (Consolidation → Impulsive Move)
+// ============================================================================
+
+let currentStructureVPs = []; // Array of structure VP data
+
+// Colors for structure VPs based on direction
+const structureVPColors = {
+    bullish: { 
+        zone: 'rgba(34, 197, 94, 0.25)', 
+        border: 'rgba(34, 197, 94, 0.7)', 
+        poc: 'rgba(250, 204, 21, 0.9)',
+        va: 'rgba(34, 197, 94, 0.4)',
+        label: '#22c55e'
+    },
+    bearish: { 
+        zone: 'rgba(239, 68, 68, 0.25)', 
+        border: 'rgba(239, 68, 68, 0.7)', 
+        poc: 'rgba(250, 204, 21, 0.9)',
+        va: 'rgba(239, 68, 68, 0.4)',
+        label: '#ef4444'
+    }
+};
+
+async function loadStructureVP() {
+    if (!showVolumeProfile) return;
+    
+    const symbol = document.getElementById('symbol').value.toUpperCase();
+    
+    try {
+        const res = await fetchWithExchange(`/api/chart/structure-vp?symbol=${symbol}`);
+        if (!res.ok) return;
+        
+        const data = await res.json();
+        if (!data.structures || data.structures.length === 0) {
+            console.log('No structure VPs found for', symbol);
+            return;
+        }
+        
+        currentStructureVPs = data.structures;
+        console.log(`Loaded ${currentStructureVPs.length} structure VPs for ${symbol}`);
+        
+        // Create canvas if not exists
+        if (!vpOverlayCanvas) {
+            vpOverlayCanvas = document.createElement('canvas');
+            vpOverlayCanvas.id = 'vp-overlay';
+            vpOverlayCanvas.style.position = 'absolute';
+            vpOverlayCanvas.style.left = '0';
+            vpOverlayCanvas.style.top = '0';
+            vpOverlayCanvas.style.pointerEvents = 'none';
+            vpOverlayCanvas.style.zIndex = '5';
+            
+            const chartContainer = document.getElementById('chart');
+            if (chartContainer) {
+                chartContainer.style.position = 'relative';
+                chartContainer.appendChild(vpOverlayCanvas);
+            }
+        }
+        
+        // Size the canvas
+        const chartContainer = document.getElementById('chart');
+        if (!chartContainer) return;
+        
+        const rect = chartContainer.getBoundingClientRect();
+        vpOverlayCanvas.width = rect.width;
+        vpOverlayCanvas.height = rect.height;
+        vpOverlayCanvas.style.width = rect.width + 'px';
+        vpOverlayCanvas.style.height = rect.height + 'px';
+        
+        vpOverlayCtx = vpOverlayCanvas.getContext('2d');
+        
+        // Subscribe to chart changes to redraw
+        if (!vpOverlaySubscribed && chart) {
+            chart.subscribeCrosshairMove(() => {
+                if (showVolumeProfile && currentStructureVPs.length > 0) {
+                    drawAllVPOverlays();
+                }
+            });
+            chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+                if (showVolumeProfile && currentStructureVPs.length > 0) {
+                    drawAllVPOverlays();
+                }
+            });
+            vpOverlaySubscribed = true;
+        }
+        
+        // Draw all overlays
+        drawAllVPOverlays();
+    } catch (err) {
+        console.error('Failed to load structure VP:', err);
+    }
+}
+
+function drawStructureVPOverlays() {
+    if (!vpOverlayCtx || currentStructureVPs.length === 0 || !candleSeries) return;
+    
+    currentStructureVPs.forEach((svp, index) => {
+        drawSingleStructureVP(svp, index);
+    });
+}
+
+function drawSingleStructureVP(svp, index) {
+    if (!vpOverlayCtx || !candleSeries) return;
+    
+    // Get colors based on direction
+    const colors = structureVPColors[svp.direction] || structureVPColors.bullish;
+    
+    // Parse start/end times
+    if (!svp.start_time || !svp.end_time) return;
+    
+    const startTime = Math.floor(new Date(svp.start_time).getTime() / 1000);
+    const endTime = Math.floor(new Date(svp.end_time).getTime() / 1000);
+    
+    // Convert time to X coordinates
+    const startX = chart.timeScale().timeToCoordinate(startTime);
+    const endX = chart.timeScale().timeToCoordinate(endTime);
+    
+    if (startX === null || endX === null) return;
+    
+    const timeRangeWidth = Math.abs(endX - startX);
+    const leftX = Math.min(startX, endX);
+    
+    // Get price levels for histogram
+    const priceLevels = svp.price_levels || [];
+    if (priceLevels.length === 0) return;
+    
+    // Calculate histogram dimensions
+    const histogramMaxWidth = Math.max(timeRangeWidth * 0.8, 50);
+    const tickSize = priceLevels.length > 1 ? Math.abs(priceLevels[1].price - priceLevels[0].price) : 1;
+    
+    // Get min/max prices for background
+    const minPrice = Math.min(...priceLevels.map(l => l.price));
+    const maxPrice = Math.max(...priceLevels.map(l => l.price));
+    const topY = candleSeries.priceToCoordinate(maxPrice + tickSize);
+    const bottomY = candleSeries.priceToCoordinate(minPrice - tickSize);
+    
+    if (topY !== null && bottomY !== null) {
+        // Draw semi-transparent background for the VP region
+        vpOverlayCtx.fillStyle = 'rgba(17, 24, 39, 0.3)';
+        vpOverlayCtx.fillRect(leftX, topY, timeRangeWidth, bottomY - topY);
+        
+        // Draw border around VP region
+        vpOverlayCtx.strokeStyle = colors.border;
+        vpOverlayCtx.lineWidth = 1;
+        vpOverlayCtx.setLineDash([4, 4]);
+        vpOverlayCtx.strokeRect(leftX, topY, timeRangeWidth, bottomY - topY);
+        vpOverlayCtx.setLineDash([]);
+    }
+    
+    // Draw histogram bars from the LEFT edge (extending right)
+    priceLevels.forEach(level => {
+        const y = candleSeries.priceToCoordinate(level.price);
+        if (y === null || y < 0 || y > vpOverlayCanvas.height) return;
+        
+        // Calculate bar width based on volume percentage
+        const barWidth = (level.volume_pct / 100) * histogramMaxWidth;
+        
+        // Determine bar color
+        let barColor;
+        if (level.is_poc) {
+            barColor = colors.poc;
+        } else if (level.in_va) {
+            barColor = colors.va;
+        } else {
+            barColor = 'rgba(100, 116, 139, 0.25)'; // Outside VA
+        }
+        
+        // Calculate bar height
+        const yNext = candleSeries.priceToCoordinate(level.price - tickSize);
+        let barHeight = 3;
+        if (yNext !== null && y !== null) {
+            barHeight = Math.max(2, Math.abs(yNext - y) * 0.85);
+        }
+        
+        // Draw bar extending RIGHT from the left edge
+        vpOverlayCtx.fillStyle = barColor;
+        vpOverlayCtx.fillRect(leftX, y - barHeight/2, barWidth, barHeight);
+        
+        // Highlight POC bar with border
+        if (level.is_poc) {
+            vpOverlayCtx.strokeStyle = '#facc15';
+            vpOverlayCtx.lineWidth = 1.5;
+            vpOverlayCtx.strokeRect(leftX, y - barHeight/2, barWidth, barHeight);
+        }
+    });
+    
+    // Draw POC, VAH, VAL horizontal lines across the time range
+    const drawLevelLine = (price, label, color, lineStyle) => {
+        if (!price) return;
+        const y = candleSeries.priceToCoordinate(price);
+        if (y === null || y < 0 || y > vpOverlayCanvas.height) return;
+        
+        vpOverlayCtx.strokeStyle = color;
+        vpOverlayCtx.lineWidth = label === 'POC' ? 2 : 1;
+        vpOverlayCtx.setLineDash(lineStyle);
+        
+        vpOverlayCtx.beginPath();
+        vpOverlayCtx.moveTo(leftX, y);
+        vpOverlayCtx.lineTo(leftX + timeRangeWidth, y);
+        vpOverlayCtx.stroke();
+        vpOverlayCtx.setLineDash([]);
+        
+        // Draw label at the left edge
+        vpOverlayCtx.fillStyle = 'rgba(17, 24, 39, 0.9)';
+        vpOverlayCtx.font = 'bold 9px Inter';
+        const labelWidth = vpOverlayCtx.measureText(label).width + 6;
+        vpOverlayCtx.fillRect(leftX + 2, y - 7, labelWidth, 14);
+        
+        vpOverlayCtx.fillStyle = color;
+        vpOverlayCtx.textAlign = 'left';
+        vpOverlayCtx.fillText(label, leftX + 5, y + 3);
+    };
+    
+    drawLevelLine(svp.poc, 'POC', '#facc15', []);
+    drawLevelLine(svp.vah, 'VAH', colors.border, [4, 4]);
+    drawLevelLine(svp.val, 'VAL', colors.border, [4, 4]);
+    
+    // Draw direction label and info at top of VP region
+    if (topY !== null) {
+        const arrow = svp.direction === 'bullish' ? '▲' : '▼';
+        const dirLabel = `${arrow} OB`;
+        const mitigatedLabel = svp.is_mitigated ? ' (mitigated)' : '';
+        const strengthLabel = svp.strength ? ` ${svp.strength.toFixed(1)}x` : '';
+        const fullLabel = dirLabel + strengthLabel + mitigatedLabel;
+        
+        vpOverlayCtx.fillStyle = 'rgba(17, 24, 39, 0.9)';
+        vpOverlayCtx.font = 'bold 10px Inter';
+        const tfLabelWidth = vpOverlayCtx.measureText(fullLabel).width + 8;
+        vpOverlayCtx.fillRect(leftX + 2, topY + 2, tfLabelWidth, 16);
+        
+        vpOverlayCtx.fillStyle = colors.label;
+        vpOverlayCtx.textAlign = 'left';
+        vpOverlayCtx.fillText(fullLabel, leftX + 6, topY + 13);
+    }
 }
 
 // Update overlay on chart resize
 window.addEventListener('resize', () => {
-    if (showVolumeProfile && currentVPProfiles.length > 0 && chart && vpOverlayCanvas) {
+    if (showVolumeProfile && currentStructureVPs.length > 0 && chart && vpOverlayCanvas) {
         const chartContainer = document.getElementById('chart');
         if (chartContainer) {
             const rect = chartContainer.getBoundingClientRect();

@@ -3,22 +3,19 @@
 # =============================================================================
 #
 # PURPOSE:
-# Volume Profile analysis for swing trading with 1h timeframe.
-# Captures weekly volume distribution for identifying major levels.
+# Structure-based Volume Profile analysis for swing trading.
+# Detects Order Blocks (consolidation → impulsive move) on higher timeframes.
 #
 # SWING PROFILE:
-# - Uses 1h timeframe for volume distribution
-# - 168 candles = 1 week of data
-# - 4-hour TTL for stable data
-# - 10-minute analysis interval
+# - Uses 4h timeframe for structure detection
+# - 1000 hours lookback (~42 days / 6 weeks)
+# - Identifies major OB zones for swing entries
 # =============================================================================
 
 redis:
   direction_ttl: 14400  # 4 hours
   analysis_interval_seconds: 600  # 10 minutes
   max_workers: 400
-  analysis_timeframe: "1h"
-  max_candles: 168  # 1 week of 1h candles
 
 volume_profile:
   enabled: true
@@ -27,8 +24,15 @@ volume_profile:
   hvn_min_volume_pct: 0.02
   lvn_max_volume_pct: 0.005
   min_node_levels: 3
-  session_type: "weekly"
-  session_hours: 168
+
+  # Structure-based VP for swing trading
+  structure_vp_enabled: true
+  structure_lookback_h: 1000     # 1000 hours (~42 days)
+  structure_timeframe: "4h"      # 4-hour candles
+  structure_min_strength: 2.0    # Higher strength for swing
+  structure_consolidation_lookback: 25  # More lookback for 4h candles
+  structure_min_candles: 5
+  structure_num_levels: 100      # More levels for larger price ranges
 
 exchanges:
   binance:

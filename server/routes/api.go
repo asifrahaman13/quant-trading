@@ -290,6 +290,9 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 			chart.GET("/volume-profiles", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 				ctrl.VolumeProfiles(ctx.Writer, ctx.Request)
 			}))
+			chart.GET("/structure-vp", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.StructureVP(ctx.Writer, ctx.Request)
+			}))
 		}
 
 		// Volume Profile endpoints
