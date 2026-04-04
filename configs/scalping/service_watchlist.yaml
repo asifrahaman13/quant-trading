@@ -296,12 +296,12 @@ strategy:
     # Time-to-live for watchlist entries in Redis.
     # After this time, the setup expires and is removed.
     #
-    # Should be long enough for the setup to play out.
-    # Calculation: candles × timeframe_seconds
+    # Should be short for quick reaction to fresh setups.
+    # Stale setups should expire quickly so we don't trade old patterns.
     # 
-    # Scalping: 1800s (30 minutes) - quick turnover
-    # Intraday: 14400s (4 hours) - typical day trading session
-    # Swing: 57600s (16 hours) - setups may take hours to trigger
+    # Scalping: 180s (3 minutes) - very quick expiry
+    # Intraday: 600s (10 minutes) - quick reaction
+    # Swing: 3600s (1 hour) - setups may take longer
     watchlist_ttl_seconds: 180
 
     # =========================================================================
