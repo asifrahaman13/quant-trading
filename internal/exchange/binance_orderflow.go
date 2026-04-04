@@ -106,13 +106,13 @@ func (p *BinanceOrderflowProvider) CheckBanStatus(ctx context.Context) error {
 }
 
 // FetchFootprintCandles fetches footprint candles from Binance aggTrades API.
-// Uses fromId pagination to fetch all trades in the time range.
+// Uses the paginated fetchAggTradesByTime to get all trades in the time range.
 func (p *BinanceOrderflowProvider) FetchFootprintCandles(ctx context.Context, symbol string, timeframe time.Duration, limit int, endTime time.Time) ([]models.FootprintCandle, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	if limit > 50 {
-		limit = 50 // Cap at 50 candles to reduce API calls
+	if limit > 100 {
+		limit = 100 // Cap at 100 candles
 	}
 
 	// Check rate limit
@@ -124,103 +124,63 @@ func (p *BinanceOrderflowProvider) FetchFootprintCandles(ctx context.Context, sy
 	endTime = endTime.Truncate(timeframe).Add(timeframe) // Include current forming candle
 	startTime := endTime.Add(-time.Duration(limit) * timeframe)
 
-	// Fetch all trades in the time range using fromId pagination
+	// Fetch all trades in the time range (fetchAggTradesByTime handles pagination)
+	allTrades, err := p.fetchAggTradesByTime(ctx, symbol, startTime.UnixMilli(), endTime.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+
+	if len(allTrades) == 0 {
+		return []models.FootprintCandle{}, nil
+	}
+
+	// Aggregate trades into footprint candles
+	return p.aggregateToFootprintCandles(allTrades, timeframe, limit), nil
+}
+
+// fetchAggTradesByTime fetches trades using startTime/endTime with pagination.
+// If we get 1000 trades (the limit), we paginate using fromId to get all trades.
+func (p *BinanceOrderflowProvider) fetchAggTradesByTime(ctx context.Context, symbol string, startTimeMs, endTimeMs int64) ([]interfaces.AggTrade, error) {
 	var allTrades []interfaces.AggTrade
-	var lastTradeID int64 = 0
-	maxRequests := 20 // Allow enough requests to cover active symbols
 
-	for i := 0; i < maxRequests; i++ {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		default:
+	// First request with time range
+	url := fmt.Sprintf("%s/fapi/v1/aggTrades?symbol=%s&startTime=%d&endTime=%d&limit=1000",
+		p.baseURL, symbol, startTimeMs, endTimeMs)
+	trades, err := p.doFetchAggTrades(ctx, url, symbol)
+	if err != nil {
+		return nil, err
+	}
+	allTrades = append(allTrades, trades...)
+
+	// Paginate if we got exactly 1000 trades (might be more)
+	for len(trades) == 1000 {
+		lastTrade := trades[len(trades)-1]
+		// Check if last trade is still within our time range
+		if lastTrade.Timestamp >= endTimeMs {
+			break
 		}
 
-		// Re-check rate limit before each request
-		if limited, retryAt := p.IsRateLimited(); limited {
-			return nil, fmt.Errorf("binance rate limit: backing off until %s", retryAt.Format(time.RFC3339))
-		}
-
-		var trades []interfaces.AggTrade
-		var err error
-
-		if lastTradeID == 0 {
-			// First request: use time range
-			trades, err = p.fetchAggTradesByTime(ctx, symbol, startTime.UnixMilli(), endTime.UnixMilli())
-		} else {
-			// Subsequent requests: use fromId for pagination
-			trades, err = p.fetchAggTradesByID(ctx, symbol, lastTradeID+1)
-		}
-
+		// Fetch more using fromId (last trade ID + 1)
+		trades, err = p.fetchAggTradesByID(ctx, symbol, lastTrade.AggTradeID+1)
 		if err != nil {
-			return nil, err
-		}
-
-		if len(trades) == 0 {
+			log.Warn().Err(err).Str("symbol", symbol).Msg("Pagination fetch failed")
 			break
 		}
 
 		// Filter trades within our time range
 		for _, t := range trades {
-			tradeTime := time.UnixMilli(t.Timestamp)
-			if tradeTime.Before(startTime) {
-				continue
+			if t.Timestamp <= endTimeMs {
+				allTrades = append(allTrades, t)
 			}
-			if tradeTime.After(endTime) {
-				// We've gone past our end time, stop
-				break
-			}
-			allTrades = append(allTrades, t)
 		}
 
-		// Check if last trade is past our end time
-		lastTrade := trades[len(trades)-1]
-		if time.UnixMilli(lastTrade.Timestamp).After(endTime) {
+		// If we got less than 1000 or last trade is past our end time, we're done
+		if len(trades) < 1000 || (len(trades) > 0 && trades[len(trades)-1].Timestamp >= endTimeMs) {
 			break
 		}
-
-		// If we got less than 1000 trades, we've reached the end
-		if len(trades) < 1000 {
-			break
-		}
-
-		// Update lastTradeID for next pagination
-		lastTradeID = lastTrade.AggTradeID
 	}
 
-	if len(allTrades) == 0 {
-		return nil, nil
-	}
-
-	// Log trade coverage
-	firstTrade := allTrades[0]
-	lastTrade := allTrades[len(allTrades)-1]
-	actualDuration := time.UnixMilli(lastTrade.Timestamp).Sub(time.UnixMilli(firstTrade.Timestamp))
-
-	log.Debug().
-		Str("symbol", symbol).
-		Int("total_trades", len(allTrades)).
-		Time("first_trade", time.UnixMilli(firstTrade.Timestamp)).
-		Time("last_trade", time.UnixMilli(lastTrade.Timestamp)).
-		Dur("duration", actualDuration).
-		Msg("🔍 Orderflow: trades fetched")
-
-	// Aggregate into footprint candles
-	candles := p.aggregateToFootprintCandles(allTrades, timeframe, limit)
-
-	log.Debug().
-		Str("symbol", symbol).
-		Int("candles_created", len(candles)).
-		Msg("🔍 Orderflow: aggregation complete")
-
-	return candles, nil
-}
-
-// fetchAggTradesByTime fetches trades using startTime/endTime.
-func (p *BinanceOrderflowProvider) fetchAggTradesByTime(ctx context.Context, symbol string, startTimeMs, endTimeMs int64) ([]interfaces.AggTrade, error) {
-	url := fmt.Sprintf("%s/fapi/v1/aggTrades?symbol=%s&startTime=%d&endTime=%d&limit=1000",
-		p.baseURL, symbol, startTimeMs, endTimeMs)
-	return p.doFetchAggTrades(ctx, url, symbol)
+	return allTrades, nil
 }
 
 // fetchAggTradesByID fetches trades using fromId for pagination.
@@ -317,6 +277,7 @@ func (p *BinanceOrderflowProvider) FetchAggTradesRange(ctx context.Context, symb
 
 	type chunkResult struct {
 		startTime int64
+		endTime   int64
 		trades    []interfaces.AggTrade
 		err       error
 	}
@@ -332,6 +293,13 @@ func (p *BinanceOrderflowProvider) FetchAggTradesRange(ctx context.Context, symb
 		currentEnd = currentStart
 	}
 
+	log.Debug().
+		Str("symbol", symbol).
+		Int("chunks", len(chunks)).
+		Time("start", startTime).
+		Time("end", endTime).
+		Msg("📊 FetchAggTradesRange: chunking time range")
+
 	// Fetch chunks in parallel with semaphore
 	results := make(chan chunkResult, len(chunks))
 	semaphore := make(chan struct{}, maxConcurrent)
@@ -345,7 +313,7 @@ func (p *BinanceOrderflowProvider) FetchAggTradesRange(ctx context.Context, symb
 			defer func() { <-semaphore }() // Release
 
 			trades, err := p.fetchAggTradesByTime(ctx, symbol, start.UnixMilli(), end.UnixMilli())
-			results <- chunkResult{startTime: start.UnixMilli(), trades: trades, err: err}
+			results <- chunkResult{startTime: start.UnixMilli(), endTime: end.UnixMilli(), trades: trades, err: err}
 		}(chunk.start, chunk.end)
 	}
 
@@ -359,9 +327,20 @@ func (p *BinanceOrderflowProvider) FetchAggTradesRange(ctx context.Context, symb
 	chunkMap := make(map[int64][]interfaces.AggTrade)
 	for result := range results {
 		if result.err != nil {
-			log.Warn().Err(result.err).Str("symbol", symbol).Msg("Chunk fetch failed")
+			log.Warn().
+				Err(result.err).
+				Str("symbol", symbol).
+				Time("chunk_start", time.UnixMilli(result.startTime)).
+				Time("chunk_end", time.UnixMilli(result.endTime)).
+				Msg("Chunk fetch failed")
 			continue
 		}
+		log.Debug().
+			Str("symbol", symbol).
+			Time("chunk_start", time.UnixMilli(result.startTime)).
+			Time("chunk_end", time.UnixMilli(result.endTime)).
+			Int("trades", len(result.trades)).
+			Msg("📊 Chunk fetched")
 		chunkMap[result.startTime] = result.trades
 	}
 

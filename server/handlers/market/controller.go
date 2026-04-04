@@ -607,6 +607,20 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 		return []map[string]interface{}{}
 	}
 
+	// Log trade range for debugging
+	if len(allTrades) > 0 {
+		firstTradeTime := time.UnixMilli(allTrades[0].Timestamp)
+		lastTradeTime := time.UnixMilli(allTrades[len(allTrades)-1].Timestamp)
+		log.Info().
+			Str("symbol", symbol).
+			Int("total_trades", len(allTrades)).
+			Time("first_trade", firstTradeTime).
+			Time("last_trade", lastTradeTime).
+			Time("requested_start", startTime).
+			Time("requested_end", endTime).
+			Msg("📊 aggTrades fetched from Binance")
+	}
+
 	// Aggregate trades into candles based on timeframe
 	timeframeSecs := int64(timeframe.Seconds())
 	candleMap := make(map[int64]*struct {

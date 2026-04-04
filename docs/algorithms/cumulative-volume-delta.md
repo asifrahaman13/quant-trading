@@ -127,9 +127,53 @@ GET /api/chart/cvd?symbol=BTCUSDT&timeframe=15m
 
 CVD is displayed as an **amber line chart** overlaid on the volume histogram at the bottom of the chart. Toggle it using the "CVD" button in the toolbar.
 
+**Timeframe**: The frontend CVD uses the **same timeframe as the candlestick chart**. If you're viewing 30m candles, CVD is calculated on 30m data. Switch to 5m candles and CVD recalculates on 5m data.
+
 The crosshair shows the CVD value with color coding:
 - **Green**: Positive CVD (net buying)
 - **Red**: Negative CVD (net selling)
+
+## CVD Confirmation for Trade Entry
+
+The execution service uses CVD slope confirmation before placing trades. This is separate from the frontend visualization.
+
+### Algorithm
+
+```
+slope = (CVD[current] - CVD[current - lookback]) / lookback
+
+BUY valid if: slope > 0 (CVD increasing)
+SELL valid if: slope < 0 (CVD decreasing)
+```
+
+### Configuration
+
+| Setting | Description | Default |
+|---------|-------------|---------|
+| `cvd_confirmation_enabled` | Enable/disable CVD check | `true` |
+| `cvd_lookback_candles` | Candles for slope calculation | `5` |
+| `cvd_timeframe` | Timeframe for CVD data | Profile-dependent |
+
+### Timeframes by Profile
+
+CVD confirmation uses a **lower timeframe** than the structure detection to catch momentum shifts quickly:
+
+| Profile | Structure TF | CVD Confirmation TF |
+|---------|-------------|---------------------|
+| Scalping | 5m | 1m |
+| Intraday | 30m | 5m |
+| Swing | 4h | 15m |
+
+### Trade Flow
+
+1. Orderflow signal detected
+2. **CVD confirmation check**:
+   - Fetch CVD data at configured timeframe
+   - Calculate slope over last 5 candles
+   - For BUY: require slope > 0 (momentum building up)
+   - For SELL: require slope < 0 (momentum building down)
+3. If CVD confirms → Execute trade
+4. If CVD doesn't confirm → Skip trade with warning log
 
 ## Key Insight
 
