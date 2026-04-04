@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -578,7 +577,113 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 	endTime = endTime.Truncate(timeframe).Add(timeframe)
 	startTime := endTime.Add(-time.Duration(candleCount) * timeframe)
 
-	// Binance aggTrades limit is 1000 per request, may need multiple requests for longer timeframes
+	// Fetch in parallel chunks for speed
+	chunkDuration := 2 * time.Hour // Fetch 2 hours at a time
+
+	// Calculate chunks needed
+	type chunkResult struct {
+		startTime int64
+		trades    []struct {
+			AggTradeID   int64  `json:"a"`
+			Price        string `json:"p"`
+			Quantity     string `json:"q"`
+			FirstTradeID int64  `json:"f"`
+			LastTradeID  int64  `json:"l"`
+			Timestamp    int64  `json:"T"`
+			IsBuyerMaker bool   `json:"m"`
+		}
+		err error
+	}
+
+	var chunks []struct{ start, end time.Time }
+	currentEnd := endTime
+	for currentEnd.After(startTime) {
+		currentStart := currentEnd.Add(-chunkDuration)
+		if currentStart.Before(startTime) {
+			currentStart = startTime
+		}
+		chunks = append(chunks, struct{ start, end time.Time }{currentStart, currentEnd})
+		currentEnd = currentStart
+	}
+
+	// Fetch chunks in parallel (max 5 concurrent)
+	results := make(chan chunkResult, len(chunks))
+	semaphore := make(chan struct{}, 5) // Limit concurrent requests
+
+	var wg sync.WaitGroup
+	for _, chunk := range chunks {
+		wg.Add(1)
+		go func(start, end time.Time) {
+			defer wg.Done()
+			semaphore <- struct{}{}        // Acquire
+			defer func() { <-semaphore }() // Release
+
+			url := fmt.Sprintf("https://fapi.binance.com/fapi/v1/aggTrades?symbol=%s&startTime=%d&endTime=%d&limit=1000",
+				symbol, start.UnixMilli(), end.UnixMilli())
+
+			resp, err := http.Get(url)
+			if err != nil {
+				results <- chunkResult{startTime: start.UnixMilli(), err: err}
+				return
+			}
+			defer resp.Body.Close()
+
+			if resp.StatusCode != 200 {
+				results <- chunkResult{startTime: start.UnixMilli(), err: fmt.Errorf("status %d", resp.StatusCode)}
+				return
+			}
+
+			var trades []struct {
+				AggTradeID   int64  `json:"a"`
+				Price        string `json:"p"`
+				Quantity     string `json:"q"`
+				FirstTradeID int64  `json:"f"`
+				LastTradeID  int64  `json:"l"`
+				Timestamp    int64  `json:"T"`
+				IsBuyerMaker bool   `json:"m"`
+			}
+
+			if err := json.NewDecoder(resp.Body).Decode(&trades); err != nil {
+				results <- chunkResult{startTime: start.UnixMilli(), err: err}
+				return
+			}
+
+			results <- chunkResult{startTime: start.UnixMilli(), trades: trades}
+		}(chunk.start, chunk.end)
+	}
+
+	// Close results channel when all goroutines complete
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	// Collect results
+	chunkMap := make(map[int64][]struct {
+		AggTradeID   int64  `json:"a"`
+		Price        string `json:"p"`
+		Quantity     string `json:"q"`
+		FirstTradeID int64  `json:"f"`
+		LastTradeID  int64  `json:"l"`
+		Timestamp    int64  `json:"T"`
+		IsBuyerMaker bool   `json:"m"`
+	})
+
+	for result := range results {
+		if result.err != nil {
+			log.Warn().Err(result.err).Str("symbol", symbol).Msg("Chunk fetch failed")
+			continue
+		}
+		chunkMap[result.startTime] = result.trades
+	}
+
+	// Sort chunks by start time and combine
+	var sortedKeys []int64
+	for k := range chunkMap {
+		sortedKeys = append(sortedKeys, k)
+	}
+	sort.Slice(sortedKeys, func(i, j int) bool { return sortedKeys[i] < sortedKeys[j] })
+
 	var allTrades []struct {
 		AggTradeID   int64  `json:"a"`
 		Price        string `json:"p"`
@@ -588,59 +693,8 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 		Timestamp    int64  `json:"T"`
 		IsBuyerMaker bool   `json:"m"`
 	}
-
-	// Fetch in chunks if needed (for longer timeframes)
-	chunkDuration := 60 * time.Minute // Fetch 60 minutes at a time
-	currentEnd := endTime
-
-	for currentEnd.After(startTime) {
-		currentStart := currentEnd.Add(-chunkDuration)
-		if currentStart.Before(startTime) {
-			currentStart = startTime
-		}
-
-		url := fmt.Sprintf("https://fapi.binance.com/fapi/v1/aggTrades?symbol=%s&startTime=%d&endTime=%d&limit=1000",
-			symbol, currentStart.UnixMilli(), currentEnd.UnixMilli())
-
-		resp, err := http.Get(url)
-		if err != nil {
-			log.Error().Err(err).Str("symbol", symbol).Msg("Failed to fetch aggTrades from Binance")
-			break
-		}
-
-		if resp.StatusCode != 200 {
-			body, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			log.Error().
-				Int("status", resp.StatusCode).
-				Str("symbol", symbol).
-				Str("response", string(body)).
-				Msg("Binance aggTrades API error")
-			break
-		}
-
-		var trades []struct {
-			AggTradeID   int64  `json:"a"`
-			Price        string `json:"p"`
-			Quantity     string `json:"q"`
-			FirstTradeID int64  `json:"f"`
-			LastTradeID  int64  `json:"l"`
-			Timestamp    int64  `json:"T"`
-			IsBuyerMaker bool   `json:"m"`
-		}
-
-		if err := json.NewDecoder(resp.Body).Decode(&trades); err != nil {
-			resp.Body.Close()
-			log.Error().Err(err).Str("symbol", symbol).Msg("Failed to decode aggTrades response")
-			break
-		}
-		resp.Body.Close()
-
-		allTrades = append(trades, allTrades...) // Prepend older trades
-		currentEnd = currentStart
-
-		// Rate limit: wait 100ms between requests
-		time.Sleep(100 * time.Millisecond)
+	for _, k := range sortedKeys {
+		allTrades = append(allTrades, chunkMap[k]...)
 	}
 
 	if len(allTrades) == 0 {
