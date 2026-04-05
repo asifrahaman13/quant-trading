@@ -43,6 +43,15 @@ type ServiceConfig struct {
 	// Multiple timeframe configs
 	Timeframes []TimeframeConfig
 
+	// VP Type: "structure" or "session"
+	VPType string // "structure" (Order Block based) or "session" (trading session based)
+
+	// Session-based VP config
+	SessionVPEnabled    bool                       // Enable session-based VP
+	SessionDefinitions  []config.SessionDefinition // Session definitions (Asia, London, NY)
+	SessionLookbackDays int                        // Days to look back for session VP
+	SessionTimeframe    string                     // Timeframe for session VP candles
+
 	// Structure-based VP config
 	StructureVPEnabled             bool    // Enable structure-based VP detection
 	StructureLookbackH             int     // Hours to look back for structures (default: 72)
@@ -248,6 +257,49 @@ func NewServiceWithDeps(
 		if cfg.VolumeProfile.StructureMinConsolidation > 0 {
 			svcCfg.StructureMinConsolidation = cfg.VolumeProfile.StructureMinConsolidation
 		}
+
+		// VP Type config
+		if cfg.VolumeProfile.VPType != "" {
+			svcCfg.VPType = cfg.VolumeProfile.VPType
+		}
+
+		// Session-based VP config
+		if cfg.VolumeProfile.SessionVPEnabled != nil {
+			svcCfg.SessionVPEnabled = *cfg.VolumeProfile.SessionVPEnabled
+		}
+		if len(cfg.VolumeProfile.SessionDefinitions) > 0 {
+			svcCfg.SessionDefinitions = cfg.VolumeProfile.SessionDefinitions
+		}
+		if cfg.VolumeProfile.SessionLookbackDays > 0 {
+			svcCfg.SessionLookbackDays = cfg.VolumeProfile.SessionLookbackDays
+		}
+		if cfg.VolumeProfile.SessionTimeframe != "" {
+			svcCfg.SessionTimeframe = cfg.VolumeProfile.SessionTimeframe
+		}
+	}
+
+	// Set VP type defaults based on config
+	if svcCfg.VPType == "" {
+		svcCfg.VPType = "structure" // Default to structure-based VP
+	}
+
+	// Session VP defaults
+	if svcCfg.VPType == "session" {
+		svcCfg.SessionVPEnabled = true
+		if svcCfg.SessionLookbackDays <= 0 {
+			svcCfg.SessionLookbackDays = 5 // Default 5 days lookback
+		}
+		if svcCfg.SessionTimeframe == "" {
+			svcCfg.SessionTimeframe = "5m" // Default 5-minute candles
+		}
+		// Default session definitions if not provided
+		if len(svcCfg.SessionDefinitions) == 0 {
+			svcCfg.SessionDefinitions = []config.SessionDefinition{
+				{Name: "Asia", StartHour: 0, EndHour: 6, Enabled: true},
+				{Name: "London", StartHour: 6, EndHour: 9, Enabled: true},
+				{Name: "NY", StartHour: 12, EndHour: 15, Enabled: true},
+			}
+		}
 	}
 
 	// Use provided symbols or fall back to config
@@ -334,7 +386,7 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 }
 
 // runAnalysisCycle runs a single analysis cycle for all symbols.
-// Only runs structure-based VP analysis (consolidation → impulsive move patterns).
+// Supports both structure-based VP (consolidation → impulsive move) and session-based VP.
 func (s *Service) runAnalysisCycle(ctx context.Context) {
 	// Try to acquire distributed lock
 	acquired, err := s.analysisCycleLock.TryAcquire(ctx)
@@ -349,6 +401,24 @@ func (s *Service) runAnalysisCycle(ctx context.Context) {
 	defer s.analysisCycleLock.Release(ctx)
 
 	startTime := time.Now()
+
+	s.logger.Info().
+		Str("vp_type", s.config.VPType).
+		Bool("session_vp_enabled", s.config.SessionVPEnabled).
+		Int("session_definitions", len(s.config.SessionDefinitions)).
+		Msg("🔄 Starting VP analysis cycle")
+
+	// Run analysis based on VP type
+	switch s.config.VPType {
+	case "session":
+		s.runSessionVPAnalysis(ctx, startTime)
+	default: // "structure" or empty
+		s.runStructureVPAnalysis(ctx, startTime)
+	}
+}
+
+// runStructureVPAnalysis runs structure-based VP analysis (consolidation → impulsive move).
+func (s *Service) runStructureVPAnalysis(ctx context.Context, startTime time.Time) {
 	s.logger.Info().
 		Int("symbols", len(s.symbols)).
 		Int("lookback_hours", s.config.StructureLookbackH).
@@ -377,6 +447,39 @@ func (s *Service) runAnalysisCycle(ctx context.Context) {
 		Int("symbols_with_structures", structureCount).
 		Dur("elapsed", elapsed).
 		Msg("✅ Structure VP analysis cycle complete")
+}
+
+// runSessionVPAnalysis runs session-based VP analysis (Asia, London, NY sessions).
+func (s *Service) runSessionVPAnalysis(ctx context.Context, startTime time.Time) {
+	s.logger.Info().
+		Int("symbols", len(s.symbols)).
+		Int("lookback_days", s.config.SessionLookbackDays).
+		Str("timeframe", s.config.SessionTimeframe).
+		Int("sessions", len(s.config.SessionDefinitions)).
+		Msg("📊 Starting Session-based Volume Profile analysis")
+
+	// Run session-based VP analysis
+	sessionResults := s.analyzeAllSymbolsSessionVP(ctx)
+
+	sessionCount := 0
+	if len(sessionResults) > 0 {
+		// Clear old structure VP data (session VP uses same key for frontend compatibility)
+		if _, err := s.redis.DeleteByPattern(ctx, s.redis.BuildKey("structurevp", "*")); err != nil {
+			s.logger.Error().Err(err).Msg("Failed to clear old structure VP data")
+		}
+
+		// Write new session VP data to structurevp key for frontend compatibility
+		if err := s.bulkWriteStructureVP(ctx, sessionResults); err != nil {
+			s.logger.Error().Err(err).Msg("Failed to write session VP results")
+		}
+		sessionCount = len(sessionResults)
+	}
+
+	elapsed := time.Since(startTime)
+	s.logger.Info().
+		Int("symbols_with_sessions", sessionCount).
+		Dur("elapsed", elapsed).
+		Msg("✅ Session VP analysis cycle complete")
 }
 
 // =============================================================================
@@ -895,4 +998,261 @@ func generateStructureID(symbol string, timestamp time.Time, direction string) s
 	input := fmt.Sprintf("%s:%s:%s", symbol, timestamp.Format(time.RFC3339), direction)
 	hash := md5.Sum([]byte(input))
 	return fmt.Sprintf("%x", hash[:8])
+}
+
+// =============================================================================
+// SESSION-BASED VOLUME PROFILE (Asia, London, NY Sessions)
+// =============================================================================
+
+// analyzeAllSymbolsSessionVP analyzes all symbols for session-based VP.
+func (s *Service) analyzeAllSymbolsSessionVP(ctx context.Context) map[string]*models.StructureVPCollection {
+	results := make(map[string]*models.StructureVPCollection)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	maxWorkers := s.config.MaxWorkers
+	if maxWorkers <= 0 {
+		maxWorkers = 50
+	}
+
+	s.logger.Info().
+		Int("max_workers", maxWorkers).
+		Int("symbols", len(s.symbols)).
+		Msg("🚀 Starting parallel session VP analysis")
+
+	semaphore := make(chan struct{}, maxWorkers)
+
+	for _, symbol := range s.symbols {
+		wg.Add(1)
+		go func(sym string) {
+			defer wg.Done()
+
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+
+			sessionVPs := s.analyzeSymbolSessionVP(ctx, sym)
+			if sessionVPs != nil && len(sessionVPs.Structures) > 0 {
+				mu.Lock()
+				results[sym] = sessionVPs
+				mu.Unlock()
+			}
+		}(symbol)
+	}
+
+	wg.Wait()
+	return results
+}
+
+// analyzeSymbolSessionVP analyzes a single symbol for session-based VP.
+// Creates VP for each trading session (Asia, London, NY) using the most recent session data.
+func (s *Service) analyzeSymbolSessionVP(ctx context.Context, symbol string) *models.StructureVPCollection {
+	// Calculate lookback period
+	lookbackHours := s.config.SessionLookbackDays * 24
+	endTime := time.Now().UTC()
+
+	// Calculate how many candles we need based on timeframe
+	candlesNeeded := lookbackHours * 12 // For 5m candles: 12 per hour
+	if s.config.SessionTimeframe == "15m" {
+		candlesNeeded = lookbackHours * 4
+	} else if s.config.SessionTimeframe == "1h" {
+		candlesNeeded = lookbackHours
+	}
+	if candlesNeeded > 1500 {
+		candlesNeeded = 1500 // API limit
+	}
+
+	// Fetch candles for the lookback period
+	candles, err := s.api.GetKlinesWithEndTime(ctx, symbol, s.config.SessionTimeframe, candlesNeeded, endTime.Unix())
+	if err != nil {
+		s.logger.Debug().Err(err).Str("symbol", symbol).Msg("Failed to fetch candles for session VP")
+		return nil
+	}
+
+	if len(candles) < 50 {
+		s.logger.Debug().Str("symbol", symbol).Int("candles", len(candles)).Msg("Insufficient candles for session VP")
+		return nil
+	}
+
+	// Get current price
+	currentPrice := candles[len(candles)-1].Close
+
+	// Analyze each session - get last 10 sessions of each type for better visualization
+	var structures []models.StructureVPCacheData
+	const maxSessionsPerType = 10
+
+	for _, session := range s.config.SessionDefinitions {
+		if !session.Enabled {
+			continue
+		}
+
+		// Find the last N completed sessions of this type
+		sessionsList := s.findLastNSessions(candles, session, maxSessionsPerType)
+
+		for _, sessionCandles := range sessionsList {
+			if len(sessionCandles) < 10 {
+				continue
+			}
+
+			// Calculate VP for this session
+			vpConfig := vp.Config{
+				ValueAreaPct:    s.config.ValueAreaPct,
+				NumLevels:       s.config.NumLevels,
+				HVNMinVolumePct: s.config.HVNMinVolumePct,
+				LVNMaxVolumePct: s.config.LVNMaxVolumePct,
+				MinNodeLevels:   s.config.MinNodeLevels,
+				SessionType:     "custom",
+			}
+
+			profile := vp.Calculate(sessionCandles, vpConfig)
+			if profile == nil {
+				continue
+			}
+
+			// Determine direction based on where current price is relative to POC
+			direction := models.DirectionBullish
+			if currentPrice < profile.POC {
+				direction = models.DirectionBearish
+			}
+
+			// Get session time range from the actual candles
+			sessionStart := sessionCandles[0].Timestamp
+			sessionEnd := sessionCandles[len(sessionCandles)-1].Timestamp
+
+			// Calculate session high/low
+			sessionHigh := sessionCandles[0].High
+			sessionLow := sessionCandles[0].Low
+			for _, c := range sessionCandles {
+				if c.High > sessionHigh {
+					sessionHigh = c.High
+				}
+				if c.Low < sessionLow {
+					sessionLow = c.Low
+				}
+			}
+
+			// Create structure VP data for this session
+			structureData := models.StructureVPCacheData{
+				StructureID:     generateStructureID(symbol, sessionEnd, session.Name),
+				Symbol:          symbol,
+				StructureType:   "session",
+				Direction:       direction,
+				StartTime:       sessionStart.Format(time.RFC3339),
+				EndTime:         sessionEnd.Format(time.RFC3339),
+				ZoneHigh:        sessionHigh,
+				ZoneLow:         sessionLow,
+				POC:             profile.POC,
+				VAH:             profile.VAH,
+				VAL:             profile.VAL,
+				TotalVolume:     profile.TotalVolume,
+				PriceLevels:     convertPriceLevels(profile.PriceLevels, profile.POC, profile.VAH, profile.VAL),
+				ImpulsiveEndIdx: len(candles) - 1,
+				CandlesInRange:  len(sessionCandles),
+				CurrentPrice:    currentPrice,
+				Timestamp:       time.Now().UTC().Format(time.RFC3339),
+			}
+
+			structures = append(structures, structureData)
+		}
+	}
+
+	if len(structures) == 0 {
+		return nil
+	}
+
+	// Count bullish/bearish structures
+	bullishCount := 0
+	bearishCount := 0
+	for _, st := range structures {
+		if st.Direction == models.DirectionBullish {
+			bullishCount++
+		} else {
+			bearishCount++
+		}
+	}
+
+	return &models.StructureVPCollection{
+		Symbol:       symbol,
+		Timestamp:    time.Now().UTC().Format(time.RFC3339),
+		Timeframe:    s.config.SessionTimeframe,
+		LookbackH:    s.config.SessionLookbackDays * 24,
+		Structures:   structures,
+		BullishCount: bullishCount,
+		BearishCount: bearishCount,
+		ActiveCount:  len(structures),
+	}
+}
+
+// findLastNSessions finds candles from the last N sessions of the given type.
+// Includes the current developing session (if active) plus completed sessions.
+// Returns a slice of CandleSlice, each representing one session's candles.
+func (s *Service) findLastNSessions(candles models.CandleSlice, session config.SessionDefinition, maxSessions int) []models.CandleSlice {
+	if len(candles) == 0 {
+		return nil
+	}
+
+	now := time.Now().UTC()
+	var result []models.CandleSlice
+
+	// Find sessions by iterating backwards through days
+	for daysBack := 0; daysBack <= s.config.SessionLookbackDays && len(result) < maxSessions; daysBack++ {
+		targetDate := now.AddDate(0, 0, -daysBack)
+		targetYear, targetMonth, targetDay := targetDate.Date()
+
+		// For today, check if we're currently in this session or if it has completed
+		if daysBack == 0 {
+			currentHour := now.Hour()
+
+			// Check if session hasn't started yet today
+			if session.StartHour < session.EndHour {
+				// Normal session (e.g., 6-9)
+				if currentHour < session.StartHour {
+					continue // Session hasn't started yet today
+				}
+			} else {
+				// Session crosses midnight - check if we're before start and after end
+				if currentHour < session.EndHour {
+					// We're in the early morning part of a midnight-crossing session
+					// This is actually yesterday's session continuing
+				} else if currentHour < session.StartHour {
+					continue // Session hasn't started yet today
+				}
+			}
+		}
+
+		// Filter candles for this specific date and session hours
+		var sessionCandles models.CandleSlice
+		for _, c := range candles {
+			candleTime := c.Timestamp.UTC()
+			candleYear, candleMonth, candleDay := candleTime.Date()
+			candleHour := candleTime.Hour()
+
+			// Check if candle is on the target date
+			if candleYear != targetYear || candleMonth != targetMonth || candleDay != targetDay {
+				continue
+			}
+
+			// Check if candle is within session hours
+			if session.StartHour < session.EndHour {
+				if candleHour >= session.StartHour && candleHour < session.EndHour {
+					sessionCandles = append(sessionCandles, c)
+				}
+			} else {
+				if candleHour >= session.StartHour || candleHour < session.EndHour {
+					sessionCandles = append(sessionCandles, c)
+				}
+			}
+		}
+
+		// If we found enough candles for this session, add to result
+		// Use lower threshold (5) for developing sessions to include partial data
+		minCandles := 10
+		if daysBack == 0 {
+			minCandles = 5 // Allow developing sessions with fewer candles
+		}
+		if len(sessionCandles) >= minCandles {
+			result = append(result, sessionCandles)
+		}
+	}
+
+	return result
 }

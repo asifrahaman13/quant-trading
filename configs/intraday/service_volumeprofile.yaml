@@ -3,13 +3,13 @@
 # =============================================================================
 #
 # PURPOSE:
-# Structure-based Volume Profile analysis for intraday trading.
-# Detects Order Blocks (consolidation → impulsive move) and calculates VP.
+# Session-based Volume Profile analysis for intraday trading.
+# Builds VP for each trading session (Asia, London, NY) to identify key levels.
 #
 # INTRADAY PROFILE:
-# - Uses 30m timeframe for structure detection
-# - 500 hours lookback (~21 days)
-# - Identifies key OB zones for intraday entries
+# - Uses session-based VP (Asia, London, NY sessions)
+# - 5-day lookback for session VP calculation
+# - Identifies key session levels for intraday entries
 # =============================================================================
 
 redis:
@@ -25,19 +25,36 @@ volume_profile:
   lvn_max_volume_pct: 0.005
   min_node_levels: 3
 
-  # Structure-based VP for intraday
-  structure_vp_enabled: true
-  structure_lookback_h: 500      # 500 hours (~21 days)
-  structure_timeframe: "30m"     # 30-minute candles
-  structure_min_strength: 3.0    # Displacement must be 3× OB body
-  structure_consolidation_lookback: 10  # Initial lookback for POC calculation
-  structure_min_candles: 5
-  structure_num_levels: 80
-  structure_min_impulsive: 4     # Minimum 4 impulsive candles (significant move)
-  structure_max_opposite: 1      # Max 1 opposite candle in impulsive move
-  structure_poc_position_pct: 0.30  # POC must be in top/bottom 30% of range
-  structure_poc_shift_pct: 0.05    # POC shift threshold 5% of range (exit consolidation search)
-  structure_min_consolidation: 20  # Minimum 20 candles before OB for valid setup
+  # VP Type: "session" for intraday (trading session based)
+  # - "structure": Order Block based VP (good for swing/scalping)
+  # - "session": Trading session based VP (good for intraday)
+  vp_type: "session"
+
+  # Session-based VP settings
+  session_vp_enabled: true
+  session_lookback_days: 15        # 15 days to get last 10 sessions of each type
+  session_timeframe: "5m"         # 5-minute candles for session VP
+  
+  # Trading session definitions (times in UTC)
+  # Asia:   00:00 - 06:00 UTC (6 hours)
+  # London: 06:00 - 09:00 UTC (3 hours) 
+  # NY:     12:00 - 15:00 UTC (3 hours)
+  session_definitions:
+    - name: "Asia"
+      start_hour: 0
+      end_hour: 6
+      enabled: true
+    - name: "London"
+      start_hour: 6
+      end_hour: 9
+      enabled: true
+    - name: "NY"
+      start_hour: 12
+      end_hour: 15
+      enabled: true
+
+  # Structure-based VP settings (disabled for intraday, kept for reference)
+  structure_vp_enabled: false
 
 exchanges:
   binance:

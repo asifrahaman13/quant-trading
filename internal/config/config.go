@@ -96,6 +96,17 @@ type VolumeProfileConfig struct {
 	SessionHours    int                     `yaml:"session_hours"`      // For custom session type
 	Timeframes      []VolumeProfileTFConfig `yaml:"timeframes"`         // Multiple timeframe configs
 
+	// VP Type: "structure" (Order Block based) or "session" (trading session based)
+	// - structure: Builds VP from consolidation before impulsive moves (good for swing/scalping)
+	// - session: Builds VP for each trading session (Asia, London, NY) - good for intraday
+	VPType string `yaml:"vp_type"` // "structure" or "session" (default: "structure")
+
+	// Session-based VP settings (when vp_type = "session")
+	SessionVPEnabled    *bool               `yaml:"session_vp_enabled"`    // Enable session-based VP
+	SessionDefinitions  []SessionDefinition `yaml:"session_definitions"`   // Custom session definitions
+	SessionLookbackDays int                 `yaml:"session_lookback_days"` // Days to look back for session VP (default: 5)
+	SessionTimeframe    string              `yaml:"session_timeframe"`     // Timeframe for session VP candles (default: "5m")
+
 	// Structure-based VP settings (consolidation → impulsive move)
 	StructureVPEnabled             *bool   `yaml:"structure_vp_enabled"`             // Enable structure-based VP detection
 	StructureLookbackH             int     `yaml:"structure_lookback_h"`             // Hours to look back for structures (default: 72)
@@ -109,6 +120,14 @@ type VolumeProfileConfig struct {
 	StructurePOCPositionPct        float64 `yaml:"structure_poc_position_pct"`       // POC must be in top/bottom X% of range (default: 0.30 = 30%)
 	StructurePOCShiftPct           float64 `yaml:"structure_poc_shift_pct"`          // POC shift threshold as % of range (default: 0.05 = 5%)
 	StructureMinConsolidation      int     `yaml:"structure_min_consolidation"`      // Minimum candles before OB for valid setup (default: 20)
+}
+
+// SessionDefinition defines a trading session with start/end times in UTC.
+type SessionDefinition struct {
+	Name      string `yaml:"name"`       // Session name (e.g., "Asia", "London", "NY")
+	StartHour int    `yaml:"start_hour"` // Start hour in UTC (0-23)
+	EndHour   int    `yaml:"end_hour"`   // End hour in UTC (0-23)
+	Enabled   bool   `yaml:"enabled"`    // Whether this session is enabled
 }
 
 // VolumeProfileTFConfig holds configuration for a single VP timeframe.
