@@ -255,438 +255,438 @@ market:
     - ETHUSDT
     - BCHUSDT
     - XRPUSDT
-    - LTCUSDT
+    # - LTCUSDT  # NOT IN TOP 100 SMOOTH
     - SUNUSDT
     - ETCUSDT
     - LINKUSDT
-    # - DOGSUSDT  # BOXY - large tick size
+    # - DOGSUSDT  # NOT IN TOP 100 SMOOTH
     - XLMUSDT
-    # - FLUXUSDT  # BOXY - large tick size
-    # - RPLUSDT  # BOXY - large tick size
-    - ADAUSDT
-    # - GMTUSDT  # BOXY - large tick size
+    # - FLUXUSDT  # NOT IN TOP 100 SMOOTH
+    # - RPLUSDT  # NOT IN TOP 100 SMOOTH
+    # - ADAUSDT  # NOT IN TOP 100 SMOOTH
+    # - GMTUSDT  # NOT IN TOP 100 SMOOTH
     - XMRUSDT
-    - 1MBABYDOGEUSDT
-    - DASHUSDT
+    # - 1MBABYDOGEUSDT  # NOT IN TOP 100 SMOOTH
+    # - DASHUSDT  # NOT IN TOP 100 SMOOTH
     - BNBUSDT
-    # - ATOMUSDT  # BOXY - large tick size
-    # - FIDAUSDT  # BOXY - large tick size
-    - SAGAUSDT
-    # - ONTUSDT  # BOXY - large tick size
-    # - BATUSDT  # BOXY - large tick size
-    - CATIUSDT
+    # - ATOMUSDT  # NOT IN TOP 100 SMOOTH
+    # - FIDAUSDT  # NOT IN TOP 100 SMOOTH
+    # - SAGAUSDT  # NOT IN TOP 100 SMOOTH
+    # - ONTUSDT  # NOT IN TOP 100 SMOOTH
+    # - BATUSDT  # NOT IN TOP 100 SMOOTH
+    # - CATIUSDT  # NOT IN TOP 100 SMOOTH
     - VETUSDT
-    # - NEOUSDT
-    # - HMSTRUSDT  # BOXY - large tick size
-    # - QTUMUSDT  # BOXY - large tick size
-    # - HEMIUSDT  # BOXY - large tick size
-    # - EIGENUSDT  # BOXY - large tick size
-    # - THETAUSDT  # BOXY - large tick size
-    # - KNCUSDT  # BOXY - large tick size
-    # - COMPUSDT  # BOXY - large tick size
-    # - DIAUSDT  # BOXY - large tick size
-    - SCRUSDT
-    - BANDUSDT
-    - RLCUSDT
-    # - SNXUSDT  # BOXY - large tick size
-    # - CRVUSDT  # BOXY - large tick size
-    # - SUSHIUSDT  # BOXY - large tick size
-    # - STORJUSDT  # BOXY - large tick size
+    # - NEOUSDT  # NOT IN TOP 100 SMOOTH
+    # - HMSTRUSDT  # NOT IN TOP 100 SMOOTH
+    # - QTUMUSDT  # NOT IN TOP 100 SMOOTH
+    # - HEMIUSDT  # NOT IN TOP 100 SMOOTH
+    # - EIGENUSDT  # NOT IN TOP 100 SMOOTH
+    # - THETAUSDT  # NOT IN TOP 100 SMOOTH
+    # - KNCUSDT  # NOT IN TOP 100 SMOOTH
+    # - COMPUSDT  # NOT IN TOP 100 SMOOTH
+    # - DIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - SCRUSDT  # NOT IN TOP 100 SMOOTH
+    # - BANDUSDT  # NOT IN TOP 100 SMOOTH
+    # - RLCUSDT  # NOT IN TOP 100 SMOOTH
+    # - SNXUSDT  # NOT IN TOP 100 SMOOTH
+    # - CRVUSDT  # NOT IN TOP 100 SMOOTH
+    # - SUSHIUSDT  # NOT IN TOP 100 SMOOTH
+    # - STORJUSDT  # NOT IN TOP 100 SMOOTH
     - AVAXUSDT
-    # - OPENUSDT  # BOXY - large tick size
-    # - ENJUSDT  # BOXY - large tick size
-    - SAHARAUSDT
-    # - DRIFTUSDT  # BOXY - large tick size
+    # - OPENUSDT  # NOT IN TOP 100 SMOOTH
+    # - ENJUSDT  # NOT IN TOP 100 SMOOTH
+    # - SAHARAUSDT  # NOT IN TOP 100 SMOOTH
+    # - DRIFTUSDT  # NOT IN TOP 100 SMOOTH
     - RIVERUSDT
-    # - KOMAUSDT  # BOXY - large tick size
-    - PNUTUSDT
+    # - KOMAUSDT  # NOT IN TOP 100 SMOOTH
+    # - PNUTUSDT  # NOT IN TOP 100 SMOOTH
     - TRXUSDT
     - 1000PEPEUSDT
     - BANUSDT
-    - AKTUSDT
-    # - HIGHUSDT  # BOXY - large tick size
-    # - XTZUSDT  # BOXY - large tick size
-    # - THEUSDT  # BOXY - large tick size
-    - HOLOUSDT
-    - 1000FLOKIUSDT
-    # - CHILLGUYUSDT  # BOXY - large tick size
-    - KAIAUSDT
-    # - BIOUSDT  # BOXY - large tick size
-    - AEROUSDT
-    - ACXUSDT
-    # - ZILUSDT  # BOXY - large tick size
+    # - AKTUSDT  # NOT IN TOP 100 SMOOTH
+    # - HIGHUSDT  # NOT IN TOP 100 SMOOTH
+    # - XTZUSDT  # NOT IN TOP 100 SMOOTH
+    # - THEUSDT  # NOT IN TOP 100 SMOOTH
+    # - HOLOUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000FLOKIUSDT  # NOT IN TOP 100 SMOOTH
+    # - CHILLGUYUSDT  # NOT IN TOP 100 SMOOTH
+    # - KAIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - BIOUSDT  # NOT IN TOP 100 SMOOTH
+    # - AEROUSDT  # NOT IN TOP 100 SMOOTH
+    # - ACXUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZILUSDT  # NOT IN TOP 100 SMOOTH
     - GPSUSDT
-    - GUSDT
-    # - ZRXUSDT  # BOXY - large tick size
-    # - NEARUSDT  # BOXY - large tick size
+    # - GUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZRXUSDT  # NOT IN TOP 100 SMOOTH
+    # - NEARUSDT  # NOT IN TOP 100 SMOOTH
     - AAVEUSDT
-    # - KAVAUSDT  # BOXY - large tick size
-    # - ORCAUSDT  # BOXY - large tick size
-    # - MOVEUSDT  # BOXY - large tick size
-    - STXUSDT
-    # - DOTUSDT  # BOXY - large tick size
-    - YFIUSDT
+    # - KAVAUSDT  # NOT IN TOP 100 SMOOTH
+    # - ORCAUSDT  # NOT IN TOP 100 SMOOTH
+    # - MOVEUSDT  # NOT IN TOP 100 SMOOTH
+    # - STXUSDT  # NOT IN TOP 100 SMOOTH
+    # - DOTUSDT  # NOT IN TOP 100 SMOOTH
+    # - YFIUSDT  # NOT IN TOP 100 SMOOTH
     - NMRUSDT
     - VIRTUALUSDT
-    - SPXUSDT
-    # - MEUSDT  # BOXY - large tick size
-    # - AVAUSDT  # BOXY - large tick size
-    - BARDUSDT
-    - YGGUSDT
-    - PROVEUSDT
-    - KSMUSDT
-    # - CKBUSDT  # BOXY - large tick size
-    # - VELODROMEUSDT  # BOXY - large tick size
+    # - SPXUSDT  # NOT IN TOP 100 SMOOTH
+    # - MEUSDT  # NOT IN TOP 100 SMOOTH
+    # - AVAUSDT  # NOT IN TOP 100 SMOOTH
+    # - BARDUSDT  # NOT IN TOP 100 SMOOTH
+    # - YGGUSDT  # NOT IN TOP 100 SMOOTH
+    # - PROVEUSDT  # NOT IN TOP 100 SMOOTH
+    # - KSMUSDT  # NOT IN TOP 100 SMOOTH
+    # - CKBUSDT  # NOT IN TOP 100 SMOOTH
+    # - VELODROMEUSDT  # NOT IN TOP 100 SMOOTH
     - ASTERUSDT
-    # - WLFIUSDT  # BOXY - large tick size
-    # - MOCAUSDT  # BOXY - large tick size
-    # - VANAUSDT  # BOXY - large tick size
+    # - WLFIUSDT  # NOT IN TOP 100 SMOOTH
+    # - MOCAUSDT  # NOT IN TOP 100 SMOOTH
+    # - VANAUSDT  # NOT IN TOP 100 SMOOTH
     - FFUSDT
-    - NOMUSDT
-    # - FILUSDT  # BOXY - large tick size
-    # - SOMIUSDT  # BOXY - large tick size
+    # - NOMUSDT  # NOT IN TOP 100 SMOOTH
+    # - FILUSDT  # NOT IN TOP 100 SMOOTH
+    # - SOMIUSDT  # NOT IN TOP 100 SMOOTH
     - PENGUUSDT
-    - TRUUSDT
+    # - TRUUSDT  # NOT IN TOP 100 SMOOTH
     - LUMIAUSDT
-    # - USUALUSDT  # BOXY - large tick size
-    - AIXBTUSDT
-    # - FARTCOINUSDT  # BOXY - large tick size
-    - WCTUSDT
-    # - KMNOUSDT  # BOXY - large tick size
+    # - USUALUSDT  # NOT IN TOP 100 SMOOTH
+    # - AIXBTUSDT  # NOT IN TOP 100 SMOOTH
+    # - FARTCOINUSDT  # NOT IN TOP 100 SMOOTH
+    # - WCTUSDT  # NOT IN TOP 100 SMOOTH
+    # - KMNOUSDT  # NOT IN TOP 100 SMOOTH
     - TREEUSDT
-    # - RSRUSDT  # BOXY - large tick size
-    # - CGPTUSDT  # BOXY - large tick size
+    # - RSRUSDT  # NOT IN TOP 100 SMOOTH
+    # - CGPTUSDT  # NOT IN TOP 100 SMOOTH
     - HIVEUSDT
-    # - EDUUSDT  # BOXY - large tick size
-    # - ZEREBROUSDT  # BOXY - large tick size
-    # - COOKIEUSDT  # BOXY - large tick size
+    # - EDUUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZEREBROUSDT  # NOT IN TOP 100 SMOOTH
+    # - COOKIEUSDT  # NOT IN TOP 100 SMOOTH
     - ALCHUSDT
-    - ZENUSDT
-    # - SWARMSUSDT  # BOXY - large tick size
-    # - PROMUSDT  # BOXY - large tick size
-    - SUSDT
+    # - ZENUSDT  # NOT IN TOP 100 SMOOTH
+    # - SWARMSUSDT  # NOT IN TOP 100 SMOOTH
+    # - PROMUSDT  # NOT IN TOP 100 SMOOTH
+    # - SUSDT  # NOT IN TOP 100 SMOOTH
     - HOMEUSDT
-    # - OXTUSDT  # BOXY - large tick size
-    # - SEIUSDT  # BOXY - large tick size
-    - CYBERUSDT
-    # - SOLVUSDT  # BOXY - large tick size
-    - ARCUSDT
-    # - AVAAIUSDT  # BOXY - large tick size
-    # - SKLUSDT  # BOXY - large tick size
-    # - BIGTIMEUSDT  # BOXY - large tick size
-    # - WALUSDT  # BOXY - large tick size
+    # - OXTUSDT  # NOT IN TOP 100 SMOOTH
+    # - SEIUSDT  # NOT IN TOP 100 SMOOTH
+    # - CYBERUSDT  # NOT IN TOP 100 SMOOTH
+    # - SOLVUSDT  # NOT IN TOP 100 SMOOTH
+    # - ARCUSDT  # NOT IN TOP 100 SMOOTH
+    # - AVAAIUSDT  # NOT IN TOP 100 SMOOTH
+    # - SKLUSDT  # NOT IN TOP 100 SMOOTH
+    # - BIGTIMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - WALUSDT  # NOT IN TOP 100 SMOOTH
     - SOPHUSDT
-    - LINEAUSDT
-    - TRUMPUSDT
-    # - MELANIAUSDT  # BOXY - large tick size
-    - VTHOUSDT
-    - POLYXUSDT
-    - ANIMEUSDT
-    - PIPPINUSDT
+    # - LINEAUSDT  # NOT IN TOP 100 SMOOTH
+    # - TRUMPUSDT  # NOT IN TOP 100 SMOOTH
+    # - MELANIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - VTHOUSDT  # NOT IN TOP 100 SMOOTH
+    # - POLYXUSDT  # NOT IN TOP 100 SMOOTH
+    # - ANIMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - PIPPINUSDT  # NOT IN TOP 100 SMOOTH
     - VVVUSDT
-    # - LAYERUSDT  # BOXY - large tick size
-    # - HEIUSDT  # BOXY - large tick size
-    - B3USDT
-    - TWTUSDT
+    # - LAYERUSDT  # NOT IN TOP 100 SMOOTH
+    # - HEIUSDT  # NOT IN TOP 100 SMOOTH
+    # - B3USDT  # NOT IN TOP 100 SMOOTH
+    # - TWTUSDT  # NOT IN TOP 100 SMOOTH
     - ATHUSDT
-    - SHELLUSDT
+    # - SHELLUSDT  # NOT IN TOP 100 SMOOTH
     - STEEMUSDT
-    # - 1INCHUSDT  # BOXY - large tick size
-    # - REDUSDT  # BOXY - large tick size
-    # - CHRUSDT  # BOXY - large tick size
-    - ILVUSDT
-    - VICUSDT
-    - EPICUSDT
-    - NTRNUSDT
-    # - MUBARAKUSDT  # BOXY - large tick size
-    # - LAUSDT  # BOXY - large tick size
-    # - TUTUSDT  # BOXY - large tick size
-    # - MANAUSDT  # BOXY - large tick size
-    # - BROCCOLI714USDT  # BOXY - large tick size
+    # - 1INCHUSDT  # NOT IN TOP 100 SMOOTH
+    # - REDUSDT  # NOT IN TOP 100 SMOOTH
+    # - CHRUSDT  # NOT IN TOP 100 SMOOTH
+    # - ILVUSDT  # NOT IN TOP 100 SMOOTH
+    # - VICUSDT  # NOT IN TOP 100 SMOOTH
+    # - EPICUSDT  # NOT IN TOP 100 SMOOTH
+    # - NTRNUSDT  # NOT IN TOP 100 SMOOTH
+    # - MUBARAKUSDT  # NOT IN TOP 100 SMOOTH
+    # - LAUSDT  # NOT IN TOP 100 SMOOTH
+    # - TUTUSDT  # NOT IN TOP 100 SMOOTH
+    # - MANAUSDT  # NOT IN TOP 100 SMOOTH
+    # - BROCCOLI714USDT  # NOT IN TOP 100 SMOOTH
     - BANANAS31USDT
-    # - PLUMEUSDT  # BOXY - large tick size
-    - 1000BONKUSDT
+    # - PLUMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000BONKUSDT  # NOT IN TOP 100 SMOOTH
     - PARTIUSDT
-    # - ALICEUSDT  # BOXY - large tick size
-    - MAVIAUSDT
-    # - SUPERUSDT  # BOXY - large tick size
-    # - MMTUSDT  # BOXY - large tick size
+    # - ALICEUSDT  # NOT IN TOP 100 SMOOTH
+    # - MAVIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - SUPERUSDT  # NOT IN TOP 100 SMOOTH
+    # - MMTUSDT  # NOT IN TOP 100 SMOOTH
     - PAXGUSDT
-    - CHZUSDT
-    - MLNUSDT
+    # - CHZUSDT  # NOT IN TOP 100 SMOOTH
+    # - MLNUSDT  # NOT IN TOP 100 SMOOTH
     - SANDUSDT
-    # - RVNUSDT  # BOXY - large tick size
-    # - BABYUSDT  # BOXY - large tick size
-    # - HYPERUSDT  # BOXY - large tick size
-    - SFPUSDT
-    # - SXTUSDT  # BOXY - large tick size
-    - BICOUSDT
-    # - ASRUSDT  # BOXY - large tick size
-    # - ONEUSDT  # BOXY - large tick size
-    # - DENTUSDT  # BOXY - large tick size
-    - ALPINEUSDT
+    # - RVNUSDT  # NOT IN TOP 100 SMOOTH
+    # - BABYUSDT  # NOT IN TOP 100 SMOOTH
+    # - HYPERUSDT  # NOT IN TOP 100 SMOOTH
+    # - SFPUSDT  # NOT IN TOP 100 SMOOTH
+    # - SXTUSDT  # NOT IN TOP 100 SMOOTH
+    # - BICOUSDT  # NOT IN TOP 100 SMOOTH
+    # - ASRUSDT  # NOT IN TOP 100 SMOOTH
+    # - ONEUSDT  # NOT IN TOP 100 SMOOTH
+    # - DENTUSDT  # NOT IN TOP 100 SMOOTH
+    # - ALPINEUSDT  # NOT IN TOP 100 SMOOTH
     - SYRUPUSDT
-    # - IOTXUSDT  # BOXY - large tick size
-    # - FORMUSDT  # BOXY - large tick size
+    # - IOTXUSDT  # NOT IN TOP 100 SMOOTH
+    # - FORMUSDT  # NOT IN TOP 100 SMOOTH
     - WAXPUSDT
-    - AWEUSDT
-    # - DYDXUSDT  # BOXY - large tick size
+    # - AWEUSDT  # NOT IN TOP 100 SMOOTH
+    # - DYDXUSDT  # NOT IN TOP 100 SMOOTH
     - HUMAUSDT
-    # - AUSDT  # BOXY - large tick size
-    - NKNUSDT
+    # - AUSDT  # NOT IN TOP 100 SMOOTH
+    # - NKNUSDT  # NOT IN TOP 100 SMOOTH
     - 1000SHIBUSDT
-    # - BSVUSDT  # BOXY - large tick size
+    # - BSVUSDT  # NOT IN TOP 100 SMOOTH
     - HYPEUSDT
-    - RIFUSDT
-    - MASKUSDT
-    - RESOLVUSDT
-    # - WIFUSDT  # BOXY - large tick size
-    # - SPKUSDT  # BOXY - large tick size
-    - FUSDT
+    # - RIFUSDT  # NOT IN TOP 100 SMOOTH
+    # - MASKUSDT  # NOT IN TOP 100 SMOOTH
+    # - RESOLVUSDT  # NOT IN TOP 100 SMOOTH
+    # - WIFUSDT  # NOT IN TOP 100 SMOOTH
+    # - SPKUSDT  # NOT IN TOP 100 SMOOTH
+    # - FUSDT  # NOT IN TOP 100 SMOOTH
     - NEWTUSDT
-    # - PUMPUSDT  # BOXY - large tick size
+    # - PUMPUSDT  # NOT IN TOP 100 SMOOTH
     - CUSDT
-    # - ERAUSDT  # BOXY - large tick size
+    # - ERAUSDT  # NOT IN TOP 100 SMOOTH
     - TRBUSDT
-    - A2ZUSDT
-    - TOWNSUSDT
-    # - XPLUSDT  # BOXY - large tick size
-    - MITOUSDT
-    # - ATAUSDT  # BOXY - large tick size
+    # - A2ZUSDT  # NOT IN TOP 100 SMOOTH
+    # - TOWNSUSDT  # NOT IN TOP 100 SMOOTH
+    # - XPLUSDT  # NOT IN TOP 100 SMOOTH
+    # - MITOUSDT  # NOT IN TOP 100 SMOOTH
+    # - ATAUSDT  # NOT IN TOP 100 SMOOTH
     - SKYUSDT
-    # - AVNTUSDT  # BOXY - large tick size
-    - 0GUSDT
-    - EDENUSDT
+    # - AVNTUSDT  # NOT IN TOP 100 SMOOTH
+    # - 0GUSDT  # NOT IN TOP 100 SMOOTH
+    # - EDENUSDT  # NOT IN TOP 100 SMOOTH
     - 2ZUSDT
-    # - CTSIUSDT  # BOXY - large tick size
-    # - YBUSDT  # BOXY - large tick size
-    # - BELUSDT  # BOXY - large tick size
-    - TURTLEUSDT
+    # - CTSIUSDT  # NOT IN TOP 100 SMOOTH
+    # - YBUSDT  # NOT IN TOP 100 SMOOTH
+    # - BELUSDT  # NOT IN TOP 100 SMOOTH
+    # - TURTLEUSDT  # NOT IN TOP 100 SMOOTH
     - CCUSDT
     - WETUSDT
     - KERNELUSDT
     - PIXELUSDT
-    - NIGHTUSDT
+    # - NIGHTUSDT  # NOT IN TOP 100 SMOOTH
     - POWRUSDT
     - SOLUSDT
-    - DOLOUSDT
-    # - ICXUSDT  # BOXY - large tick size
-    - HAEDALUSDT
-    - TIAUSDT
-    - UNIUSDT
-    - VANRYUSDT
-    - ETHFIUSDT
-    - GRTUSDT
-    - REZUSDT
-    # - COTIUSDT  # BOXY - large tick size
-    - ENSUSDT
-    - LRCUSDT
-    # - OGNUSDT  # BOXY - large tick size
-    # - ZKUSDT  # BOXY - large tick size
-    # - ROSEUSDT  # BOXY - large tick size
-    - KASUSDT
-    # - AXSUSDT  # BOXY - large tick size
-    - LPTUSDT
-    # - ARUSDT  # BOXY - large tick size
+    # - DOLOUSDT  # NOT IN TOP 100 SMOOTH
+    # - ICXUSDT  # NOT IN TOP 100 SMOOTH
+    # - HAEDALUSDT  # NOT IN TOP 100 SMOOTH
+    # - TIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - UNIUSDT  # NOT IN TOP 100 SMOOTH
+    # - VANRYUSDT  # NOT IN TOP 100 SMOOTH
+    # - ETHFIUSDT  # NOT IN TOP 100 SMOOTH
+    # - GRTUSDT  # NOT IN TOP 100 SMOOTH
+    # - REZUSDT  # NOT IN TOP 100 SMOOTH
+    # - COTIUSDT  # NOT IN TOP 100 SMOOTH
+    # - ENSUSDT  # NOT IN TOP 100 SMOOTH
+    # - LRCUSDT  # NOT IN TOP 100 SMOOTH
+    # - OGNUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZKUSDT  # NOT IN TOP 100 SMOOTH
+    # - ROSEUSDT  # NOT IN TOP 100 SMOOTH
+    # - KASUSDT  # NOT IN TOP 100 SMOOTH
+    # - AXSUSDT  # NOT IN TOP 100 SMOOTH
+    # - LPTUSDT  # NOT IN TOP 100 SMOOTH
+    # - ARUSDT  # NOT IN TOP 100 SMOOTH
     - DUSKUSDT
-    # - RENDERUSDT  # BOXY - large tick size
-    # - IMXUSDT  # BOXY - large tick size
-    # - RAREUSDT  # BOXY - large tick size
-    - API3USDT
-    # - APEUSDT  # BOXY - large tick size
-    # - SYSUSDT  # BOXY - large tick size
-    # - WOOUSDT  # BOXY - large tick size
-    - JASMYUSDT
-    - POPCATUSDT
-    - STGUSDT
-    # - MBOXUSDT  # BOXY - large tick size
-    # - SPELLUSDT  # BOXY - large tick size
-    - 1000LUNCUSDT
-    - LUNA2USDT
-    - LDOUSDT
-    - MTLUSDT
-    - ICPUSDT
-    # - FIOUSDT  # BOXY - large tick size
+    # - RENDERUSDT  # NOT IN TOP 100 SMOOTH
+    # - IMXUSDT  # NOT IN TOP 100 SMOOTH
+    # - RAREUSDT  # NOT IN TOP 100 SMOOTH
+    # - API3USDT  # NOT IN TOP 100 SMOOTH
+    # - APEUSDT  # NOT IN TOP 100 SMOOTH
+    # - SYSUSDT  # NOT IN TOP 100 SMOOTH
+    # - WOOUSDT  # NOT IN TOP 100 SMOOTH
+    # - JASMYUSDT  # NOT IN TOP 100 SMOOTH
+    # - POPCATUSDT  # NOT IN TOP 100 SMOOTH
+    # - STGUSDT  # NOT IN TOP 100 SMOOTH
+    # - MBOXUSDT  # NOT IN TOP 100 SMOOTH
+    # - SPELLUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000LUNCUSDT  # NOT IN TOP 100 SMOOTH
+    # - LUNA2USDT  # NOT IN TOP 100 SMOOTH
+    # - LDOUSDT  # NOT IN TOP 100 SMOOTH
+    # - MTLUSDT  # NOT IN TOP 100 SMOOTH
+    # - ICPUSDT  # NOT IN TOP 100 SMOOTH
+    # - FIOUSDT  # NOT IN TOP 100 SMOOTH
     - APTUSDT
-    - USTCUSDT
+    # - USTCUSDT  # NOT IN TOP 100 SMOOTH
     - QNTUSDT
-    - FETUSDT
-    - FXSUSDT
-    - HOOKUSDT
-    # - COSUSDT  # BOXY - large tick size
+    # - FETUSDT  # NOT IN TOP 100 SMOOTH
+    # - FXSUSDT  # NOT IN TOP 100 SMOOTH
+    # - HOOKUSDT  # NOT IN TOP 100 SMOOTH
+    # - COSUSDT  # NOT IN TOP 100 SMOOTH
     - HBARUSDT
     - ONGUSDT
     - MAGICUSDT
-    - CFXUSDT
-    - MINAUSDT
-    - ETHWUSDT
-    # - GUNUSDT  # BOXY - large tick size
+    # - CFXUSDT  # NOT IN TOP 100 SMOOTH
+    # - MINAUSDT  # NOT IN TOP 100 SMOOTH
+    # - ETHWUSDT  # NOT IN TOP 100 SMOOTH
+    # - GUNUSDT  # NOT IN TOP 100 SMOOTH
     - ASTRUSDT
-    # - PHBUSDT  # BOXY - large tick size
+    # - PHBUSDT  # NOT IN TOP 100 SMOOTH
     - GMXUSDT
-    # - 1000CATUSDT  # BOXY - large tick size
-    # - GOATUSDT  # BOXY - large tick size
-    - LQTYUSDT
+    # - 1000CATUSDT  # NOT IN TOP 100 SMOOTH
+    # - GOATUSDT  # NOT IN TOP 100 SMOOTH
+    # - LQTYUSDT  # NOT IN TOP 100 SMOOTH
     - INITUSDT
-    - JOEUSDT
-    - RDNTUSDT
-    # - 1000SATSUSDT  # BOXY - large tick size
-    # - GALAUSDT  # BOXY - large tick size
-    - MOODENGUSDT
-    - XVSUSDT
-    # - SANTOSUSDT  # BOXY - large tick size
-    # - ACEUSDT  # BOXY - large tick size
-    - BERAUSDT
-    - SSVUSDT
-    # - ARPAUSDT  # BOXY - large tick size
-    # - NFPUSDT  # BOXY - large tick size
-    # - AIUSDT  # BOXY - large tick size
+    # - JOEUSDT  # NOT IN TOP 100 SMOOTH
+    # - RDNTUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000SATSUSDT  # NOT IN TOP 100 SMOOTH
+    # - GALAUSDT  # NOT IN TOP 100 SMOOTH
+    # - MOODENGUSDT  # NOT IN TOP 100 SMOOTH
+    # - XVSUSDT  # NOT IN TOP 100 SMOOTH
+    # - SANTOSUSDT  # NOT IN TOP 100 SMOOTH
+    # - ACEUSDT  # NOT IN TOP 100 SMOOTH
+    # - BERAUSDT  # NOT IN TOP 100 SMOOTH
+    # - SSVUSDT  # NOT IN TOP 100 SMOOTH
+    # - ARPAUSDT  # NOT IN TOP 100 SMOOTH
+    # - NFPUSDT  # NOT IN TOP 100 SMOOTH
+    # - AIUSDT  # NOT IN TOP 100 SMOOTH
     - MANTAUSDT
-    - OGUSDT
-    # - PEOPLEUSDT  # BOXY - large tick size
-    - ONDOUSDT
-    # - IPUSDT  # BOXY - large tick size
-    # - CETUSUSDT  # BOXY - large tick size
-    # - TLMUSDT  # BOXY - large tick size
-    # - 1000000MOGUSDT  # BOXY - large tick size
-    # - ACTUSDT  # BOXY - large tick size
-    - HIPPOUSDT
-    # - DEGENUSDT  # BOXY - large tick size
+    # - OGUSDT  # NOT IN TOP 100 SMOOTH
+    # - PEOPLEUSDT  # NOT IN TOP 100 SMOOTH
+    # - ONDOUSDT  # NOT IN TOP 100 SMOOTH
+    # - IPUSDT  # NOT IN TOP 100 SMOOTH
+    # - CETUSUSDT  # NOT IN TOP 100 SMOOTH
+    # - TLMUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000000MOGUSDT  # NOT IN TOP 100 SMOOTH
+    # - ACTUSDT  # NOT IN TOP 100 SMOOTH
+    # - HIPPOUSDT  # NOT IN TOP 100 SMOOTH
+    # - DEGENUSDT  # NOT IN TOP 100 SMOOTH
     - STOUSDT
-    # - SCRTUSDT  # BOXY - large tick size
+    # - SCRTUSDT  # NOT IN TOP 100 SMOOTH
     - MORPHOUSDT
     - TUSDT
-    # - ALTUSDT  # BOXY - large tick size
-    # - ARKMUSDT  # BOXY - large tick size
-    # - JUPUSDT  # BOXY - large tick size
+    # - ALTUSDT  # NOT IN TOP 100 SMOOTH
+    # - ARKMUSDT  # NOT IN TOP 100 SMOOTH
+    # - JUPUSDT  # NOT IN TOP 100 SMOOTH
     - ACHUSDT
-    # - ARKUSDT  # BOXY - large tick size
-    - STRKUSDT
+    # - ARKUSDT  # NOT IN TOP 100 SMOOTH
+    # - STRKUSDT  # NOT IN TOP 100 SMOOTH
     - GLMUSDT
-    - IDUSDT
+    # - IDUSDT  # NOT IN TOP 100 SMOOTH
     - POLUSDT
-    # - ARBUSDT  # BOXY - large tick size
-    # - HFTUSDT  # BOXY - large tick size
-    # - GASUSDT  # BOXY - large tick size
-    # - PORTALUSDT  # BOXY - large tick size
+    # - ARBUSDT  # NOT IN TOP 100 SMOOTH
+    # - HFTUSDT  # NOT IN TOP 100 SMOOTH
+    # - GASUSDT  # NOT IN TOP 100 SMOOTH
+    # - PORTALUSDT  # NOT IN TOP 100 SMOOTH
     - CAKEUSDT
-    - ORDIUSDT
-    # - BLURUSDT  # BOXY - large tick size
-    # - SAFEUSDT  # BOXY - large tick size
+    # - ORDIUSDT  # NOT IN TOP 100 SMOOTH
+    # - BLURUSDT  # NOT IN TOP 100 SMOOTH
+    # - SAFEUSDT  # NOT IN TOP 100 SMOOTH
     - SUIUSDT
     - TONUSDT
-    - AXLUSDT
-    # - COWUSDT  # BOXY - large tick size
-    - UMAUSDT
-    - GRASSUSDT
-    # - MAVUSDT  # BOXY - large tick size
+    # - AXLUSDT  # NOT IN TOP 100 SMOOTH
+    # - COWUSDT  # NOT IN TOP 100 SMOOTH
+    # - UMAUSDT  # NOT IN TOP 100 SMOOTH
+    # - GRASSUSDT  # NOT IN TOP 100 SMOOTH
+    # - MAVUSDT  # NOT IN TOP 100 SMOOTH
     - JSTUSDT
-    - WLDUSDT
-    - METISUSDT
+    # - WLDUSDT  # NOT IN TOP 100 SMOOTH
+    # - METISUSDT  # NOT IN TOP 100 SMOOTH
     - PENDLEUSDT
-    - AEVOUSDT
-    - AGLDUSDT
+    # - AEVOUSDT  # NOT IN TOP 100 SMOOTH
+    # - AGLDUSDT  # NOT IN TOP 100 SMOOTH
     - DEXEUSDT
-    - BNTUSDT
-    # - PUNDIXUSDT  # BOXY - large tick size
-    # - ENAUSDT  # BOXY - large tick size
-    # - WUSDT  # BOXY - large tick size
+    # - BNTUSDT  # NOT IN TOP 100 SMOOTH
+    # - PUNDIXUSDT  # NOT IN TOP 100 SMOOTH
+    # - ENAUSDT  # NOT IN TOP 100 SMOOTH
+    # - WUSDT  # NOT IN TOP 100 SMOOTH
     - TAOUSDT
-    - PYTHUSDT
-    - BBUSDT
-    # - HOTUSDT  # BOXY - large tick size
-    - NOTUSDT
-    # - IOUSDT  # BOXY - large tick size
-    - PHAUSDT
-    - MEWUSDT
-    # - LISTAUSDT  # BOXY - large tick size
-    - JTOUSDT
-    # - GRIFFAINUSDT  # BOXY - large tick size
-    - NXPCUSDT
-    - AUCTIONUSDT
+    # - PYTHUSDT  # NOT IN TOP 100 SMOOTH
+    # - BBUSDT  # NOT IN TOP 100 SMOOTH
+    # - HOTUSDT  # NOT IN TOP 100 SMOOTH
+    # - NOTUSDT  # NOT IN TOP 100 SMOOTH
+    # - IOUSDT  # NOT IN TOP 100 SMOOTH
+    # - PHAUSDT  # NOT IN TOP 100 SMOOTH
+    # - MEWUSDT  # NOT IN TOP 100 SMOOTH
+    # - LISTAUSDT  # NOT IN TOP 100 SMOOTH
+    # - JTOUSDT  # NOT IN TOP 100 SMOOTH
+    # - GRIFFAINUSDT  # NOT IN TOP 100 SMOOTH
+    # - NXPCUSDT  # NOT IN TOP 100 SMOOTH
+    # - AUCTIONUSDT  # NOT IN TOP 100 SMOOTH
     - ZROUSDT
-    - 1000RATSUSDT
-    - BANANAUSDT
-    # - MOVRUSDT  # BOXY - large tick size
-    - SYNUSDT
-    # - BRETTUSDT  # BOXY - large tick size
-    # - XAIUSDT  # BOXY - large tick size
-    - ZETAUSDT
-    - OMUSDT
-    - TNSRUSDT
-    # - LSKUSDT  # BOXY - large tick size
-    # - ZKCUSDT  # BOXY - large tick size
-    - DYMUSDT
-    # - IOSTUSDT  # BOXY - large tick size
+    # - 1000RATSUSDT  # NOT IN TOP 100 SMOOTH
+    # - BANANAUSDT  # NOT IN TOP 100 SMOOTH
+    # - MOVRUSDT  # NOT IN TOP 100 SMOOTH
+    # - SYNUSDT  # NOT IN TOP 100 SMOOTH
+    # - BRETTUSDT  # NOT IN TOP 100 SMOOTH
+    # - XAIUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZETAUSDT  # NOT IN TOP 100 SMOOTH
+    # - OMUSDT  # NOT IN TOP 100 SMOOTH
+    # - TNSRUSDT  # NOT IN TOP 100 SMOOTH
+    # - LSKUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZKCUSDT  # NOT IN TOP 100 SMOOTH
+    # - DYMUSDT  # NOT IN TOP 100 SMOOTH
+    # - IOSTUSDT  # NOT IN TOP 100 SMOOTH
     - DOGEUSDT
-    - RUNEUSDT
-    - EGLDUSDT
-    # - BMTUSDT  # BOXY - large tick size
+    # - RUNEUSDT  # NOT IN TOP 100 SMOOTH
+    # - EGLDUSDT  # NOT IN TOP 100 SMOOTH
+    # - BMTUSDT  # NOT IN TOP 100 SMOOTH
     - KITEUSDT
     - ALLOUSDT
     - ENSOUSDT
-    - MONUSDT
-    - NILUSDT
-    - SIGNUSDT
-    # - MIRAUSDT  # BOXY - large tick size
+    # - MONUSDT  # NOT IN TOP 100 SMOOTH
+    # - NILUSDT  # NOT IN TOP 100 SMOOTH
+    # - SIGNUSDT  # NOT IN TOP 100 SMOOTH
+    # - MIRAUSDT  # NOT IN TOP 100 SMOOTH
     - ZBTUSDT
-    - GIGGLEUSDT
-    - FLOWUSDT
-    # - EULUSDT  # BOXY - large tick size
-    - INJUSDT
-    - MEMEUSDT
-    - BOMEUSDT
-    # - VINEUSDT  # BOXY - large tick size
-    - KAITOUSDT
+    # - GIGGLEUSDT  # NOT IN TOP 100 SMOOTH
+    # - FLOWUSDT  # NOT IN TOP 100 SMOOTH
+    # - EULUSDT  # NOT IN TOP 100 SMOOTH
+    # - INJUSDT  # NOT IN TOP 100 SMOOTH
+    # - MEMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - BOMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - VINEUSDT  # NOT IN TOP 100 SMOOTH
+    # - KAITOUSDT  # NOT IN TOP 100 SMOOTH
     - ZECUSDT
-    # - OPUSDT  # BOXY - large tick size
-    - CHESSUSDT
-    - SONICUSDT
-    - CLANKERUSDT
-    - IRYSUSDT
+    # - OPUSDT  # NOT IN TOP 100 SMOOTH
+    # - CHESSUSDT  # NOT IN TOP 100 SMOOTH
+    # - SONICUSDT  # NOT IN TOP 100 SMOOTH
+    # - CLANKERUSDT  # NOT IN TOP 100 SMOOTH
+    # - IRYSUSDT  # NOT IN TOP 100 SMOOTH
     - ACUUSDT
-    # - ALGOUSDT  # BOXY - large tick size
+    # - ALGOUSDT  # NOT IN TOP 100 SMOOTH
     - ATUSDT
-    - BANKUSDT
-    - BDXNUSDT
+    # - BANKUSDT  # NOT IN TOP 100 SMOOTH
+    # - BDXNUSDT  # NOT IN TOP 100 SMOOTH
     - BIRBUSDT
-    # - BREVUSDT  # BOXY - large tick size
-    # - C98USDT  # BOXY - large tick size
+    # - BREVUSDT  # NOT IN TOP 100 SMOOTH
+    # - C98USDT  # NOT IN TOP 100 SMOOTH
     - CARVUSDT
-    # - CELOUSDT  # BOXY - large tick size
-    - DEEPUSDT
+    # - CELOUSDT  # NOT IN TOP 100 SMOOTH
+    # - DEEPUSDT  # NOT IN TOP 100 SMOOTH
     - ESPUSDT
-    # - FHEUSDT  # BOXY - large tick size
-    - FIGHTUSDT
-    - FLOCKUSDT
-    # - FLUIDUSDT  # BOXY - large tick size
-    # - FOGOUSDT  # BOXY - large tick size
-    - FRAXUSDT
-    # - GTCUSDT  # BOXY - large tick size
+    # - FHEUSDT  # NOT IN TOP 100 SMOOTH
+    # - FIGHTUSDT  # NOT IN TOP 100 SMOOTH
+    # - FLOCKUSDT  # NOT IN TOP 100 SMOOTH
+    # - FLUIDUSDT  # NOT IN TOP 100 SMOOTH
+    # - FOGOUSDT  # NOT IN TOP 100 SMOOTH
+    # - FRAXUSDT  # NOT IN TOP 100 SMOOTH
+    # - GTCUSDT  # NOT IN TOP 100 SMOOTH
     - HUSDT
-    - ICNTUSDT
+    # - ICNTUSDT  # NOT IN TOP 100 SMOOTH
     - INXUSDT
-    # - IOTAUSDT  # BOXY - large tick size
+    # - IOTAUSDT  # NOT IN TOP 100 SMOOTH
     - MAGMAUSDT
     - MEGAUSDT
-    - MERLUSDT
-    # - METUSDT  # BOXY - large tick size
+    # - MERLUSDT  # NOT IN TOP 100 SMOOTH
+    # - METUSDT  # NOT IN TOP 100 SMOOTH
     - POWERUSDT
-    - PUFFERUSDT
+    # - PUFFERUSDT  # NOT IN TOP 100 SMOOTH
     - RAVEUSDT
-    - RECALLUSDT
-    # - RONINUSDT  # BOXY - large tick size
+    # - RECALLUSDT  # NOT IN TOP 100 SMOOTH
+    # - RONINUSDT  # NOT IN TOP 100 SMOOTH
     - SAPIENUSDT
-    # - SENTUSDT  # BOXY - large tick size
+    # - SENTUSDT  # NOT IN TOP 100 SMOOTH
     - SKRUSDT
-    - SQDUSDT
+    # - SQDUSDT  # NOT IN TOP 100 SMOOTH
     - STABLEUSDT
-    - TACUSDT
-    # - TAIKOUSDT  # BOXY - large tick size
-    - TAUSDT
-    - TRIAUSDT
+    # - TACUSDT  # NOT IN TOP 100 SMOOTH
+    # - TAIKOUSDT  # NOT IN TOP 100 SMOOTH
+    # - TAUSDT  # NOT IN TOP 100 SMOOTH
+    # - TRIAUSDT  # NOT IN TOP 100 SMOOTH
     - USDCUSDT
     - XAGUSDT
-    # - XANUSDT  # BOXY - large tick size
+    # - XANUSDT  # NOT IN TOP 100 SMOOTH
     - XAUUSDT
     - ZKPUSDT
