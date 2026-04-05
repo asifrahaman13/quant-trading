@@ -24,12 +24,6 @@ import (
 	"github.com/asifr/quant-trading/internal/services/common"
 )
 
-// NotificationService defines the interface for trade notifications.
-type NotificationService interface {
-	NotifyTradeExecution(ctx context.Context, trade models.TradeNotification) error
-	IsEnabled() bool
-}
-
 // ExecutionConfig holds configuration for the execution service.
 type ExecutionConfig struct {
 	Enabled          bool
@@ -84,9 +78,12 @@ type Service struct {
 	api                  interfaces.ExchangeAPI
 	logger               *logger.Logger
 	positionLimitChecker *common.PositionLimitChecker
-	notificationService  NotificationService
+	notificationService  interfaces.NotificationService
 	cvdCalculator        *cvd.Calculator // CVD calculator for confirmation
 }
+
+// Compile-time interface verification
+var _ interfaces.ExecutionService = (*Service)(nil)
 
 // NewServiceForExchange creates a new watcher service for a specific exchange.
 func NewServiceForExchange(
@@ -186,7 +183,7 @@ func NewServiceForExchange(
 }
 
 // SetNotificationService sets the notification service for trade alerts.
-func (s *Service) SetNotificationService(ns NotificationService) {
+func (s *Service) SetNotificationService(ns interfaces.NotificationService) {
 	s.notificationService = ns
 }
 

@@ -26,6 +26,9 @@ type BinanceOrderflowProvider struct {
 	rateLimiter  *rate.Limiter // Rate limiter for API calls
 }
 
+// Compile-time interface verification
+var _ interfaces.OrderflowDataProvider = (*BinanceOrderflowProvider)(nil)
+
 // NewBinanceOrderflowProvider creates a new Binance orderflow data provider.
 // Uses default rate limit of 2 requests per second (very conservative).
 func NewBinanceOrderflowProvider() *BinanceOrderflowProvider {
@@ -460,6 +463,3 @@ func (p *BinanceOrderflowProvider) aggregateToFootprintCandles(trades []interfac
 
 	return candles
 }
-
-// Ensure BinanceOrderflowProvider implements OrderflowDataProvider
-var _ interfaces.OrderflowDataProvider = (*BinanceOrderflowProvider)(nil)

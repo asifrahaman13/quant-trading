@@ -9,6 +9,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 )
@@ -30,6 +31,9 @@ type RedisRepository struct {
 	keyPrefix string
 	logger    *logger.Logger
 }
+
+// Compile-time interface verification
+var _ interfaces.RedisRepository = (*RedisRepository)(nil)
 
 // NewRedisRepository creates a new Redis repository.
 func NewRedisRepository(cfg RedisConfig, log *logger.Logger) (*RedisRepository, error) {

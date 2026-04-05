@@ -14,6 +14,9 @@ type Calculator struct {
 	provider interfaces.OrderflowDataProvider
 }
 
+// Compile-time interface verification
+var _ interfaces.CVDCalculator = (*Calculator)(nil)
+
 // NewCalculator creates a new CVD calculator.
 func NewCalculator(provider interfaces.OrderflowDataProvider) *Calculator {
 	return &Calculator{provider: provider}

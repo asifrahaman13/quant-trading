@@ -4,38 +4,57 @@ package interfaces
 import (
 	"context"
 	"time"
+
+	"github.com/asifr/quant-trading/internal/models"
+	"github.com/redis/go-redis/v9"
 )
 
 // =============================================================================
-// Generic Repository Interfaces
+// Redis Repository Interface
 // =============================================================================
 
-// KeyValueRepository defines generic key-value storage operations.
-type KeyValueRepository interface {
-	// Get retrieves a value by key.
-	Get(ctx context.Context, key string) (string, error)
-
-	// Set stores a value with optional TTL.
-	Set(ctx context.Context, key string, value string, ttl time.Duration) error
-
-	// Delete removes a key.
-	Delete(ctx context.Context, key string) error
-
-	// Exists checks if a key exists.
-	Exists(ctx context.Context, key string) (bool, error)
-
-	// Keys returns all keys matching a pattern.
-	Keys(ctx context.Context, pattern string) ([]string, error)
-
-	// BuildKey builds a key with the configured prefix.
-	BuildKey(parts ...string) string
-
-	// GetKeyPrefix returns the configured key prefix.
+// RedisRepository defines the contract for Redis operations.
+type RedisRepository interface {
+	// Connection management
+	Close() error
+	Ping(ctx context.Context) error
+	GetClient() *redis.Client
 	GetKeyPrefix() string
 
-	// Close closes the connection.
-	Close() error
+	// Key operations
+	BuildKey(parts ...string) string
+	Get(ctx context.Context, key string) (string, error)
+	Set(ctx context.Context, key string, value string, ttl time.Duration) error
+	Delete(ctx context.Context, key string) error
+	Exists(ctx context.Context, key string) (bool, error)
+	Keys(ctx context.Context, pattern string) ([]string, error)
+	GetTTL(ctx context.Context, key string) (time.Duration, error)
+	Expire(ctx context.Context, key string, ttl time.Duration) error
+	DeleteByPattern(ctx context.Context, pattern string) (int64, error)
 
-	// Ping tests the connection.
-	Ping(ctx context.Context) error
+	// Bulk operations
+	BulkSet(ctx context.Context, items []models.BulkSetItem) error
+
+	// Pub/Sub
+	Publish(ctx context.Context, channel string, message string) error
+	Subscribe(ctx context.Context, channel string) (<-chan string, func(), error)
+}
+
+// =============================================================================
+// Telegram Repository Interface
+// =============================================================================
+
+// TelegramRepository defines the contract for Telegram operations.
+type TelegramRepository interface {
+	// Connection management
+	Connect(ctx context.Context) error
+	Close() error
+	IsConnected() bool
+	SaveSession() error
+
+	// Messaging
+	SendMessage(ctx context.Context, text string) (int, error)
+	SendHTMLMessage(ctx context.Context, text string) (int, error)
+	SendPhoto(ctx context.Context, photoData []byte, filename, caption string) (int, error)
+	SendMediaGroup(ctx context.Context, photos []models.PhotoInput) ([]int, error)
 }

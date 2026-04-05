@@ -68,7 +68,7 @@ type Service struct {
 }
 
 // Compile-time interface verification
-var _ interfaces.ExecutionService = (*Service)(nil)
+var _ interfaces.WatchlistService = (*Service)(nil)
 
 // NewServiceForExchange creates a new Execution Service for a specific exchange.
 // This is the primary constructor for creating execution services.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/asifr/quant-trading/internal/repository"
@@ -23,6 +24,9 @@ type Service struct {
 	screenshotCapturer *screenshots.Capturer
 	mu                 sync.Mutex
 }
+
+// Compile-time interface verification
+var _ interfaces.NotificationService = (*Service)(nil)
 
 // NewService creates a new notification service.
 func NewService(cfg config.TelegramConfig, log *logger.Logger) (*Service, error) {

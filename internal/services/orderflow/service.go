@@ -73,6 +73,9 @@ type Service struct {
 	symbols   map[string]string // symbol -> vpLevelType
 }
 
+// Compile-time interface verification
+var _ interfaces.OrderflowService = (*Service)(nil)
+
 // NewService creates a new Orderflow Service.
 func NewService(
 	cfg *config.Config,

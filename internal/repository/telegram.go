@@ -20,6 +20,7 @@ import (
 	"github.com/gotd/td/tg"
 
 	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 )
@@ -36,6 +37,9 @@ type TelegramRepository struct {
 	connected     bool
 	chatInputPeer tg.InputPeerClass
 }
+
+// Compile-time interface verification
+var _ interfaces.TelegramRepository = (*TelegramRepository)(nil)
 
 // NewTelegramRepository creates a new Telegram repository.
 func NewTelegramRepository(cfg config.TelegramConfig, log *logger.Logger) (*TelegramRepository, error) {

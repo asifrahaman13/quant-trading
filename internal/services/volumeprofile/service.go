@@ -76,6 +76,9 @@ type Service struct {
 	obConfig          core.OrderBlockConfig
 }
 
+// Compile-time interface verification
+var _ interfaces.VolumeProfileService = (*Service)(nil)
+
 // NewServiceForExchange creates a new Volume Profile Service for a specific exchange.
 func NewServiceForExchange(
 	cfg *config.Config,
