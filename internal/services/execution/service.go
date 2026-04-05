@@ -523,6 +523,7 @@ func (s *Service) calculatePositionSize(ctx context.Context, entry, slDistance f
 }
 
 // checkCVDConfirmation checks if CVD slope confirms the trade direction.
+// For session-based VP (intraday), CVD is calculated from session start time.
 // Returns (confirmed, direction_info_string).
 func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, tradeSide string, log *logger.Logger) (bool, string) {
 	// Parse CVD timeframe
@@ -542,13 +543,54 @@ func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, trade
 		timeframe = time.Hour
 	}
 
-	// Fetch CVD data - need enough candles for lookback
-	candleCount := s.config.CVDLookbackCandles + 5 // extra buffer
-	if candleCount < 10 {
-		candleCount = 10
+	// Try to get session start time from structure VP data
+	var sessionStartTime time.Time
+	key := s.redis.BuildKey("structurevp", symbol)
+	if data, err := s.redis.Get(ctx, key); err == nil && data != "" {
+		var vpCollection models.StructureVPCollection
+		if err := json.Unmarshal([]byte(data), &vpCollection); err == nil && len(vpCollection.Structures) > 0 {
+			// Find the most recent structure's START time (session start for session-based VP)
+			for _, st := range vpCollection.Structures {
+				if startTime, err := time.Parse(time.RFC3339, st.StartTime); err == nil {
+					if startTime.After(sessionStartTime) {
+						sessionStartTime = startTime
+					}
+				}
+			}
+			if !sessionStartTime.IsZero() {
+				log.Debug().
+					Str("symbol", symbol).
+					Time("session_start", sessionStartTime).
+					Str("session_start_local", sessionStartTime.Local().Format("2006-01-02 15:04:05")).
+					Msg("📊 CVD will use session start time")
+			}
+		}
 	}
 
-	cvdResult, err := s.cvdCalculator.CalculateFromProvider(ctx, symbol, timeframe, candleCount, time.Now())
+	var cvdResult *models.CVDResult
+	var err error
+
+	if !sessionStartTime.IsZero() {
+		// Use session start time for CVD calculation
+		cvdResult, err = s.cvdCalculator.CalculateFromTime(ctx, symbol, timeframe, sessionStartTime)
+		if err != nil {
+			log.Warn().Err(err).Msg("Failed to fetch CVD data from session start, falling back to default")
+			// Fall back to default method
+			candleCount := s.config.CVDLookbackCandles + 5
+			if candleCount < 10 {
+				candleCount = 10
+			}
+			cvdResult, err = s.cvdCalculator.CalculateFromProvider(ctx, symbol, timeframe, candleCount, time.Now())
+		}
+	} else {
+		// No session start time, use default lookback
+		candleCount := s.config.CVDLookbackCandles + 5
+		if candleCount < 10 {
+			candleCount = 10
+		}
+		cvdResult, err = s.cvdCalculator.CalculateFromProvider(ctx, symbol, timeframe, candleCount, time.Now())
+	}
+
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to fetch CVD data for confirmation")
 		return true, "error_fetching" // Don't block trade on CVD fetch error
@@ -571,6 +613,7 @@ func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, trade
 		Float64("start_cvd", confirmation.StartCVD).
 		Float64("end_cvd", confirmation.EndCVD).
 		Bool("confirmed", confirmation.IsValid).
+		Bool("using_session_start", !sessionStartTime.IsZero()).
 		Msg("📊 CVD confirmation check")
 
 	return confirmation.IsValid, fmt.Sprintf("%s (slope: %.2f)", confirmation.Direction, confirmation.Slope)
