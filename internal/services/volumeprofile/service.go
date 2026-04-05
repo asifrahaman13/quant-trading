@@ -1059,11 +1059,14 @@ func (s *Service) analyzeSymbolSessionVP(ctx context.Context, symbol string) *mo
 	endTime := time.Now().UTC()
 
 	// Calculate how many candles we need based on timeframe
-	candlesNeeded := lookbackHours * 12 // For 5m candles: 12 per hour
-	if s.config.SessionTimeframe == "15m" {
+	var candlesNeeded int
+	switch s.config.SessionTimeframe {
+	case "15m":
 		candlesNeeded = lookbackHours * 4
-	} else if s.config.SessionTimeframe == "1h" {
+	case "1h":
 		candlesNeeded = lookbackHours
+	default:
+		candlesNeeded = lookbackHours * 12 // For 5m candles: 12 per hour
 	}
 	if candlesNeeded > 1500 {
 		candlesNeeded = 1500 // API limit
@@ -1193,8 +1196,7 @@ func (s *Service) analyzeSymbolSessionVP(ctx context.Context, symbol string) *mo
 // findLastNSessions finds candles from the last N sessions of the given type.
 // Includes the current developing session (if active) plus completed sessions.
 // Returns a slice of CandleSlice, each representing one session's candles.
-// For completed sessions: uses only first N minutes (SessionBuildMinutes) if configured
-// For developing sessions: uses all available candles (full developing range)
+// For ALL sessions (including developing): uses only first N minutes (SessionBuildMinutes) if configured
 func (s *Service) findLastNSessions(candles models.CandleSlice, session config.SessionDefinition, maxSessions int) []models.CandleSlice {
 	if len(candles) == 0 {
 		return nil
@@ -1268,9 +1270,9 @@ func (s *Service) findLastNSessions(candles models.CandleSlice, session config.S
 				continue
 			}
 
-			// For completed sessions with SessionBuildMinutes configured,
+			// For ALL sessions (including developing) with SessionBuildMinutes configured,
 			// only include candles within the first N minutes
-			if !isDeveloping && s.config.SessionBuildMinutes > 0 {
+			if s.config.SessionBuildMinutes > 0 {
 				minutesFromStart := int(candleTime.Sub(sessionStartTime).Minutes())
 				if minutesFromStart >= s.config.SessionBuildMinutes {
 					continue // Skip candles beyond the build window

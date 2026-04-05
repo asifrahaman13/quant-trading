@@ -401,21 +401,37 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 		return ""
 	}
 
-	threshold := currentPrice * 0.0015
+	threshold := currentPrice * 0.0015 // 0.15% threshold for "at the level"
 	minLVNSize := currentPrice * 0.005
 
-	// For breakout mode (session-based intraday), only check VAH/VAL
+	// For breakout mode (session-based intraday), only check VAH/VAL with directional filter
+	// This filters for breakout setups where price is testing the edge of value area
 	if s.config.BreakoutModeVAHVALOnly {
-		if vp.VAH > 0 && abs(currentPrice-vp.VAH) <= threshold {
-			return "VAH"
+		// VAH: Price must be AT or ABOVE VAH (not below)
+		// For LONG setups - price breaking out above value area high, expecting continuation up
+		// Allow: price >= VAH - tiny_buffer (to catch "right at" the level)
+		// Reject: price significantly below VAH (inside value area)
+		if vp.VAH > 0 {
+			tinyBuffer := currentPrice * 0.0003 // 0.03% buffer for "right at"
+			if currentPrice >= vp.VAH-tinyBuffer {
+				return "VAH"
+			}
 		}
-		if vp.VAL > 0 && abs(currentPrice-vp.VAL) <= threshold {
-			return "VAL"
+
+		// VAL: Price must be AT or BELOW VAL (not above)
+		// For SHORT setups - price breaking out below value area low, expecting continuation down
+		// Allow: price <= VAL + tiny_buffer (to catch "right at" the level)
+		// Reject: price significantly above VAL (inside value area)
+		if vp.VAL > 0 {
+			tinyBuffer := currentPrice * 0.0003 // 0.03% buffer for "right at"
+			if currentPrice <= vp.VAL+tinyBuffer {
+				return "VAL"
+			}
 		}
 		return ""
 	}
 
-	// Standard mode: check all levels
+	// Standard mode: check all levels (both sides of threshold)
 	if vp.POC > 0 && abs(currentPrice-vp.POC) <= threshold {
 		return "POC"
 	}
@@ -683,8 +699,23 @@ func (s *Service) getLatestVolumeProfile(ctx context.Context, symbol string) (*m
 		return nil, nil
 	}
 
-	// Get the LATEST structure (last in the array - most recent, not yet mitigated)
-	latestStructure := svpData.Structures[len(svpData.Structures)-1]
+	// Find the LATEST structure by parsing start_time (structures are NOT ordered by time)
+	var latestStructure *models.StructureVPCacheData
+	var latestTime time.Time
+	for i := range svpData.Structures {
+		st := &svpData.Structures[i]
+		if startTime, err := time.Parse(time.RFC3339, st.StartTime); err == nil {
+			if latestStructure == nil || startTime.After(latestTime) {
+				latestTime = startTime
+				latestStructure = st
+			}
+		}
+	}
+
+	if latestStructure == nil {
+		// Fallback to last element if time parsing fails
+		latestStructure = &svpData.Structures[len(svpData.Structures)-1]
+	}
 
 	vpData := &models.VolumeProfileCacheData{
 		Symbol:       svpData.Symbol,
