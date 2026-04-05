@@ -90,16 +90,16 @@ function toggleOverlay(type) {
     loadChart();
 }
 
-// Trading Sessions in IST (India Standard Time = UTC+5:30)
-// Asia:     5:30 AM - 11:30 AM IST (00:00 - 06:00 UTC)
-// London:  11:30 AM - 14:30 PM IST (06:00 - 09:00 UTC)
-// New York: 17:30 PM - 20:30 PM IST (12:00 - 15:00 UTC)
+// Full Traditional Trading Sessions in IST (India Standard Time = UTC+5:30)
+// Asia:     5:30 AM - 11:30 AM IST (00:00 - 06:00 UTC) - 6 hours
+// London:  13:00 PM - 21:00 PM IST (07:00 - 16:00 UTC) - 9 hours
+// New York: 19:00 PM - 01:30 AM IST (13:00 - 21:00 UTC) - 8 hours (overlaps with London)
 function drawTradingSessions(candles, firstTime, lastTime) {
     // Session times in UTC hours
     const sessions = [
         { name: 'Asia', startHour: 0, endHour: 6, color: 'rgba(147, 197, 253, 0.2)', borderColor: 'rgba(147, 197, 253, 0.6)' },
-        { name: 'London', startHour: 6, endHour: 9, color: 'rgba(253, 224, 71, 0.2)', borderColor: 'rgba(253, 224, 71, 0.6)' },
-        { name: 'NY', startHour: 12, endHour: 15, color: 'rgba(134, 239, 172, 0.2)', borderColor: 'rgba(134, 239, 172, 0.6)' }
+        { name: 'London', startHour: 7, endHour: 16, color: 'rgba(253, 224, 71, 0.2)', borderColor: 'rgba(253, 224, 71, 0.6)' },
+        { name: 'NY', startHour: 13, endHour: 21, color: 'rgba(134, 239, 172, 0.2)', borderColor: 'rgba(134, 239, 172, 0.6)' }
     ];
     
     // Build a map of candle timestamps for quick lookup
