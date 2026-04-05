@@ -371,6 +371,12 @@ func (s *Service) analyzeSymbolREST(ctx context.Context, symbol, vpLevel string)
 		return
 	}
 
+	// Check global rate limit before making any request
+	if isLimited, _ := exchange.IsGlobalBinanceRateLimited(); isLimited {
+		s.logger.Debug().Str("symbol", symbol).Msg("Skipping - global Binance rate limit active")
+		return
+	}
+
 	// Parse candle timeframe to duration
 	timeframeDuration := s.parseTimeframeToDuration(s.config.RESTCandleTimeframe)
 	if timeframeDuration == 0 {

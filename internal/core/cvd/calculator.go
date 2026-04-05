@@ -177,17 +177,21 @@ func GetStrength(r *models.CVDResult) float64 {
 	return strength
 }
 
-// CheckBuyConfirmation checks if CVD slope confirms a BUY setup.
+// CheckBuyConfirmation checks if CVD confirms a BUY setup.
+// Requires BOTH: positive slope (momentum) AND positive absolute CVD (buyers in control).
 func CheckBuyConfirmation(r *models.CVDResult, lookback int) *models.CVDConfirmation {
 	conf := calculateSlope(r, lookback)
-	conf.IsValid = conf.Slope > 0
+	// For LONG: slope must be positive AND absolute CVD must be positive (buyers dominating)
+	conf.IsValid = conf.Slope > 0 && conf.EndCVD > 0
 	return conf
 }
 
-// CheckSellConfirmation checks if CVD slope confirms a SELL setup.
+// CheckSellConfirmation checks if CVD confirms a SELL setup.
+// Requires BOTH: negative slope (momentum) AND negative absolute CVD (sellers in control).
 func CheckSellConfirmation(r *models.CVDResult, lookback int) *models.CVDConfirmation {
 	conf := calculateSlope(r, lookback)
-	conf.IsValid = conf.Slope < 0
+	// For SHORT: slope must be negative AND absolute CVD must be negative (sellers dominating)
+	conf.IsValid = conf.Slope < 0 && conf.EndCVD < 0
 	return conf
 }
 

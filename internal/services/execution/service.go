@@ -717,41 +717,103 @@ func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, trade
 }
 
 // executeOrderflowTrade executes a trade based on orderflow signals.
+// SL is placed at the opposite VP level (VAL for LONG, VAH for SHORT).
+// TP is calculated as 2.5x the risk (SL distance).
 func (s *Service) executeOrderflowTrade(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, currentPrice, stopLoss float64, tradeSide string, log *logger.Logger) {
-	// Get SL and TP percentages from config (with defaults)
-	slPct := s.config.SLPercent / 100.0 // Convert from % to decimal (e.g., 1.0 -> 0.01)
-	tpPct := s.config.TPPercent / 100.0 // Convert from % to decimal (e.g., 3.0 -> 0.03)
-
-	// Defaults if not configured
-	if slPct <= 0 {
-		slPct = 0.0025 // 0.25% default
+	// Get VP levels from Redis for SL placement
+	var vah, val float64
+	key := s.redis.BuildKey("structurevp", symbol)
+	if data, err := s.redis.Get(ctx, key); err == nil && data != "" {
+		var vpCollection models.StructureVPCollection
+		if err := json.Unmarshal([]byte(data), &vpCollection); err == nil && len(vpCollection.Structures) > 0 {
+			// Find the most recent structure (should be the current session's VP)
+			latestStructure := vpCollection.Structures[0]
+			for _, st := range vpCollection.Structures {
+				if st.EndTime > latestStructure.EndTime {
+					latestStructure = st
+				}
+			}
+			vah = latestStructure.VAH
+			val = latestStructure.VAL
+			log.Debug().
+				Float64("vah", vah).
+				Float64("val", val).
+				Float64("poc", latestStructure.POC).
+				Str("session", latestStructure.SessionName).
+				Msg("📊 VP levels loaded for SL/TP calculation")
+		}
 	}
-	if tpPct <= 0 {
-		tpPct = 0.0055 // 0.55% default
-	}
 
-	// Calculate SL and TP based on configured percentages
+	// Calculate SL and TP based on VP levels
+	var takeProfit float64
+	var slPct float64
+	rrMultiplier := 2.5 // Risk:Reward ratio
+
 	if tradeSide == models.TradeSideLong {
-		stopLoss = currentPrice * (1 - slPct)
-		takeProfit := currentPrice * (1 + tpPct)
-		log.Info().
-			Float64("entry", currentPrice).
-			Float64("sl", stopLoss).
-			Float64("sl_pct", slPct*100).
-			Float64("tp", takeProfit).
-			Float64("tp_pct", tpPct*100).
-			Msg("📊 Trade levels calculated")
+		// LONG: SL at VAL, TP = 2.5x risk
+		if val > 0 && val < currentPrice {
+			stopLoss = val
+			slDistance := currentPrice - stopLoss
+			slPct = slDistance / currentPrice
+			takeProfit = currentPrice + (slDistance * rrMultiplier)
+			log.Info().
+				Float64("entry", currentPrice).
+				Float64("sl", stopLoss).
+				Float64("sl_pct", slPct*100).
+				Float64("tp", takeProfit).
+				Float64("tp_pct", ((takeProfit-currentPrice)/currentPrice)*100).
+				Float64("rr", rrMultiplier).
+				Str("sl_level", "VAL").
+				Msg("📊 Trade levels calculated (VP-based)")
+		} else {
+			// Fallback to percentage-based SL if VAL not available or invalid
+			slPct = s.config.SLPercent / 100.0
+			if slPct <= 0 {
+				slPct = 0.015 // 1.5% default
+			}
+			stopLoss = currentPrice * (1 - slPct)
+			takeProfit = currentPrice * (1 + slPct*rrMultiplier)
+			log.Warn().
+				Float64("entry", currentPrice).
+				Float64("sl", stopLoss).
+				Float64("sl_pct", slPct*100).
+				Float64("tp", takeProfit).
+				Float64("val", val).
+				Msg("📊 Trade levels calculated (fallback %-based, VAL invalid)")
+		}
 		s.executeTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, takeProfit, tradeSide, slPct, log)
 	} else {
-		stopLoss = currentPrice * (1 + slPct)
-		takeProfit := currentPrice * (1 - tpPct)
-		log.Info().
-			Float64("entry", currentPrice).
-			Float64("sl", stopLoss).
-			Float64("sl_pct", slPct*100).
-			Float64("tp", takeProfit).
-			Float64("tp_pct", tpPct*100).
-			Msg("📊 Trade levels calculated")
+		// SHORT: SL at VAH, TP = 2.5x risk
+		if vah > 0 && vah > currentPrice {
+			stopLoss = vah
+			slDistance := stopLoss - currentPrice
+			slPct = slDistance / currentPrice
+			takeProfit = currentPrice - (slDistance * rrMultiplier)
+			log.Info().
+				Float64("entry", currentPrice).
+				Float64("sl", stopLoss).
+				Float64("sl_pct", slPct*100).
+				Float64("tp", takeProfit).
+				Float64("tp_pct", ((currentPrice-takeProfit)/currentPrice)*100).
+				Float64("rr", rrMultiplier).
+				Str("sl_level", "VAH").
+				Msg("📊 Trade levels calculated (VP-based)")
+		} else {
+			// Fallback to percentage-based SL if VAH not available or invalid
+			slPct = s.config.SLPercent / 100.0
+			if slPct <= 0 {
+				slPct = 0.015 // 1.5% default
+			}
+			stopLoss = currentPrice * (1 + slPct)
+			takeProfit = currentPrice * (1 - slPct*rrMultiplier)
+			log.Warn().
+				Float64("entry", currentPrice).
+				Float64("sl", stopLoss).
+				Float64("sl_pct", slPct*100).
+				Float64("tp", takeProfit).
+				Float64("vah", vah).
+				Msg("📊 Trade levels calculated (fallback %-based, VAH invalid)")
+		}
 		s.executeTrade(ctx, symbol, watchlistData, currentPrice, stopLoss, takeProfit, tradeSide, slPct, log)
 	}
 }
