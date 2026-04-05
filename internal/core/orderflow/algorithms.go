@@ -338,43 +338,58 @@ func (a *Analyzer) detectImbalanceFlip(candles []models.FootprintCandle, cfg Imb
 	// Count diagonal imbalances in current candle (the flip)
 	currBuyImb, currSellImb := current.CountDiagonalImbalances(cfg.ImbalanceRatio, minVolume)
 
+	// Calculate average imbalances per candle in trend
+	avgTrendBuyImbPerCandle := float64(trendBuyImb) / float64(len(trendCandles))
+	avgTrendSellImbPerCandle := float64(trendSellImb) / float64(len(trendCandles))
+
+	// For a valid flip, current candle imbalances should be SIGNIFICANTLY higher than trend average
+	// At least 2x the average per candle rate
+	minFlipMultiplier := 2.0
+
 	a.log.Debug().
 		Int("trend_buy_imb", trendBuyImb).
 		Int("trend_sell_imb", trendSellImb).
 		Int("curr_buy_imb", currBuyImb).
 		Int("curr_sell_imb", currSellImb).
+		Float64("avg_trend_buy_per_candle", avgTrendBuyImbPerCandle).
+		Float64("avg_trend_sell_per_candle", avgTrendSellImbPerCandle).
 		Int("min_trend_imb", cfg.MinImbalancesTrend).
 		Int("min_flip_imb", cfg.MinFlipImbalances).
+		Float64("min_flip_multiplier", minFlipMultiplier).
 		Float64("delta", current.Delta).
 		Float64("imbalance_ratio", cfg.ImbalanceRatio).
 		Msg("🔍 ImbalanceFlip: analyzing")
 
 	// Detect bullish flip: trend had sell imbalances, now buy imbalances DOMINATE
+	// Current buy imbalances must be significantly higher than trend average
 	if trendSellImb >= cfg.MinImbalancesTrend &&
 		trendSellImb > trendBuyImb && // Trend must be sell-dominated
 		currBuyImb >= cfg.MinFlipImbalances &&
 		currBuyImb > currSellImb && // Buy imbalances must dominate in flip
+		float64(currBuyImb) >= avgTrendBuyImbPerCandle*minFlipMultiplier && // Must be 2x+ trend average
 		current.Delta > 0 { // Delta must confirm
 
 		return &models.OrderflowSignal{
 			Direction:   models.OrderflowDirectionLong,
 			Algorithm:   models.AlgoImbalanceFlip,
-			Description: fmt.Sprintf("Bullish imbalance flip: %d sell over %d candles → %d buy (delta +%.0f)", trendSellImb, len(trendCandles), currBuyImb, current.Delta),
+			Description: fmt.Sprintf("Bullish imbalance flip: %d sell over %d candles → %d buy (%.1fx avg, delta +%.0f)", trendSellImb, len(trendCandles), currBuyImb, float64(currBuyImb)/avgTrendBuyImbPerCandle, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
 	}
 
 	// Detect bearish flip: trend had buy imbalances, now sell imbalances DOMINATE
+	// Current sell imbalances must be significantly higher than trend average
 	if trendBuyImb >= cfg.MinImbalancesTrend &&
 		trendBuyImb > trendSellImb && // Trend must be buy-dominated
 		currSellImb >= cfg.MinFlipImbalances &&
 		currSellImb > currBuyImb && // Sell imbalances must dominate in flip
+		float64(currSellImb) >= avgTrendSellImbPerCandle*minFlipMultiplier && // Must be 2x+ trend average
 		current.Delta < 0 { // Delta must confirm
 
 		return &models.OrderflowSignal{
 			Direction:   models.OrderflowDirectionShort,
 			Algorithm:   models.AlgoImbalanceFlip,
-			Description: fmt.Sprintf("Bearish imbalance flip: %d buy over %d candles → %d sell (delta %.0f)", trendBuyImb, len(trendCandles), currSellImb, current.Delta),
+			Description: fmt.Sprintf("Bearish imbalance flip: %d buy over %d candles → %d sell (%.1fx avg, delta %.0f)", trendBuyImb, len(trendCandles), currSellImb, float64(currSellImb)/avgTrendSellImbPerCandle, current.Delta),
 			Timestamp:   current.Timestamp,
 		}
 	}
@@ -384,11 +399,13 @@ func (a *Analyzer) detectImbalanceFlip(candles []models.FootprintCandle, cfg Imb
 		Bool("trend_sell_dominant", trendSellImb > trendBuyImb).
 		Bool("curr_buy_enough", currBuyImb >= cfg.MinFlipImbalances).
 		Bool("curr_buy_dominant", currBuyImb > currSellImb).
+		Bool("curr_buy_vs_avg", float64(currBuyImb) >= avgTrendBuyImbPerCandle*minFlipMultiplier).
 		Bool("delta_positive", current.Delta > 0).
 		Bool("trend_buy_enough", trendBuyImb >= cfg.MinImbalancesTrend).
 		Bool("trend_buy_dominant", trendBuyImb > trendSellImb).
 		Bool("curr_sell_enough", currSellImb >= cfg.MinFlipImbalances).
 		Bool("curr_sell_dominant", currSellImb > currBuyImb).
+		Bool("curr_sell_vs_avg", float64(currSellImb) >= avgTrendSellImbPerCandle*minFlipMultiplier).
 		Bool("delta_negative", current.Delta < 0).
 		Msg("🔍 ImbalanceFlip: NO MATCH")
 
@@ -657,24 +674,34 @@ func findStackedImbalancesWithCounts(candle models.FootprintCandle, ratio float6
 		return false, false, 0, 0
 	}
 
+	// Calculate average volume per level to identify high-volume imbalances
+	var totalLevelVol float64
+	for _, level := range candle.Levels {
+		totalLevelVol += level.TotalVolume()
+	}
+	avgLevelVol := totalLevelVol / float64(len(candle.Levels))
+	// Require imbalance levels to have at least 1.5x average volume (significant, not noise)
+	minImbalanceVol := avgLevelVol * 1.5
+
 	// Sort levels by price
 	levels := make([]models.PriceLevel, len(candle.Levels))
 	copy(levels, candle.Levels)
 
-	// Check for consecutive buy imbalances
+	// Check for consecutive buy imbalances WITH significant volume
 	consecutiveBuy := 0
 	consecutiveSell := 0
 
 	for _, level := range levels {
 		isBuy, isSell := level.IsImbalance(ratio)
+		hasSignificantVol := level.TotalVolume() >= minImbalanceVol
 
-		if isBuy {
+		if isBuy && hasSignificantVol {
 			consecutiveBuy++
 			consecutiveSell = 0
 			if consecutiveBuy > maxBuyStack {
 				maxBuyStack = consecutiveBuy
 			}
-		} else if isSell {
+		} else if isSell && hasSignificantVol {
 			consecutiveSell++
 			consecutiveBuy = 0
 			if consecutiveSell > maxSellStack {
