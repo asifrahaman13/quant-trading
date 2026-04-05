@@ -8,6 +8,7 @@ import (
 	"crypto/md5"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,8 @@ type ServiceConfig struct {
 	StructureMinImpulsive          int     // Minimum impulsive candles in move (default: 3)
 	StructureMaxOpposite           int     // Max opposite candles in impulsive move (default: 1)
 	StructurePOCPositionPct        float64 // POC must be in top/bottom X% of range (default: 0.30)
+	StructurePOCShiftPct           float64 // POC shift threshold as % of range (default: 0.05 = 5%)
+	StructureMinConsolidation      int     // Minimum candles before OB for valid setup (default: 20)
 }
 
 // TimeframeConfig holds configuration for a single VP timeframe.
@@ -204,6 +207,8 @@ func NewServiceWithDeps(
 	svcCfg.StructureMinImpulsive = 3           // Minimum 3 impulsive candles (stricter)
 	svcCfg.StructureMaxOpposite = 1            // Max 1 opposite candle in move (stricter)
 	svcCfg.StructurePOCPositionPct = 0.30      // POC must be in top/bottom 30% of range
+	svcCfg.StructurePOCShiftPct = 0.05         // POC shift threshold 5% of range
+	svcCfg.StructureMinConsolidation = 20      // Minimum 20 candles before OB
 
 	// Override with config if available
 	if cfg.VolumeProfile != nil {
@@ -236,6 +241,12 @@ func NewServiceWithDeps(
 		}
 		if cfg.VolumeProfile.StructurePOCPositionPct > 0 {
 			svcCfg.StructurePOCPositionPct = cfg.VolumeProfile.StructurePOCPositionPct
+		}
+		if cfg.VolumeProfile.StructurePOCShiftPct > 0 {
+			svcCfg.StructurePOCShiftPct = cfg.VolumeProfile.StructurePOCShiftPct
+		}
+		if cfg.VolumeProfile.StructureMinConsolidation > 0 {
+			svcCfg.StructureMinConsolidation = cfg.VolumeProfile.StructureMinConsolidation
 		}
 	}
 
@@ -519,6 +530,12 @@ func (s *Service) analyzeSymbolStructureVP(ctx context.Context, symbol string) *
 		return nil
 	}
 
+	// Sort structures by ImpulsiveEndIdx (oldest first, newest last)
+	// This ensures the last element is always the most recent structure
+	sort.Slice(structures, func(i, j int) bool {
+		return structures[i].ImpulsiveEndIdx < structures[j].ImpulsiveEndIdx
+	})
+
 	// Count stats
 	bullishCount := 0
 	bearishCount := 0
@@ -712,9 +729,10 @@ func (s *Service) createStructureVPFromOB(candles models.CandleSlice, ob core.Or
 // 3. Keep moving backward (adding candles), recalculating VP each time
 // 4. When POC shifts significantly, we've found the consolidation boundary
 // 5. The consolidation is from that candle to the last impulsive candle
+// Returns -1 if consolidation is invalid (not enough candles before OB)
 func (s *Service) findConsolidationStart(candles models.CandleSlice, obIdx int) int {
 	if obIdx <= 0 || obIdx >= len(candles) {
-		return 0
+		return -1
 	}
 
 	// Initial lookback for first VP calculation
@@ -729,14 +747,14 @@ func (s *Service) findConsolidationStart(candles models.CandleSlice, obIdx int) 
 
 	// Need at least 5 candles
 	if obIdx-startIdx < 5 {
-		return startIdx
+		return -1
 	}
 
 	// Calculate initial VP and POC from the initial window (OB back to startIdx)
 	initialCandles := candles[startIdx : obIdx+1]
 	initialPOC := s.calculatePOC(initialCandles)
 	if initialPOC == 0 {
-		return startIdx
+		return -1
 	}
 
 	// POC shift threshold: if POC moves more than this %, it's a significant shift
@@ -753,11 +771,15 @@ func (s *Service) findConsolidationStart(candles models.CandleSlice, obIdx int) 
 	}
 	initialRange := initialHigh - initialLow
 	if initialRange == 0 {
-		return startIdx
+		return -1
 	}
 
-	// POC shift threshold: 20% of the initial range
-	pocShiftThreshold := initialRange * 0.20
+	// POC shift threshold from config (default 5%)
+	pocShiftPct := s.config.StructurePOCShiftPct
+	if pocShiftPct <= 0 {
+		pocShiftPct = 0.05 // Default 5%
+	}
+	pocShiftThreshold := initialRange * pocShiftPct
 
 	// Max lookback: allow walking back up to 5x the initial lookback
 	maxLookback := initialLookback * 5
@@ -795,6 +817,16 @@ func (s *Service) findConsolidationStart(candles models.CandleSlice, obIdx int) 
 		// POC stable - this candle is part of consolidation
 		consolidationStart = i
 		previousPOC = newPOC
+	}
+
+	// Check minimum consolidation candles requirement
+	minConsolidation := s.config.StructureMinConsolidation
+	if minConsolidation <= 0 {
+		minConsolidation = 20 // Default 20 candles
+	}
+	consolidationCandles := obIdx - consolidationStart
+	if consolidationCandles < minConsolidation {
+		return -1 // Invalid setup - not enough consolidation candles
 	}
 
 	return consolidationStart

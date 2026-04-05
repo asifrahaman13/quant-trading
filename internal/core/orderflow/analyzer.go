@@ -8,26 +8,28 @@ import (
 	"time"
 
 	"github.com/asifr/quant-trading/internal/interfaces"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
-	"github.com/rs/zerolog/log"
 )
 
 // Analyzer runs all orderflow algorithms and combines signals.
 type Analyzer struct {
 	cfg      Config
 	provider interfaces.OrderflowDataProvider
+	log      *logger.Logger
 }
 
 // NewAnalyzer creates a new orderflow analyzer with the given config.
-func NewAnalyzer(cfg Config) *Analyzer {
-	return &Analyzer{cfg: cfg}
+func NewAnalyzer(cfg Config, log *logger.Logger) *Analyzer {
+	return &Analyzer{cfg: cfg, log: log}
 }
 
 // NewAnalyzerWithProvider creates a new orderflow analyzer with a custom data provider.
-func NewAnalyzerWithProvider(cfg Config, provider interfaces.OrderflowDataProvider) *Analyzer {
+func NewAnalyzerWithProvider(cfg Config, provider interfaces.OrderflowDataProvider, log *logger.Logger) *Analyzer {
 	return &Analyzer{
 		cfg:      cfg,
 		provider: provider,
+		log:      log,
 	}
 }
 
@@ -94,9 +96,9 @@ func (a *Analyzer) AnalyzeWithContext(candles []models.FootprintCandle, atr floa
 	// Run algorithms and collect ONLY signals that confirm expected direction
 
 	// 1. Delta Exhaustion - trapped traders at the zone
-	if sig := DetectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); isRecentSignal(sig) && confirmsDirection(sig) {
+	if sig := a.detectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); isRecentSignal(sig) && confirmsDirection(sig) {
 		confirmations = append(confirmations, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("expected", expectedDirection.String()).
@@ -106,9 +108,9 @@ func (a *Analyzer) AnalyzeWithContext(candles []models.FootprintCandle, atr floa
 	}
 
 	// 2. Absorption - limit orders absorbing aggressive orders
-	if sig := DetectAbsorption(candles, atr, a.cfg.Absorption); isRecentSignal(sig) && confirmsDirection(sig) {
+	if sig := a.detectAbsorption(candles, atr, a.cfg.Absorption); isRecentSignal(sig) && confirmsDirection(sig) {
 		confirmations = append(confirmations, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("expected", expectedDirection.String()).
@@ -118,9 +120,9 @@ func (a *Analyzer) AnalyzeWithContext(candles []models.FootprintCandle, atr floa
 	}
 
 	// 3. Imbalance Flip - imbalances switching direction
-	if sig := DetectImbalanceFlip(candles, a.cfg.ImbalanceFlip); isRecentSignal(sig) && confirmsDirection(sig) {
+	if sig := a.detectImbalanceFlip(candles, a.cfg.ImbalanceFlip); isRecentSignal(sig) && confirmsDirection(sig) {
 		confirmations = append(confirmations, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("expected", expectedDirection.String()).
@@ -130,9 +132,9 @@ func (a *Analyzer) AnalyzeWithContext(candles []models.FootprintCandle, atr floa
 	}
 
 	// 4. Volume Spike No Progress - absorption via volume
-	if sig := DetectVolumeSpikeNoProgress(candles, atr, a.cfg.VolumeSpikeNoProgress); isRecentSignal(sig) && confirmsDirection(sig) {
+	if sig := a.detectVolumeSpikeNoProgress(candles, atr, a.cfg.VolumeSpikeNoProgress); isRecentSignal(sig) && confirmsDirection(sig) {
 		confirmations = append(confirmations, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("expected", expectedDirection.String()).
@@ -142,9 +144,9 @@ func (a *Analyzer) AnalyzeWithContext(candles []models.FootprintCandle, atr floa
 	}
 
 	// 5. Stacked Imbalance Failure - trapped traders
-	if sig := DetectStackedImbalanceFailure(candles, atr, a.cfg.StackedImbalanceFailure); isRecentSignal(sig) && confirmsDirection(sig) {
+	if sig := a.detectStackedImbalanceFailure(candles, atr, a.cfg.StackedImbalanceFailure); isRecentSignal(sig) && confirmsDirection(sig) {
 		confirmations = append(confirmations, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("expected", expectedDirection.String()).
@@ -154,9 +156,9 @@ func (a *Analyzer) AnalyzeWithContext(candles []models.FootprintCandle, atr floa
 	}
 
 	// 6. Zone Imbalance - TEXTBOOK setup: imbalances at zone confirming HTF direction
-	if sig := DetectZoneImbalance(candles, expectedDirection, a.cfg.ZoneImbalance); sig != nil && confirmsDirection(sig) {
+	if sig := a.detectZoneImbalance(candles, expectedDirection, a.cfg.ZoneImbalance); sig != nil && confirmsDirection(sig) {
 		confirmations = append(confirmations, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("expected", expectedDirection.String()).
@@ -216,9 +218,9 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 	}
 
 	// Run each algorithm - only accept signals from last 2 candles
-	if sig := DetectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); isRecentSignal(sig) {
+	if sig := a.detectDeltaExhaustion(candles, atr, a.cfg.DeltaExhaustion); isRecentSignal(sig) {
 		signals = append(signals, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("description", sig.Description).
@@ -227,9 +229,9 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 			Msg("Orderflow pattern detected")
 	}
 
-	if sig := DetectAbsorption(candles, atr, a.cfg.Absorption); isRecentSignal(sig) {
+	if sig := a.detectAbsorption(candles, atr, a.cfg.Absorption); isRecentSignal(sig) {
 		signals = append(signals, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("description", sig.Description).
@@ -238,9 +240,9 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 			Msg("Orderflow pattern detected")
 	}
 
-	if sig := DetectImbalanceFlip(candles, a.cfg.ImbalanceFlip); isRecentSignal(sig) {
+	if sig := a.detectImbalanceFlip(candles, a.cfg.ImbalanceFlip); isRecentSignal(sig) {
 		signals = append(signals, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("description", sig.Description).
@@ -249,9 +251,9 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 			Msg("Orderflow pattern detected")
 	}
 
-	if sig := DetectVolumeSpikeNoProgress(candles, atr, a.cfg.VolumeSpikeNoProgress); isRecentSignal(sig) {
+	if sig := a.detectVolumeSpikeNoProgress(candles, atr, a.cfg.VolumeSpikeNoProgress); isRecentSignal(sig) {
 		signals = append(signals, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("description", sig.Description).
@@ -260,9 +262,9 @@ func (a *Analyzer) Analyze(candles []models.FootprintCandle, atr float64) *model
 			Msg("Orderflow pattern detected")
 	}
 
-	if sig := DetectStackedImbalanceFailure(candles, atr, a.cfg.StackedImbalanceFailure); isRecentSignal(sig) {
+	if sig := a.detectStackedImbalanceFailure(candles, atr, a.cfg.StackedImbalanceFailure); isRecentSignal(sig) {
 		signals = append(signals, *sig)
-		log.Debug().
+		a.log.Debug().
 			Str("algorithm", string(sig.Algorithm)).
 			Str("direction", sig.Direction.String()).
 			Str("description", sig.Description).

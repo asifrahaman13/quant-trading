@@ -595,8 +595,9 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 	startTime := endTime.Add(-time.Duration(candleCount) * timeframe)
 
 	// Use the Binance provider to fetch aggTrades
+	// Use maxConcurrent=1 (sequential) to avoid rate limit issues from frontend
 	ctx := context.Background()
-	allTrades, err := c.binanceProvider.FetchAggTradesRange(ctx, symbol, startTime, endTime, 5)
+	allTrades, err := c.binanceProvider.FetchAggTradesRange(ctx, symbol, startTime, endTime, 1)
 	if err != nil {
 		log.Warn().Err(err).Str("symbol", symbol).Msg("Failed to fetch aggTrades from Binance")
 		return []map[string]interface{}{}

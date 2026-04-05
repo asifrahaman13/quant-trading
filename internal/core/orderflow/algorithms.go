@@ -5,10 +5,9 @@ import (
 	"fmt"
 
 	"github.com/asifr/quant-trading/internal/models"
-	"github.com/rs/zerolog/log"
 )
 
-// DetectDeltaExhaustion detects delta exhaustion patterns.
+// detectDeltaExhaustion detects delta exhaustion patterns.
 // Delta exhaustion occurs when aggressive traders push hard but price stops responding.
 //
 // Bullish reversal (bottom):
@@ -22,9 +21,9 @@ import (
 //   - Delta strongly POSITIVE (buyers aggressive)
 //   - Price STOPS making new highs (stalls)
 //   - Candle closes with small body or bearish
-func DetectDeltaExhaustion(candles []models.FootprintCandle, atr float64, cfg DeltaExhaustionConfig) *models.OrderflowSignal {
+func (a *Analyzer) detectDeltaExhaustion(candles []models.FootprintCandle, atr float64, cfg DeltaExhaustionConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < 3 {
-		log.Debug().
+		a.log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
 			Msg("🔍 DeltaExhaustion: SKIP - disabled or not enough candles")
@@ -87,7 +86,7 @@ func DetectDeltaExhaustion(candles []models.FootprintCandle, atr float64, cfg De
 	smallBody := current.BodyRatio() < cfg.BodyRatioMax
 
 	// Log detailed analysis
-	log.Debug().
+	a.log.Debug().
 		Float64("price_change", priceChange).
 		Float64("delta_pct", deltaPercent).
 		Float64("threshold", cfg.MinDeltaThresholdPct).
@@ -130,7 +129,7 @@ func DetectDeltaExhaustion(candles []models.FootprintCandle, atr float64, cfg De
 	}
 
 	// Log why it failed
-	log.Debug().
+	a.log.Debug().
 		Bool("price_down", priceChange < 0).
 		Bool("delta_negative_enough", deltaPercent < -cfg.MinDeltaThresholdPct).
 		Bool("no_new_low", current.Low > lowestLow).
@@ -157,9 +156,9 @@ func DetectDeltaExhaustion(candles []models.FootprintCandle, atr float64, cfg De
 //   - Delta NEGATIVE (more selling)
 //   - But candle closes BULLISH
 //   - Large volume at the low of candle
-func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg AbsorptionConfig) *models.OrderflowSignal {
+func (a *Analyzer) detectAbsorption(candles []models.FootprintCandle, atr float64, cfg AbsorptionConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < 3 {
-		log.Debug().
+		a.log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
 			Msg("🔍 Absorption: SKIP - disabled or not enough candles")
@@ -192,7 +191,7 @@ func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg Absorpt
 	currentVolume := current.TotalVolume()
 	volumeMult := currentVolume / avgVolume
 
-	log.Debug().
+	a.log.Debug().
 		Float64("current_vol", currentVolume).
 		Float64("avg_vol", avgVolume).
 		Float64("vol_mult", volumeMult).
@@ -203,7 +202,7 @@ func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg Absorpt
 		Msg("🔍 Absorption: analyzing")
 
 	if currentVolume < avgVolume*cfg.MinVolumeMult {
-		log.Debug().
+		a.log.Debug().
 			Float64("vol_mult", volumeMult).
 			Float64("required", cfg.MinVolumeMult).
 			Msg("🔍 Absorption: NO MATCH - not enough volume")
@@ -225,7 +224,7 @@ func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg Absorpt
 	highRatio := volumeAtHigh / currentVolume
 	lowRatio := volumeAtLow / currentVolume
 
-	log.Debug().
+	a.log.Debug().
 		Float64("vol_at_high", volumeAtHigh).
 		Float64("vol_at_low", volumeAtLow).
 		Float64("high_ratio", highRatio).
@@ -267,7 +266,7 @@ func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg Absorpt
 		}
 	}
 
-	log.Debug().
+	a.log.Debug().
 		Bool("delta_positive", current.Delta > 0).
 		Bool("delta_negative", current.Delta < 0).
 		Bool("is_bearish", current.IsBearish()).
@@ -295,9 +294,9 @@ func DetectAbsorption(candles []models.FootprintCandle, atr float64, cfg Absorpt
 //   - FLIP: Current candle shows DOMINANT buy imbalances (buyers stepping in)
 //   - Delta confirms (positive delta for bullish flip)
 //   - Buyers stepping in at support = reversal up
-func DetectImbalanceFlip(candles []models.FootprintCandle, cfg ImbalanceFlipConfig) *models.OrderflowSignal {
+func (a *Analyzer) detectImbalanceFlip(candles []models.FootprintCandle, cfg ImbalanceFlipConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < cfg.LookbackCandles {
-		log.Debug().
+		a.log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
 			Int("required", cfg.LookbackCandles).
@@ -339,7 +338,7 @@ func DetectImbalanceFlip(candles []models.FootprintCandle, cfg ImbalanceFlipConf
 	// Count diagonal imbalances in current candle (the flip)
 	currBuyImb, currSellImb := current.CountDiagonalImbalances(cfg.ImbalanceRatio, minVolume)
 
-	log.Debug().
+	a.log.Debug().
 		Int("trend_buy_imb", trendBuyImb).
 		Int("trend_sell_imb", trendSellImb).
 		Int("curr_buy_imb", currBuyImb).
@@ -380,7 +379,7 @@ func DetectImbalanceFlip(candles []models.FootprintCandle, cfg ImbalanceFlipConf
 		}
 	}
 
-	log.Debug().
+	a.log.Debug().
 		Bool("trend_sell_enough", trendSellImb >= cfg.MinImbalancesTrend).
 		Bool("trend_sell_dominant", trendSellImb > trendBuyImb).
 		Bool("curr_buy_enough", currBuyImb >= cfg.MinFlipImbalances).
@@ -404,9 +403,9 @@ func DetectImbalanceFlip(candles []models.FootprintCandle, cfg ImbalanceFlipConf
 //   - Small candle body
 //   - Price doesn't progress
 //   - Reversal imminent
-func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, cfg VolumeSpikeNoProgressConfig) *models.OrderflowSignal {
+func (a *Analyzer) detectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, cfg VolumeSpikeNoProgressConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < 3 {
-		log.Debug().
+		a.log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
 			Msg("🔍 VolumeSpikeNoProgress: SKIP - disabled or not enough candles")
@@ -444,7 +443,7 @@ func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, 
 	bodyATRRatio := bodySize / atr
 	rangeATRRatio := candleRange / atr
 
-	log.Debug().
+	a.log.Debug().
 		Float64("current_vol", currentVolume).
 		Float64("avg_vol", avgVolume).
 		Float64("vol_mult", volumeMult).
@@ -460,7 +459,7 @@ func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, 
 
 	// Check for volume spike
 	if currentVolume < avgVolume*cfg.VolumeSpikeMult {
-		log.Debug().
+		a.log.Debug().
 			Float64("vol_mult", volumeMult).
 			Float64("required", cfg.VolumeSpikeMult).
 			Msg("🔍 VolumeSpikeNoProgress: NO MATCH - not a volume spike")
@@ -468,7 +467,7 @@ func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, 
 	}
 
 	if bodySize > atr*cfg.MaxBodyATRRatio {
-		log.Debug().
+		a.log.Debug().
 			Float64("body_atr_ratio", bodyATRRatio).
 			Float64("max", cfg.MaxBodyATRRatio).
 			Msg("🔍 VolumeSpikeNoProgress: NO MATCH - body too large")
@@ -476,7 +475,7 @@ func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, 
 	}
 
 	if candleRange > atr*cfg.MaxRangeATRRatio {
-		log.Debug().
+		a.log.Debug().
 			Float64("range_atr_ratio", rangeATRRatio).
 			Float64("max", cfg.MaxRangeATRRatio).
 			Msg("🔍 VolumeSpikeNoProgress: NO MATCH - range too large")
@@ -504,7 +503,7 @@ func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, 
 		}
 	}
 
-	log.Debug().
+	a.log.Debug().
 		Bool("delta_positive", current.Delta > 0).
 		Bool("delta_negative", current.Delta < 0).
 		Bool("is_bearish_or_small", current.IsBearish() || current.BodyRatio() < 0.3).
@@ -529,9 +528,9 @@ func DetectVolumeSpikeNoProgress(candles []models.FootprintCandle, atr float64, 
 //   - Price does NOT go down
 //   - Price goes UP instead
 //   - Trapped sellers = reversal up
-func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64, cfg StackedImbalanceFailureConfig) *models.OrderflowSignal {
+func (a *Analyzer) detectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64, cfg StackedImbalanceFailureConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < 3 {
-		log.Debug().
+		a.log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
 			Msg("🔍 StackedImbalanceFailure: SKIP - disabled or not enough candles")
@@ -557,7 +556,7 @@ func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64
 	// Find stacked imbalances in signal candle
 	stackedBuy, stackedSell := findStackedImbalances(signalCandle, cfg.ImbalanceRatio, cfg.MinStackedLevels)
 
-	log.Debug().
+	a.log.Debug().
 		Bool("stacked_buy", stackedBuy).
 		Bool("stacked_sell", stackedSell).
 		Int("min_stacked_levels", cfg.MinStackedLevels).
@@ -566,7 +565,7 @@ func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64
 		Msg("🔍 StackedImbalanceFailure: analyzing")
 
 	if !stackedBuy && !stackedSell {
-		log.Debug().Msg("🔍 StackedImbalanceFailure: NO MATCH - no stacked imbalances found")
+		a.log.Debug().Msg("🔍 StackedImbalanceFailure: NO MATCH - no stacked imbalances found")
 		return nil // No stacked imbalances
 	}
 
@@ -595,7 +594,7 @@ func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64
 	upMove := highestHigh - startPrice
 	downMove := startPrice - lowestLow
 
-	log.Debug().
+	a.log.Debug().
 		Float64("start_price", startPrice).
 		Float64("highest_high", highestHigh).
 		Float64("lowest_low", lowestLow).
@@ -617,7 +616,7 @@ func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64
 				Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
 			}
 		}
-		log.Debug().
+		a.log.Debug().
 			Bool("up_move_enough", upMove > minMove).
 			Bool("close_above", lastClose > startPrice).
 			Msg("🔍 StackedImbalanceFailure: stacked sell but no bullish failure")
@@ -633,7 +632,7 @@ func DetectStackedImbalanceFailure(candles []models.FootprintCandle, atr float64
 				Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
 			}
 		}
-		log.Debug().
+		a.log.Debug().
 			Bool("down_move_enough", downMove > minMove).
 			Bool("close_below", lastClose < startPrice).
 			Msg("🔍 StackedImbalanceFailure: stacked buy but no bearish failure")
@@ -694,9 +693,9 @@ func findStackedImbalances(candle models.FootprintCandle, ratio float64, minLeve
 //   - candles: Footprint candles (should be at/near the liquidation zone)
 //   - expectedDirection: The direction we expect based on HTF + zone type
 //   - cfg: Configuration for the algorithm
-func DetectZoneImbalance(candles []models.FootprintCandle, expectedDirection models.OrderflowDirection, cfg ZoneImbalanceConfig) *models.OrderflowSignal {
+func (a *Analyzer) detectZoneImbalance(candles []models.FootprintCandle, expectedDirection models.OrderflowDirection, cfg ZoneImbalanceConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < 2 {
-		log.Debug().
+		a.log.Debug().
 			Bool("enabled", cfg.Enabled).
 			Int("candles", len(candles)).
 			Msg("🔍 ZoneImbalance: SKIP - disabled or not enough candles")
@@ -738,7 +737,7 @@ func DetectZoneImbalance(candles []models.FootprintCandle, expectedDirection mod
 	currentCandle := candles[len(candles)-1]
 	currentDelta := currentCandle.Delta
 
-	log.Debug().
+	a.log.Debug().
 		Int("total_buy_imb", totalBuyImb).
 		Int("total_sell_imb", totalSellImb).
 		Int("min_imbalances", cfg.MinImbalances).
@@ -762,12 +761,12 @@ func DetectZoneImbalance(candles []models.FootprintCandle, expectedDirection mod
 					Timestamp:   currentCandle.Timestamp,
 				}
 			}
-			log.Debug().
+			a.log.Debug().
 				Float64("delta", currentDelta).
 				Bool("require_delta", cfg.RequireDeltaConfirmation).
 				Msg("🔍 ZoneImbalance: sell imbalances found but delta doesn't confirm")
 		}
-		log.Debug().
+		a.log.Debug().
 			Bool("sell_enough", totalSellImb >= cfg.MinImbalances).
 			Bool("sell_dominant", totalSellImb > totalBuyImb).
 			Msg("🔍 ZoneImbalance: NO SHORT confirmation")
@@ -787,12 +786,12 @@ func DetectZoneImbalance(candles []models.FootprintCandle, expectedDirection mod
 					Timestamp:   currentCandle.Timestamp,
 				}
 			}
-			log.Debug().
+			a.log.Debug().
 				Float64("delta", currentDelta).
 				Bool("require_delta", cfg.RequireDeltaConfirmation).
 				Msg("🔍 ZoneImbalance: buy imbalances found but delta doesn't confirm")
 		}
-		log.Debug().
+		a.log.Debug().
 			Bool("buy_enough", totalBuyImb >= cfg.MinImbalances).
 			Bool("buy_dominant", totalBuyImb > totalSellImb).
 			Msg("🔍 ZoneImbalance: NO LONG confirmation")

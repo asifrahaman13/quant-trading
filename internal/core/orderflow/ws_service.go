@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/redis/go-redis/v9"
-	"github.com/rs/zerolog/log"
 )
 
 // WSService manages WebSocket-based orderflow analysis.
@@ -20,6 +20,7 @@ type WSService struct {
 	analyzer  *StreamingAnalyzer
 	redis     *redis.Client
 	cfg       WSServiceConfig
+	log       *logger.Logger
 
 	// Signal channel for external consumers
 	signalChan chan *OrderflowSignalEvent
@@ -76,7 +77,7 @@ type OrderflowSignalEvent struct {
 }
 
 // NewWSService creates a new WebSocket orderflow service.
-func NewWSService(cfg WSServiceConfig, redisClient *redis.Client) *WSService {
+func NewWSService(cfg WSServiceConfig, redisClient *redis.Client, log *logger.Logger) *WSService {
 	// Create WebSocket manager
 	wsManager := exchange.NewBinanceWSManager(exchange.BinanceWSConfig{
 		Endpoint:          cfg.WSEndpoint,
@@ -88,13 +89,14 @@ func NewWSService(cfg WSServiceConfig, redisClient *redis.Client) *WSService {
 	})
 
 	// Create streaming analyzer
-	analyzer := NewStreamingAnalyzer(cfg.OrderflowConfig, wsManager, cfg.CandleTimeframe)
+	analyzer := NewStreamingAnalyzer(cfg.OrderflowConfig, wsManager, cfg.CandleTimeframe, log)
 
 	svc := &WSService{
 		wsManager:  wsManager,
 		analyzer:   analyzer,
 		redis:      redisClient,
 		cfg:        cfg,
+		log:        log,
 		signalChan: make(chan *OrderflowSignalEvent, 100),
 	}
 
@@ -121,7 +123,7 @@ func (s *WSService) Start(ctx context.Context) error {
 	s.wg.Add(1)
 	go s.logStats()
 
-	log.Info().
+	s.log.Info().
 		Str("endpoint", s.cfg.WSEndpoint).
 		Dur("candle_timeframe", s.cfg.CandleTimeframe).
 		Msg("🚀 WebSocket orderflow service started")
@@ -147,7 +149,7 @@ func (s *WSService) logStats() {
 			connected := stats["connected"].(bool)
 
 			if subs > 0 {
-				log.Info().
+				s.log.Info().
 					Int("subscriptions", subs).
 					Int64("total_trades", trades).
 					Bool("connected", connected).
@@ -167,7 +169,7 @@ func (s *WSService) Stop() {
 	close(s.signalChan)
 	s.wg.Wait()
 
-	log.Info().Msg("🛑 WebSocket orderflow service stopped")
+	s.log.Info().Msg("🛑 WebSocket orderflow service stopped")
 }
 
 // Subscribe adds a symbol to monitor for orderflow signals.
@@ -231,7 +233,7 @@ func (s *WSService) handleSignal(symbol string, signal *models.CombinedOrderflow
 	select {
 	case s.signalChan <- event:
 	default:
-		log.Warn().Str("symbol", symbol).Msg("Signal channel full, dropping signal")
+		s.log.Warn().Str("symbol", symbol).Msg("Signal channel full, dropping signal")
 	}
 
 	// Store in Redis
@@ -248,22 +250,22 @@ func (s *WSService) storeSignalInRedis(event *OrderflowSignalEvent) {
 	signalKey := fmt.Sprintf("orderflow:signal:%s", event.Symbol)
 	data, err := json.Marshal(event)
 	if err != nil {
-		log.Error().Err(err).Str("symbol", event.Symbol).Msg("Failed to marshal signal")
+		s.log.Error().Err(err).Str("symbol", event.Symbol).Msg("Failed to marshal signal")
 		return
 	}
 
 	if err := s.redis.Set(ctx, signalKey, data, s.cfg.SignalTTL).Err(); err != nil {
-		log.Error().Err(err).Str("symbol", event.Symbol).Msg("Failed to store signal in Redis")
+		s.log.Error().Err(err).Str("symbol", event.Symbol).Msg("Failed to store signal in Redis")
 		return
 	}
 
 	// Publish to channel for real-time consumers
 	pubKey := "orderflow:signals"
 	if err := s.redis.Publish(ctx, pubKey, data).Err(); err != nil {
-		log.Debug().Err(err).Msg("Failed to publish signal")
+		s.log.Debug().Err(err).Msg("Failed to publish signal")
 	}
 
-	log.Debug().
+	s.log.Debug().
 		Str("symbol", event.Symbol).
 		Str("direction", event.Signal.Direction.String()).
 		Msg("📤 Signal stored in Redis")
@@ -282,7 +284,7 @@ func (s *WSService) processSignals() {
 				return
 			}
 			// Log signal
-			log.Info().
+			s.log.Info().
 				Str("symbol", event.Symbol).
 				Str("vp_level", event.VPLevelType).
 				Str("direction", event.Signal.Direction.String()).
@@ -372,7 +374,7 @@ func (s *WSService) SubscribeMultiple(symbols map[string]string) error {
 		return err
 	}
 
-	log.Info().
+	s.log.Info().
 		Int("requested", len(symbols)).
 		Int("added", added).
 		Msg("📡 Batch subscription complete")

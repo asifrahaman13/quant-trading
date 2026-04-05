@@ -6,14 +6,15 @@ import (
 	"time"
 
 	"github.com/asifr/quant-trading/internal/exchange"
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
-	"github.com/rs/zerolog/log"
 )
 
 // StreamingAnalyzer analyzes orderflow in real-time from WebSocket trades.
 type StreamingAnalyzer struct {
 	cfg       Config
 	wsManager *exchange.BinanceWSManager
+	analyzer  *Analyzer
 
 	// Per-symbol analyzers
 	analyzers map[string]*SymbolAnalyzer
@@ -30,6 +31,7 @@ type StreamingAnalyzer struct {
 type SymbolAnalyzer struct {
 	Symbol      string
 	VPLevelType string
+	analyzer    *Analyzer
 
 	// Current candle being built
 	currentCandle *models.FootprintCandle
@@ -51,7 +53,7 @@ type SymbolAnalyzer struct {
 }
 
 // NewStreamingAnalyzer creates a new streaming orderflow analyzer.
-func NewStreamingAnalyzer(cfg Config, wsManager *exchange.BinanceWSManager, candleTimeframe time.Duration) *StreamingAnalyzer {
+func NewStreamingAnalyzer(cfg Config, wsManager *exchange.BinanceWSManager, candleTimeframe time.Duration, log *logger.Logger) *StreamingAnalyzer {
 	if candleTimeframe <= 0 {
 		candleTimeframe = time.Minute // Default 1m candles
 	}
@@ -59,6 +61,7 @@ func NewStreamingAnalyzer(cfg Config, wsManager *exchange.BinanceWSManager, cand
 	sa := &StreamingAnalyzer{
 		cfg:             cfg,
 		wsManager:       wsManager,
+		analyzer:        NewAnalyzer(cfg, log),
 		analyzers:       make(map[string]*SymbolAnalyzer),
 		candleTimeframe: candleTimeframe,
 	}
@@ -88,14 +91,10 @@ func (sa *StreamingAnalyzer) AddSymbol(symbol, vpLevelType string) {
 	sa.analyzers[symbol] = &SymbolAnalyzer{
 		Symbol:      symbol,
 		VPLevelType: vpLevelType,
+		analyzer:    sa.analyzer,
 		maxCandles:  sa.cfg.LookbackCandles,
 		candles:     make([]models.FootprintCandle, 0, sa.cfg.LookbackCandles),
 	}
-
-	log.Debug().
-		Str("symbol", symbol).
-		Str("vp_level", vpLevelType).
-		Msg("Added symbol to streaming analyzer")
 }
 
 // RemoveSymbol stops analyzing a symbol.
@@ -104,7 +103,7 @@ func (sa *StreamingAnalyzer) RemoveSymbol(symbol string) {
 	defer sa.mu.Unlock()
 
 	delete(sa.analyzers, symbol)
-	log.Debug().Str("symbol", symbol).Msg("Removed symbol from streaming analyzer")
+	sa.analyzer.log.Debug().Str("symbol", symbol).Msg("Removed symbol from streaming analyzer")
 }
 
 // GetCandles returns the current candles for a symbol.
@@ -188,7 +187,7 @@ func (sa *StreamingAnalyzer) closeCandle(analyzer *SymbolAnalyzer) {
 	analyzer.currentCandle = nil
 	analyzer.trades = nil
 
-	log.Debug().
+	sa.analyzer.log.Debug().
 		Str("symbol", analyzer.Symbol).
 		Float64("open", candle.Open).
 		Float64("close", candle.Close).
@@ -246,51 +245,51 @@ func (analyzer *SymbolAnalyzer) addTrade(trade *exchange.WSAggTrade) {
 }
 
 // detectPatterns runs all pattern detection algorithms on the current candles.
-func (sa *StreamingAnalyzer) detectPatterns(analyzer *SymbolAnalyzer) {
-	if len(analyzer.candles) < 3 {
+func (sa *StreamingAnalyzer) detectPatterns(symbolAnalyzer *SymbolAnalyzer) {
+	if len(symbolAnalyzer.candles) < 3 {
 		return
 	}
 
 	// Calculate ATR for thresholds
-	atr := sa.calculateATR(analyzer.candles)
+	atr := sa.calculateATR(symbolAnalyzer.candles)
 
 	var signals []models.OrderflowSignal
 
 	// Get candles for analysis
-	candles := analyzer.candles
+	candles := symbolAnalyzer.candles
 	currentCandle := candles[len(candles)-1]
 
 	// 1. Delta Exhaustion
 	if sa.cfg.DeltaExhaustion.Enabled {
-		if sig := DetectDeltaExhaustion(candles, atr, sa.cfg.DeltaExhaustion); sig != nil {
+		if sig := sa.analyzer.detectDeltaExhaustion(candles, atr, sa.cfg.DeltaExhaustion); sig != nil {
 			signals = append(signals, *sig)
 		}
 	}
 
 	// 2. Absorption
 	if sa.cfg.Absorption.Enabled {
-		if sig := DetectAbsorption(candles, atr, sa.cfg.Absorption); sig != nil {
+		if sig := sa.analyzer.detectAbsorption(candles, atr, sa.cfg.Absorption); sig != nil {
 			signals = append(signals, *sig)
 		}
 	}
 
 	// 3. Imbalance Flip (no ATR parameter)
 	if sa.cfg.ImbalanceFlip.Enabled {
-		if sig := DetectImbalanceFlip(candles, sa.cfg.ImbalanceFlip); sig != nil {
+		if sig := sa.analyzer.detectImbalanceFlip(candles, sa.cfg.ImbalanceFlip); sig != nil {
 			signals = append(signals, *sig)
 		}
 	}
 
 	// 4. Volume Spike No Progress
 	if sa.cfg.VolumeSpikeNoProgress.Enabled {
-		if sig := DetectVolumeSpikeNoProgress(candles, atr, sa.cfg.VolumeSpikeNoProgress); sig != nil {
+		if sig := sa.analyzer.detectVolumeSpikeNoProgress(candles, atr, sa.cfg.VolumeSpikeNoProgress); sig != nil {
 			signals = append(signals, *sig)
 		}
 	}
 
 	// 5. Stacked Imbalance Failure
 	if sa.cfg.StackedImbalanceFailure.Enabled {
-		if sig := DetectStackedImbalanceFailure(candles, atr, sa.cfg.StackedImbalanceFailure); sig != nil {
+		if sig := sa.analyzer.detectStackedImbalanceFailure(candles, atr, sa.cfg.StackedImbalanceFailure); sig != nil {
 			signals = append(signals, *sig)
 		}
 	}
@@ -308,8 +307,8 @@ func (sa *StreamingAnalyzer) detectPatterns(analyzer *SymbolAnalyzer) {
 
 	// CRITICAL: Check if current candle confirms the direction
 	if !sa.isConfirmationCandle(currentCandle, direction) {
-		log.Debug().
-			Str("symbol", analyzer.Symbol).
+		sa.analyzer.log.Debug().
+			Str("symbol", symbolAnalyzer.Symbol).
 			Str("direction", direction.String()).
 			Int("signals", len(signals)).
 			Msg("⏳ Orderflow pattern detected but waiting for price confirmation")
@@ -317,11 +316,11 @@ func (sa *StreamingAnalyzer) detectPatterns(analyzer *SymbolAnalyzer) {
 	}
 
 	// Validate direction against VP level
-	if analyzer.VPLevelType != "" && !sa.validateDirectionWithVPLevel(direction, analyzer.VPLevelType) {
-		log.Debug().
-			Str("symbol", analyzer.Symbol).
+	if symbolAnalyzer.VPLevelType != "" && !sa.validateDirectionWithVPLevel(direction, symbolAnalyzer.VPLevelType) {
+		sa.analyzer.log.Debug().
+			Str("symbol", symbolAnalyzer.Symbol).
 			Str("direction", direction.String()).
-			Str("vp_level", analyzer.VPLevelType).
+			Str("vp_level", symbolAnalyzer.VPLevelType).
 			Msg("❌ Direction doesn't match VP level context")
 		return
 	}
@@ -335,17 +334,17 @@ func (sa *StreamingAnalyzer) detectPatterns(analyzer *SymbolAnalyzer) {
 		Confirmation: "price_action",
 	}
 
-	log.Info().
-		Str("symbol", analyzer.Symbol).
+	sa.analyzer.log.Info().
+		Str("symbol", symbolAnalyzer.Symbol).
 		Str("direction", combined.Direction.String()).
 		Float64("score", combined.TotalScore).
 		Int("signals", len(combined.Signals)).
-		Str("vp_level", analyzer.VPLevelType).
+		Str("vp_level", symbolAnalyzer.VPLevelType).
 		Bool("confirmed", true).
 		Msg("🎯 CONFIRMED orderflow signal!")
 
 	if sa.onSignal != nil {
-		sa.onSignal(analyzer.Symbol, combined)
+		sa.onSignal(symbolAnalyzer.Symbol, combined)
 	}
 }
 
@@ -466,26 +465,6 @@ func min(a, b float64) float64 {
 		return a
 	}
 	return b
-}
-
-// combineSignals combines multiple signals into a single combined signal.
-// DEPRECATED: Now using detectPatterns directly with confirmation logic.
-func (sa *StreamingAnalyzer) combineSignals(signals []models.OrderflowSignal, vpLevelType string) *models.CombinedOrderflowSignal {
-	if len(signals) == 0 {
-		return nil
-	}
-
-	direction := sa.determineDirection(signals)
-	if direction == models.OrderflowDirectionNone {
-		return nil
-	}
-
-	return &models.CombinedOrderflowSignal{
-		Direction:  direction,
-		TotalScore: float64(len(signals)),
-		IsValid:    true,
-		Signals:    signals,
-	}
 }
 
 // validateDirectionWithVPLevel checks if the signal direction makes sense for the VP level.

@@ -204,7 +204,7 @@ func NewService(
 			CandleTTL:         svcConfig.CandleTTL,
 			OrderflowConfig:   svcConfig.OrderflowConfig,
 		}
-		wsService = orderflow.NewWSService(wsServiceCfg, redisRepo.GetClient())
+		wsService = orderflow.NewWSService(wsServiceCfg, redisRepo.GetClient(), log)
 
 		log.Info().
 			Str("mode", "websocket").
@@ -233,7 +233,7 @@ func NewService(
 			Msg("🔌 Orderflow Service initialized (REST API mode with real aggTrades)")
 	}
 
-	return &Service{
+	svc := &Service{
 		config:            svcConfig,
 		exchangeName:      exchangeName,
 		redis:             redisRepo,
@@ -243,7 +243,9 @@ func NewService(
 		wsService:         wsService,
 		orderflowProvider: orderflowProvider,
 		symbols:           make(map[string]string),
-	}, nil
+	}
+
+	return svc, nil
 }
 
 // Close closes all connections.
@@ -406,7 +408,7 @@ func (s *Service) analyzeSymbolREST(ctx context.Context, symbol, vpLevel string)
 		Msg("📊 Real CVD from aggTrades")
 
 	// Analyze orderflow patterns using the analyzer
-	analyzer := orderflow.NewAnalyzer(s.config.OrderflowConfig)
+	analyzer := orderflow.NewAnalyzer(s.config.OrderflowConfig, s.logger)
 
 	// Calculate ATR for the analysis
 	atr := orderflow.CalculateATR(footprintCandles, 14)

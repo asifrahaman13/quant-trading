@@ -107,6 +107,8 @@ type VolumeProfileConfig struct {
 	StructureMinImpulsive          int     `yaml:"structure_min_impulsive"`          // Minimum impulsive candles in move (default: 3)
 	StructureMaxOpposite           int     `yaml:"structure_max_opposite"`           // Max opposite candles in impulsive move (default: 1)
 	StructurePOCPositionPct        float64 `yaml:"structure_poc_position_pct"`       // POC must be in top/bottom X% of range (default: 0.30 = 30%)
+	StructurePOCShiftPct           float64 `yaml:"structure_poc_shift_pct"`          // POC shift threshold as % of range (default: 0.05 = 5%)
+	StructureMinConsolidation      int     `yaml:"structure_min_consolidation"`      // Minimum candles before OB for valid setup (default: 20)
 }
 
 // VolumeProfileTFConfig holds configuration for a single VP timeframe.
