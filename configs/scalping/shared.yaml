@@ -260,208 +260,208 @@ market:
     - SUNUSDT
     - ETCUSDT
     - LINKUSDT
-    - DOGSUSDT
+    # - DOGSUSDT  # BOXY - large tick size
     - XLMUSDT
-    - FLUXUSDT
-    - RPLUSDT
+    # - FLUXUSDT  # BOXY - large tick size
+    # - RPLUSDT  # BOXY - large tick size
     - ADAUSDT
-    - GMTUSDT
+    # - GMTUSDT  # BOXY - large tick size
     - XMRUSDT
     - 1MBABYDOGEUSDT
     - DASHUSDT
     - BNBUSDT
-    - ATOMUSDT
-    - FIDAUSDT
+    # - ATOMUSDT  # BOXY - large tick size
+    # - FIDAUSDT  # BOXY - large tick size
     - SAGAUSDT
-    - ONTUSDT
-    - BATUSDT
+    # - ONTUSDT  # BOXY - large tick size
+    # - BATUSDT  # BOXY - large tick size
     - CATIUSDT
     - VETUSDT
     - NEOUSDT
-    - HMSTRUSDT
-    - QTUMUSDT
-    - HEMIUSDT
-    - EIGENUSDT
-    - THETAUSDT
-    - KNCUSDT
-    - COMPUSDT
-    - DIAUSDT
+    # - HMSTRUSDT  # BOXY - large tick size
+    # - QTUMUSDT  # BOXY - large tick size
+    # - HEMIUSDT  # BOXY - large tick size
+    # - EIGENUSDT  # BOXY - large tick size
+    # - THETAUSDT  # BOXY - large tick size
+    # - KNCUSDT  # BOXY - large tick size
+    # - COMPUSDT  # BOXY - large tick size
+    # - DIAUSDT  # BOXY - large tick size
     - SCRUSDT
     - BANDUSDT
     - RLCUSDT
-    - SNXUSDT
-    - CRVUSDT
-    - SUSHIUSDT
-    - STORJUSDT
+    # - SNXUSDT  # BOXY - large tick size
+    # - CRVUSDT  # BOXY - large tick size
+    # - SUSHIUSDT  # BOXY - large tick size
+    # - STORJUSDT  # BOXY - large tick size
     - AVAXUSDT
-    - OPENUSDT
-    - ENJUSDT
+    # - OPENUSDT  # BOXY - large tick size
+    # - ENJUSDT  # BOXY - large tick size
     - SAHARAUSDT
-    - DRIFTUSDT
+    # - DRIFTUSDT  # BOXY - large tick size
     - RIVERUSDT
-    - KOMAUSDT
+    # - KOMAUSDT  # BOXY - large tick size
     - PNUTUSDT
     - TRXUSDT
     - 1000PEPEUSDT
     - BANUSDT
     - AKTUSDT
-    - HIGHUSDT
-    - XTZUSDT
-    - THEUSDT
+    # - HIGHUSDT  # BOXY - large tick size
+    # - XTZUSDT  # BOXY - large tick size
+    # - THEUSDT  # BOXY - large tick size
     - HOLOUSDT
     - 1000FLOKIUSDT
-    - CHILLGUYUSDT
+    # - CHILLGUYUSDT  # BOXY - large tick size
     - KAIAUSDT
-    - BIOUSDT
+    # - BIOUSDT  # BOXY - large tick size
     - AEROUSDT
     - ACXUSDT
-    - ZILUSDT
+    # - ZILUSDT  # BOXY - large tick size
     - GPSUSDT
     - GUSDT
-    - ZRXUSDT
-    - NEARUSDT
+    # - ZRXUSDT  # BOXY - large tick size
+    # - NEARUSDT  # BOXY - large tick size
     - AAVEUSDT
-    - KAVAUSDT
-    - ORCAUSDT
-    - MOVEUSDT
+    # - KAVAUSDT  # BOXY - large tick size
+    # - ORCAUSDT  # BOXY - large tick size
+    # - MOVEUSDT  # BOXY - large tick size
     - STXUSDT
-    - DOTUSDT
+    # - DOTUSDT  # BOXY - large tick size
     - YFIUSDT
     - NMRUSDT
     - VIRTUALUSDT
     - SPXUSDT
-    - MEUSDT
-    - AVAUSDT
+    # - MEUSDT  # BOXY - large tick size
+    # - AVAUSDT  # BOXY - large tick size
     - BARDUSDT
     - YGGUSDT
     - PROVEUSDT
     - KSMUSDT
-    - CKBUSDT
-    - VELODROMEUSDT
+    # - CKBUSDT  # BOXY - large tick size
+    # - VELODROMEUSDT  # BOXY - large tick size
     - ASTERUSDT
-    - WLFIUSDT
-    - MOCAUSDT
-    - VANAUSDT
+    # - WLFIUSDT  # BOXY - large tick size
+    # - MOCAUSDT  # BOXY - large tick size
+    # - VANAUSDT  # BOXY - large tick size
     - FFUSDT
     - NOMUSDT
-    - FILUSDT
-    - SOMIUSDT
+    # - FILUSDT  # BOXY - large tick size
+    # - SOMIUSDT  # BOXY - large tick size
     - PENGUUSDT
     - TRUUSDT
     - LUMIAUSDT
-    - USUALUSDT
+    # - USUALUSDT  # BOXY - large tick size
     - AIXBTUSDT
-    - FARTCOINUSDT
+    # - FARTCOINUSDT  # BOXY - large tick size
     - WCTUSDT
-    - KMNOUSDT
+    # - KMNOUSDT  # BOXY - large tick size
     - TREEUSDT
-    - RSRUSDT
-    - CGPTUSDT
+    # - RSRUSDT  # BOXY - large tick size
+    # - CGPTUSDT  # BOXY - large tick size
     - HIVEUSDT
-    - EDUUSDT
-    - ZEREBROUSDT
-    - COOKIEUSDT
+    # - EDUUSDT  # BOXY - large tick size
+    # - ZEREBROUSDT  # BOXY - large tick size
+    # - COOKIEUSDT  # BOXY - large tick size
     - ALCHUSDT
     - ZENUSDT
-    - SWARMSUSDT
-    - PROMUSDT
+    # - SWARMSUSDT  # BOXY - large tick size
+    # - PROMUSDT  # BOXY - large tick size
     - SUSDT
     - HOMEUSDT
-    - OXTUSDT
-    - SEIUSDT
+    # - OXTUSDT  # BOXY - large tick size
+    # - SEIUSDT  # BOXY - large tick size
     - CYBERUSDT
-    - SOLVUSDT
+    # - SOLVUSDT  # BOXY - large tick size
     - ARCUSDT
-    - AVAAIUSDT
-    - SKLUSDT
-    - BIGTIMEUSDT
-    - WALUSDT
+    # - AVAAIUSDT  # BOXY - large tick size
+    # - SKLUSDT  # BOXY - large tick size
+    # - BIGTIMEUSDT  # BOXY - large tick size
+    # - WALUSDT  # BOXY - large tick size
     - SOPHUSDT
     - LINEAUSDT
     - TRUMPUSDT
-    - MELANIAUSDT
+    # - MELANIAUSDT  # BOXY - large tick size
     - VTHOUSDT
     - POLYXUSDT
     - ANIMEUSDT
     - PIPPINUSDT
     - VVVUSDT
-    - LAYERUSDT
-    - HEIUSDT
+    # - LAYERUSDT  # BOXY - large tick size
+    # - HEIUSDT  # BOXY - large tick size
     - B3USDT
     - TWTUSDT
     - ATHUSDT
     - SHELLUSDT
     - STEEMUSDT
-    - 1INCHUSDT
-    - REDUSDT
-    - CHRUSDT
+    # - 1INCHUSDT  # BOXY - large tick size
+    # - REDUSDT  # BOXY - large tick size
+    # - CHRUSDT  # BOXY - large tick size
     - ILVUSDT
     - VICUSDT
     - EPICUSDT
     - NTRNUSDT
-    - MUBARAKUSDT
-    - LAUSDT
-    - TUTUSDT
-    - MANAUSDT
-    - BROCCOLI714USDT
+    # - MUBARAKUSDT  # BOXY - large tick size
+    # - LAUSDT  # BOXY - large tick size
+    # - TUTUSDT  # BOXY - large tick size
+    # - MANAUSDT  # BOXY - large tick size
+    # - BROCCOLI714USDT  # BOXY - large tick size
     - BANANAS31USDT
-    - PLUMEUSDT
+    # - PLUMEUSDT  # BOXY - large tick size
     - 1000BONKUSDT
     - PARTIUSDT
-    - ALICEUSDT
+    # - ALICEUSDT  # BOXY - large tick size
     - MAVIAUSDT
-    - SUPERUSDT
-    - MMTUSDT
+    # - SUPERUSDT  # BOXY - large tick size
+    # - MMTUSDT  # BOXY - large tick size
     - PAXGUSDT
     - CHZUSDT
     - MLNUSDT
     - SANDUSDT
-    - RVNUSDT
-    - BABYUSDT
-    - HYPERUSDT
+    # - RVNUSDT  # BOXY - large tick size
+    # - BABYUSDT  # BOXY - large tick size
+    # - HYPERUSDT  # BOXY - large tick size
     - SFPUSDT
-    - SXTUSDT
+    # - SXTUSDT  # BOXY - large tick size
     - BICOUSDT
-    - ASRUSDT
-    - ONEUSDT
-    - DENTUSDT
+    # - ASRUSDT  # BOXY - large tick size
+    # - ONEUSDT  # BOXY - large tick size
+    # - DENTUSDT  # BOXY - large tick size
     - ALPINEUSDT
     - SYRUPUSDT
-    - IOTXUSDT
-    - FORMUSDT
+    # - IOTXUSDT  # BOXY - large tick size
+    # - FORMUSDT  # BOXY - large tick size
     - WAXPUSDT
     - AWEUSDT
-    - DYDXUSDT
+    # - DYDXUSDT  # BOXY - large tick size
     - HUMAUSDT
-    - AUSDT
+    # - AUSDT  # BOXY - large tick size
     - NKNUSDT
     - 1000SHIBUSDT
-    - BSVUSDT
+    # - BSVUSDT  # BOXY - large tick size
     - HYPEUSDT
     - RIFUSDT
     - MASKUSDT
     - RESOLVUSDT
-    - WIFUSDT
-    - SPKUSDT
+    # - WIFUSDT  # BOXY - large tick size
+    # - SPKUSDT  # BOXY - large tick size
     - FUSDT
     - NEWTUSDT
-    - PUMPUSDT
+    # - PUMPUSDT  # BOXY - large tick size
     - CUSDT
-    - ERAUSDT
+    # - ERAUSDT  # BOXY - large tick size
     - TRBUSDT
     - A2ZUSDT
     - TOWNSUSDT
-    - XPLUSDT
+    # - XPLUSDT  # BOXY - large tick size
     - MITOUSDT
-    - ATAUSDT
+    # - ATAUSDT  # BOXY - large tick size
     - SKYUSDT
-    - AVNTUSDT
+    # - AVNTUSDT  # BOXY - large tick size
     - 0GUSDT
     - EDENUSDT
     - 2ZUSDT
-    - CTSIUSDT
-    - YBUSDT
-    - BELUSDT
+    # - CTSIUSDT  # BOXY - large tick size
+    # - YBUSDT  # BOXY - large tick size
+    # - BELUSDT  # BOXY - large tick size
     - TURTLEUSDT
     - CCUSDT
     - WETUSDT
@@ -471,7 +471,7 @@ market:
     - POWRUSDT
     - SOLUSDT
     - DOLOUSDT
-    - ICXUSDT
+    # - ICXUSDT  # BOXY - large tick size
     - HAEDALUSDT
     - TIAUSDT
     - UNIUSDT
@@ -479,108 +479,108 @@ market:
     - ETHFIUSDT
     - GRTUSDT
     - REZUSDT
-    - COTIUSDT
+    # - COTIUSDT  # BOXY - large tick size
     - ENSUSDT
     - LRCUSDT
-    - OGNUSDT
-    - ZKUSDT
-    - ROSEUSDT
+    # - OGNUSDT  # BOXY - large tick size
+    # - ZKUSDT  # BOXY - large tick size
+    # - ROSEUSDT  # BOXY - large tick size
     - KASUSDT
-    - AXSUSDT
+    # - AXSUSDT  # BOXY - large tick size
     - LPTUSDT
-    - ARUSDT
+    # - ARUSDT  # BOXY - large tick size
     - DUSKUSDT
-    - RENDERUSDT
-    - IMXUSDT
-    - RAREUSDT
+    # - RENDERUSDT  # BOXY - large tick size
+    # - IMXUSDT  # BOXY - large tick size
+    # - RAREUSDT  # BOXY - large tick size
     - API3USDT
-    - APEUSDT
-    - SYSUSDT
-    - WOOUSDT
+    # - APEUSDT  # BOXY - large tick size
+    # - SYSUSDT  # BOXY - large tick size
+    # - WOOUSDT  # BOXY - large tick size
     - JASMYUSDT
     - POPCATUSDT
     - STGUSDT
-    - MBOXUSDT
-    - SPELLUSDT
+    # - MBOXUSDT  # BOXY - large tick size
+    # - SPELLUSDT  # BOXY - large tick size
     - 1000LUNCUSDT
     - LUNA2USDT
     - LDOUSDT
     - MTLUSDT
     - ICPUSDT
-    - FIOUSDT
+    # - FIOUSDT  # BOXY - large tick size
     - APTUSDT
     - USTCUSDT
     - QNTUSDT
     - FETUSDT
     - FXSUSDT
     - HOOKUSDT
-    - COSUSDT
+    # - COSUSDT  # BOXY - large tick size
     - HBARUSDT
     - ONGUSDT
     - MAGICUSDT
     - CFXUSDT
     - MINAUSDT
     - ETHWUSDT
-    - GUNUSDT
+    # - GUNUSDT  # BOXY - large tick size
     - ASTRUSDT
-    - PHBUSDT
+    # - PHBUSDT  # BOXY - large tick size
     - GMXUSDT
-    - 1000CATUSDT
-    - GOATUSDT
+    # - 1000CATUSDT  # BOXY - large tick size
+    # - GOATUSDT  # BOXY - large tick size
     - LQTYUSDT
     - INITUSDT
     - JOEUSDT
     - RDNTUSDT
-    - 1000SATSUSDT
-    - GALAUSDT
+    # - 1000SATSUSDT  # BOXY - large tick size
+    # - GALAUSDT  # BOXY - large tick size
     - MOODENGUSDT
     - XVSUSDT
-    - SANTOSUSDT
-    - ACEUSDT
+    # - SANTOSUSDT  # BOXY - large tick size
+    # - ACEUSDT  # BOXY - large tick size
     - BERAUSDT
     - SSVUSDT
-    - ARPAUSDT
-    - NFPUSDT
-    - AIUSDT
+    # - ARPAUSDT  # BOXY - large tick size
+    # - NFPUSDT  # BOXY - large tick size
+    # - AIUSDT  # BOXY - large tick size
     - MANTAUSDT
     - OGUSDT
-    - PEOPLEUSDT
+    # - PEOPLEUSDT  # BOXY - large tick size
     - ONDOUSDT
-    - IPUSDT
-    - CETUSUSDT
-    - TLMUSDT
-    - 1000000MOGUSDT
-    - ACTUSDT
+    # - IPUSDT  # BOXY - large tick size
+    # - CETUSUSDT  # BOXY - large tick size
+    # - TLMUSDT  # BOXY - large tick size
+    # - 1000000MOGUSDT  # BOXY - large tick size
+    # - ACTUSDT  # BOXY - large tick size
     - HIPPOUSDT
-    - DEGENUSDT
+    # - DEGENUSDT  # BOXY - large tick size
     - STOUSDT
-    - SCRTUSDT
+    # - SCRTUSDT  # BOXY - large tick size
     - MORPHOUSDT
     - TUSDT
-    - ALTUSDT
-    - ARKMUSDT
-    - JUPUSDT
+    # - ALTUSDT  # BOXY - large tick size
+    # - ARKMUSDT  # BOXY - large tick size
+    # - JUPUSDT  # BOXY - large tick size
     - ACHUSDT
-    - ARKUSDT
+    # - ARKUSDT  # BOXY - large tick size
     - STRKUSDT
     - GLMUSDT
     - IDUSDT
     - POLUSDT
-    - ARBUSDT
-    - HFTUSDT
-    - GASUSDT
-    - PORTALUSDT
+    # - ARBUSDT  # BOXY - large tick size
+    # - HFTUSDT  # BOXY - large tick size
+    # - GASUSDT  # BOXY - large tick size
+    # - PORTALUSDT  # BOXY - large tick size
     - CAKEUSDT
     - ORDIUSDT
-    - BLURUSDT
-    - SAFEUSDT
+    # - BLURUSDT  # BOXY - large tick size
+    # - SAFEUSDT  # BOXY - large tick size
     - SUIUSDT
     - TONUSDT
     - AXLUSDT
-    - COWUSDT
+    # - COWUSDT  # BOXY - large tick size
     - UMAUSDT
     - GRASSUSDT
-    - MAVUSDT
+    # - MAVUSDT  # BOXY - large tick size
     - JSTUSDT
     - WLDUSDT
     - METISUSDT
@@ -589,105 +589,105 @@ market:
     - AGLDUSDT
     - DEXEUSDT
     - BNTUSDT
-    - PUNDIXUSDT
-    - ENAUSDT
-    - WUSDT
+    # - PUNDIXUSDT  # BOXY - large tick size
+    # - ENAUSDT  # BOXY - large tick size
+    # - WUSDT  # BOXY - large tick size
     - TAOUSDT
     - PYTHUSDT
     - BBUSDT
-    - HOTUSDT
+    # - HOTUSDT  # BOXY - large tick size
     - NOTUSDT
-    - IOUSDT
+    # - IOUSDT  # BOXY - large tick size
     - PHAUSDT
     - MEWUSDT
-    - LISTAUSDT
+    # - LISTAUSDT  # BOXY - large tick size
     - JTOUSDT
-    - GRIFFAINUSDT
+    # - GRIFFAINUSDT  # BOXY - large tick size
     - NXPCUSDT
     - AUCTIONUSDT
     - ZROUSDT
     - 1000RATSUSDT
     - BANANAUSDT
-    - MOVRUSDT
+    # - MOVRUSDT  # BOXY - large tick size
     - SYNUSDT
-    - BRETTUSDT
-    - XAIUSDT
+    # - BRETTUSDT  # BOXY - large tick size
+    # - XAIUSDT  # BOXY - large tick size
     - ZETAUSDT
     - OMUSDT
     - TNSRUSDT
-    - LSKUSDT
-    - ZKCUSDT
+    # - LSKUSDT  # BOXY - large tick size
+    # - ZKCUSDT  # BOXY - large tick size
     - DYMUSDT
-    - IOSTUSDT
+    # - IOSTUSDT  # BOXY - large tick size
     - DOGEUSDT
     - RUNEUSDT
     - EGLDUSDT
-    - BMTUSDT
+    # - BMTUSDT  # BOXY - large tick size
     - KITEUSDT
     - ALLOUSDT
     - ENSOUSDT
     - MONUSDT
     - NILUSDT
     - SIGNUSDT
-    - MIRAUSDT
+    # - MIRAUSDT  # BOXY - large tick size
     - ZBTUSDT
     - GIGGLEUSDT
     - FLOWUSDT
-    - EULUSDT
+    # - EULUSDT  # BOXY - large tick size
     - INJUSDT
     - MEMEUSDT
     - BOMEUSDT
-    - VINEUSDT
+    # - VINEUSDT  # BOXY - large tick size
     - KAITOUSDT
     - ZECUSDT
-    - OPUSDT
+    # - OPUSDT  # BOXY - large tick size
     - CHESSUSDT
     - SONICUSDT
     - CLANKERUSDT
     - IRYSUSDT
     - ACUUSDT
-    - ALGOUSDT
+    # - ALGOUSDT  # BOXY - large tick size
     - ATUSDT
     - BANKUSDT
     - BDXNUSDT
     - BIRBUSDT
-    - BREVUSDT
-    - C98USDT
+    # - BREVUSDT  # BOXY - large tick size
+    # - C98USDT  # BOXY - large tick size
     - CARVUSDT
-    - CELOUSDT
+    # - CELOUSDT  # BOXY - large tick size
     - DEEPUSDT
     - ESPUSDT
-    - FHEUSDT
+    # - FHEUSDT  # BOXY - large tick size
     - FIGHTUSDT
     - FLOCKUSDT
-    - FLUIDUSDT
-    - FOGOUSDT
+    # - FLUIDUSDT  # BOXY - large tick size
+    # - FOGOUSDT  # BOXY - large tick size
     - FRAXUSDT
-    - GTCUSDT
+    # - GTCUSDT  # BOXY - large tick size
     - HUSDT
     - ICNTUSDT
     - INXUSDT
-    - IOTAUSDT
+    # - IOTAUSDT  # BOXY - large tick size
     - MAGMAUSDT
     - MEGAUSDT
     - MERLUSDT
-    - METUSDT
+    # - METUSDT  # BOXY - large tick size
     - POWERUSDT
     - PUFFERUSDT
     - RAVEUSDT
     - RECALLUSDT
-    - RONINUSDT
+    # - RONINUSDT  # BOXY - large tick size
     - SAPIENUSDT
-    - SENTUSDT
+    # - SENTUSDT  # BOXY - large tick size
     - SKRUSDT
     - SQDUSDT
     - STABLEUSDT
     - TACUSDT
-    - TAIKOUSDT
+    # - TAIKOUSDT  # BOXY - large tick size
     - TAUSDT
     - TRIAUSDT
     - USDCUSDT
     - XAGUSDT
-    - XANUSDT
+    # - XANUSDT  # BOXY - large tick size
     - XAUUSDT
     - ZKPUSDT
