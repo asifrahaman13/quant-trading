@@ -260,8 +260,8 @@ func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval strin
 	resp, err := api.client.Do(req)
 	elapsed := time.Since(reqStart)
 
-	// Log slow requests (> 1 second)
-	if elapsed > time.Second {
+	// Log slow requests (> 2.5 seconds)
+	if elapsed > 2500*time.Millisecond {
 		log.Warn().
 			Str("symbol", symbol).
 			Str("interval", interval).
@@ -358,7 +358,7 @@ func (api *CoinDCXAPI) getKlinesWithEndTimeOnce(ctx context.Context, symbol, int
 	resp, err := api.client.Do(req)
 	elapsed := time.Since(reqStart)
 
-	if elapsed > time.Second {
+	if elapsed > 2500*time.Millisecond {
 		log.Warn().
 			Str("symbol", symbol).
 			Str("interval", interval).

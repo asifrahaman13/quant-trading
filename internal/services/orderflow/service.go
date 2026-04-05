@@ -54,6 +54,10 @@ type ServiceConfig struct {
 
 	// Trade signal TTL
 	TradeTTL time.Duration
+
+	// Breakout continuation mode: enforce direction based on VP level
+	// VAH -> LONG only, VAL -> SHORT only
+	BreakoutContinuationMode bool
 }
 
 // Service is the Orderflow Service.
@@ -140,8 +144,9 @@ func NewService(
 		RESTCandleLimit:     restCfg.CandleLimit,
 		RESTRateLimitPerSec: restCfg.RateLimitPerSec,
 		// Common config
-		OrderflowConfig: orderflow.ConfigFromYAML(ofCfg),
-		TradeTTL:        20 * time.Second,
+		OrderflowConfig:          orderflow.ConfigFromYAML(ofCfg),
+		TradeTTL:                 20 * time.Second,
+		BreakoutContinuationMode: ofCfg.BreakoutContinuationMode,
 	}
 
 	// Apply WebSocket defaults
@@ -472,13 +477,53 @@ func (s *Service) handleRESTSignal(ctx context.Context, symbol, vpLevel string, 
 
 	// Determine trade direction
 	var tradeDirection models.TradeDirection
-	switch signal.Direction {
-	case models.OrderflowDirectionLong:
-		tradeDirection = models.DirectionLong
-	case models.OrderflowDirectionShort:
-		tradeDirection = models.DirectionShort
-	default:
-		return
+
+	// In breakout continuation mode, direction is determined by VP level, not orderflow signal
+	// VAH -> LONG only (breakout above value area, continuation up)
+	// VAL -> SHORT only (breakout below value area, continuation down)
+	if s.config.BreakoutContinuationMode {
+		switch vpLevel {
+		case "VAH":
+			tradeDirection = models.DirectionLong
+			// Reject if orderflow signal is SHORT (against the breakout direction)
+			if signal.Direction == models.OrderflowDirectionShort {
+				log.Debug().
+					Str("vp_level", vpLevel).
+					Str("signal_direction", signal.Direction.String()).
+					Msg("⏭️ Skipping: orderflow signal against breakout direction (VAH requires LONG)")
+				return
+			}
+		case "VAL":
+			tradeDirection = models.DirectionShort
+			// Reject if orderflow signal is LONG (against the breakout direction)
+			if signal.Direction == models.OrderflowDirectionLong {
+				log.Debug().
+					Str("vp_level", vpLevel).
+					Str("signal_direction", signal.Direction.String()).
+					Msg("⏭️ Skipping: orderflow signal against breakout direction (VAL requires SHORT)")
+				return
+			}
+		default:
+			// For other levels (POC, HVN, LVN), use orderflow signal direction
+			switch signal.Direction {
+			case models.OrderflowDirectionLong:
+				tradeDirection = models.DirectionLong
+			case models.OrderflowDirectionShort:
+				tradeDirection = models.DirectionShort
+			default:
+				return
+			}
+		}
+	} else {
+		// Standard mode: use orderflow signal direction
+		switch signal.Direction {
+		case models.OrderflowDirectionLong:
+			tradeDirection = models.DirectionLong
+		case models.OrderflowDirectionShort:
+			tradeDirection = models.DirectionShort
+		default:
+			return
+		}
 	}
 
 	// Collect signal names
@@ -488,10 +533,11 @@ func (s *Service) handleRESTSignal(ctx context.Context, symbol, vpLevel string, 
 	}
 
 	log.Info().
-		Str("direction", signal.Direction.String()).
+		Str("direction", string(tradeDirection)).
 		Str("vp_level", vpLevel).
 		Float64("score", signal.TotalScore).
 		Strs("signals", signalNames).
+		Bool("breakout_mode", s.config.BreakoutContinuationMode).
 		Msg("🎯 Orderflow signal detected (REST)!")
 
 	// Get current price from last candle

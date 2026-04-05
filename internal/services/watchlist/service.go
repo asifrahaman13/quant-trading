@@ -316,12 +316,10 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 
 		// Sort symbols by level type for better readability
 		levelOrder := []string{"POC", "VAH", "VAL", "HVN_TOP", "HVN_BOT", "LVN_TOP", "LVN_BOT"}
-		displayed := 0
-		maxDisplay := 50 // Limit to 50 rows
 
 		for _, level := range levelOrder {
 			for _, symbol := range symbolsAtKeyLevels {
-				if symbolLevelMap[symbol] == level && displayed < maxDisplay {
+				if symbolLevelMap[symbol] == level {
 					price := symbolPriceMap[symbol]
 					levelPrice := symbolLevelPriceMap[symbol]
 					dist := symbolDistMap[symbol]
@@ -332,15 +330,11 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 					distStr := fmt.Sprintf("%+.2f%%", dist)
 
 					s.logger.Info().Msgf("│ %-16s │ %-6s │ %12s │ %12s │ %8s │", symbol, level, priceStr, levelPriceStr, distStr)
-					displayed++
 				}
 			}
 		}
 
 		s.logger.Info().Msg("└──────────────────┴────────┴──────────────┴──────────────┴──────────┘")
-		if len(symbolsAtKeyLevels) > maxDisplay {
-			s.logger.Info().Msgf("... and %d more symbols (showing first %d)", len(symbolsAtKeyLevels)-maxDisplay, maxDisplay)
-		}
 		s.logger.Info().Msgf("Total: %d symbols at key levels", len(symbolsAtKeyLevels))
 		s.logger.Info().Msg("")
 	}
@@ -407,24 +401,21 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 	// For breakout mode (session-based intraday), only check VAH/VAL with directional filter
 	// This filters for breakout setups where price is testing the edge of value area
 	if s.config.BreakoutModeVAHVALOnly {
-		// VAH: Price must be AT or ABOVE VAH (not below)
+		tinyBuffer := currentPrice * 0.0003 // 0.03% buffer for "right at" the level
+		maxDistance := currentPrice * 0.003 // 0.3% max distance from level
+
+		// VAH: Price must be AT or ABOVE VAH (not below), but within max distance
 		// For LONG setups - price breaking out above value area high, expecting continuation up
-		// Allow: price >= VAH - tiny_buffer (to catch "right at" the level)
-		// Reject: price significantly below VAH (inside value area)
 		if vp.VAH > 0 {
-			tinyBuffer := currentPrice * 0.0003 // 0.03% buffer for "right at"
-			if currentPrice >= vp.VAH-tinyBuffer {
+			if currentPrice >= vp.VAH-tinyBuffer && currentPrice <= vp.VAH+maxDistance {
 				return "VAH"
 			}
 		}
 
-		// VAL: Price must be AT or BELOW VAL (not above)
+		// VAL: Price must be AT or BELOW VAL (not above), but within max distance
 		// For SHORT setups - price breaking out below value area low, expecting continuation down
-		// Allow: price <= VAL + tiny_buffer (to catch "right at" the level)
-		// Reject: price significantly above VAL (inside value area)
 		if vp.VAL > 0 {
-			tinyBuffer := currentPrice * 0.0003 // 0.03% buffer for "right at"
-			if currentPrice <= vp.VAL+tinyBuffer {
+			if currentPrice <= vp.VAL+tinyBuffer && currentPrice >= vp.VAL-maxDistance {
 				return "VAL"
 			}
 		}

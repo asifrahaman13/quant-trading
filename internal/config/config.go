@@ -480,6 +480,11 @@ type OrderflowConfig struct {
 	// Data source: "websocket" (real-time, for scalping) or "rest" (polling, for intraday/swing)
 	DataSource string `yaml:"data_source"` // "websocket" or "rest", default: "websocket"
 
+	// Breakout continuation mode: enforce direction based on VP level
+	// VAH -> LONG only (breakout above value area, continuation up)
+	// VAL -> SHORT only (breakout below value area, continuation down)
+	BreakoutContinuationMode bool `yaml:"breakout_continuation_mode"`
+
 	// Binance API rate limiting (requests per second)
 	// Binance allows 10 req/s, default is 7 for safety margin
 	BinanceRateLimit float64 `yaml:"binance_rate_limit"`

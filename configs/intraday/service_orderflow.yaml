@@ -42,6 +42,11 @@ strategy:
       # Minimum combined score: 1 signal is enough IF price confirms
       min_combined_score: 1.0
       
+      # Breakout continuation mode: enforce direction based on VP level
+      # VAH -> LONG only (breakout above value area, continuation up)
+      # VAL -> SHORT only (breakout below value area, continuation down)
+      breakout_continuation_mode: true
+      
       # -----------------------------------------------------------------------
       # REST API CONFIGURATION (for intraday)
       # -----------------------------------------------------------------------
