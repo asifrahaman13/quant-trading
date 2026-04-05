@@ -270,10 +270,18 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 	// Collect results
 	activeSymbols := make(map[string]*models.LiquidationCacheDataFull)
 
-	// Track stats by level type
-	levelCounts := map[string]int{"POC": 0, "VAH": 0, "VAL": 0, "HVN_TOP": 0, "HVN_BOT": 0, "LVN_TOP": 0, "LVN_BOT": 0}
+	// Track stats by level type (base level without session prefix)
+	levelCounts := map[string]int{
+		models.VPLevelPOC:    0,
+		models.VPLevelVAH:    0,
+		models.VPLevelVAL:    0,
+		models.VPLevelHVNTop: 0,
+		models.VPLevelHVNBot: 0,
+		models.VPLevelLVNTop: 0,
+		models.VPLevelLVNBot: 0,
+	}
 	var symbolsAtKeyLevels []string
-	symbolLevelMap := make(map[string]string)       // symbol -> level type
+	symbolLevelMap := make(map[string]string)       // symbol -> level type (with session prefix)
 	symbolPriceMap := make(map[string]float64)      // symbol -> current price
 	symbolLevelPriceMap := make(map[string]float64) // symbol -> level price
 	symbolDistMap := make(map[string]float64)       // symbol -> distance %
@@ -288,7 +296,9 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 				symbolLevelPriceMap[r.symbol] = r.levelPrice
 				symbolDistMap[r.symbol] = r.distPct
 				if r.levelType != "" {
-					levelCounts[r.levelType]++
+					// Count by base level (without session prefix)
+					baseLevel := models.GetBaseVPLevel(r.levelType)
+					levelCounts[baseLevel]++
 				}
 			}
 		}
@@ -298,28 +308,28 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 	s.logger.Info().
 		Int("total_symbols", len(activeSymbols)).
 		Int("at_key_levels", len(symbolsAtKeyLevels)).
-		Int("at_VAH", levelCounts["VAH"]).
-		Int("at_VAL", levelCounts["VAL"]).
-		Int("at_POC", levelCounts["POC"]).
-		Int("at_HVN_TOP", levelCounts["HVN_TOP"]).
-		Int("at_HVN_BOT", levelCounts["HVN_BOT"]).
-		Int("at_LVN_TOP", levelCounts["LVN_TOP"]).
-		Int("at_LVN_BOT", levelCounts["LVN_BOT"]).
+		Int("at_VAH", levelCounts[models.VPLevelVAH]).
+		Int("at_VAL", levelCounts[models.VPLevelVAL]).
+		Int("at_POC", levelCounts[models.VPLevelPOC]).
+		Int("at_HVN_TOP", levelCounts[models.VPLevelHVNTop]).
+		Int("at_HVN_BOT", levelCounts[models.VPLevelHVNBot]).
+		Int("at_LVN_TOP", levelCounts[models.VPLevelLVNTop]).
+		Int("at_LVN_BOT", levelCounts[models.VPLevelLVNBot]).
 		Msg("🎯 Symbols filtered for orderflow")
 
 	// Print table of symbols at key levels (always show, not just DryRun)
 	if len(symbolsAtKeyLevels) > 0 {
 		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌──────────────────┬────────┬──────────────┬──────────────┬──────────┐")
-		s.logger.Info().Msg("│ Symbol           │ Level  │ Price        │ Level Price  │ Dist %   │")
-		s.logger.Info().Msg("├──────────────────┼────────┼──────────────┼──────────────┼──────────┤")
+		s.logger.Info().Msg("┌──────────────────┬──────────┬──────────────┬──────────────┬──────────┐")
+		s.logger.Info().Msg("│ Symbol           │ Level    │ Price        │ Level Price  │ Dist %   │")
+		s.logger.Info().Msg("├──────────────────┼──────────┼──────────────┼──────────────┼──────────┤")
 
-		// Sort symbols by level type for better readability
-		levelOrder := []string{"POC", "VAH", "VAL", "HVN_TOP", "HVN_BOT", "LVN_TOP", "LVN_BOT"}
-
-		for _, level := range levelOrder {
+		// Sort symbols by base level type for better readability (using constants)
+		for _, baseLevel := range models.VPBaseLevels {
 			for _, symbol := range symbolsAtKeyLevels {
-				if symbolLevelMap[symbol] == level {
+				symbolLevel := symbolLevelMap[symbol]
+				// Match if the symbol's level ends with the base level (handles session prefixes like NY_VAH)
+				if models.GetBaseVPLevel(symbolLevel) == baseLevel {
 					price := symbolPriceMap[symbol]
 					levelPrice := symbolLevelPriceMap[symbol]
 					dist := symbolDistMap[symbol]
@@ -329,12 +339,12 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 					levelPriceStr := s.formatPrice(levelPrice)
 					distStr := fmt.Sprintf("%+.2f%%", dist)
 
-					s.logger.Info().Msgf("│ %-16s │ %-6s │ %12s │ %12s │ %8s │", symbol, level, priceStr, levelPriceStr, distStr)
+					s.logger.Info().Msgf("│ %-16s │ %-8s │ %12s │ %12s │ %8s │", symbol, symbolLevel, priceStr, levelPriceStr, distStr)
 				}
 			}
 		}
 
-		s.logger.Info().Msg("└──────────────────┴────────┴──────────────┴──────────────┴──────────┘")
+		s.logger.Info().Msg("└──────────────────┴──────────┴──────────────┴──────────────┴──────────┘")
 		s.logger.Info().Msgf("Total: %d symbols at key levels", len(symbolsAtKeyLevels))
 		s.logger.Info().Msg("")
 	}
@@ -417,7 +427,7 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 		// For LONG setups - price breaking out above value area high, expecting continuation up
 		if vp.VAH > 0 {
 			if currentPrice >= vp.VAH-tinyBuffer && currentPrice <= vp.VAH+maxDistance {
-				return formatLevel("VAH")
+				return formatLevel(models.VPLevelVAH)
 			}
 		}
 
@@ -425,7 +435,7 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 		// For SHORT setups - price breaking out below value area low, expecting continuation down
 		if vp.VAL > 0 {
 			if currentPrice <= vp.VAL+tinyBuffer && currentPrice >= vp.VAL-maxDistance {
-				return formatLevel("VAL")
+				return formatLevel(models.VPLevelVAL)
 			}
 		}
 		return ""
@@ -433,30 +443,30 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 
 	// Standard mode: check all levels (both sides of threshold)
 	if vp.POC > 0 && abs(currentPrice-vp.POC) <= threshold {
-		return formatLevel("POC")
+		return formatLevel(models.VPLevelPOC)
 	}
 	if vp.VAH > 0 && abs(currentPrice-vp.VAH) <= threshold {
-		return formatLevel("VAH")
+		return formatLevel(models.VPLevelVAH)
 	}
 	if vp.VAL > 0 && abs(currentPrice-vp.VAL) <= threshold {
-		return formatLevel("VAL")
+		return formatLevel(models.VPLevelVAL)
 	}
 	for _, hvn := range vp.HVNs {
 		if abs(currentPrice-hvn.High) <= threshold && s.hasSignificantLVNAbove(vp, hvn.High, minLVNSize) {
-			return formatLevel("HVN_TOP")
+			return formatLevel(models.VPLevelHVNTop)
 		}
 		if abs(currentPrice-hvn.Low) <= threshold && s.hasSignificantLVNBelow(vp, hvn.Low, minLVNSize) {
-			return formatLevel("HVN_BOT")
+			return formatLevel(models.VPLevelHVNBot)
 		}
 	}
 	for _, lvn := range vp.LVNs {
 		lvnSize := lvn.High - lvn.Low
 		if lvnSize >= minLVNSize {
 			if abs(currentPrice-lvn.High) <= threshold && s.hasHVNAbove(vp, lvn.High) {
-				return formatLevel("LVN_TOP")
+				return formatLevel(models.VPLevelLVNTop)
 			}
 			if abs(currentPrice-lvn.Low) <= threshold && s.hasHVNBelow(vp, lvn.Low) {
-				return formatLevel("LVN_BOT")
+				return formatLevel(models.VPLevelLVNBot)
 			}
 		}
 	}
@@ -468,26 +478,30 @@ func (s *Service) getKeyLevelPrice(vp *models.VolumeProfileCacheData, levelType 
 	if vp == nil {
 		return 0
 	}
-	switch levelType {
-	case "POC":
+
+	// Extract base level from session-prefixed level using models helper
+	baseLevel := models.GetBaseVPLevel(levelType)
+
+	switch baseLevel {
+	case models.VPLevelPOC:
 		return vp.POC
-	case "VAH":
+	case models.VPLevelVAH:
 		return vp.VAH
-	case "VAL":
+	case models.VPLevelVAL:
 		return vp.VAL
-	case "HVN_TOP":
+	case models.VPLevelHVNTop:
 		for _, hvn := range vp.HVNs {
 			return hvn.High
 		}
-	case "HVN_BOT":
+	case models.VPLevelHVNBot:
 		for _, hvn := range vp.HVNs {
 			return hvn.Low
 		}
-	case "LVN_TOP":
+	case models.VPLevelLVNTop:
 		for _, lvn := range vp.LVNs {
 			return lvn.High
 		}
-	case "LVN_BOT":
+	case models.VPLevelLVNBot:
 		for _, lvn := range vp.LVNs {
 			return lvn.Low
 		}
@@ -771,7 +785,7 @@ func (s *Service) convertVPToLiquidationZones(vp *models.VolumeProfileCacheData,
 		RawHigh:   vp.VAH + vp.TickSize*2,
 		Type:      models.ZoneTypeResistance,
 		Direction: models.DirectionBearish,
-		Origin:    "VAH",
+		Origin:    models.VPLevelVAH,
 		LastPrice: currentPrice,
 	})
 
@@ -783,7 +797,7 @@ func (s *Service) convertVPToLiquidationZones(vp *models.VolumeProfileCacheData,
 		RawHigh:   vp.VAL + vp.TickSize*2,
 		Type:      models.ZoneTypeSupport,
 		Direction: models.DirectionBullish,
-		Origin:    "VAL",
+		Origin:    models.VPLevelVAL,
 		LastPrice: currentPrice,
 	})
 
@@ -801,7 +815,7 @@ func (s *Service) convertVPToLiquidationZones(vp *models.VolumeProfileCacheData,
 		RawHigh:   vp.POC + vp.TickSize,
 		Type:      pocZoneType,
 		Direction: pocDirection,
-		Origin:    "POC",
+		Origin:    models.VPLevelPOC,
 		LastPrice: currentPrice,
 	})
 

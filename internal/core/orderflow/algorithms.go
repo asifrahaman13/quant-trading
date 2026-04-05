@@ -553,19 +553,25 @@ func (a *Analyzer) detectStackedImbalanceFailure(candles []models.FootprintCandl
 		return nil
 	}
 
-	// Find stacked imbalances in signal candle
-	stackedBuy, stackedSell := findStackedImbalances(signalCandle, cfg.ImbalanceRatio, cfg.MinStackedLevels)
+	// Find stacked imbalances in signal candle with detailed counts
+	stackedBuy, stackedSell, maxBuyStack, maxSellStack := findStackedImbalancesWithCounts(signalCandle, cfg.ImbalanceRatio, cfg.MinStackedLevels)
 
 	a.log.Debug().
 		Bool("stacked_buy", stackedBuy).
 		Bool("stacked_sell", stackedSell).
+		Int("max_buy_stack", maxBuyStack).
+		Int("max_sell_stack", maxSellStack).
 		Int("min_stacked_levels", cfg.MinStackedLevels).
 		Float64("imbalance_ratio", cfg.ImbalanceRatio).
 		Int("levels_count", len(signalCandle.Levels)).
 		Msg("🔍 StackedImbalanceFailure: analyzing")
 
 	if !stackedBuy && !stackedSell {
-		a.log.Debug().Msg("🔍 StackedImbalanceFailure: NO MATCH - no stacked imbalances found")
+		a.log.Debug().
+			Int("max_buy_stack", maxBuyStack).
+			Int("max_sell_stack", maxSellStack).
+			Int("required", cfg.MinStackedLevels).
+			Msg("🔍 StackedImbalanceFailure: NO MATCH - no stacked imbalances found")
 		return nil // No stacked imbalances
 	}
 
@@ -602,6 +608,7 @@ func (a *Analyzer) detectStackedImbalanceFailure(candles []models.FootprintCandl
 		Float64("up_move", upMove).
 		Float64("down_move", downMove).
 		Float64("min_move", minMove).
+		Float64("failure_atr_mult", cfg.FailureATRMult).
 		Bool("last_close_above_start", lastClose > startPrice).
 		Bool("last_close_below_start", lastClose < startPrice).
 		Msg("🔍 StackedImbalanceFailure: price movement")
@@ -612,13 +619,15 @@ func (a *Analyzer) detectStackedImbalanceFailure(candles []models.FootprintCandl
 			return &models.OrderflowSignal{
 				Direction:   models.OrderflowDirectionLong,
 				Algorithm:   models.AlgoStackedImbalanceFailure,
-				Description: fmt.Sprintf("Bullish stacked imbalance failure: sellers trapped, price +%.4f (%.2f%%)", upMove, (upMove/startPrice)*100),
+				Description: fmt.Sprintf("Bullish stacked imbalance failure: %d sell levels stacked (ratio %.1f), sellers trapped, price +%.4f (%.2f%%)", maxSellStack, cfg.ImbalanceRatio, upMove, (upMove/startPrice)*100),
 				Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
 			}
 		}
 		a.log.Debug().
 			Bool("up_move_enough", upMove > minMove).
 			Bool("close_above", lastClose > startPrice).
+			Float64("up_move", upMove).
+			Float64("min_move", minMove).
 			Msg("🔍 StackedImbalanceFailure: stacked sell but no bullish failure")
 	}
 
@@ -628,22 +637,24 @@ func (a *Analyzer) detectStackedImbalanceFailure(candles []models.FootprintCandl
 			return &models.OrderflowSignal{
 				Direction:   models.OrderflowDirectionShort,
 				Algorithm:   models.AlgoStackedImbalanceFailure,
-				Description: fmt.Sprintf("Bearish stacked imbalance failure: buyers trapped, price -%.4f (%.2f%%)", downMove, (downMove/startPrice)*100),
+				Description: fmt.Sprintf("Bearish stacked imbalance failure: %d buy levels stacked (ratio %.1f), buyers trapped, price -%.4f (%.2f%%)", maxBuyStack, cfg.ImbalanceRatio, downMove, (downMove/startPrice)*100),
 				Timestamp:   confirmationCandles[len(confirmationCandles)-1].Timestamp,
 			}
 		}
 		a.log.Debug().
 			Bool("down_move_enough", downMove > minMove).
 			Bool("close_below", lastClose < startPrice).
+			Float64("down_move", downMove).
+			Float64("min_move", minMove).
 			Msg("🔍 StackedImbalanceFailure: stacked buy but no bearish failure")
 	}
 
 	return nil
 }
 
-func findStackedImbalances(candle models.FootprintCandle, ratio float64, minLevels int) (stackedBuy, stackedSell bool) {
+func findStackedImbalancesWithCounts(candle models.FootprintCandle, ratio float64, minLevels int) (stackedBuy, stackedSell bool, maxBuyStack, maxSellStack int) {
 	if len(candle.Levels) < minLevels {
-		return false, false
+		return false, false, 0, 0
 	}
 
 	// Sort levels by price
@@ -653,8 +664,6 @@ func findStackedImbalances(candle models.FootprintCandle, ratio float64, minLeve
 	// Check for consecutive buy imbalances
 	consecutiveBuy := 0
 	consecutiveSell := 0
-	maxConsecutiveBuy := 0
-	maxConsecutiveSell := 0
 
 	for _, level := range levels {
 		isBuy, isSell := level.IsImbalance(ratio)
@@ -662,14 +671,14 @@ func findStackedImbalances(candle models.FootprintCandle, ratio float64, minLeve
 		if isBuy {
 			consecutiveBuy++
 			consecutiveSell = 0
-			if consecutiveBuy > maxConsecutiveBuy {
-				maxConsecutiveBuy = consecutiveBuy
+			if consecutiveBuy > maxBuyStack {
+				maxBuyStack = consecutiveBuy
 			}
 		} else if isSell {
 			consecutiveSell++
 			consecutiveBuy = 0
-			if consecutiveSell > maxConsecutiveSell {
-				maxConsecutiveSell = consecutiveSell
+			if consecutiveSell > maxSellStack {
+				maxSellStack = consecutiveSell
 			}
 		} else {
 			consecutiveBuy = 0
@@ -677,7 +686,7 @@ func findStackedImbalances(candle models.FootprintCandle, ratio float64, minLeve
 		}
 	}
 
-	return maxConsecutiveBuy >= minLevels, maxConsecutiveSell >= minLevels
+	return maxBuyStack >= minLevels, maxSellStack >= minLevels, maxBuyStack, maxSellStack
 }
 
 // DetectZoneImbalance detects imbalances at a liquidation zone that confirm HTF direction.

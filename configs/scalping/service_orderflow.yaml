@@ -65,49 +65,69 @@ strategy:
       # STRICT: High threshold, requires strong volume
       delta_exhaustion:
         enabled: true
-        threshold: 0.85           # Was 0.7 - now requires 85% exhaustion
-        min_volume_ratio: 2.5     # Was 1.5 - now requires 2.5x avg volume
-        lookback_candles: 8       # Look at last 8 candles
+        aggressive_entry: true
+        lookback_candles: 8
+        min_delta_threshold_pct: 70.0    # Strict: 70% delta threshold
+        price_stall_atr_mult: 0.25       # Strict: tighter stall threshold
+        body_ratio_max: 0.35             # Strict: smaller body ratio
+        weight: 1.0
       
       # Absorption: Detects when large orders absorb opposing flow
       # STRICT: Requires significant absorption ratio
       absorption:
         enabled: true
-        threshold: 3.0            # Was 2.0 - now requires 3x absorption
-        min_volume: 5000          # Was 1000 - now requires 5000 volume
-        lookback_candles: 6
+        aggressive_entry: true
+        lookback_candles: 8
+        min_volume_mult: 2.0             # Strict: 2x average volume
+        absorption_zone_ticks: 3
+        min_absorption_ratio: 0.35       # Strict: 35% absorption
+        opposite_close_required: true
+        weight: 1.5
       
       # Imbalance Flip: Detects when buy/sell imbalance reverses
       # STRICT: Requires clear trend before flip
       imbalance_flip:
         enabled: true
-        threshold: 0.75           # Was 0.6 - now requires 75% imbalance
-        lookback_candles: 6       # Was 5
-        min_trend_candles: 4      # Require 4 candles of trend before flip
+        aggressive_entry: true
+        lookback_candles: 10
+        imbalance_ratio: 4.0             # Strict: 4:1 ratio
+        min_imbalances_trend: 4          # Strict: 4 imbalances in trend
+        min_flip_imbalances: 3           # Strict: 3 flip imbalances
+        stacked_imbalance_levels: 4      # Strict: 4 consecutive levels
+        weight: 1.2
       
       # Volume Spike No Progress: High volume but price doesn't move
       # STRICT: Requires massive volume spike
       volume_spike_no_progress:
         enabled: true
-        volume_threshold: 3.0     # Was 2.0 - now requires 3x avg volume
-        price_threshold: 0.05     # Was 0.1 - price must move less than 0.05%
-        lookback_candles: 10
+        aggressive_entry: true
+        lookback_candles: 15
+        volume_spike_mult: 2.5           # Strict: 2.5x average
+        max_body_atr_ratio: 0.25         # Strict: body < 25% ATR
+        max_range_atr_ratio: 0.4         # Strict: range < 40% ATR
+        weight: 1.3
       
       # Stacked Imbalance Failure: Multiple imbalances that fail to continue
       # STRICT: Requires more stacked imbalances
       stacked_imbalance_failure:
         enabled: true
-        min_stack: 4              # Was 3 - now requires 4 stacked imbalances
-        failure_threshold: 0.4    # Was 0.5 - stricter failure detection
+        aggressive_entry: true
+        min_stacked_levels: 4            # Strict: 4 consecutive levels
+        imbalance_ratio: 4.0             # Strict: 4:1 ratio
         failure_candles: 3
+        failure_atr_mult: 0.4            # Strict: tighter failure threshold
+        weight: 1.5
       
       # Zone Imbalance: Imbalance at key price zones
       # STRICT: Requires strong zone imbalance
       zone_imbalance:
         enabled: true
-        threshold: 2.0            # Was 1.5 - now requires 2x imbalance
-        zone_width: 0.001         # Was 0.002 - tighter zone
-        lookback_candles: 4
+        aggressive_entry: true
+        lookback_candles: 3
+        imbalance_ratio: 4.0             # Strict: 4:1 ratio
+        min_imbalances: 3                # Strict: 3 imbalances
+        require_delta_confirmation: true # Strict: require delta confirmation
+        weight: 2.0
 
 # =============================================================================
 # MARKET CONFIGURATION

@@ -17,27 +17,68 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// Global Binance rate limit state shared across all providers
+var (
+	globalBinanceRetryAfter    time.Time
+	globalBinanceRetryAfterMu  sync.RWMutex
+	globalBinanceRateLimiter   *rate.Limiter
+	globalBinanceRateLimiterMu sync.Mutex
+)
+
+// GetGlobalBinanceRateLimiter returns the shared rate limiter, creating it if needed.
+func GetGlobalBinanceRateLimiter(rateLimit float64) *rate.Limiter {
+	globalBinanceRateLimiterMu.Lock()
+	defer globalBinanceRateLimiterMu.Unlock()
+
+	if globalBinanceRateLimiter == nil {
+		if rateLimit <= 0 {
+			rateLimit = 5 // Default to 5 requests per second
+		}
+		globalBinanceRateLimiter = rate.NewLimiter(rate.Limit(rateLimit), 1)
+		log.Info().Float64("rate_limit", rateLimit).Msg("🔧 Created global Binance rate limiter")
+	}
+	return globalBinanceRateLimiter
+}
+
+// SetGlobalBinanceRetryAfter sets the global retry-after time when rate limited.
+func SetGlobalBinanceRetryAfter(retryAt time.Time) {
+	globalBinanceRetryAfterMu.Lock()
+	defer globalBinanceRetryAfterMu.Unlock()
+	if retryAt.After(globalBinanceRetryAfter) {
+		globalBinanceRetryAfter = retryAt
+		log.Warn().Time("retry_after", retryAt).Msg("⚠️ Global Binance rate limit set")
+	}
+}
+
+// IsGlobalBinanceRateLimited checks if we're globally rate limited.
+func IsGlobalBinanceRateLimited() (bool, time.Time) {
+	globalBinanceRetryAfterMu.RLock()
+	defer globalBinanceRetryAfterMu.RUnlock()
+	if time.Now().Before(globalBinanceRetryAfter) {
+		return true, globalBinanceRetryAfter
+	}
+	return false, time.Time{}
+}
+
 // BinanceOrderflowProvider implements OrderflowDataProvider for Binance Futures.
 type BinanceOrderflowProvider struct {
-	baseURL      string
-	client       *http.Client
-	retryAfter   time.Time
-	retryAfterMu sync.RWMutex
-	rateLimiter  *rate.Limiter // Rate limiter for API calls
+	baseURL     string
+	client      *http.Client
+	rateLimiter *rate.Limiter // Uses global rate limiter
 }
 
 // Compile-time interface verification
 var _ interfaces.OrderflowDataProvider = (*BinanceOrderflowProvider)(nil)
 
 // NewBinanceOrderflowProvider creates a new Binance orderflow data provider.
-// Uses default rate limit of 2 requests per second (very conservative).
+// Uses global shared rate limiter.
 func NewBinanceOrderflowProvider() *BinanceOrderflowProvider {
 	return &BinanceOrderflowProvider{
 		baseURL: "https://fapi.binance.com",
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
-		rateLimiter: rate.NewLimiter(rate.Limit(2), 1), // 2 requests per second, burst of 1
+		rateLimiter: GetGlobalBinanceRateLimiter(5), // 5 requests per second default
 	}
 }
 
@@ -47,31 +88,26 @@ func NewBinanceOrderflowProviderWithConfig(baseURL string, timeout time.Duration
 		baseURL = "https://fapi.binance.com"
 	}
 	if rateLimit <= 0 {
-		rateLimit = 2 // Default to 2 requests per second
+		rateLimit = 5 // Default to 5 requests per second
 	}
 
 	log.Info().
 		Float64("rate_limit", rateLimit).
 		Str("base_url", baseURL).
-		Msg("🔧 Creating Binance orderflow provider with rate limiter")
+		Msg("🔧 Creating Binance orderflow provider with global rate limiter")
 
 	return &BinanceOrderflowProvider{
 		baseURL: baseURL,
 		client: &http.Client{
 			Timeout: timeout,
 		},
-		rateLimiter: rate.NewLimiter(rate.Limit(rateLimit), 1),
+		rateLimiter: GetGlobalBinanceRateLimiter(rateLimit),
 	}
 }
 
-// IsRateLimited returns true if the provider is currently rate limited.
+// IsRateLimited returns true if the provider is currently rate limited (uses global state).
 func (p *BinanceOrderflowProvider) IsRateLimited() (bool, time.Time) {
-	p.retryAfterMu.RLock()
-	defer p.retryAfterMu.RUnlock()
-	if time.Now().Before(p.retryAfter) {
-		return true, p.retryAfter
-	}
-	return false, time.Time{}
+	return IsGlobalBinanceRateLimited()
 }
 
 // CheckBanStatus makes a lightweight test request to check if we're currently banned.
@@ -95,9 +131,7 @@ func (p *BinanceOrderflowProvider) CheckBanStatus(ctx context.Context) error {
 		retryAfter := resp.Header.Get("Retry-After")
 		if retryAfter != "" {
 			if seconds, err := strconv.Atoi(retryAfter); err == nil {
-				p.retryAfterMu.Lock()
-				p.retryAfter = time.Now().Add(time.Duration(seconds) * time.Second)
-				p.retryAfterMu.Unlock()
+				SetGlobalBinanceRetryAfter(time.Now().Add(time.Duration(seconds) * time.Second))
 				return fmt.Errorf("binance API is rate limited, retry after %d seconds", seconds)
 			}
 		}
@@ -195,6 +229,11 @@ func (p *BinanceOrderflowProvider) fetchAggTradesByID(ctx context.Context, symbo
 
 // doFetchAggTrades performs the actual HTTP request to fetch trades.
 func (p *BinanceOrderflowProvider) doFetchAggTrades(ctx context.Context, url string, symbol string) ([]interfaces.AggTrade, error) {
+	// Check global rate limit first
+	if limited, retryAt := IsGlobalBinanceRateLimited(); limited {
+		return nil, fmt.Errorf("binance rate limit: backing off until %s", retryAt.Format(time.RFC3339))
+	}
+
 	// Wait for rate limiter before making request
 	if p.rateLimiter != nil {
 		if err := p.rateLimiter.Wait(ctx); err != nil {
@@ -213,20 +252,20 @@ func (p *BinanceOrderflowProvider) doFetchAggTrades(ctx context.Context, url str
 	}
 	defer resp.Body.Close()
 
-	// Handle rate limiting
+	// Handle rate limiting - set global state
 	if resp.StatusCode == 418 || resp.StatusCode == 429 {
 		retrySeconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 		if retrySeconds <= 0 {
 			retrySeconds = 60
 		}
-		p.retryAfterMu.Lock()
-		p.retryAfter = time.Now().Add(time.Duration(retrySeconds) * time.Second)
-		p.retryAfterMu.Unlock()
+		retryAt := time.Now().Add(time.Duration(retrySeconds) * time.Second)
+		SetGlobalBinanceRetryAfter(retryAt)
 		log.Warn().
 			Int("status", resp.StatusCode).
 			Int("retry_after_seconds", retrySeconds).
 			Str("symbol", symbol).
-			Msg("Binance rate limit hit, backing off")
+			Time("retry_at", retryAt).
+			Msg("⚠️ Binance rate limit hit, global backoff set")
 		return nil, fmt.Errorf("binance rate limit: %d (retry after %ds)", resp.StatusCode, retrySeconds)
 	}
 

@@ -482,8 +482,9 @@ func (s *Service) handleRESTSignal(ctx context.Context, symbol, vpLevel string, 
 	// VAH -> LONG only (breakout above value area, continuation up)
 	// VAL -> SHORT only (breakout below value area, continuation down)
 	if s.config.BreakoutContinuationMode {
-		switch vpLevel {
-		case "VAH":
+		baseLevel := models.GetBaseVPLevel(vpLevel)
+		switch baseLevel {
+		case models.VPLevelVAH:
 			tradeDirection = models.DirectionLong
 			// Reject if orderflow signal is SHORT (against the breakout direction)
 			if signal.Direction == models.OrderflowDirectionShort {
@@ -493,7 +494,7 @@ func (s *Service) handleRESTSignal(ctx context.Context, symbol, vpLevel string, 
 					Msg("⏭️ Skipping: orderflow signal against breakout direction (VAH requires LONG)")
 				return
 			}
-		case "VAL":
+		case models.VPLevelVAL:
 			tradeDirection = models.DirectionShort
 			// Reject if orderflow signal is LONG (against the breakout direction)
 			if signal.Direction == models.OrderflowDirectionLong {

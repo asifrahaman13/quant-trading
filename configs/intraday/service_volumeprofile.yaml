@@ -10,6 +10,8 @@
 # - Uses session-based VP (Asia, London, NY sessions)
 # - Full traditional trading sessions (not ICT killzones)
 # - Identifies key session levels for intraday entries
+#
+# NOTE: session_definitions are inherited from shared.yaml
 # =============================================================================
 
 redis:
@@ -36,25 +38,6 @@ volume_profile:
   session_timeframe: "5m"          # 5-minute candles for session VP
   session_build_minutes: "60"      # Use first 60 minutes of session for VP (for breakout trading)
                                    # Set to "full" to use entire session range
-  
-  # Full Traditional Trading Sessions (times in UTC)
-  # Converted from IST (UTC+5:30):
-  #   Asia:    5:30 IST - 11:30 IST  = 00:00 - 06:00 UTC (6 hours)
-  #   London: 13:00 IST - 21:00 IST  = 07:00 - 16:00 UTC (9 hours)
-  #   NY:     19:00 IST - 01:30 IST  = 13:00 - 21:00 UTC (8 hours, overlaps with London)
-  session_definitions:
-    - name: "Asia"
-      start_hour: 0
-      end_hour: 6
-      enabled: true
-    - name: "London"
-      start_hour: 7
-      end_hour: 16
-      enabled: true
-    - name: "NY"
-      start_hour: 13
-      end_hour: 21
-      enabled: true
 
   # Structure-based VP settings (disabled for intraday, kept for reference)
   structure_vp_enabled: false

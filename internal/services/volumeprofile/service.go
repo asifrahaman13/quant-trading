@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/asifr/quant-trading/internal/config"
@@ -968,6 +969,11 @@ func (s *Service) calculatePOC(candles models.CandleSlice) float64 {
 
 // bulkWriteStructureVP writes all structure VP results to Redis.
 func (s *Service) bulkWriteStructureVP(ctx context.Context, results map[string]*models.StructureVPCollection) error {
+	s.logger.Debug().
+		Int("symbols", len(results)).
+		Msg("📝 Writing session VP data to Redis")
+
+	writeCount := 0
 	for symbol, data := range results {
 		jsonData, err := json.Marshal(data)
 		if err != nil {
@@ -979,8 +985,15 @@ func (s *Service) bulkWriteStructureVP(ctx context.Context, results map[string]*
 		ttl := time.Duration(s.config.TTL) * time.Second
 		if err := s.redis.Set(ctx, key, string(jsonData), ttl); err != nil {
 			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to write structure VP to Redis")
+		} else {
+			writeCount++
 		}
 	}
+
+	s.logger.Debug().
+		Int("written", writeCount).
+		Int("total", len(results)).
+		Msg("✅ Redis write complete")
 
 	return nil
 }
@@ -1017,6 +1030,8 @@ func (s *Service) analyzeAllSymbolsSessionVP(ctx context.Context) map[string]*mo
 	results := make(map[string]*models.StructureVPCollection)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	var processedCount int32
+	var successCount int32
 
 	maxWorkers := s.config.MaxWorkers
 	if maxWorkers <= 0 {
@@ -1029,6 +1044,7 @@ func (s *Service) analyzeAllSymbolsSessionVP(ctx context.Context) map[string]*mo
 		Msg("🚀 Starting parallel session VP analysis")
 
 	semaphore := make(chan struct{}, maxWorkers)
+	totalSymbols := len(s.symbols)
 
 	for _, symbol := range s.symbols {
 		wg.Add(1)
@@ -1039,15 +1055,39 @@ func (s *Service) analyzeAllSymbolsSessionVP(ctx context.Context) map[string]*mo
 			defer func() { <-semaphore }()
 
 			sessionVPs := s.analyzeSymbolSessionVP(ctx, sym)
+
+			// Atomic increment
+			processed := int(atomic.AddInt32(&processedCount, 1))
+
 			if sessionVPs != nil && len(sessionVPs.Structures) > 0 {
 				mu.Lock()
 				results[sym] = sessionVPs
 				mu.Unlock()
+				atomic.AddInt32(&successCount, 1)
+
+				// Log every symbol with its session count
+				s.logger.Debug().
+					Str("symbol", sym).
+					Int("sessions", len(sessionVPs.Structures)).
+					Int("bullish", sessionVPs.BullishCount).
+					Int("bearish", sessionVPs.BearishCount).
+					Msgf("📊 [%d/%d] Session VP calculated", processed, totalSymbols)
+			} else {
+				s.logger.Debug().
+					Str("symbol", sym).
+					Msgf("⚠️ [%d/%d] No session VP data", processed, totalSymbols)
 			}
 		}(symbol)
 	}
 
 	wg.Wait()
+
+	s.logger.Info().
+		Int("total_symbols", totalSymbols).
+		Int("successful", int(successCount)).
+		Int("failed", totalSymbols-int(successCount)).
+		Msg("📈 Session VP analysis batch complete")
+
 	return results
 }
 
@@ -1099,8 +1139,20 @@ func (s *Service) analyzeSymbolSessionVP(ctx context.Context, symbol string) *mo
 		// Find the last N completed sessions of this type
 		sessionsList := s.findLastNSessions(candles, session, maxSessionsPerType)
 
-		for _, sessionCandles := range sessionsList {
+		s.logger.Debug().
+			Str("symbol", symbol).
+			Str("session", session.Name).
+			Int("sessions_found", len(sessionsList)).
+			Msg("🔍 Finding sessions")
+
+		for idx, sessionCandles := range sessionsList {
 			if len(sessionCandles) < 10 {
+				s.logger.Debug().
+					Str("symbol", symbol).
+					Str("session", session.Name).
+					Int("idx", idx).
+					Int("candles", len(sessionCandles)).
+					Msg("⚠️ Skipping session - insufficient candles")
 				continue
 			}
 
@@ -1116,6 +1168,11 @@ func (s *Service) analyzeSymbolSessionVP(ctx context.Context, symbol string) *mo
 
 			profile := vp.Calculate(sessionCandles, vpConfig)
 			if profile == nil {
+				s.logger.Debug().
+					Str("symbol", symbol).
+					Str("session", session.Name).
+					Int("idx", idx).
+					Msg("⚠️ VP calculation returned nil")
 				continue
 			}
 
@@ -1139,6 +1196,26 @@ func (s *Service) analyzeSymbolSessionVP(ctx context.Context, symbol string) *mo
 				if c.Low < sessionLow {
 					sessionLow = c.Low
 				}
+			}
+
+			// Log the most recent session (idx 0) with full details
+			if idx == 0 {
+				priceVsVAH := ((currentPrice - profile.VAH) / profile.VAH) * 100
+				priceVsVAL := ((currentPrice - profile.VAL) / profile.VAL) * 100
+				s.logger.Debug().
+					Str("symbol", symbol).
+					Str("session", session.Name).
+					Str("direction", direction).
+					Float64("poc", profile.POC).
+					Float64("vah", profile.VAH).
+					Float64("val", profile.VAL).
+					Float64("current_price", currentPrice).
+					Float64("price_vs_vah_pct", priceVsVAH).
+					Float64("price_vs_val_pct", priceVsVAL).
+					Time("start", sessionStart).
+					Time("end", sessionEnd).
+					Int("candles", len(sessionCandles)).
+					Msg("📊 Latest session VP calculated")
 			}
 
 			// Create structure VP data for this session

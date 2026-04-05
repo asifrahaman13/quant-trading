@@ -65,44 +65,64 @@ strategy:
       # Delta Exhaustion: Detects when buying/selling pressure is exhausted
       delta_exhaustion:
         enabled: true
-        threshold: 0.80
-        min_volume_ratio: 2.0
-        lookback_candles: 10
+        aggressive_entry: true
+        lookback_candles: 12
+        min_delta_threshold_pct: 60.0    # Delta must be 60% of total volume
+        price_stall_atr_mult: 0.3        # Price stall threshold as ATR multiple
+        body_ratio_max: 0.4              # Max body/range ratio for exhaustion candle
+        weight: 1.0
       
       # Absorption: Detects when large orders absorb opposing flow
       absorption:
         enabled: true
-        threshold: 2.5
-        min_volume: 3000
-        lookback_candles: 8
+        aggressive_entry: true
+        lookback_candles: 10
+        min_volume_mult: 1.5             # Volume must be 1.5x average
+        absorption_zone_ticks: 3         # Ticks from high/low to check absorption
+        min_absorption_ratio: 0.3        # 30% of volume at extreme
+        opposite_close_required: true    # Require close opposite to absorption
+        weight: 1.5
       
       # Imbalance Flip: Detects when buy/sell imbalance reverses
       imbalance_flip:
         enabled: true
-        threshold: 0.70
-        lookback_candles: 8
-        min_trend_candles: 3
+        aggressive_entry: true
+        lookback_candles: 12
+        imbalance_ratio: 3.0             # 3:1 ratio for imbalance detection
+        min_imbalances_trend: 3          # Min imbalances in trend direction
+        min_flip_imbalances: 2           # Min imbalances in flip direction
+        stacked_imbalance_levels: 3      # Consecutive levels for stacked
+        weight: 1.2
       
       # Volume Spike No Progress: High volume but price doesn't move
       volume_spike_no_progress:
         enabled: true
-        volume_threshold: 2.5
-        price_threshold: 0.08
-        lookback_candles: 12
+        aggressive_entry: true
+        lookback_candles: 20
+        volume_spike_mult: 2.0           # Volume must be 2x average
+        max_body_atr_ratio: 0.3          # Body must be < 30% of ATR
+        max_range_atr_ratio: 0.5         # Range must be < 50% of ATR
+        weight: 1.3
       
       # Stacked Imbalance Failure: Multiple imbalances that fail to continue
       stacked_imbalance_failure:
         enabled: true
-        min_stack: 3
-        failure_threshold: 0.45
-        failure_candles: 4
+        aggressive_entry: true
+        min_stacked_levels: 3            # Need 3 consecutive imbalance levels
+        imbalance_ratio: 3.0             # 3:1 ratio for imbalance detection
+        failure_candles: 3               # Candles to confirm failure
+        failure_atr_mult: 0.5            # Price move threshold as ATR multiple
+        weight: 1.5
       
       # Zone Imbalance: Imbalance at key price zones
       zone_imbalance:
         enabled: true
-        threshold: 1.8
-        zone_width: 0.0015
-        lookback_candles: 5
+        aggressive_entry: true
+        lookback_candles: 3              # Check last 3 candles at zone
+        imbalance_ratio: 3.0             # 3:1 ratio for imbalance detection
+        min_imbalances: 2                # Need at least 2 imbalances
+        require_delta_confirmation: false
+        weight: 2.0
 
 # =============================================================================
 # MARKET CONFIGURATION

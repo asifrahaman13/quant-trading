@@ -234,6 +234,26 @@ logging:
   loki_flush_period_seconds: 20
 
 # =============================================================================
+# VOLUME PROFILE - SESSION DEFINITIONS
+# =============================================================================
+# Trading session definitions used by all services.
+# Times are in UTC.
+volume_profile:
+  session_definitions:
+    - name: "Asia"
+      start_hour: 0
+      end_hour: 6
+      enabled: true
+    - name: "London"
+      start_hour: 7
+      end_hour: 16
+      enabled: true
+    - name: "NY"
+      start_hour: 13
+      end_hour: 21
+      enabled: true
+
+# =============================================================================
 # MARKET CONFIGURATION
 # =============================================================================
 # Defines the universe of symbols to trade.

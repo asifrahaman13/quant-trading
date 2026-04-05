@@ -116,6 +116,43 @@ const (
 	VPLevelLVNBot = "LVN_BOT"
 )
 
+// VPBaseLevels is the list of all base VP level types (without session prefix)
+var VPBaseLevels = []string{
+	VPLevelVAH,
+	VPLevelVAL,
+	VPLevelPOC,
+	VPLevelHVNTop,
+	VPLevelHVNBot,
+	VPLevelLVNTop,
+	VPLevelLVNBot,
+}
+
+// GetBaseVPLevel extracts the base level from a session-prefixed level
+// e.g., "NY_VAH" -> "VAH", "Asia_POC" -> "POC", "VAL" -> "VAL"
+func GetBaseVPLevel(level string) string {
+	for _, base := range VPBaseLevels {
+		if len(level) >= len(base) && level[len(level)-len(base):] == base {
+			return base
+		}
+	}
+	return level
+}
+
+// IsVAHLevel checks if the level is a VAH level (with or without session prefix)
+func IsVAHLevel(level string) bool {
+	return GetBaseVPLevel(level) == VPLevelVAH
+}
+
+// IsVALLevel checks if the level is a VAL level (with or without session prefix)
+func IsVALLevel(level string) bool {
+	return GetBaseVPLevel(level) == VPLevelVAL
+}
+
+// IsPOCLevel checks if the level is a POC level (with or without session prefix)
+func IsPOCLevel(level string) bool {
+	return GetBaseVPLevel(level) == VPLevelPOC
+}
+
 // Price context constants (relative to Value Area)
 const (
 	PriceContextAboveVA  = "above_va"

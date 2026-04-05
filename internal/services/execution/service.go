@@ -154,7 +154,11 @@ func NewServiceForExchange(
 		TradingFeePercent:           cfg.RiskManagement.TradingFeePercent,
 		MaxWorkers:                  watcher.MaxWorkers,
 		SessionTradingEnabled:       watcher.SessionTradingEnabled,
-		SessionDefinitions:          cfg.VolumeProfile.SessionDefinitions,
+	}
+
+	// Load session definitions if VolumeProfile config exists
+	if cfg.VolumeProfile != nil {
+		execCfg.SessionDefinitions = cfg.VolumeProfile.SessionDefinitions
 	}
 
 	// Set CVD defaults if not configured
@@ -424,11 +428,6 @@ func (s *Service) getCurrentSession() string {
 	return ""
 }
 
-// isWithinTradingSession checks if the current time is within any enabled trading session.
-func (s *Service) isWithinTradingSession() bool {
-	return s.getCurrentSession() != ""
-}
-
 // isSignalForCurrentSession checks if the signal's VP session matches the current trading session.
 // The signal's MarketStructure field contains the session name (e.g., "Asia_VAH", "London_VAL").
 func (s *Service) isSignalForCurrentSession(marketStructure string) bool {
@@ -691,12 +690,12 @@ func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, trade
 
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to fetch CVD data for confirmation")
-		return true, "error_fetching" // Don't block trade on CVD fetch error
+		return false, "error_fetching" // Block trade when CVD fetch fails
 	}
 
 	if cvdResult == nil || len(cvdResult.Points) < 2 {
 		log.Warn().Msg("Insufficient CVD data for confirmation")
-		return true, "insufficient_data" // Don't block trade on insufficient data
+		return false, "insufficient_data" // Block trade when CVD data is insufficient
 	}
 
 	// Check confirmation based on trade direction

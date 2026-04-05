@@ -316,7 +316,7 @@ func (sa *StreamingAnalyzer) detectPatterns(symbolAnalyzer *SymbolAnalyzer) {
 	}
 
 	// Validate direction against VP level
-	if symbolAnalyzer.VPLevelType != "" && !sa.validateDirectionWithVPLevel(direction, symbolAnalyzer.VPLevelType) {
+	if symbolAnalyzer.VPLevelType != "" && !sa.validateDirectionWithVPLevel(symbolAnalyzer.VPLevelType) {
 		sa.analyzer.log.Debug().
 			Str("symbol", symbolAnalyzer.Symbol).
 			Str("direction", direction.String()).
@@ -468,20 +468,21 @@ func min(a, b float64) float64 {
 }
 
 // validateDirectionWithVPLevel checks if the signal direction makes sense for the VP level.
-func (sa *StreamingAnalyzer) validateDirectionWithVPLevel(direction models.OrderflowDirection, vpLevelType string) bool {
-	switch vpLevelType {
-	case "VAH", "HVN_TOP":
+func (sa *StreamingAnalyzer) validateDirectionWithVPLevel(vpLevelType string) bool {
+	baseLevel := models.GetBaseVPLevel(vpLevelType)
+	switch baseLevel {
+	case models.VPLevelVAH, models.VPLevelHVNTop:
 		// At resistance, expect shorts (rejection) or longs (breakout)
 		// Both are valid, let orderflow decide
 		return true
-	case "VAL", "HVN_BOT":
+	case models.VPLevelVAL, models.VPLevelHVNBot:
 		// At support, expect longs (rejection) or shorts (breakdown)
 		// Both are valid, let orderflow decide
 		return true
-	case "POC":
+	case models.VPLevelPOC:
 		// POC can go either way
 		return true
-	case "LVN_TOP", "LVN_BOT":
+	case models.VPLevelLVNTop, models.VPLevelLVNBot:
 		// LVN edges - price tends to move through quickly
 		return true
 	default:

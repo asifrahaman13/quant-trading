@@ -60,44 +60,64 @@ strategy:
       # Delta Exhaustion: Detects when buying/selling pressure is exhausted
       delta_exhaustion:
         enabled: true
-        threshold: 0.75
-        min_volume_ratio: 1.8
-        lookback_candles: 12
+        aggressive_entry: true
+        lookback_candles: 15
+        min_delta_threshold_pct: 55.0    # Relaxed: 55% delta threshold
+        price_stall_atr_mult: 0.35       # Relaxed: wider stall threshold
+        body_ratio_max: 0.45             # Relaxed: larger body ratio allowed
+        weight: 1.0
       
       # Absorption: Detects when large orders absorb opposing flow
       absorption:
         enabled: true
-        threshold: 2.0
-        min_volume: 2000
-        lookback_candles: 10
+        aggressive_entry: true
+        lookback_candles: 12
+        min_volume_mult: 1.3             # Relaxed: 1.3x average volume
+        absorption_zone_ticks: 4
+        min_absorption_ratio: 0.25       # Relaxed: 25% absorption
+        opposite_close_required: true
+        weight: 1.5
       
       # Imbalance Flip: Detects when buy/sell imbalance reverses
       imbalance_flip:
         enabled: true
-        threshold: 0.65
-        lookback_candles: 10
-        min_trend_candles: 3
+        aggressive_entry: true
+        lookback_candles: 15
+        imbalance_ratio: 2.5             # Relaxed: 2.5:1 ratio
+        min_imbalances_trend: 3          # Relaxed: 3 imbalances in trend
+        min_flip_imbalances: 2           # Relaxed: 2 flip imbalances
+        stacked_imbalance_levels: 3
+        weight: 1.2
       
       # Volume Spike No Progress: High volume but price doesn't move
       volume_spike_no_progress:
         enabled: true
-        volume_threshold: 2.0
-        price_threshold: 0.10
-        lookback_candles: 15
+        aggressive_entry: true
+        lookback_candles: 25
+        volume_spike_mult: 1.8           # Relaxed: 1.8x average
+        max_body_atr_ratio: 0.35         # Relaxed: body < 35% ATR
+        max_range_atr_ratio: 0.55        # Relaxed: range < 55% ATR
+        weight: 1.3
       
       # Stacked Imbalance Failure: Multiple imbalances that fail to continue
       stacked_imbalance_failure:
         enabled: true
-        min_stack: 3
-        failure_threshold: 0.50
-        failure_candles: 5
+        aggressive_entry: true
+        min_stacked_levels: 3            # Relaxed: 3 consecutive levels
+        imbalance_ratio: 2.5             # Relaxed: 2.5:1 ratio
+        failure_candles: 4
+        failure_atr_mult: 0.6            # Relaxed: wider failure threshold
+        weight: 1.5
       
       # Zone Imbalance: Imbalance at key price zones
       zone_imbalance:
         enabled: true
-        threshold: 1.5
-        zone_width: 0.002
-        lookback_candles: 6
+        aggressive_entry: true
+        lookback_candles: 4
+        imbalance_ratio: 2.5             # Relaxed: 2.5:1 ratio
+        min_imbalances: 2                # Relaxed: 2 imbalances
+        require_delta_confirmation: false
+        weight: 2.0
 
 # =============================================================================
 # MARKET CONFIGURATION
