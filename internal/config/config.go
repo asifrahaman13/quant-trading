@@ -106,6 +106,7 @@ type VolumeProfileConfig struct {
 	SessionDefinitions  []SessionDefinition `yaml:"session_definitions"`   // Custom session definitions
 	SessionLookbackDays int                 `yaml:"session_lookback_days"` // Days to look back for session VP (default: 5)
 	SessionTimeframe    string              `yaml:"session_timeframe"`     // Timeframe for session VP candles (default: "5m")
+	SessionBuildMinutes string              `yaml:"session_build_minutes"` // Minutes from session start to build VP: number (e.g., "60") or "full" (default: "full")
 
 	// Structure-based VP settings (consolidation → impulsive move)
 	StructureVPEnabled             *bool   `yaml:"structure_vp_enabled"`             // Enable structure-based VP detection
@@ -380,6 +381,10 @@ type StrategyExecutionConfig struct {
 
 	// Zone source: "liquidation" (default) or "volumeprofile"
 	ZoneSource string `yaml:"zone_source"`
+
+	// Session-based breakout trading: only watch VAH/VAL levels (ignore POC, HVN, LVN)
+	// Set to true for intraday session-based breakout trading
+	BreakoutModeVAHVALOnly bool `yaml:"breakout_mode_vah_val_only"`
 
 	// Worker pool configuration
 	MaxWorkers int `yaml:"max_workers"`

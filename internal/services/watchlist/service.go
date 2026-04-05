@@ -42,6 +42,10 @@ type ExecutionConfig struct {
 	// Zone source: "liquidation" (default) or "volumeprofile"
 	ZoneSource string
 
+	// Session-based breakout trading: only watch VAH/VAL levels (ignore POC, HVN, LVN)
+	// Set to true for intraday session-based breakout trading
+	BreakoutModeVAHVALOnly bool
+
 	// API Rate Limiting
 	APIRateLimiting config.APIRateLimitingConfig
 
@@ -121,6 +125,7 @@ func NewServiceForExchange(
 		TradeRangedMarkets:      strategyCfg.TradeRangedMarkets,
 		RequireVerifiedZones:    strategyCfg.RequireVerifiedZones,
 		ZoneSource:              strategyCfg.ZoneSource,
+		BreakoutModeVAHVALOnly:  strategyCfg.BreakoutModeVAHVALOnly,
 		APIRateLimiting:         strategyCfg.APIRateLimiting,
 		MaxWorkers:              strategyCfg.MaxWorkers,
 		DryRun:                  strategyCfg.DryRun,
@@ -399,6 +404,18 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 	threshold := currentPrice * 0.0015
 	minLVNSize := currentPrice * 0.005
 
+	// For breakout mode (session-based intraday), only check VAH/VAL
+	if s.config.BreakoutModeVAHVALOnly {
+		if vp.VAH > 0 && abs(currentPrice-vp.VAH) <= threshold {
+			return "VAH"
+		}
+		if vp.VAL > 0 && abs(currentPrice-vp.VAL) <= threshold {
+			return "VAL"
+		}
+		return ""
+	}
+
+	// Standard mode: check all levels
 	if vp.POC > 0 && abs(currentPrice-vp.POC) <= threshold {
 		return "POC"
 	}

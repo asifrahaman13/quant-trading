@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,7 @@ type ServiceConfig struct {
 	SessionDefinitions  []config.SessionDefinition // Session definitions (Asia, London, NY)
 	SessionLookbackDays int                        // Days to look back for session VP
 	SessionTimeframe    string                     // Timeframe for session VP candles
+	SessionBuildMinutes int                        // Minutes from session start to build VP (0 = full session)
 
 	// Structure-based VP config
 	StructureVPEnabled             bool    // Enable structure-based VP detection
@@ -275,6 +277,12 @@ func NewServiceWithDeps(
 		}
 		if cfg.VolumeProfile.SessionTimeframe != "" {
 			svcCfg.SessionTimeframe = cfg.VolumeProfile.SessionTimeframe
+		}
+		// Parse session build minutes: "full" = 0, number = that many minutes
+		if cfg.VolumeProfile.SessionBuildMinutes != "" && cfg.VolumeProfile.SessionBuildMinutes != "full" {
+			if mins, err := strconv.Atoi(cfg.VolumeProfile.SessionBuildMinutes); err == nil && mins > 0 {
+				svcCfg.SessionBuildMinutes = mins
+			}
 		}
 	}
 
@@ -1185,6 +1193,8 @@ func (s *Service) analyzeSymbolSessionVP(ctx context.Context, symbol string) *mo
 // findLastNSessions finds candles from the last N sessions of the given type.
 // Includes the current developing session (if active) plus completed sessions.
 // Returns a slice of CandleSlice, each representing one session's candles.
+// For completed sessions: uses only first N minutes (SessionBuildMinutes) if configured
+// For developing sessions: uses all available candles (full developing range)
 func (s *Service) findLastNSessions(candles models.CandleSlice, session config.SessionDefinition, maxSessions int) []models.CandleSlice {
 	if len(candles) == 0 {
 		return nil
@@ -1198,26 +1208,37 @@ func (s *Service) findLastNSessions(candles models.CandleSlice, session config.S
 		targetDate := now.AddDate(0, 0, -daysBack)
 		targetYear, targetMonth, targetDay := targetDate.Date()
 
-		// For today, check if we're currently in this session or if it has completed
+		// Determine if this is a developing session (today and currently active)
+		isDeveloping := false
 		if daysBack == 0 {
 			currentHour := now.Hour()
 
 			// Check if session hasn't started yet today
 			if session.StartHour < session.EndHour {
-				// Normal session (e.g., 6-9)
+				// Normal session (e.g., 7-16)
 				if currentHour < session.StartHour {
 					continue // Session hasn't started yet today
+				}
+				// Check if we're currently in the session (developing)
+				if currentHour >= session.StartHour && currentHour < session.EndHour {
+					isDeveloping = true
 				}
 			} else {
 				// Session crosses midnight - check if we're before start and after end
 				if currentHour < session.EndHour {
 					// We're in the early morning part of a midnight-crossing session
-					// This is actually yesterday's session continuing
+					isDeveloping = true
 				} else if currentHour < session.StartHour {
 					continue // Session hasn't started yet today
+				} else {
+					// We're in the evening part of a midnight-crossing session
+					isDeveloping = true
 				}
 			}
 		}
+
+		// Calculate session start time for this date
+		sessionStartTime := time.Date(targetYear, targetMonth, targetDay, session.StartHour, 0, 0, 0, time.UTC)
 
 		// Filter candles for this specific date and session hours
 		var sessionCandles models.CandleSlice
@@ -1232,21 +1253,37 @@ func (s *Service) findLastNSessions(candles models.CandleSlice, session config.S
 			}
 
 			// Check if candle is within session hours
+			inSession := false
 			if session.StartHour < session.EndHour {
 				if candleHour >= session.StartHour && candleHour < session.EndHour {
-					sessionCandles = append(sessionCandles, c)
+					inSession = true
 				}
 			} else {
 				if candleHour >= session.StartHour || candleHour < session.EndHour {
-					sessionCandles = append(sessionCandles, c)
+					inSession = true
 				}
 			}
+
+			if !inSession {
+				continue
+			}
+
+			// For completed sessions with SessionBuildMinutes configured,
+			// only include candles within the first N minutes
+			if !isDeveloping && s.config.SessionBuildMinutes > 0 {
+				minutesFromStart := int(candleTime.Sub(sessionStartTime).Minutes())
+				if minutesFromStart >= s.config.SessionBuildMinutes {
+					continue // Skip candles beyond the build window
+				}
+			}
+
+			sessionCandles = append(sessionCandles, c)
 		}
 
 		// If we found enough candles for this session, add to result
 		// Use lower threshold (5) for developing sessions to include partial data
 		minCandles := 10
-		if daysBack == 0 {
+		if isDeveloping {
 			minCandles = 5 // Allow developing sessions with fewer candles
 		}
 		if len(sessionCandles) >= minCandles {

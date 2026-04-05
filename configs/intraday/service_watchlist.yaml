@@ -66,6 +66,15 @@ strategy:
     # - "volumeprofile": Use Volume Profile zones (POC, VAH, VAL, HVN)
     zone_source: "volumeprofile"
 
+    # -------------------------------------------------------------------------
+    # BREAKOUT MODE (Session-based Intraday Trading)
+    # -------------------------------------------------------------------------
+    # When enabled, watchlist only publishes symbols at VAH or VAL levels.
+    # Ignores POC, HVN, LVN levels - focuses purely on breakout trading.
+    # Use this for session-based intraday trading where you want to catch
+    # breakouts from the session's value area.
+    breakout_mode_vah_val_only: true
+
     # =========================================================================
     # MARKET DIRECTION FILTERS
     # =========================================================================
