@@ -68,6 +68,10 @@ type ExecutionConfig struct {
 
 	// Worker pool configuration
 	MaxWorkers int
+
+	// Session-based trading filter
+	SessionTradingEnabled bool                       // Only trade during defined sessions
+	SessionDefinitions    []config.SessionDefinition // Session definitions (Asia, London, NY)
 }
 
 // Service implements the execution service.
@@ -149,6 +153,8 @@ func NewServiceForExchange(
 		MaxTPDistancePct:            cfg.RiskManagement.MaxTPDistancePct,
 		TradingFeePercent:           cfg.RiskManagement.TradingFeePercent,
 		MaxWorkers:                  watcher.MaxWorkers,
+		SessionTradingEnabled:       watcher.SessionTradingEnabled,
+		SessionDefinitions:          cfg.VolumeProfile.SessionDefinitions,
 	}
 
 	// Set CVD defaults if not configured
@@ -193,6 +199,26 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	if !s.config.Enabled {
 		s.logger.Debug().Msg("Execution service disabled")
 		return nil
+	}
+
+	// Log session trading config
+	if s.config.SessionTradingEnabled {
+		sessionNames := make([]string, 0)
+		for _, sess := range s.config.SessionDefinitions {
+			if sess.Enabled {
+				sessionNames = append(sessionNames, fmt.Sprintf("%s(%02d:00-%02d:00 UTC)", sess.Name, sess.StartHour, sess.EndHour))
+			}
+		}
+		s.logger.Info().
+			Strs("sessions", sessionNames).
+			Msg("🕐 Session trading filter ENABLED - only trading during active sessions")
+
+		currentSession := s.getCurrentSession()
+		if currentSession != "" {
+			s.logger.Info().Str("current_session", currentSession).Msg("📍 Currently in active session")
+		} else {
+			s.logger.Warn().Msg("⚠️ Currently OUTSIDE trading sessions - no trades will be executed")
+		}
 	}
 
 	// Subscribe to orderflow signals channel for real-time execution
@@ -247,6 +273,31 @@ func (s *Service) handleRealtimeSignal(ctx context.Context, msg string) {
 		Str("direction", watchlistData.Direction).
 		Str("vp_level", watchlistData.MarketStructure).
 		Msg("⚡ REALTIME signal received!")
+
+	// Session-based trading filter
+	if s.config.SessionTradingEnabled {
+		currentSession := s.getCurrentSession()
+		if currentSession == "" {
+			log.Debug().
+				Str("vp_level", watchlistData.MarketStructure).
+				Msg("⏭️ Skipping - outside trading sessions")
+			return
+		}
+
+		// Check if signal's VP matches current session
+		if !s.isSignalForCurrentSession(watchlistData.MarketStructure) {
+			log.Debug().
+				Str("current_session", currentSession).
+				Str("signal_vp", watchlistData.MarketStructure).
+				Msg("⏭️ Skipping - signal VP not for current session")
+			return
+		}
+
+		log.Debug().
+			Str("current_session", currentSession).
+			Str("signal_vp", watchlistData.MarketStructure).
+			Msg("✅ Session filter passed")
+	}
 
 	// Check max open positions limit
 	tracer := otel.Tracer("execution-service")
@@ -343,6 +394,53 @@ func (s *Service) executeFromWatchlistData(ctx context.Context, symbol string, w
 // Close closes the service resources.
 func (s *Service) Close() error {
 	return s.redis.Close()
+}
+
+// getCurrentSession returns the current active session name based on UTC time.
+// Returns empty string if no session is active.
+func (s *Service) getCurrentSession() string {
+	now := time.Now().UTC()
+	currentHour := now.Hour()
+
+	for _, session := range s.config.SessionDefinitions {
+		if !session.Enabled {
+			continue
+		}
+
+		// Handle sessions that cross midnight (e.g., NY 13:00-21:00 doesn't, but some might)
+		if session.StartHour <= session.EndHour {
+			// Normal session (doesn't cross midnight)
+			if currentHour >= session.StartHour && currentHour < session.EndHour {
+				return session.Name
+			}
+		} else {
+			// Session crosses midnight (e.g., 22:00 - 06:00)
+			if currentHour >= session.StartHour || currentHour < session.EndHour {
+				return session.Name
+			}
+		}
+	}
+
+	return ""
+}
+
+// isWithinTradingSession checks if the current time is within any enabled trading session.
+func (s *Service) isWithinTradingSession() bool {
+	return s.getCurrentSession() != ""
+}
+
+// isSignalForCurrentSession checks if the signal's VP session matches the current trading session.
+// The signal's MarketStructure field contains the session name (e.g., "Asia_VAH", "London_VAL").
+func (s *Service) isSignalForCurrentSession(marketStructure string) bool {
+	currentSession := s.getCurrentSession()
+	if currentSession == "" {
+		return false
+	}
+
+	// MarketStructure format: "SessionName_Level" (e.g., "Asia_VAH", "London_VAL", "NY_POC")
+	// Or just the level for non-session VP (e.g., "VAH", "VAL")
+	// Check if the market structure starts with the current session name
+	return strings.HasPrefix(marketStructure, currentSession+"_")
 }
 
 // calculatePositionSize calculates position size based on account equity and risk management.

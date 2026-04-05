@@ -193,6 +193,19 @@ strategy:
     # Trades without liquidity targets will be skipped.
     use_watchlist_tp: true
 
+    # =========================================================================
+    # SESSION-BASED TRADING FILTER
+    # =========================================================================
+    # Only trade during defined sessions and only use VP from the current session.
+    # When enabled:
+    # - Trades are only executed during active sessions (Asia, London, NY)
+    # - Signals must be from the current session's VP (e.g., during London session,
+    #   only London_VAH/London_VAL signals are accepted)
+    # - Outside sessions, no trades are executed
+    #
+    # Session definitions are loaded from volume_profile.session_definitions
+    session_trading_enabled: true
+
 # =============================================================================
 # RISK MANAGEMENT
 # =============================================================================

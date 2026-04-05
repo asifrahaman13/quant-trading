@@ -390,6 +390,7 @@ func (s *Service) isPriceAtKeyVPLevel(vp *models.VolumeProfileCacheData, current
 }
 
 // getKeyLevelType returns which key VP level the price is at (for logging).
+// For session-based VP, returns "SessionName_Level" (e.g., "London_VAH", "NY_VAL").
 func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPrice float64) string {
 	if vp == nil || currentPrice <= 0 {
 		return ""
@@ -397,6 +398,14 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 
 	threshold := currentPrice * 0.0015 // 0.15% threshold for "at the level"
 	minLVNSize := currentPrice * 0.005
+
+	// Helper to format level with session name prefix
+	formatLevel := func(level string) string {
+		if vp.SessionName != "" {
+			return vp.SessionName + "_" + level
+		}
+		return level
+	}
 
 	// For breakout mode (session-based intraday), only check VAH/VAL with directional filter
 	// This filters for breakout setups where price is testing the edge of value area
@@ -408,7 +417,7 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 		// For LONG setups - price breaking out above value area high, expecting continuation up
 		if vp.VAH > 0 {
 			if currentPrice >= vp.VAH-tinyBuffer && currentPrice <= vp.VAH+maxDistance {
-				return "VAH"
+				return formatLevel("VAH")
 			}
 		}
 
@@ -416,7 +425,7 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 		// For SHORT setups - price breaking out below value area low, expecting continuation down
 		if vp.VAL > 0 {
 			if currentPrice <= vp.VAL+tinyBuffer && currentPrice >= vp.VAL-maxDistance {
-				return "VAL"
+				return formatLevel("VAL")
 			}
 		}
 		return ""
@@ -424,30 +433,30 @@ func (s *Service) getKeyLevelType(vp *models.VolumeProfileCacheData, currentPric
 
 	// Standard mode: check all levels (both sides of threshold)
 	if vp.POC > 0 && abs(currentPrice-vp.POC) <= threshold {
-		return "POC"
+		return formatLevel("POC")
 	}
 	if vp.VAH > 0 && abs(currentPrice-vp.VAH) <= threshold {
-		return "VAH"
+		return formatLevel("VAH")
 	}
 	if vp.VAL > 0 && abs(currentPrice-vp.VAL) <= threshold {
-		return "VAL"
+		return formatLevel("VAL")
 	}
 	for _, hvn := range vp.HVNs {
 		if abs(currentPrice-hvn.High) <= threshold && s.hasSignificantLVNAbove(vp, hvn.High, minLVNSize) {
-			return "HVN_TOP"
+			return formatLevel("HVN_TOP")
 		}
 		if abs(currentPrice-hvn.Low) <= threshold && s.hasSignificantLVNBelow(vp, hvn.Low, minLVNSize) {
-			return "HVN_BOT"
+			return formatLevel("HVN_BOT")
 		}
 	}
 	for _, lvn := range vp.LVNs {
 		lvnSize := lvn.High - lvn.Low
 		if lvnSize >= minLVNSize {
 			if abs(currentPrice-lvn.High) <= threshold && s.hasHVNAbove(vp, lvn.High) {
-				return "LVN_TOP"
+				return formatLevel("LVN_TOP")
 			}
 			if abs(currentPrice-lvn.Low) <= threshold && s.hasHVNBelow(vp, lvn.Low) {
-				return "LVN_BOT"
+				return formatLevel("LVN_BOT")
 			}
 		}
 	}
@@ -719,6 +728,10 @@ func (s *Service) getLatestVolumeProfile(ctx context.Context, symbol string) (*m
 		PriceLevels:  latestStructure.PriceLevels,
 		TotalVolume:  latestStructure.TotalVolume,
 		ValueAreaPct: latestStructure.ValueAreaPct,
+		SessionType:  latestStructure.StructureType,
+		SessionName:  latestStructure.SessionName,
+		SessionStart: latestStructure.StartTime,
+		SessionEnd:   latestStructure.EndTime,
 	}
 
 	// Set price context

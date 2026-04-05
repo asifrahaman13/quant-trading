@@ -240,7 +240,8 @@ type VolumeProfileCacheData struct {
 	// Session info
 	SessionStart string `json:"session_start"`
 	SessionEnd   string `json:"session_end"`
-	SessionType  string `json:"session_type"` // "daily", "weekly", "custom"
+	SessionType  string `json:"session_type"` // "daily", "weekly", "custom", "session"
+	SessionName  string `json:"session_name"` // Session name for session-based VP (e.g., "Asia", "London", "NY")
 
 	// Current price context
 	CurrentPrice      float64 `json:"current_price"`
@@ -356,8 +357,9 @@ type StructureVPCacheData struct {
 
 	// Structure identification
 	StructureID   string `json:"structure_id"`   // Unique ID for this structure
-	StructureType string `json:"structure_type"` // "orderblock", "consolidation", "swing"
+	StructureType string `json:"structure_type"` // "orderblock", "consolidation", "swing", "session"
 	Direction     string `json:"direction"`      // "bullish" or "bearish"
+	SessionName   string `json:"session_name"`   // Session name for session-based VP (e.g., "Asia", "London", "NY")
 
 	// Time range of the structure
 	StartTime string `json:"start_time"` // When the consolidation started

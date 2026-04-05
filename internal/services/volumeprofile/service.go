@@ -1146,6 +1146,7 @@ func (s *Service) analyzeSymbolSessionVP(ctx context.Context, symbol string) *mo
 				StructureID:     generateStructureID(symbol, sessionEnd, session.Name),
 				Symbol:          symbol,
 				StructureType:   "session",
+				SessionName:     session.Name,
 				Direction:       direction,
 				StartTime:       sessionStart.Format(time.RFC3339),
 				EndTime:         sessionEnd.Format(time.RFC3339),

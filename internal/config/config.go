@@ -630,6 +630,10 @@ type WatcherConfig struct {
 	TPPercent       float64 `yaml:"tp_percent"` // Take profit distance as % of entry (e.g., 3.0 = 3%)
 	SLBufferPercent float64 `yaml:"sl_buffer_percent"`
 	UseWatchlistTP  bool    `yaml:"use_watchlist_tp"`
+
+	// Session-based trading filter
+	// Only trade during defined sessions and only use VP from the current session
+	SessionTradingEnabled bool `yaml:"session_trading_enabled"`
 }
 
 // MultiExchangeConfig holds configuration for multiple exchanges.
