@@ -20,7 +20,7 @@ redis:
 volume_profile:
   enabled: true
   value_area_pct: 0.70
-  num_levels: 100
+  num_levels: 500
   hvn_min_volume_pct: 0.02
   lvn_max_volume_pct: 0.005
   min_node_levels: 3

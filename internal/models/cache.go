@@ -166,8 +166,9 @@ type WatchlistCacheData struct {
 	Orderflow        *WatchlistOrderflowData    `json:"orderflow,omitempty"`
 	LiquidityTargets *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"` // TP targets
 	Timestamp        string                     `json:"timestamp"`
-	ExpiresAt        string                     `json:"expires_at"` // When this watchlist entry expires
-	Timeframe        string                     `json:"timeframe"`  // Timeframe used for analysis
+	ExpiresAt        string                     `json:"expires_at"`                   // When this watchlist entry expires
+	Timeframe        string                     `json:"timeframe"`                    // Timeframe used for analysis
+	SessionStartTime string                     `json:"session_start_time,omitempty"` // Session start time for CVD calculation (RFC3339)
 }
 
 // WatchlistZoneData represents the trading zone.

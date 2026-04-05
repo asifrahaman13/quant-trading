@@ -100,8 +100,8 @@ volume_profile:
   # -------------------------------------------------------------------------
   # How many price levels to divide the range into.
   # Higher = more granular, lower = smoother.
-  # 100 is a good balance for most assets.
-  num_levels: 100
+  # 500 provides precise levels for accurate entries.
+  num_levels: 500
   
   # -------------------------------------------------------------------------
   # HVN DETECTION
@@ -152,7 +152,7 @@ volume_profile:
   structure_min_candles: 5
   
   # Number of price levels for structure VP histogram (default: 80)
-  structure_num_levels: 80
+  structure_num_levels: 500
   
   # Minimum impulsive candles in move (default: 3)
   structure_min_impulsive: 3

@@ -765,7 +765,7 @@ func (c *Controller) fetchBinanceHistoricalFootprint(symbol string, candleCount 
 
 // CVDData returns Cumulative Volume Delta data for a symbol.
 // @Summary Get CVD data
-// @Description Fetches Cumulative Volume Delta from real aggTrades data, starting from the last impulsive move
+// @Description Fetches Cumulative Volume Delta from real aggTrades data, starting from the session start time
 // @Tags Chart
 // @Accept json
 // @Produce json
@@ -811,7 +811,8 @@ func (c *Controller) CVDData(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Try to get the last impulsive move time from structure VP data
+	// Try to get the session start time from structure VP data
+	// For session-based VP (intraday), CVD should start from session start, not impulsive move end
 	var startFromTime time.Time
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -821,31 +822,35 @@ func (c *Controller) CVDData(w http.ResponseWriter, r *http.Request) {
 	if data, err := c.redis.Get(ctx, key); err == nil && data != "" {
 		var vpCollection models.StructureVPCollection
 		if err := json.Unmarshal([]byte(data), &vpCollection); err == nil && len(vpCollection.Structures) > 0 {
-			// Find the most recent structure (last impulsive move)
-			var latestEndTime time.Time
+			// Find the most recent structure's START time (session start for session-based VP)
+			var latestStartTime time.Time
+			var latestStructureType string
 			for _, s := range vpCollection.Structures {
-				if endTime, err := time.Parse(time.RFC3339, s.EndTime); err == nil {
+				if startTime, err := time.Parse(time.RFC3339, s.StartTime); err == nil {
 					log.Debug().
 						Str("symbol", symbol).
 						Str("direction", s.Direction).
-						Str("end_time_str", s.EndTime).
-						Time("end_time_parsed", endTime).
+						Str("structure_type", s.StructureType).
+						Str("start_time_str", s.StartTime).
+						Time("start_time_parsed", startTime).
 						Msg("Structure found")
-					if endTime.After(latestEndTime) {
-						latestEndTime = endTime
+					if startTime.After(latestStartTime) {
+						latestStartTime = startTime
+						latestStructureType = s.StructureType
 					}
 				} else {
-					log.Warn().Err(err).Str("end_time", s.EndTime).Msg("Failed to parse end time")
+					log.Warn().Err(err).Str("start_time", s.StartTime).Msg("Failed to parse start time")
 				}
 			}
-			if !latestEndTime.IsZero() {
-				startFromTime = latestEndTime
+			if !latestStartTime.IsZero() {
+				startFromTime = latestStartTime
 				log.Info().
 					Str("symbol", symbol).
-					Time("impulsive_end", latestEndTime).
-					Str("impulsive_end_local", latestEndTime.Local().Format("2006-01-02 15:04:05")).
+					Str("structure_type", latestStructureType).
+					Time("session_start", latestStartTime).
+					Str("session_start_local", latestStartTime.Local().Format("2006-01-02 15:04:05")).
 					Int("structures", len(vpCollection.Structures)).
-					Msg("📊 CVD starting from last impulsive move")
+					Msg("📊 CVD starting from session start")
 			}
 		}
 	} else {
@@ -855,22 +860,22 @@ func (c *Controller) CVDData(w http.ResponseWriter, r *http.Request) {
 	// Fetch footprint data
 	var footprintData []map[string]interface{}
 	if !startFromTime.IsZero() {
-		// Calculate how many candles from impulsive end to now
-		candlesSinceImpulsive := int(time.Since(startFromTime) / timeframe)
-		if candlesSinceImpulsive < 10 {
-			candlesSinceImpulsive = 10 // Minimum 10 candles
+		// Calculate how many candles from session start to now
+		candlesSinceSessionStart := int(time.Since(startFromTime) / timeframe)
+		if candlesSinceSessionStart < 10 {
+			candlesSinceSessionStart = 10 // Minimum 10 candles
 		}
-		if candlesSinceImpulsive > 500 {
-			candlesSinceImpulsive = 500 // Cap at 500
+		if candlesSinceSessionStart > 500 {
+			candlesSinceSessionStart = 500 // Cap at 500
 		}
 
 		log.Info().
 			Str("symbol", symbol).
-			Int("candles_requested", candlesSinceImpulsive).
+			Int("candles_requested", candlesSinceSessionStart).
 			Time("start_from", startFromTime).
-			Msg("📊 Fetching footprint data for CVD")
+			Msg("📊 Fetching footprint data for CVD from session start")
 
-		footprintData = c.fetchBinanceHistoricalFootprint(symbol, candlesSinceImpulsive, timeframe, timeframeStr, time.Now())
+		footprintData = c.fetchBinanceHistoricalFootprint(symbol, candlesSinceSessionStart, timeframe, timeframeStr, time.Now())
 
 		log.Info().
 			Str("symbol", symbol).
