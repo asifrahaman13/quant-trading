@@ -17,7 +17,6 @@ import (
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/pquerna/otp/totp"
-	"github.com/rs/zerolog/log"
 	"golang.org/x/time/rate"
 )
 
@@ -26,10 +25,10 @@ var _ interfaces.ExchangeAPI = (*GrowwAPIAdapter)(nil)
 
 // Groww API rate limits (per second)
 const (
-	growwOrdersRateLimit   = 10 // Orders: 10/sec, 250/min
-	growwLiveDataRateLimit = 10 // Live Data: 10/sec, 300/min
-	growwNonTradingLimit   = 20 // Non Trading: 20/sec, 500/min
-	growwDefaultRateLimit  = 5  // Default conservative limit
+	// growwOrdersRateLimit   = 10 // Orders: 10/sec, 250/min
+	// growwLiveDataRateLimit = 10 // Live Data: 10/sec, 300/min
+	// growwNonTradingLimit   = 20 // Non Trading: 20/sec, 500/min
+	growwDefaultRateLimit = 5 // Default conservative limit
 )
 
 // GrowwAPI is the Groww API client for Indian stock futures trading.
@@ -37,6 +36,7 @@ type GrowwAPI struct {
 	totpAPIKey string // JWT with role "auth-totp" (permanent)
 	totpSecret string // TOTP secret for generating 6-digit codes
 	baseURL    string
+	// logger is the service-scoped logger from the exchange factory (same pattern as CoinDCXAPI.logger).
 	logger     *logger.Logger
 	useFutures bool
 	client     *http.Client
@@ -50,33 +50,17 @@ type GrowwAPI struct {
 	rateLimiter *rate.Limiter
 
 	// Instrument cache
-	instruments     map[string]*GrowwInstrument
+	instruments     map[string]*models.GrowwInstrument
 	instrumentMutex sync.RWMutex
 }
 
-// GrowwInstrument represents a tradable instrument on Groww.
-type GrowwInstrument struct {
-	Exchange         string  `json:"exchange"`
-	ExchangeToken    string  `json:"exchange_token"`
-	TradingSymbol    string  `json:"trading_symbol"`
-	GrowwSymbol      string  `json:"groww_symbol"`
-	Name             string  `json:"name"`
-	InstrumentType   string  `json:"instrument_type"`
-	Segment          string  `json:"segment"`
-	LotSize          int     `json:"lot_size"`
-	TickSize         float64 `json:"tick_size"`
-	ExpiryDate       string  `json:"expiry_date"`
-	StrikePrice      float64 `json:"strike_price"`
-	UnderlyingSymbol string  `json:"underlying_symbol"`
-}
-
 // NewGrowwAPI creates a new Groww API client.
-func NewGrowwAPI(totpAPIKey, totpSecret, baseURL string, log *logger.Logger, useFutures bool) *GrowwAPI {
-	return NewGrowwAPIWithConfig(totpAPIKey, totpSecret, baseURL, log, useFutures, DefaultHTTPClientConfig())
+func NewGrowwAPI(totpAPIKey, totpSecret, baseURL string, exLog *logger.Logger, useFutures bool) *GrowwAPI {
+	return NewGrowwAPIWithConfig(totpAPIKey, totpSecret, baseURL, exLog, useFutures, DefaultHTTPClientConfig())
 }
 
 // NewGrowwAPIWithConfig creates a new Groww API client with custom HTTP settings.
-func NewGrowwAPIWithConfig(totpAPIKey, totpSecret, baseURL string, log *logger.Logger, useFutures bool, httpCfg HTTPClientConfig) *GrowwAPI {
+func NewGrowwAPIWithConfig(totpAPIKey, totpSecret, baseURL string, exLog *logger.Logger, useFutures bool, httpCfg HTTPClientConfig) *GrowwAPI {
 	transport := &http.Transport{
 		MaxIdleConns:        httpCfg.MaxIdleConns,
 		MaxIdleConnsPerHost: httpCfg.MaxIdleConnsPerHost,
@@ -93,14 +77,14 @@ func NewGrowwAPIWithConfig(totpAPIKey, totpSecret, baseURL string, log *logger.L
 		totpAPIKey:  totpAPIKey,
 		totpSecret:  totpSecret,
 		baseURL:     strings.TrimSuffix(baseURL, "/"),
-		logger:      log,
+		logger:      exLog,
 		useFutures:  useFutures,
 		rateLimiter: rateLimiter,
 		client: &http.Client{
 			Timeout:   time.Duration(httpCfg.RequestTimeoutSecs) * time.Second,
 			Transport: transport,
 		},
-		instruments: make(map[string]*GrowwInstrument),
+		instruments: make(map[string]*models.GrowwInstrument),
 	}
 }
 
@@ -180,9 +164,11 @@ func (api *GrowwAPI) getAccessToken(ctx context.Context) (string, error) {
 		api.tokenExpiry = time.Now().Add(12 * time.Hour)
 	}
 
-	log.Info().
-		Str("expiry", api.tokenExpiry.Format(time.RFC3339)).
-		Msg("Groww access token refreshed")
+	if api.logger != nil {
+		api.logger.Info().
+			Str("expiry", api.tokenExpiry.Format(time.RFC3339)).
+			Msg("Groww access token refreshed")
+	}
 
 	return api.accessToken, nil
 }
@@ -439,13 +425,13 @@ func (api *GrowwAPI) getKlinesOnce(ctx context.Context, symbol, interval string,
 	resp, body, err := api.doAuthedRequest(ctx, "GET", url, nil)
 	elapsed := time.Since(reqStart)
 
-	if elapsed > time.Second {
-		log.Warn().
+	if elapsed > time.Second && api.logger != nil {
+		api.logger.Warn().
 			Str("symbol", symbol).
 			Str("interval", interval).
 			Int("limit", limit).
 			Int64("elapsed_ms", elapsed.Milliseconds()).
-			Msg("⚠️ SLOW API: Groww GetKlines")
+			Msg("⚠️ SLOW API: GetKlines")
 	}
 
 	if err != nil {
@@ -872,6 +858,7 @@ func (api *GrowwAPI) GetCrossMarginDetails(ctx context.Context) (map[string]inte
 }
 
 // GrowwAPIAdapter wraps GrowwAPI to implement interfaces.ExchangeAPI.
+// This adapter mirrors CoinDCXAPIAdapter: explicit delegates for interface-returning methods.
 type GrowwAPIAdapter struct {
 	*GrowwAPI
 }
@@ -879,6 +866,101 @@ type GrowwAPIAdapter struct {
 // NewGrowwAPIAdapter creates a new adapter that implements interfaces.ExchangeAPI.
 func NewGrowwAPIAdapter(api *GrowwAPI) *GrowwAPIAdapter {
 	return &GrowwAPIAdapter{GrowwAPI: api}
+}
+
+// GetKlines implements interfaces.MarketDataProvider (delegates to GrowwAPI.logger-backed implementation).
+func (a *GrowwAPIAdapter) GetKlines(ctx context.Context, symbol, interval string, limit int, excludeDeveloping bool) (models.CandleSlice, error) {
+	return a.GrowwAPI.GetKlines(ctx, symbol, interval, limit, excludeDeveloping)
+}
+
+// GetKlinesWithEndTime implements interfaces.MarketDataProvider.
+func (a *GrowwAPIAdapter) GetKlinesWithEndTime(ctx context.Context, symbol, interval string, limit int, endTime int64) (models.CandleSlice, error) {
+	return a.GrowwAPI.GetKlinesWithEndTime(ctx, symbol, interval, limit, endTime)
+}
+
+// GetTicker implements interfaces.MarketDataProvider.
+func (a *GrowwAPIAdapter) GetTicker(ctx context.Context, symbol string) (interfaces.TickerResult, error) {
+	return a.GrowwAPI.GetTicker(ctx, symbol)
+}
+
+// GetAllTickers implements interfaces.MarketDataProvider.
+func (a *GrowwAPIAdapter) GetAllTickers(ctx context.Context) (map[string]float64, error) {
+	return a.GrowwAPI.GetAllTickers(ctx)
+}
+
+// GetPricePrecision implements interfaces.MarketDataProvider.
+func (a *GrowwAPIAdapter) GetPricePrecision(symbol string) int {
+	return a.GrowwAPI.GetPricePrecision(symbol)
+}
+
+// PlaceOrder implements interfaces.TradingOperations.
+func (a *GrowwAPIAdapter) PlaceOrder(
+	ctx context.Context,
+	symbol string,
+	price float64,
+	side string,
+	orderType string,
+	quantity float64,
+	stopLoss float64,
+	takeProfit float64,
+	leverage int,
+) (interfaces.OrderResult, error) {
+	return a.GrowwAPI.PlaceOrder(ctx, symbol, price, side, orderType, quantity, stopLoss, takeProfit, leverage)
+}
+
+// GetFuturesOrders implements interfaces.TradingOperations.
+func (a *GrowwAPIAdapter) GetFuturesOrders(ctx context.Context, status, side string, page, size int) ([]interfaces.FuturesOrder, error) {
+	return a.GrowwAPI.GetFuturesOrders(ctx, status, side, page, size)
+}
+
+// CreatePositionTPSL implements interfaces.TradingOperations.
+func (a *GrowwAPIAdapter) CreatePositionTPSL(ctx context.Context, positionID string, pair string, takeProfit, stopLoss float64) (*interfaces.TPSLResult, error) {
+	return a.GrowwAPI.CreatePositionTPSL(ctx, positionID, pair, takeProfit, stopLoss)
+}
+
+// CancelFuturesOrder implements interfaces.TradingOperations.
+func (a *GrowwAPIAdapter) CancelFuturesOrder(ctx context.Context, orderID string) error {
+	return a.GrowwAPI.CancelFuturesOrder(ctx, orderID)
+}
+
+// ExitPosition implements interfaces.TradingOperations.
+func (a *GrowwAPIAdapter) ExitPosition(ctx context.Context, positionID string) error {
+	return a.GrowwAPI.ExitPosition(ctx, positionID)
+}
+
+// PartialClosePosition implements interfaces.TradingOperations.
+func (a *GrowwAPIAdapter) PartialClosePosition(ctx context.Context, positionID, symbol, side string, quantity float64) error {
+	return a.GrowwAPI.PartialClosePosition(ctx, positionID, symbol, side, quantity)
+}
+
+// GetOpenPositions implements interfaces.AccountOperations.
+func (a *GrowwAPIAdapter) GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error) {
+	return a.GrowwAPI.GetOpenPositions(ctx)
+}
+
+// GetFuturesWallets implements interfaces.AccountOperations.
+func (a *GrowwAPIAdapter) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
+	return a.GrowwAPI.GetFuturesWallets(ctx)
+}
+
+// GetAvailableBalance implements interfaces.AccountOperations.
+func (a *GrowwAPIAdapter) GetAvailableBalance(ctx context.Context) (float64, error) {
+	return a.GrowwAPI.GetAvailableBalance(ctx)
+}
+
+// GetCrossMarginDetails implements interfaces.AccountOperations.
+func (a *GrowwAPIAdapter) GetCrossMarginDetails(ctx context.Context) (map[string]interface{}, error) {
+	return a.GrowwAPI.GetCrossMarginDetails(ctx)
+}
+
+// ConvertSymbolToPair implements interfaces.SymbolConverter.
+func (a *GrowwAPIAdapter) ConvertSymbolToPair(symbol string) string {
+	return a.GrowwAPI.ConvertSymbolToPair(symbol)
+}
+
+// ConvertPairToSymbol implements interfaces.SymbolConverter.
+func (a *GrowwAPIAdapter) ConvertPairToSymbol(pair string) string {
+	return a.GrowwAPI.ConvertPairToSymbol(pair)
 }
 
 // GetInstrumentData fetches instrument details for a symbol.

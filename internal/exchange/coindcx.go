@@ -15,7 +15,6 @@ import (
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
-	"github.com/rs/zerolog/log"
 )
 
 // Compile-time interface verification.
@@ -262,7 +261,7 @@ func (api *CoinDCXAPI) getKlinesOnce(ctx context.Context, symbol, interval strin
 
 	// Log slow requests (> 1 second)
 	if elapsed > time.Second {
-		log.Warn().
+		api.logger.Warn().
 			Str("symbol", symbol).
 			Str("interval", interval).
 			Int("limit", limit).
@@ -359,7 +358,7 @@ func (api *CoinDCXAPI) getKlinesWithEndTimeOnce(ctx context.Context, symbol, int
 	elapsed := time.Since(reqStart)
 
 	if elapsed > time.Second {
-		log.Warn().
+		api.logger.Warn().
 			Str("symbol", symbol).
 			Str("interval", interval).
 			Int("limit", limit).
