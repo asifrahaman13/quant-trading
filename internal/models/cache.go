@@ -286,6 +286,12 @@ type WatchlistFVGData struct {
 	GapSize      float64 `json:"gap_size"`
 	ATR          float64 `json:"atr"`
 	Timestamp    string  `json:"timestamp"` // When the FVG candle was formed (for dynamic LTF candle calculation)
+
+	// Pattern metadata (execution behavior)
+	PatternName     string `json:"pattern_name"`
+	PatternPriority int    `json:"pattern_priority"`
+	AggressiveEntry bool   `json:"aggressive_entry"`
+	MaxAgeCandles   int    `json:"max_age_candles"`
 }
 
 // WatchlistOrderBlockData represents an Order Block entry zone.
@@ -300,6 +306,12 @@ type WatchlistOrderBlockData struct {
 	StopLoss     float64 `json:"stop_loss"`    // Calculated SL
 	Displacement float64 `json:"displacement"` // Price displacement after OB
 	Timestamp    string  `json:"timestamp"`    // When the OB candle was formed (for dynamic LTF candle calculation)
+
+	// Pattern metadata (execution behavior)
+	PatternName     string `json:"pattern_name"`
+	PatternPriority int    `json:"pattern_priority"`
+	AggressiveEntry bool   `json:"aggressive_entry"`
+	MaxAgeCandles   int    `json:"max_age_candles"`
 }
 
 // WatchlistVolumeRejection represents a volume rejection pattern detected.

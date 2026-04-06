@@ -230,7 +230,7 @@ strategy:
         name: "Volume Rejection"
         priority: 0
         aggressive_entry: true
-        max_age_candles: 200
+        max_age_candles: 20
         # Volume multiplier for rejection candle (2.0 = 2x average volume)
         rejection_volume_mult: 1.5
         # Minimum wick percentage for rejection candle (0.30 = 30% of candle range)
@@ -249,14 +249,41 @@ strategy:
         name: "Structure Break"
         priority: 2
         aggressive_entry: false
-        max_age_candles: 500
+        max_age_candles: 200
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
         name: "Liquidity Sweep"
         priority: 1
         aggressive_entry: true
+        max_age_candles: 50
+
+      # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
+      # Execution can treat this as an independent watchlist trigger.
+      fvg:
+        name: "FVG"
+        priority: 3
+        aggressive_entry: true
         max_age_candles: 500
+        enabled: false 
+        entry_level_pct: 0.60
+        min_gap_atr_pct: 0.20
+        swing_lookback: 64
+
+      # Order Block (OB) - does NOT require CHOCH confirmation
+      order_block:
+        name: "OB"
+        priority: 4
+        aggressive_entry: true
+        max_age_candles: 500
+        enabled: false
+        entry_level_pct: 0.50
+        min_impulsive: 2
+        max_lookback: 64
+        displacement_mult: 2.5
+        max_opposite_in_move: 2
+        atr_period: 14
+        atr_multiplier: 0.786
 
     # =========================================================================
     # ORDER BLOCK CONFIGURATION
@@ -270,55 +297,7 @@ strategy:
     # 3. When price returns to this level, it often bounces (support)
     # -------------------------------------------------------------------------
     
-    # ORDER_BLOCK_ENABLED
-    # Master toggle for Order Block detection.
-    # Set to false to skip OB detection entirely.
-    order_block_enabled: false 
-    
-    # ORDER_BLOCK_ENTRY_LEVEL_PCT
-    # Where within the OB zone to place the entry order.
-    # 0.0 = bottom of zone, 1.0 = top of zone, 0.5 = middle
-    #
-    # For bullish OB (support): 0.5 = enter at middle of the zone
-    # Lower values = more aggressive (enter higher in the zone)
-    order_block_entry_level_pct: 0.50
-    
-    # ORDER_BLOCK_MIN_IMPULSIVE
-    # Minimum number of impulsive (same-direction) candles after the OB.
-    # More impulsive candles = stronger confirmation of the OB.
-    #
-    # 2 = requires at least 2 strong candles after the OB
-    order_block_min_impulsive: 2
-    
-    # ORDER_BLOCK_MAX_LOOKBACK
-    # Maximum candles to look back when searching for Order Blocks.
-    # Larger values = can find older OBs but slower processing.
-    order_block_max_lookback: 64
-    
-    # ORDER_BLOCK_DISPLACEMENT_MULT
-    # The impulsive move after OB must be >= this × OB candle range.
-    # Ensures the move away from OB was significant (displacement).
-    #
-    # 2.5 = move must be at least 2.5× the OB candle's range
-    # Higher values = stricter (only very strong moves qualify)
-    order_block_displacement_mult: 2.5 
-    
-    # ORDER_BLOCK_MAX_OPPOSITE_IN_MOVE
-    # Maximum opposing candles allowed within the impulsive move.
-    # Allows for small pullbacks within the move without invalidating it.
-    #
-    # 2 = up to 2 opposing candles allowed in the impulsive move
-    order_block_max_opposite_in_move: 2
-    
-    # ORDER_BLOCK_ATR_PERIOD
-    # ATR (Average True Range) period for volatility calculations.
-    # Used to determine if OB candle is unusually large.
-    order_block_atr_period: 14
-    
-    # ORDER_BLOCK_ATR_MULTIPLIER
-    # If OB candle range > ATR × this multiplier, use body instead of full range.
-    # Prevents extremely large wicks from creating oversized zones.
-    order_block_atr_multiplier: 0.786
+    # (moved under `strategy.execution.patterns.order_block`)
 
     # =========================================================================
     # FAIR VALUE GAP (FVG) CONFIGURATION
@@ -330,28 +309,7 @@ strategy:
     # Bearish FVG: Gap DOWN - C1.low > C3.high (price dropped down)
     # -------------------------------------------------------------------------
     
-    # FVG_ENABLED
-    # Master toggle for FVG detection.
-    fvg_enabled: true
-    
-    # FVG_ENTRY_LEVEL_PCT
-    # Where within the FVG to place entry.
-    # 0.0 = bottom of gap, 1.0 = top of gap
-    #
-    # 0.60 = enter at 60% into the gap (slightly above middle for bullish)
-    fvg_entry_level_pct: 0.60
-    
-    # FVG_MIN_GAP_ATR_PCT
-    # Minimum gap size as a percentage of ATR.
-    # Filters out tiny gaps that may just be noise.
-    #
-    # 0.20 = gap must be at least 20% of ATR to be valid
-    fvg_min_gap_atr_pct: 0.20
-    
-    # FVG_SWING_LOOKBACK
-    # Lookback period for finding swing points related to FVG.
-    # Used for stop loss placement based on nearby swings.
-    fvg_swing_lookback: 64
+    # (moved under `strategy.execution.patterns.fvg`)
 
     # =========================================================================
     # ENTRY ZONE SETTINGS

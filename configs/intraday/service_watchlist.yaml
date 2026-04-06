@@ -249,6 +249,20 @@ strategy:
         # 48 candles × 5 min = 240 min = 4 hours
         max_age_candles: 48
 
+      # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
+      fvg:
+        name: "FVG"
+        priority: 3
+        aggressive_entry: true
+        max_age_candles: 48
+
+      # Order Block (OB) - does NOT require CHOCH confirmation
+      order_block:
+        name: "OB"
+        priority: 4
+        aggressive_entry: true
+        max_age_candles: 48
+
     # =========================================================================
     # ORDER BLOCK CONFIGURATION
     # =========================================================================

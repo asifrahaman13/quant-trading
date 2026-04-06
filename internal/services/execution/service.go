@@ -576,7 +576,42 @@ func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs ma
 	// Get the CHOCH break candle timestamp from watchlist
 	// This is the candle that led to the CHOCH in the watchlist service
 	if watchlistData.CHOCH == nil || watchlistData.CHOCH.POIZone == nil {
-		log.Debug().Msg("No CHOCH data in watchlist, skipping")
+		// Some watchlist entries are published without CHOCH (e.g., BOS-validated FVG/OB setups).
+		// In that case, execute directly using the entry/SL from the first available zone.
+		if len(watchlistData.FVGs) > 0 {
+			fvg := watchlistData.FVGs[0]
+			confirmation := &models.ConfirmationResult{
+				Type:      "watchlist_fvg",
+				CandleIdx: fvg.FVGCandleIdx,
+				StopLoss:  fvg.StopLoss,
+			}
+			log.Info().
+				Float64("entry", fvg.EntryPrice).
+				Float64("sl", fvg.StopLoss).
+				Float64("gap_top", fvg.GapTop).
+				Float64("gap_bottom", fvg.GapBottom).
+				Msg("🎯 Direct entry on watchlist FVG (no CHOCH)")
+			s.executeCHOCHTrade(ctx, symbol, watchlistData, fvg.EntryPrice, confirmation, watchlistData.Direction, log)
+			return
+		}
+		if len(watchlistData.OrderBlocks) > 0 {
+			ob := watchlistData.OrderBlocks[0]
+			confirmation := &models.ConfirmationResult{
+				Type:      "watchlist_ob",
+				CandleIdx: ob.CandleIdx,
+				StopLoss:  ob.StopLoss,
+			}
+			log.Info().
+				Float64("entry", ob.EntryPrice).
+				Float64("sl", ob.StopLoss).
+				Float64("ob_high", ob.High).
+				Float64("ob_low", ob.Low).
+				Msg("🎯 Direct entry on watchlist OB (no CHOCH)")
+			s.executeCHOCHTrade(ctx, symbol, watchlistData, ob.EntryPrice, confirmation, watchlistData.Direction, log)
+			return
+		}
+
+		log.Debug().Msg("No CHOCH/FVG/OB data in watchlist, skipping")
 		return
 	}
 

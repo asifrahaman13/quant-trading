@@ -250,6 +250,32 @@ strategy:
         # 30 candles × 1 min = 30 min
         max_age_candles: 5
 
+      # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
+      fvg:
+        name: "FVG"
+        priority: 3
+        aggressive_entry: true
+        max_age_candles: 5
+        enabled: false
+        entry_level_pct: 0.60
+        min_gap_atr_pct: 0.20
+        swing_lookback: 30
+
+      # Order Block (OB) - does NOT require CHOCH confirmation
+      order_block:
+        name: "OB"
+        priority: 4
+        aggressive_entry: true
+        max_age_candles: 5
+        enabled: false
+        entry_level_pct: 0.50
+        min_impulsive: 2
+        max_lookback: 30
+        displacement_mult: 2.5
+        max_opposite_in_move: 2
+        atr_period: 14
+        atr_multiplier: 0.786
+
     # =========================================================================
     # ORDER BLOCK CONFIGURATION
     # =========================================================================
@@ -266,7 +292,7 @@ strategy:
     # Master toggle for Order Block detection.
     # Set to false to skip OB detection entirely.
     # For scalping, OBs are often disabled in favor of FVGs for faster entries.
-    order_block_enabled: false 
+    # (moved under `strategy.execution.patterns.order_block.enabled`)
     
     # ORDER_BLOCK_ENTRY_LEVEL_PCT
     # Where within the OB zone to place the entry order.
@@ -274,19 +300,19 @@ strategy:
     #
     # For bullish OB (support): 0.5 = enter at middle of the zone
     # Lower values = more aggressive (enter higher in the zone)
-    order_block_entry_level_pct: 0.50
+    # (moved under `strategy.execution.patterns.order_block.entry_level_pct`)
     
     # ORDER_BLOCK_MIN_IMPULSIVE
     # Minimum number of impulsive (same-direction) candles after the OB.
     # More impulsive candles = stronger confirmation of the OB.
     #
     # 2 = requires at least 2 strong candles after the OB
-    order_block_min_impulsive: 2
+    # (moved under `strategy.execution.patterns.order_block.min_impulsive`)
     
     # ORDER_BLOCK_MAX_LOOKBACK
     # Maximum candles to look back when searching for Order Blocks.
     # Larger values = can find older OBs but slower processing.
-    order_block_max_lookback: 30
+    # (moved under `strategy.execution.patterns.order_block.max_lookback`)
     
     # ORDER_BLOCK_DISPLACEMENT_MULT
     # The impulsive move after OB must be >= this × OB candle range.
@@ -294,24 +320,24 @@ strategy:
     #
     # 2.5 = move must be at least 2.5× the OB candle's range
     # Higher values = stricter (only very strong moves qualify)
-    order_block_displacement_mult: 2.5 
+    # (moved under `strategy.execution.patterns.order_block.displacement_mult`)
     
     # ORDER_BLOCK_MAX_OPPOSITE_IN_MOVE
     # Maximum opposing candles allowed within the impulsive move.
     # Allows for small pullbacks within the move without invalidating it.
     #
     # 2 = up to 2 opposing candles allowed in the impulsive move
-    order_block_max_opposite_in_move: 2
+    # (moved under `strategy.execution.patterns.order_block.max_opposite_in_move`)
     
     # ORDER_BLOCK_ATR_PERIOD
     # ATR (Average True Range) period for volatility calculations.
     # Used to determine if OB candle is unusually large.
-    order_block_atr_period: 14
+    # (moved under `strategy.execution.patterns.order_block.atr_period`)
     
     # ORDER_BLOCK_ATR_MULTIPLIER
     # If OB candle range > ATR × this multiplier, use body instead of full range.
     # Prevents extremely large wicks from creating oversized zones.
-    order_block_atr_multiplier: 0.786
+    # (moved under `strategy.execution.patterns.order_block.atr_multiplier`)
 
     # =========================================================================
     # FAIR VALUE GAP (FVG) CONFIGURATION
@@ -329,26 +355,26 @@ strategy:
     # FVG_ENABLED
     # Master toggle for FVG detection.
     # Enabled for scalping as FVGs provide quick entry opportunities.
-    fvg_enabled: false
+    # (moved under `strategy.execution.patterns.fvg.enabled`)
     
     # FVG_ENTRY_LEVEL_PCT
     # Where within the FVG to place entry.
     # 0.0 = bottom of gap, 1.0 = top of gap
     #
     # 0.60 = enter at 60% into the gap (slightly above middle for bullish)
-    fvg_entry_level_pct: 0.60
+    # (moved under `strategy.execution.patterns.fvg.entry_level_pct`)
     
     # FVG_MIN_GAP_ATR_PCT
     # Minimum gap size as a percentage of ATR.
     # Filters out tiny gaps that may just be noise.
     #
     # 0.20 = gap must be at least 20% of ATR to be valid
-    fvg_min_gap_atr_pct: 0.20
+    # (moved under `strategy.execution.patterns.fvg.min_gap_atr_pct`)
     
     # FVG_SWING_LOOKBACK
     # Lookback period for finding swing points related to FVG.
     # Used for stop loss placement based on nearby swings.
-    fvg_swing_lookback: 30
+    # (moved under `strategy.execution.patterns.fvg.swing_lookback`)
 
     # =========================================================================
     # ENTRY ZONE SETTINGS

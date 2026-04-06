@@ -122,19 +122,19 @@ func NewServiceForExchange(
 		OrderBlockMaxAgeCandles:           strategyCfg.OrderBlockMaxAgeCandles,
 		CHOCHExhaustionEnabled:            strategyCfg.CHOCHExhaustionEnabled,
 		CHOCHLiquiditySweepMinWickPct:     strategyCfg.CHOCHLiquiditySweepMinWickPct,
-		OrderBlockEnabled:                 strategyCfg.OrderBlockEnabled,
-		OrderBlockEntryLevelPct:           strategyCfg.OrderBlockEntryLevelPct,
-		OrderBlockMinImpulsive:            strategyCfg.OrderBlockMinImpulsive,
-		OrderBlockMaxLookback:             strategyCfg.OrderBlockMaxLookback,
-		OrderBlockDisplacementMult:        strategyCfg.OrderBlockDisplacementMult,
-		OrderBlockMaxOppositeInMove:       strategyCfg.OrderBlockMaxOppositeInMove,
-		OrderBlockATRPeriod:               strategyCfg.OrderBlockATRPeriod,
-		OrderBlockATRMultiplier:           strategyCfg.OrderBlockATRMultiplier,
-		OrderBlockSwingLookback:           strategyCfg.FVGSwingLookback, // Reuse FVG swing lookback for BOS validation
-		FVGEnabled:                        strategyCfg.FVGEnabled,
-		FVGEntryLevelPct:                  strategyCfg.FVGEntryLevelPct,
-		FVGMinGapATRPct:                   strategyCfg.FVGMinGapATRPct,
-		FVGSwingLookback:                  strategyCfg.FVGSwingLookback,
+		OrderBlockEnabled:                 strategyCfg.Patterns.OrderBlock.Enabled,
+		OrderBlockEntryLevelPct:           strategyCfg.Patterns.OrderBlock.EntryLevelPct,
+		OrderBlockMinImpulsive:            strategyCfg.Patterns.OrderBlock.MinImpulsive,
+		OrderBlockMaxLookback:             strategyCfg.Patterns.OrderBlock.MaxLookback,
+		OrderBlockDisplacementMult:        strategyCfg.Patterns.OrderBlock.DisplacementMult,
+		OrderBlockMaxOppositeInMove:       strategyCfg.Patterns.OrderBlock.MaxOppositeInMove,
+		OrderBlockATRPeriod:               strategyCfg.Patterns.OrderBlock.ATRPeriod,
+		OrderBlockATRMultiplier:           strategyCfg.Patterns.OrderBlock.ATRMultiplier,
+		OrderBlockSwingLookback:           strategyCfg.Patterns.FVG.SwingLookback, // Reuse FVG swing lookback for BOS validation
+		FVGEnabled:                        strategyCfg.Patterns.FVG.Enabled,
+		FVGEntryLevelPct:                  strategyCfg.Patterns.FVG.EntryLevelPct,
+		FVGMinGapATRPct:                   strategyCfg.Patterns.FVG.MinGapATRPct,
+		FVGSwingLookback:                  strategyCfg.Patterns.FVG.SwingLookback,
 		SLBufferPercent:                   strategyCfg.SLBufferPercent,
 		MaxPriceMovementPct:               strategyCfg.MaxPriceMovementPct,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
@@ -155,6 +155,18 @@ func NewServiceForExchange(
 				Priority:        strategyCfg.Patterns.LiquiditySweep.Priority,
 				AggressiveEntry: strategyCfg.Patterns.LiquiditySweep.AggressiveEntry,
 				MaxAgeCandles:   strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
+			},
+			FVG: models.PatternConfigEntry{
+				Name:            strategyCfg.Patterns.FVG.Name,
+				Priority:        strategyCfg.Patterns.FVG.Priority,
+				AggressiveEntry: strategyCfg.Patterns.FVG.AggressiveEntry,
+				MaxAgeCandles:   strategyCfg.Patterns.FVG.MaxAgeCandles,
+			},
+			OrderBlock: models.PatternConfigEntry{
+				Name:            strategyCfg.Patterns.OrderBlock.Name,
+				Priority:        strategyCfg.Patterns.OrderBlock.Priority,
+				AggressiveEntry: strategyCfg.Patterns.OrderBlock.AggressiveEntry,
+				MaxAgeCandles:   strategyCfg.Patterns.OrderBlock.MaxAgeCandles,
 			},
 			VolumeRejection: models.VolumeRejectionPatternEntry{
 				Name:                   strategyCfg.Patterns.VolumeRejection.Name,
@@ -1468,14 +1480,19 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 			switch pattern.PatternType {
 			case models.PatternFVG:
+				fvgCfg := s.config.PatternConfig.Patterns.FVG
 				fvgData := models.WatchlistFVGData{
-					GapTop:       pattern.StructureHigh,
-					GapBottom:    pattern.StructureLow,
-					FVGCandleIdx: 0, // Not tracked in PatternResult
-					FVGType:      string(pattern.Direction),
-					EntryPrice:   pattern.EntryPrice,
-					StopLoss:     pattern.PatternSLPrice,
-					GapSize:      pattern.StructureHigh - pattern.StructureLow,
+					GapTop:          pattern.StructureHigh,
+					GapBottom:       pattern.StructureLow,
+					FVGCandleIdx:    0, // Not tracked in PatternResult
+					FVGType:         string(pattern.Direction),
+					EntryPrice:      pattern.EntryPrice,
+					StopLoss:        pattern.PatternSLPrice,
+					GapSize:         pattern.StructureHigh - pattern.StructureLow,
+					PatternName:     fvgCfg.Name,
+					PatternPriority: fvgCfg.Priority,
+					AggressiveEntry: fvgCfg.AggressiveEntry,
+					MaxAgeCandles:   fvgCfg.MaxAgeCandles,
 				}
 				// Add timestamp from pattern candle for dynamic LTF candle calculation
 				if pattern.PatternCandle != nil {
@@ -1484,13 +1501,18 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				watchlistData.FVGs = append(watchlistData.FVGs, fvgData)
 
 			case models.PatternOrderBlock:
+				obCfg := s.config.PatternConfig.Patterns.OrderBlock
 				obData := models.WatchlistOrderBlockData{
-					High:       pattern.StructureHigh,
-					Low:        pattern.StructureLow,
-					CandleIdx:  0, // Not tracked in PatternResult
-					OBType:     string(pattern.Direction),
-					EntryPrice: pattern.EntryPrice,
-					StopLoss:   pattern.PatternSLPrice,
+					High:            pattern.StructureHigh,
+					Low:             pattern.StructureLow,
+					CandleIdx:       0, // Not tracked in PatternResult
+					OBType:          string(pattern.Direction),
+					EntryPrice:      pattern.EntryPrice,
+					StopLoss:        pattern.PatternSLPrice,
+					PatternName:     obCfg.Name,
+					PatternPriority: obCfg.Priority,
+					AggressiveEntry: obCfg.AggressiveEntry,
+					MaxAgeCandles:   obCfg.MaxAgeCandles,
 				}
 				if pattern.PatternCandle != nil {
 					obData.Open = pattern.PatternCandle.Open

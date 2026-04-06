@@ -117,6 +117,8 @@ type PatternConfigs struct {
 	VolumeRejection VolumeRejectionPatternEntry
 	StructureBreak  PatternConfigEntry
 	LiquiditySweep  PatternConfigEntry
+	FVG             PatternConfigEntry
+	OrderBlock      PatternConfigEntry
 }
 
 // PatternConfigEntry holds configuration for a single pattern type.

@@ -114,6 +114,34 @@ type PatternConfigs struct {
 	VolumeRejection VolumeRejectionPatternConfig `yaml:"volume_rejection"`
 	StructureBreak  PatternConfig                `yaml:"structure_break"`
 	LiquiditySweep  PatternConfig                `yaml:"liquidity_sweep"`
+	FVG             FVGPatternConfig             `yaml:"fvg"`
+	OrderBlock      OrderBlockPatternConfig      `yaml:"order_block"`
+}
+
+// FVGPatternConfig holds config for Fair Value Gap detection + execution behavior.
+// NOTE: FVG does not require CHOCH; it can be executed independently.
+type FVGPatternConfig struct {
+	PatternConfig `yaml:",inline"`
+
+	Enabled       bool    `yaml:"enabled"`
+	EntryLevelPct float64 `yaml:"entry_level_pct"`
+	MinGapATRPct  float64 `yaml:"min_gap_atr_pct"`
+	SwingLookback int     `yaml:"swing_lookback"`
+}
+
+// OrderBlockPatternConfig holds config for Order Block detection + execution behavior.
+// NOTE: OB does not require CHOCH; it can be executed independently.
+type OrderBlockPatternConfig struct {
+	PatternConfig `yaml:",inline"`
+
+	Enabled           bool    `yaml:"enabled"`
+	EntryLevelPct     float64 `yaml:"entry_level_pct"`
+	MinImpulsive      int     `yaml:"min_impulsive"`
+	MaxLookback       int     `yaml:"max_lookback"`
+	DisplacementMult  float64 `yaml:"displacement_mult"`
+	MaxOppositeInMove int     `yaml:"max_opposite_in_move"`
+	ATRPeriod         int     `yaml:"atr_period"`
+	ATRMultiplier     float64 `yaml:"atr_multiplier"`
 }
 
 // PatternConfig holds configuration for a single pattern type.
@@ -327,23 +355,6 @@ type StrategyExecutionConfig struct {
 
 	// Pattern-specific configurations
 	Patterns PatternConfigs `yaml:"patterns"`
-
-	// Order Block Entry Configuration
-	// Order Block = Last opposite candle before violent move (displacement)
-	OrderBlockEnabled           bool    `yaml:"order_block_enabled"`
-	OrderBlockEntryLevelPct     float64 `yaml:"order_block_entry_level_pct"`      // Entry level within OB (0.5 = 50% mitigation)
-	OrderBlockMinImpulsive      int     `yaml:"order_block_min_impulsive"`        // Minimum impulsive candles in the move
-	OrderBlockMaxLookback       int     `yaml:"order_block_max_lookback"`         // Maximum candles to look back for OB
-	OrderBlockDisplacementMult  float64 `yaml:"order_block_displacement_mult"`    // Displacement must be >= this * OB body
-	OrderBlockMaxOppositeInMove int     `yaml:"order_block_max_opposite_in_move"` // Max opposite candles allowed within impulsive move
-	OrderBlockATRPeriod         int     `yaml:"order_block_atr_period"`           // ATR period for zone selection (default: 14)
-	OrderBlockATRMultiplier     float64 `yaml:"order_block_atr_multiplier"`       // If candle range > ATR * this, use body (default: 0.5)
-
-	// Fair Value Gap Entry Configuration
-	FVGEnabled       bool    `yaml:"fvg_enabled"`
-	FVGEntryLevelPct float64 `yaml:"fvg_entry_level_pct"` // Entry level within FVG (0.1 = 10% from gap bottom)
-	FVGMinGapATRPct  float64 `yaml:"fvg_min_gap_atr_pct"` // Minimum gap size as % of ATR (0.30 = 30%)
-	FVGSwingLookback int     `yaml:"fvg_swing_lookback"`  // Lookback candles for swing point detection
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidationEnabled     bool    `yaml:"liquidity_invalidation_enabled"`
