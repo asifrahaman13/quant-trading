@@ -209,6 +209,38 @@ func (s *Service) runCycle(ctx context.Context) {
 		return
 	}
 
+	// Log account balance/equity snapshot once per cycle (helps verify exchange integration).
+	if details, err := s.api.GetCrossMarginDetails(ctx); err != nil {
+		s.logger.Warn().Err(err).Msg("Failed to fetch account balance (cross margin details)")
+	} else {
+		totalEq := 0.0
+		if v, ok := details["total_account_equity"]; ok {
+			switch vv := v.(type) {
+			case float64:
+				totalEq = vv
+			case int:
+				totalEq = float64(vv)
+			case int64:
+				totalEq = float64(vv)
+			}
+		}
+		avail := 0.0
+		if v, ok := details["available_margin"]; ok {
+			switch vv := v.(type) {
+			case float64:
+				avail = vv
+			case int:
+				avail = float64(vv)
+			case int64:
+				avail = float64(vv)
+			}
+		}
+		s.logger.Info().
+			Float64("total_account_equity", totalEq).
+			Float64("available_margin", avail).
+			Msg("💰 Account balance")
+	}
+
 	// Get all symbols on watchlist
 	watchlistSymbols, err := s.getWatchlistSymbols(ctx)
 	if err != nil {
@@ -226,6 +258,24 @@ func (s *Service) runCycle(ctx context.Context) {
 	span.SetAttributes(attribute.Int("symbols.count", len(watchlistSymbols)))
 	s.logger.Info().Int("symbols", len(watchlistSymbols)).Msg("Processing watchlist symbols")
 
+	// Fetch open positions once per cycle (shared across workers).
+	// This avoids N× API calls and matches how CoinDCX behaves.
+	openPairs := map[string]struct{}{}
+	if positions, err := s.api.GetOpenPositions(ctx); err != nil {
+		s.logger.Warn().Err(err).Msg("⚠️ Failed to fetch open positions for cycle; will not skip symbols by position")
+	} else {
+		for _, pos := range positions {
+			posPair, _ := pos["pair"].(string)
+			activePos := 0.0
+			if v, ok := pos["active_pos"].(float64); ok {
+				activePos = v
+			}
+			if posPair != "" && activePos != 0 {
+				openPairs[posPair] = struct{}{}
+			}
+		}
+	}
+
 	// Process symbols using worker pool for controlled concurrency
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan string, len(watchlistSymbols))
@@ -237,7 +287,7 @@ func (s *Service) runCycle(ctx context.Context) {
 		go func() {
 			defer wg.Done()
 			for sym := range jobs {
-				s.processSymbol(ctx, sym)
+				s.processSymbol(ctx, sym, openPairs)
 			}
 		}()
 	}
@@ -486,16 +536,12 @@ func (s *Service) parseTimeframeDuration(tf string) time.Duration {
 
 // processSymbol processes a single symbol from the watchlist.
 // Entry logic: Wait for CHOCH on LTF in the direction of HTF, then enter.
-func (s *Service) processSymbol(ctx context.Context, symbol string) {
+func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs map[string]struct{}) {
 	log := s.logger.WithSymbol(symbol)
 
 	// Check if there's already an open position for this symbol - skip if so
-	hasPosition, err := s.hasOpenPosition(ctx, symbol)
-	if err != nil {
-		log.Warn().Err(err).Msg("Failed to check open positions, skipping symbol")
-		return
-	}
-	if hasPosition {
+	pair := s.api.ConvertSymbolToPair(symbol)
+	if _, ok := openPairs[pair]; ok {
 		log.Debug().Msg("Already have open position for this symbol, skipping")
 		return
 	}

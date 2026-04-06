@@ -832,7 +832,9 @@ func (api *GrowwAPI) GetOpenPositions(ctx context.Context) ([]map[string]interfa
 		segment = "CASH"
 	}
 
-	url := fmt.Sprintf("%s/v1/positions/day?segment=%s", api.baseURL, segment)
+	// Groww positions are part of the Portfolio APIs.
+	// Docs: GET /v1/positions/user?segment=...
+	url := fmt.Sprintf("%s/v1/positions/user?segment=%s", api.baseURL, url.QueryEscape(segment))
 	resp, body, err := api.doAuthedRequest(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
@@ -852,12 +854,37 @@ func (api *GrowwAPI) GetOpenPositions(ctx context.Context) ([]map[string]interfa
 		return nil, err
 	}
 
-	return posResp.Payload.Positions, nil
+	// Normalize into the format expected by shared execution logic:
+	// - pair: string (used to match symbol)
+	// - active_pos: float64 (non-zero means open position)
+	normalized := make([]map[string]interface{}, 0, len(posResp.Payload.Positions))
+	for _, p := range posResp.Payload.Positions {
+		tradingSymbol, _ := p["trading_symbol"].(string)
+		activePos := 0.0
+		switch v := p["quantity"].(type) {
+		case float64:
+			activePos = v
+		case int:
+			activePos = float64(v)
+		case int64:
+			activePos = float64(v)
+		}
+
+		out := map[string]interface{}{
+			"pair":       api.ConvertSymbolToPair(tradingSymbol),
+			"active_pos": activePos,
+			"raw":        p,
+		}
+		normalized = append(normalized, out)
+	}
+
+	return normalized, nil
 }
 
 // GetFuturesWallets retrieves futures wallet balances.
 func (api *GrowwAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
-	url := fmt.Sprintf("%s/v1/margin?segment=FNO", api.baseURL)
+	// Docs: GET /v1/margins/detail/user
+	url := fmt.Sprintf("%s/v1/margins/detail/user", api.baseURL)
 	resp, body, err := api.doAuthedRequest(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
@@ -875,7 +902,41 @@ func (api *GrowwAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interf
 		return nil, err
 	}
 
-	return []map[string]interface{}{marginResp.Payload}, nil
+	// Normalize the payload to preserve old field names used by sizing logic.
+	normalized := marginResp.Payload
+	if normalized == nil {
+		normalized = map[string]interface{}{}
+	}
+	// Map Groww's "future_balance_available" to our legacy "available_margin" key.
+	if _, ok := normalized["available_margin"]; !ok {
+		if fno, ok := normalized["fno_margin_details"].(map[string]interface{}); ok {
+			if v, ok := fno["future_balance_available"]; ok {
+				normalized["available_margin"] = v
+			}
+		}
+	}
+	// Provide a best-effort "total_account_equity" if absent.
+	// For now, use clear_cash + collateral_available + adhoc_margin (all in rupees).
+	if _, ok := normalized["total_account_equity"]; !ok {
+		sum := func(v interface{}) float64 {
+			switch t := v.(type) {
+			case float64:
+				return t
+			case int:
+				return float64(t)
+			case int64:
+				return float64(t)
+			default:
+				return 0
+			}
+		}
+		total := sum(normalized["clear_cash"]) + sum(normalized["collateral_available"]) + sum(normalized["adhoc_margin"])
+		if total > 0 {
+			normalized["total_account_equity"] = total
+		}
+	}
+
+	return []map[string]interface{}{normalized}, nil
 }
 
 // GetAvailableBalance returns the available balance for trading.
