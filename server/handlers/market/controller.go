@@ -106,19 +106,42 @@ func (c *Controller) Candles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	volumeMA := computeVolumeSMA(candles, 20)
+
 	result := make([]dto.ChartCandle, 0, len(candles))
-	for _, candle := range candles {
+	for i, candle := range candles {
 		result = append(result, dto.ChartCandle{
-			Time:   candle.Timestamp.Unix(),
-			Open:   candle.Open,
-			High:   candle.High,
-			Low:    candle.Low,
-			Close:  candle.Close,
-			Volume: candle.Volume,
+			Time:       candle.Timestamp.Unix(),
+			Open:       candle.Open,
+			High:       candle.High,
+			Low:        candle.Low,
+			Close:      candle.Close,
+			Volume:     candle.Volume,
+			VolumeMA20: volumeMA[i],
 		})
 	}
 
 	handlers.OK(w, result)
+}
+
+func computeVolumeSMA(candles models.CandleSlice, period int) []*float64 {
+	out := make([]*float64, len(candles))
+	if period <= 0 || len(candles) == 0 {
+		return out
+	}
+
+	var sum float64
+	for i := 0; i < len(candles); i++ {
+		sum += candles[i].Volume
+		if i >= period {
+			sum -= candles[i-period].Volume
+		}
+		if i >= period-1 {
+			v := sum / float64(period)
+			out[i] = &v
+		}
+	}
+	return out
 }
 
 // Liquidation fetches liquidation zones for chart overlay.

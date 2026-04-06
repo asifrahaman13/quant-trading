@@ -20,6 +20,9 @@ type ChartCandle struct {
 	Low    float64 `json:"low" example:"44800.00"`
 	Close  float64 `json:"close" example:"45200.00"`
 	Volume float64 `json:"volume" example:"1234.56"`
+	// VolumeMA20 is the 20-period SMA of volume for the candle timeframe.
+	// Null for the first 19 candles.
+	VolumeMA20 *float64 `json:"volume_ma20" example:"1100.25"`
 }
 
 // PrecisionResponse represents the precision response for a symbol.

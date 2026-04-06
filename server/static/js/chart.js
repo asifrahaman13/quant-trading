@@ -1,6 +1,7 @@
 let chart = null;
 let candleSeries = null;
 let volumeSeries = null;
+let volumeMa20Series = null;
 let liquidationZones = [];
 let zoneSeriesList = [];
 
@@ -327,6 +328,16 @@ function initChart() {
         priceFormat: { type: 'volume' },
         priceScaleId: 'volume',
     });
+
+    // 20-period rolling average volume (same scale as volume bars)
+    volumeMa20Series = chart.addLineSeries({
+        priceScaleId: 'volume',
+        color: 'rgba(168, 85, 247, 0.95)', // violet
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+    });
     
     // Configure volume scale to be at the bottom (20% of chart height)
     chart.priceScale('volume').applyOptions({
@@ -341,6 +352,7 @@ function initChart() {
         if (param.time) {
             const data = param.seriesData.get(candleSeries);
             const volData = param.seriesData.get(volumeSeries);
+            const volMaData = volumeMa20Series ? param.seriesData.get(volumeMa20Series) : null;
             if (data) {
                 const prec = window.currentPrecision || 2;
                 const fp = (p) => p.toFixed(prec);
@@ -353,6 +365,9 @@ function initChart() {
                 let html = `<span><span class="label">O</span> ${fp(data.open)}</span><span><span class="label">H</span> ${fp(data.high)}</span><span><span class="label">L</span> ${fp(data.low)}</span><span><span class="label">C</span> ${fp(data.close)}</span>`;
                 if (volData && volData.value) {
                     html += `<span><span class="label">V</span> ${fv(volData.value)}</span>`;
+                }
+                if (volMaData && volMaData.value) {
+                    html += `<span><span class="label">VMA20</span> ${fv(volMaData.value)}</span>`;
                 }
                 priceInfo.innerHTML = html;
             }
@@ -460,6 +475,12 @@ async function loadMoreHistory() {
             color: c.close >= c.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
         }));
         volumeSeries.setData(volumeData);
+
+        // Update Volume MA(20)
+        if (volumeMa20Series) {
+            const maData = allCandles.map((c) => ({ time: c.time, value: c.volume_ma20 ?? null }));
+            volumeMa20Series.setData(maData);
+        }
         
         // Update sessions if enabled
         if (showSessions) {
@@ -535,6 +556,12 @@ async function loadChart() {
             color: c.close >= c.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
         }));
         volumeSeries.setData(volumeData);
+
+        // Set Volume MA(20)
+        if (volumeMa20Series) {
+            const maData = candles.map((c) => ({ time: c.time, value: c.volume_ma20 ?? null }));
+            volumeMa20Series.setData(maData);
+        }
         
         lastCandleTime = candles.length > 0 ? candles[candles.length - 1].time : 0;
         
@@ -1197,6 +1224,11 @@ async function updateCandles() {
             if (allCandles.length > 0) {
                 allCandles[allCandles.length - 1] = latestCandle;
             }
+
+            // Update MA(20) from backend field
+            if (volumeMa20Series && latestCandle.volume_ma20 != null) {
+                volumeMa20Series.update({ time: latestCandle.time, value: latestCandle.volume_ma20 });
+            }
         } else {
             // New candle - append to allCandles and update chart
             if (allCandles.length > 0) {
@@ -1216,6 +1248,12 @@ async function updateCandles() {
                 color: c.close >= c.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
             }));
             volumeSeries.setData(volumeData);
+
+            // Update Volume MA(20)
+            if (volumeMa20Series) {
+                const maData = volumeSource.map((c) => ({ time: c.time, value: c.volume_ma20 ?? null }));
+                volumeMa20Series.setData(maData);
+            }
             lastCandleTime = latestCandle.time;
         }
     } catch (err) {
