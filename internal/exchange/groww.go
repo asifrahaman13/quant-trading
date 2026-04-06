@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -495,21 +496,71 @@ func (api *GrowwAPI) getKlinesOnce(ctx context.Context, symbol, interval string,
 // GetTicker fetches the current ticker price for a symbol.
 // Falls back to daily candle if 1-minute data isn't available (e.g., market closed).
 func (api *GrowwAPI) GetTicker(ctx context.Context, symbol string) (interfaces.TickerResult, error) {
-	// Try 1-minute candle first (most recent price during market hours)
-	candles, err := api.GetKlines(ctx, symbol, "1m", 1, false)
-	if err == nil && len(candles) > 0 {
-		return &GrowwTickerResult{LastPrice: candles[len(candles)-1].Close}, nil
+	// Prefer Groww's live-data quote for "original" ticker price (LTP).
+	// Candle-close fallbacks can diverge from LTP, especially during active sessions.
+
+	underlying := extractUnderlying(symbol)
+	segment := "CASH"
+	tradingSymbol := symbol
+	// Indices don't have CASH segment data, only FNO.
+	if isIndexSymbol(underlying) {
+		segment = "FNO"
+		tradingSymbol = GetNearMonthFuturesSymbol(underlying)
+	} else if api.useFutures {
+		segment = "FNO"
+		tradingSymbol = GetNearMonthFuturesSymbol(underlying)
 	}
 
-	// Fallback to daily candle (works even when market is closed)
-	candles, err = api.GetKlines(ctx, symbol, "1d", 1, false)
+	quoteURL := fmt.Sprintf(
+		"%s/v1/live-data/quote?exchange=NSE&segment=%s&trading_symbol=%s",
+		api.baseURL,
+		url.QueryEscape(segment),
+		url.QueryEscape(tradingSymbol),
+	)
+	resp, body, err := api.doAuthedRequest(ctx, "GET", quoteURL, nil)
+	if err == nil && resp != nil && resp.StatusCode == http.StatusOK {
+		var q struct {
+			Status  string `json:"status"`
+			Payload struct {
+				LastPrice float64 `json:"last_price"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(body, &q) == nil && strings.EqualFold(q.Status, "SUCCESS") && q.Payload.LastPrice > 0 {
+			return &GrowwTickerResult{LastPrice: q.Payload.LastPrice}, nil
+		}
+	}
+
+	// Fallback: Groww intraday (1m) data is often unavailable/off-hours.
+	// Use the smallest reliable interval first, then fallback to daily with a wider lookback.
+	tryIntervals := []struct {
+		interval string
+		limit    int
+	}{
+		{"5m", 10},
+		{"15m", 10},
+		{"1h", 10},
+		{"1d", 30},
+	}
+
+	var lastErr error
 	if err != nil {
-		return nil, err
+		lastErr = err
 	}
-	if len(candles) == 0 {
-		return nil, fmt.Errorf("no ticker data for %s", symbol)
+	for _, t := range tryIntervals {
+		candles, err := api.GetKlines(ctx, symbol, t.interval, t.limit, false)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if len(candles) > 0 {
+			return &GrowwTickerResult{LastPrice: candles[len(candles)-1].Close}, nil
+		}
 	}
-	return &GrowwTickerResult{LastPrice: candles[len(candles)-1].Close}, nil
+
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("no ticker data for %s", symbol)
 }
 
 // GrowwTickerResult implements interfaces.TickerResult.

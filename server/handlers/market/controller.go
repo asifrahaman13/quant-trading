@@ -291,8 +291,9 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 					entry = "structure_break" // Default to structure_break
 				}
 			}
-			// Set HasCHOCH if watchlist has valid CHOCH data or volume rejection
-			if (wd.CHOCH != nil && wd.CHOCH.HasCHOCH) || wd.VolumeRejection != nil {
+			// HasCHOCH is used by the UI "Watchlist" tab to filter rows.
+			// Treat any actionable watchlist signal as "watchlist=true" (FVG/OB/VR/CHOCH).
+			if wd.VolumeRejection != nil || len(wd.FVGs) > 0 || len(wd.OrderBlocks) > 0 || (wd.CHOCH != nil && wd.CHOCH.HasCHOCH) {
 				hasCHOCH = true
 			}
 		}

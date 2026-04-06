@@ -332,7 +332,7 @@ strategy:
     
     # FVG_ENABLED
     # Master toggle for FVG detection.
-    fvg_enabled: false
+    fvg_enabled: true
     
     # FVG_ENTRY_LEVEL_PCT
     # Where within the FVG to place entry.

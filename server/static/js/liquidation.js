@@ -211,7 +211,8 @@ function formatPrice(price) {
 }
 
 function openChart(symbol) {
-    window.location.href = `/chart?symbol=${symbol}`;
+    // Preserve current exchange selection when navigating.
+    window.location.href = ExchangeManager.appendToUrl(`/chart?symbol=${symbol}`);
 }
 
 function showZones(symbol) {
