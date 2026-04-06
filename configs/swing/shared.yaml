@@ -315,16 +315,16 @@ market:
     - VELODROMEUSDT
     - ASTERUSDT
     - WLFIUSDT
-    - MOCAUSDT
+    # - MOCAUSDT # level 2
     - VANAUSDT
     - FFUSDT
     - NOMUSDT
-    - FILUSDT
+    # - FILUSDT
     - SOMIUSDT
     - PENGUUSDT
     - TRUUSDT
     - LUMIAUSDT
-    - USUALUSDT
+    # - USUALUSDT # level 2
     - AIXBTUSDT
     - FARTCOINUSDT
     - WCTUSDT
@@ -335,7 +335,7 @@ market:
     - HIVEUSDT
     - EDUUSDT
     - ZEREBROUSDT
-    - COOKIEUSDT
+    # - COOKIEUSDT # level 2
     - ALCHUSDT
     - ZENUSDT
     - SWARMSUSDT
@@ -658,10 +658,10 @@ market:
     - SQDUSDT
     - STABLEUSDT
     - TACUSDT
-    - TAIKOUSDT
+    # - TAIKOUSDT
     - TAUSDT
     - TRIAUSDT
-    - USDCUSDT
+    # - USDCUSDT
     - XAGUSDT
     - XANUSDT
     - XAUUSDT
