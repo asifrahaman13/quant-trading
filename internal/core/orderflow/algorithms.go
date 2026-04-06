@@ -150,12 +150,14 @@ func (a *Analyzer) detectDeltaExhaustion(candles []models.FootprintCandle, atr f
 //   - Delta POSITIVE (more buying)
 //   - But candle closes BEARISH
 //   - Large volume at the high of candle
+//   - FOLLOW-THROUGH: subsequent candles move DOWN (if required)
 //
 // Bullish absorption (at support):
 //   - High sell volume (aggressive sellers)
 //   - Delta NEGATIVE (more selling)
 //   - But candle closes BULLISH
 //   - Large volume at the low of candle
+//   - FOLLOW-THROUGH: subsequent candles move UP (if required)
 func (a *Analyzer) detectAbsorption(candles []models.FootprintCandle, atr float64, cfg AbsorptionConfig) *models.OrderflowSignal {
 	if !cfg.Enabled || len(candles) < 3 {
 		a.log.Debug().
@@ -173,8 +175,32 @@ func (a *Analyzer) detectAbsorption(candles []models.FootprintCandle, atr float6
 		return nil
 	}
 
-	current := candles[len(candles)-1]
-	lookback := candles[len(candles)-lookbackCount-1:]
+	// If follow-through is required, we need to look at past candles (not current)
+	// and check if subsequent candles confirmed the move
+	followThroughCandles := cfg.FollowThroughCandles
+	if followThroughCandles <= 0 {
+		followThroughCandles = 2
+	}
+
+	// Determine which candle to analyze for absorption pattern
+	// If follow-through required: analyze candle at (len-1-followThroughCandles) and check subsequent
+	// If not required: analyze current candle (len-1)
+	var absorptionIdx int
+	if cfg.RequireFollowThrough {
+		absorptionIdx = len(candles) - 1 - followThroughCandles
+		if absorptionIdx < lookbackCount {
+			a.log.Debug().
+				Int("absorption_idx", absorptionIdx).
+				Int("lookback", lookbackCount).
+				Msg("🔍 Absorption: SKIP - not enough candles for follow-through check")
+			return nil
+		}
+	} else {
+		absorptionIdx = len(candles) - 1
+	}
+
+	current := candles[absorptionIdx]
+	lookback := candles[absorptionIdx-lookbackCount : absorptionIdx]
 
 	if len(lookback) < 2 {
 		return nil
@@ -182,10 +208,10 @@ func (a *Analyzer) detectAbsorption(candles []models.FootprintCandle, atr float6
 
 	// Calculate average volume
 	var avgVolume float64
-	for _, c := range lookback[:len(lookback)-1] {
+	for _, c := range lookback {
 		avgVolume += c.TotalVolume()
 	}
-	avgVolume /= float64(len(lookback) - 1)
+	avgVolume /= float64(len(lookback))
 
 	// Check for volume spike
 	currentVolume := current.TotalVolume()
@@ -199,6 +225,8 @@ func (a *Analyzer) detectAbsorption(candles []models.FootprintCandle, atr float6
 		Float64("delta", current.Delta).
 		Bool("is_bearish", current.IsBearish()).
 		Bool("is_bullish", current.IsBullish()).
+		Bool("require_follow_through", cfg.RequireFollowThrough).
+		Int("absorption_idx", absorptionIdx).
 		Msg("🔍 Absorption: analyzing")
 
 	if currentVolume < avgVolume*cfg.MinVolumeMult {
@@ -241,10 +269,24 @@ func (a *Analyzer) detectAbsorption(candles []models.FootprintCandle, atr float6
 			return nil
 		}
 
+		// Check follow-through if required
+		if cfg.RequireFollowThrough {
+			hasFollowThrough := checkFollowThrough(candles, absorptionIdx, models.OrderflowDirectionShort, followThroughCandles, cfg.FollowThroughATRMult, atr)
+			if !hasFollowThrough {
+				a.log.Debug().
+					Int("absorption_idx", absorptionIdx).
+					Int("follow_through_candles", followThroughCandles).
+					Float64("follow_through_atr_mult", cfg.FollowThroughATRMult).
+					Msg("🔍 Absorption: bearish pattern found but NO follow-through")
+				return nil
+			}
+			a.log.Debug().Msg("🔍 Absorption: bearish pattern WITH follow-through confirmed")
+		}
+
 		return &models.OrderflowSignal{
 			Direction:   models.OrderflowDirectionShort,
 			Algorithm:   models.AlgoAbsorption,
-			Description: fmt.Sprintf("Bearish absorption: %.0f%% vol at high, delta +%.1f", (volumeAtHigh/currentVolume)*100, current.Delta),
+			Description: fmt.Sprintf("Bearish absorption: %.0f%% vol at high, delta +%.1f, follow-through=%v", (volumeAtHigh/currentVolume)*100, current.Delta, cfg.RequireFollowThrough),
 			Timestamp:   current.Timestamp,
 		}
 	}
@@ -258,10 +300,24 @@ func (a *Analyzer) detectAbsorption(candles []models.FootprintCandle, atr float6
 			return nil
 		}
 
+		// Check follow-through if required
+		if cfg.RequireFollowThrough {
+			hasFollowThrough := checkFollowThrough(candles, absorptionIdx, models.OrderflowDirectionLong, followThroughCandles, cfg.FollowThroughATRMult, atr)
+			if !hasFollowThrough {
+				a.log.Debug().
+					Int("absorption_idx", absorptionIdx).
+					Int("follow_through_candles", followThroughCandles).
+					Float64("follow_through_atr_mult", cfg.FollowThroughATRMult).
+					Msg("🔍 Absorption: bullish pattern found but NO follow-through")
+				return nil
+			}
+			a.log.Debug().Msg("🔍 Absorption: bullish pattern WITH follow-through confirmed")
+		}
+
 		return &models.OrderflowSignal{
 			Direction:   models.OrderflowDirectionLong,
 			Algorithm:   models.AlgoAbsorption,
-			Description: fmt.Sprintf("Bullish absorption: %.0f%% vol at low, delta %.1f", (volumeAtLow/currentVolume)*100, current.Delta),
+			Description: fmt.Sprintf("Bullish absorption: %.0f%% vol at low, delta %.1f, follow-through=%v", (volumeAtLow/currentVolume)*100, current.Delta, cfg.RequireFollowThrough),
 			Timestamp:   current.Timestamp,
 		}
 	}
@@ -344,7 +400,7 @@ func (a *Analyzer) detectImbalanceFlip(candles []models.FootprintCandle, cfg Imb
 
 	// For a valid flip, current candle imbalances should be SIGNIFICANTLY higher than trend average
 	// At least 2x the average per candle rate
-	minFlipMultiplier := 2.0
+	minFlipMultiplier := 1.5
 
 	a.log.Debug().
 		Int("trend_buy_imb", trendBuyImb).
@@ -680,8 +736,8 @@ func findStackedImbalancesWithCounts(candle models.FootprintCandle, ratio float6
 		totalLevelVol += level.TotalVolume()
 	}
 	avgLevelVol := totalLevelVol / float64(len(candle.Levels))
-	// Require imbalance levels to have at least 1.5x average volume (significant, not noise)
-	minImbalanceVol := avgLevelVol * 1.5
+	// Require imbalance levels to have at least 1.2x average volume (significant, not noise)
+	minImbalanceVol := avgLevelVol * 1.2
 
 	// Sort levels by price
 	levels := make([]models.PriceLevel, len(candle.Levels))
@@ -834,4 +890,50 @@ func (a *Analyzer) detectZoneImbalance(candles []models.FootprintCandle, expecte
 	}
 
 	return nil
+}
+
+// checkFollowThrough checks if there's an impulsive move in the expected direction
+// after a reaction pattern. Returns true if follow-through is confirmed.
+// direction: OrderflowDirection (Long or Short)
+// reactionIdx: index of the candle where reaction was detected
+// candles: all candles
+// followThroughCandles: number of candles to check after reaction
+// followThroughATRMult: minimum move as ATR multiple
+// atr: current ATR value
+func checkFollowThrough(candles []models.FootprintCandle, reactionIdx int, direction models.OrderflowDirection, followThroughCandles int, followThroughATRMult float64, atr float64) bool {
+	if followThroughCandles <= 0 {
+		followThroughCandles = 2
+	}
+	if followThroughATRMult <= 0 {
+		followThroughATRMult = 0.3
+	}
+
+	// Need at least followThroughCandles after the reaction
+	if reactionIdx+followThroughCandles >= len(candles) {
+		return false // Not enough candles yet to confirm follow-through
+	}
+
+	reactionCandle := candles[reactionIdx]
+	minMove := atr * followThroughATRMult
+
+	// Check candles after the reaction
+	for i := 1; i <= followThroughCandles; i++ {
+		checkCandle := candles[reactionIdx+i]
+
+		if direction == models.OrderflowDirectionLong {
+			// For LONG: need price to move UP from reaction candle
+			// Check if any subsequent candle closed higher by at least minMove
+			if checkCandle.Close > reactionCandle.Close+minMove {
+				return true
+			}
+		} else {
+			// For SHORT: need price to move DOWN from reaction candle
+			// Check if any subsequent candle closed lower by at least minMove
+			if checkCandle.Close < reactionCandle.Close-minMove {
+				return true
+			}
+		}
+	}
+
+	return false
 }

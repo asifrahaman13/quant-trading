@@ -81,6 +81,9 @@ strategy:
         absorption_zone_ticks: 3         # Ticks from high/low to check absorption
         min_absorption_ratio: 0.3        # 30% of volume at extreme
         opposite_close_required: true    # Require close opposite to absorption
+        require_follow_through: true     # Require impulsive move after absorption
+        follow_through_candles: 2        # Check next 2 candles for follow-through
+        follow_through_atr_mult: 0.3     # Need 0.3 ATR move in expected direction
         weight: 1.5
       
       # Imbalance Flip: Detects when buy/sell imbalance reverses
@@ -92,6 +95,9 @@ strategy:
         min_imbalances_trend: 3          # Min imbalances in trend direction
         min_flip_imbalances: 2           # Min imbalances in flip direction
         stacked_imbalance_levels: 3      # Consecutive levels for stacked
+        require_follow_through: true     # Require impulsive move after flip
+        follow_through_candles: 2        # Check next 2 candles for follow-through
+        follow_through_atr_mult: 0.3     # Need 0.3 ATR move in expected direction
         weight: 1.2
       
       # Volume Spike No Progress: High volume but price doesn't move
@@ -99,7 +105,7 @@ strategy:
         enabled: true
         aggressive_entry: true
         lookback_candles: 20
-        volume_spike_mult: 2.0           # Volume must be 2x average
+        volume_spike_mult: 1.5           # Volume must be 1.5x average (was 2.0x)
         max_body_atr_ratio: 0.3          # Body must be < 30% of ATR
         max_range_atr_ratio: 0.5         # Range must be < 50% of ATR
         weight: 1.3
@@ -112,6 +118,9 @@ strategy:
         imbalance_ratio: 3.0             # 3:1 ratio for imbalance detection
         failure_candles: 3               # Candles to confirm failure
         failure_atr_mult: 0.5            # Price move threshold as ATR multiple
+        require_follow_through: true     # Require impulsive move after failure
+        follow_through_candles: 2        # Check next 2 candles for follow-through
+        follow_through_atr_mult: 0.3     # Need 0.3 ATR move in expected direction
         weight: 1.5
       
       # Zone Imbalance: Imbalance at key price zones

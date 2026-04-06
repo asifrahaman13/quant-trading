@@ -42,6 +42,9 @@ type AbsorptionConfig struct {
 	AbsorptionZoneTicks   int     `yaml:"absorption_zone_ticks"`
 	MinAbsorptionRatio    float64 `yaml:"min_absorption_ratio"`
 	OppositeCloseRequired bool    `yaml:"opposite_close_required"`
+	RequireFollowThrough  bool    `yaml:"require_follow_through"`  // Require impulsive move after absorption
+	FollowThroughCandles  int     `yaml:"follow_through_candles"`  // Number of candles to check for follow-through
+	FollowThroughATRMult  float64 `yaml:"follow_through_atr_mult"` // Min move as ATR multiple for follow-through
 	Weight                float64 `yaml:"weight"`
 }
 
@@ -54,6 +57,9 @@ type ImbalanceFlipConfig struct {
 	MinImbalancesTrend     int     `yaml:"min_imbalances_trend"`
 	MinFlipImbalances      int     `yaml:"min_flip_imbalances"`
 	StackedImbalanceLevels int     `yaml:"stacked_imbalance_levels"`
+	RequireFollowThrough   bool    `yaml:"require_follow_through"`  // Require impulsive move after flip
+	FollowThroughCandles   int     `yaml:"follow_through_candles"`  // Number of candles to check for follow-through
+	FollowThroughATRMult   float64 `yaml:"follow_through_atr_mult"` // Min move as ATR multiple for follow-through
 	Weight                 float64 `yaml:"weight"`
 }
 
@@ -70,13 +76,16 @@ type VolumeSpikeNoProgressConfig struct {
 
 // StackedImbalanceFailureConfig holds config for stacked imbalance failure algorithm.
 type StackedImbalanceFailureConfig struct {
-	Enabled          bool    `yaml:"enabled"`
-	AggressiveEntry  bool    `yaml:"aggressive_entry"`
-	MinStackedLevels int     `yaml:"min_stacked_levels"`
-	ImbalanceRatio   float64 `yaml:"imbalance_ratio"`
-	FailureCandles   int     `yaml:"failure_candles"`
-	FailureATRMult   float64 `yaml:"failure_atr_mult"`
-	Weight           float64 `yaml:"weight"`
+	Enabled              bool    `yaml:"enabled"`
+	AggressiveEntry      bool    `yaml:"aggressive_entry"`
+	MinStackedLevels     int     `yaml:"min_stacked_levels"`
+	ImbalanceRatio       float64 `yaml:"imbalance_ratio"`
+	FailureCandles       int     `yaml:"failure_candles"`
+	FailureATRMult       float64 `yaml:"failure_atr_mult"`
+	RequireFollowThrough bool    `yaml:"require_follow_through"`  // Require impulsive move after failure
+	FollowThroughCandles int     `yaml:"follow_through_candles"`  // Number of candles to check for follow-through
+	FollowThroughATRMult float64 `yaml:"follow_through_atr_mult"` // Min move as ATR multiple for follow-through
+	Weight               float64 `yaml:"weight"`
 }
 
 // ZoneImbalanceConfig holds config for zone imbalance confirmation algorithm.
@@ -118,6 +127,9 @@ func DefaultConfig() Config {
 			AbsorptionZoneTicks:   3,
 			MinAbsorptionRatio:    0.3,
 			OppositeCloseRequired: true,
+			RequireFollowThrough:  true, // Require follow-through by default
+			FollowThroughCandles:  2,    // Check next 2 candles
+			FollowThroughATRMult:  0.3,  // Need 0.3 ATR move in expected direction
 			Weight:                1.5,
 		},
 		ImbalanceFlip: ImbalanceFlipConfig{
@@ -128,6 +140,9 @@ func DefaultConfig() Config {
 			MinImbalancesTrend:     3,
 			MinFlipImbalances:      2,
 			StackedImbalanceLevels: 3,
+			RequireFollowThrough:   true, // Require follow-through by default
+			FollowThroughCandles:   2,    // Check next 2 candles
+			FollowThroughATRMult:   0.3,  // Need 0.3 ATR move in expected direction
 			Weight:                 1.2,
 		},
 		VolumeSpikeNoProgress: VolumeSpikeNoProgressConfig{
@@ -140,13 +155,16 @@ func DefaultConfig() Config {
 			Weight:           1.3,
 		},
 		StackedImbalanceFailure: StackedImbalanceFailureConfig{
-			Enabled:          true,
-			AggressiveEntry:  true,
-			MinStackedLevels: 3,
-			ImbalanceRatio:   3.0,
-			FailureCandles:   3, // 3 candles to confirm failure
-			FailureATRMult:   0.5,
-			Weight:           1.5,
+			Enabled:              true,
+			AggressiveEntry:      true,
+			MinStackedLevels:     3,
+			ImbalanceRatio:       3.0,
+			FailureCandles:       3, // 3 candles to confirm failure
+			FailureATRMult:       0.5,
+			RequireFollowThrough: true, // Require follow-through by default
+			FollowThroughCandles: 2,    // Check next 2 candles
+			FollowThroughATRMult: 0.3,  // Need 0.3 ATR move in expected direction
+			Weight:               1.5,
 		},
 		ZoneImbalance: ZoneImbalanceConfig{
 			Enabled:                  true,
@@ -186,6 +204,9 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 			AbsorptionZoneTicks:   cfg.Absorption.AbsorptionZoneTicks,
 			MinAbsorptionRatio:    cfg.Absorption.MinAbsorptionRatio,
 			OppositeCloseRequired: cfg.Absorption.OppositeCloseRequired,
+			RequireFollowThrough:  cfg.Absorption.RequireFollowThrough,
+			FollowThroughCandles:  cfg.Absorption.FollowThroughCandles,
+			FollowThroughATRMult:  cfg.Absorption.FollowThroughATRMult,
 			Weight:                cfg.Absorption.Weight,
 		},
 		ImbalanceFlip: ImbalanceFlipConfig{
@@ -196,6 +217,9 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 			MinImbalancesTrend:     cfg.ImbalanceFlip.MinImbalancesTrend,
 			MinFlipImbalances:      cfg.ImbalanceFlip.MinFlipImbalances,
 			StackedImbalanceLevels: cfg.ImbalanceFlip.StackedImbalanceLevels,
+			RequireFollowThrough:   cfg.ImbalanceFlip.RequireFollowThrough,
+			FollowThroughCandles:   cfg.ImbalanceFlip.FollowThroughCandles,
+			FollowThroughATRMult:   cfg.ImbalanceFlip.FollowThroughATRMult,
 			Weight:                 cfg.ImbalanceFlip.Weight,
 		},
 		VolumeSpikeNoProgress: VolumeSpikeNoProgressConfig{
@@ -208,13 +232,16 @@ func ConfigFromYAML(cfg config.OrderflowConfig) Config {
 			Weight:           cfg.VolumeSpikeNoProgress.Weight,
 		},
 		StackedImbalanceFailure: StackedImbalanceFailureConfig{
-			Enabled:          cfg.StackedImbalanceFailure.Enabled,
-			AggressiveEntry:  cfg.StackedImbalanceFailure.AggressiveEntry,
-			MinStackedLevels: cfg.StackedImbalanceFailure.MinStackedLevels,
-			ImbalanceRatio:   cfg.StackedImbalanceFailure.ImbalanceRatio,
-			FailureCandles:   cfg.StackedImbalanceFailure.FailureCandles,
-			FailureATRMult:   cfg.StackedImbalanceFailure.FailureATRMult,
-			Weight:           cfg.StackedImbalanceFailure.Weight,
+			Enabled:              cfg.StackedImbalanceFailure.Enabled,
+			AggressiveEntry:      cfg.StackedImbalanceFailure.AggressiveEntry,
+			MinStackedLevels:     cfg.StackedImbalanceFailure.MinStackedLevels,
+			ImbalanceRatio:       cfg.StackedImbalanceFailure.ImbalanceRatio,
+			FailureCandles:       cfg.StackedImbalanceFailure.FailureCandles,
+			FailureATRMult:       cfg.StackedImbalanceFailure.FailureATRMult,
+			RequireFollowThrough: cfg.StackedImbalanceFailure.RequireFollowThrough,
+			FollowThroughCandles: cfg.StackedImbalanceFailure.FollowThroughCandles,
+			FollowThroughATRMult: cfg.StackedImbalanceFailure.FollowThroughATRMult,
+			Weight:               cfg.StackedImbalanceFailure.Weight,
 		},
 		ZoneImbalance: ZoneImbalanceConfig{
 			Enabled:                  cfg.ZoneImbalance.Enabled,

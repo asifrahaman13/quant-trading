@@ -547,6 +547,9 @@ type AbsorptionConfig struct {
 	AbsorptionZoneTicks   int     `yaml:"absorption_zone_ticks"`
 	MinAbsorptionRatio    float64 `yaml:"min_absorption_ratio"`
 	OppositeCloseRequired bool    `yaml:"opposite_close_required"`
+	RequireFollowThrough  bool    `yaml:"require_follow_through"`  // Require impulsive move after absorption
+	FollowThroughCandles  int     `yaml:"follow_through_candles"`  // Number of candles to check for follow-through
+	FollowThroughATRMult  float64 `yaml:"follow_through_atr_mult"` // Min move as ATR multiple for follow-through
 	Weight                float64 `yaml:"weight"`
 }
 
@@ -559,6 +562,9 @@ type ImbalanceFlipConfig struct {
 	MinImbalancesTrend     int     `yaml:"min_imbalances_trend"`
 	MinFlipImbalances      int     `yaml:"min_flip_imbalances"`
 	StackedImbalanceLevels int     `yaml:"stacked_imbalance_levels"`
+	RequireFollowThrough   bool    `yaml:"require_follow_through"`  // Require impulsive move after flip
+	FollowThroughCandles   int     `yaml:"follow_through_candles"`  // Number of candles to check for follow-through
+	FollowThroughATRMult   float64 `yaml:"follow_through_atr_mult"` // Min move as ATR multiple for follow-through
 	Weight                 float64 `yaml:"weight"`
 }
 
@@ -575,13 +581,16 @@ type VolumeSpikeNoProgressConfig struct {
 
 // StackedImbalanceFailureConfig holds config for stacked imbalance failure algorithm.
 type StackedImbalanceFailureConfig struct {
-	Enabled          bool    `yaml:"enabled"`
-	AggressiveEntry  bool    `yaml:"aggressive_entry"`
-	MinStackedLevels int     `yaml:"min_stacked_levels"`
-	ImbalanceRatio   float64 `yaml:"imbalance_ratio"`
-	FailureCandles   int     `yaml:"failure_candles"`
-	FailureATRMult   float64 `yaml:"failure_atr_mult"`
-	Weight           float64 `yaml:"weight"`
+	Enabled              bool    `yaml:"enabled"`
+	AggressiveEntry      bool    `yaml:"aggressive_entry"`
+	MinStackedLevels     int     `yaml:"min_stacked_levels"`
+	ImbalanceRatio       float64 `yaml:"imbalance_ratio"`
+	FailureCandles       int     `yaml:"failure_candles"`
+	FailureATRMult       float64 `yaml:"failure_atr_mult"`
+	RequireFollowThrough bool    `yaml:"require_follow_through"`  // Require impulsive move after failure
+	FollowThroughCandles int     `yaml:"follow_through_candles"`  // Number of candles to check for follow-through
+	FollowThroughATRMult float64 `yaml:"follow_through_atr_mult"` // Min move as ATR multiple for follow-through
+	Weight               float64 `yaml:"weight"`
 }
 
 // ZoneImbalanceConfig holds config for zone imbalance confirmation algorithm.
