@@ -238,11 +238,11 @@ market:
     - DOGSUSDT
     - XLMUSDT
     - FLUXUSDT
-    - RPLUSDT
+    - RPLUSDT # level 2
     - ADAUSDT
-    - GMTUSDT
+    # - GMTUSDT
     - XMRUSDT
-    - 1MBABYDOGEUSDT
+    - 1MBABYDOGEUSDT # level 2
     - DASHUSDT
     - BNBUSDT
     - ATOMUSDT
@@ -250,24 +250,24 @@ market:
     - SAGAUSDT
     - ONTUSDT
     - BATUSDT
-    - CATIUSDT
+    - CATIUSDT  # level 2
     - VETUSDT
-    # - NEOUSDT
+    # - NEOUSDT # level 2
     - HMSTRUSDT
-    - QTUMUSDT
+    # - QTUMUSDT
     - HEMIUSDT
-    - EIGENUSDT
+    # - EIGENUSDT
     - THETAUSDT
-    - KNCUSDT
-    - COMPUSDT
-    - DIAUSDT
+    # - KNCUSDT
+    # - COMPUSDT
+    # - DIAUSDT
     - SCRUSDT
-    - BANDUSDT
+    # - BANDUSDT
     - RLCUSDT
-    - SNXUSDT
-    - CRVUSDT
+    # - SNXUSDT
+    # - CRVUSDT
     - SUSHIUSDT
-    - STORJUSDT
+    # - STORJUSDT
     - AVAXUSDT
     - OPENUSDT
     - ENJUSDT
@@ -281,7 +281,7 @@ market:
     - BANUSDT
     - AKTUSDT
     - HIGHUSDT
-    - XTZUSDT
+    # - XTZUSDT
     - THEUSDT
     - HOLOUSDT
     - 1000FLOKIUSDT
@@ -290,14 +290,14 @@ market:
     - BIOUSDT
     - AEROUSDT
     - ACXUSDT
-    - ZILUSDT
+    # - ZILUSDT
     - GPSUSDT
     - GUSDT
     - ZRXUSDT
-    - NEARUSDT
+    # - NEARUSDT
     - AAVEUSDT
-    - KAVAUSDT
-    - ORCAUSDT
+    # - KAVAUSDT
+    # - ORCAUSDT
     - MOVEUSDT
     - STXUSDT
     - DOTUSDT
@@ -506,7 +506,7 @@ market:
     - INITUSDT
     - JOEUSDT
     - RDNTUSDT
-    - 1000SATSUSDT
+    # - 1000SATSUSDT
     - GALAUSDT
     - MOODENGUSDT
     - XVSUSDT
