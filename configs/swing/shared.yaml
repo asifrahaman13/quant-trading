@@ -307,7 +307,7 @@ exchanges:
         - DENTUSDT
         - ALPINEUSDT
         - SYRUPUSDT
-        - IOTXUSDT
+        # - IOTXUSDT
         - FORMUSDT
         - WAXPUSDT
         - AWEUSDT
