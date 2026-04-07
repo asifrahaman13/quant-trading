@@ -153,6 +153,12 @@ type PatternConfig struct {
 	CHOCHSwingLookback   int // Also used for BOS swing validation
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
+	// If enabled, require the BOS extreme point to touch the liquidation zone before considering FVG patterns (BOS-based).
+	// NOTE: This is separate from CHOCHRequireLiquidationZoneTouch.
+	FVGRequireLiquidationZoneTouch bool
+	// If enabled, require the BOS extreme point to touch the liquidation zone before considering Order Block patterns (BOS-based).
+	// NOTE: This is separate from CHOCHRequireLiquidationZoneTouch.
+	OrderBlockRequireLiquidationZoneTouch bool
 	// POI Zone Fibonacci level (0.382 = 38.2% retracement from the extreme)
 	CHOCHPOIZoneFibLevel float64
 
@@ -210,6 +216,8 @@ type PatternConfig struct {
 	// FVG impulse-volume confirmation (conviction filter)
 	FVGImpulseVolumeMult float64 // C2 volume must be >= avgVolume * this (0 disables)
 	FVGVolumeAvgPeriod   int     // Avg volume lookback window (candles)
+	// FVG impulse wick filter (conviction filter)
+	FVGMaxWickPct float64 // max(upperWick, lowerWick)/range <= this (0 disables)
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig

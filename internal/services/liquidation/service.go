@@ -1778,6 +1778,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 		SwingLookback:     10,
 		ImpulseVolumeMult: 0,
 		VolumeAvgPeriod:   0,
+		MaxWickPct:        0,
 	}
 
 	fvgZones := core.FindFairValueGaps(candles, direction, fvgConfig)

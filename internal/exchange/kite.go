@@ -1062,9 +1062,7 @@ func (a *KiteAPIAdapter) GetFuturesOrders(ctx context.Context, status, side stri
 		return nil, err
 	}
 	out := make([]interfaces.FuturesOrder, len(orders))
-	for i := range orders {
-		out[i] = orders[i]
-	}
+	copy(out, orders)
 	return out, nil
 }
 func (a *KiteAPIAdapter) CancelFuturesOrder(ctx context.Context, orderID string) error {

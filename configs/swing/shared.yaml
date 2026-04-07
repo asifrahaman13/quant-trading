@@ -210,7 +210,7 @@ exchanges:
         - NMRUSDT
         - VIRTUALUSDT
         - SPXUSDT
-        - MEUSDT
+        # - MEUSDT
         - AVAUSDT
         - BARDUSDT
         - YGGUSDT

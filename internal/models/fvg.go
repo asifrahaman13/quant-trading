@@ -24,6 +24,8 @@ type FVGConfig struct {
 	// Impulse-volume confirmation (conviction filter)
 	ImpulseVolumeMult float64 // C2 volume must be >= avgVolume * this (0 disables)
 	VolumeAvgPeriod   int     // Avg volume lookback window (candles)
+	// Impulse wick filter (conviction filter)
+	MaxWickPct float64 // max(upperWick, lowerWick)/range <= this (0 disables)
 }
 
 // FVGEntryResult holds the result of FVG detection pipeline.

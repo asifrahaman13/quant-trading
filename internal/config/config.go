@@ -131,6 +131,9 @@ type FVGPatternConfig struct {
 	ImpulseVolumeMult float64 `yaml:"impulse_volume_mult"`
 	// VolumeAvgPeriod is the number of candles used to compute average volume for the impulse-volume check.
 	VolumeAvgPeriod int `yaml:"volume_avg_period"`
+	// MaxWickPct requires the impulse candle (C2) to have max(upperWick, lowerWick)/range <= this.
+	// Set 0 to disable wick filter.
+	MaxWickPct float64 `yaml:"max_wick_pct"`
 }
 
 // OrderBlockPatternConfig holds config for Order Block detection + execution behavior.
@@ -190,7 +193,7 @@ type RiskManagementConfig struct {
 	MinSLDistancePct   float64 `yaml:"min_sl_distance_pct"`   // Min SL distance (skip if too tight)
 	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit)
 	TradingFeePercent  float64 `yaml:"trading_fee_percent"`   // Trading fee for net profit calc
-	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Unused in execution (SL not widened)
+	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer applied to SL at execution (widen stop)
 }
 
 // StrategyConfig holds strategy parameters.
@@ -337,7 +340,11 @@ type StrategyExecutionConfig struct {
 	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"`           // Also used for BOS swing validation
 	CHOCHInternalRetracementPct      float64 `yaml:"choch_internal_retracement_pct"` // Min retracement % for valid internal level (0.5 = 50%)
 	CHOCHRequireLiquidationZoneTouch bool    `yaml:"choch_require_liquidation_zone_touch"`
-	CHOCHPOIZoneFibLevel             float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
+	// If true, require liquidation zone touch for BOS-based FVG detection (default false).
+	FVGRequireLiquidationZoneTouch bool `yaml:"fvg_require_liquidation_zone_touch"`
+	// If true, require liquidation zone touch for BOS-based Order Block detection (default false).
+	OrderBlockRequireLiquidationZoneTouch bool    `yaml:"order_block_require_liquidation_zone_touch"`
+	CHOCHPOIZoneFibLevel                  float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// ============================================
 	// Age Validation Settings
@@ -412,7 +419,7 @@ type WatcherConfig struct {
 	TradeCooldownMinutes int    `yaml:"trade_cooldown_minutes"`
 
 	// Stop Loss & Take Profit
-	SLBufferPercent float64 `yaml:"sl_buffer_percent"` // Unused: execution uses confirmation SL as-is
+	SLBufferPercent float64 `yaml:"sl_buffer_percent"` // Buffer applied to SL at execution (widen stop)
 	UseWatchlistTP  bool    `yaml:"use_watchlist_tp"`
 }
 

@@ -1116,9 +1116,18 @@ func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection 
 
 // executeCHOCHTrade executes a trade based on LTF CHOCH confirmation.
 func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlist *models.WatchlistCacheData, entry float64, confirmation *models.ConfirmationResult, direction string, log *logger.Logger) {
-	// Use SL from confirmation as-is (FVG/OB zone edges and CHOCH swings are already structural levels).
-	// Do not apply sl_buffer_percent here — it doubled the buffer when pattern detection also applied it.
+	// Apply SL buffer ONCE at execution time (shared across CHOCH/FVG/OB/VR).
+	// Pattern detection provides structural SL levels (zone edge / swing); we widen it here.
 	sl := confirmation.StopLoss
+	if s.config.SLBufferPercent > 0 && sl > 0 {
+		if direction == models.TradeSideShort || direction == models.DirectionBearish {
+			// For short: SL must be above entry, buffer above SL.
+			sl = sl * (1 + s.config.SLBufferPercent)
+		} else {
+			// For long: SL must be below entry, buffer below SL.
+			sl = sl * (1 - s.config.SLBufferPercent)
+		}
+	}
 
 	// Calculate TP from watchlist liquidity targets
 	var tp float64

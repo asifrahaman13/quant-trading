@@ -19,6 +19,25 @@ func averageVolumeBeforeIdx(candles models.CandleSlice, endExclusive, period int
 	return total / float64(period)
 }
 
+func maxWickPct(c *models.Candle) float64 {
+	r := c.Range()
+	if r <= 0 {
+		return 0
+	}
+	uw := c.UpperWick()
+	lw := c.LowerWick()
+	if uw < 0 {
+		uw = 0
+	}
+	if lw < 0 {
+		lw = 0
+	}
+	if uw > lw {
+		return uw / r
+	}
+	return lw / r
+}
+
 // FindFairValueGaps finds Fair Value Gap (FVG) events that create POI zones.
 //
 // Algorithm:
@@ -59,6 +78,12 @@ func FindFairValueGaps(candles models.CandleSlice, direction string, cfg models.
 				if cfg.ImpulseVolumeMult > 0 && cfg.VolumeAvgPeriod > 0 {
 					avgVol := averageVolumeBeforeIdx(candles, i-1, cfg.VolumeAvgPeriod) // exclude C2 itself
 					if avgVol <= 0 || c2.Volume < avgVol*cfg.ImpulseVolumeMult {
+						continue
+					}
+				}
+				// Optional conviction filter: impulse candle must not have large wicks
+				if cfg.MaxWickPct > 0 {
+					if maxWickPct(c2) > cfg.MaxWickPct {
 						continue
 					}
 				}
@@ -107,6 +132,12 @@ func FindFairValueGaps(candles models.CandleSlice, direction string, cfg models.
 				if cfg.ImpulseVolumeMult > 0 && cfg.VolumeAvgPeriod > 0 {
 					avgVol := averageVolumeBeforeIdx(candles, i-1, cfg.VolumeAvgPeriod) // exclude C2 itself
 					if avgVol <= 0 || c2.Volume < avgVol*cfg.ImpulseVolumeMult {
+						continue
+					}
+				}
+				// Optional conviction filter: impulse candle must not have large wicks
+				if cfg.MaxWickPct > 0 {
+					if maxWickPct(c2) > cfg.MaxWickPct {
 						continue
 					}
 				}

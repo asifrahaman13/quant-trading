@@ -113,17 +113,33 @@ func NewServiceForExchange(
 
 	// Build pattern config directly from config values - NO defaults
 	patternCfg := models.PatternConfig{
-		CHOCHTimeframe:                      strategyCfg.CHOCHTimeframe,
-		CHOCHAnalysisCandles:                strategyCfg.CHOCHAnalysisCandles,
-		CHOCHSwingLookback:                  strategyCfg.CHOCHSwingLookback,
-		CHOCHInternalRetracementPct:         strategyCfg.CHOCHInternalRetracementPct,
-		CHOCHRequireLiquidationZoneTouch:    strategyCfg.CHOCHRequireLiquidationZoneTouch,
-		CHOCHPOIZoneFibLevel:                strategyCfg.CHOCHPOIZoneFibLevel,
-		CHOCHMaxAgeCandles:                  strategyCfg.CHOCHMaxAgeCandles,
-		FVGMaxAgeAfterCHOCHCandles:          strategyCfg.FVGMaxAgeAfterCHOCHCandles,
-		FVGMaxAgeCandles:                    strategyCfg.FVGMaxAgeCandles,
-		OrderBlockMaxAgeAfterCHOCHCandles:   strategyCfg.OrderBlockMaxAgeAfterCHOCHCandles,
-		OrderBlockMaxAgeCandles:             strategyCfg.OrderBlockMaxAgeCandles,
+		CHOCHTimeframe:                        strategyCfg.CHOCHTimeframe,
+		CHOCHAnalysisCandles:                  strategyCfg.CHOCHAnalysisCandles,
+		CHOCHSwingLookback:                    strategyCfg.CHOCHSwingLookback,
+		CHOCHInternalRetracementPct:           strategyCfg.CHOCHInternalRetracementPct,
+		CHOCHRequireLiquidationZoneTouch:      strategyCfg.CHOCHRequireLiquidationZoneTouch,
+		FVGRequireLiquidationZoneTouch:        strategyCfg.FVGRequireLiquidationZoneTouch,
+		OrderBlockRequireLiquidationZoneTouch: strategyCfg.OrderBlockRequireLiquidationZoneTouch,
+		CHOCHPOIZoneFibLevel:                  strategyCfg.CHOCHPOIZoneFibLevel,
+		CHOCHMaxAgeCandles:                    strategyCfg.CHOCHMaxAgeCandles,
+		FVGMaxAgeAfterCHOCHCandles:            strategyCfg.FVGMaxAgeAfterCHOCHCandles,
+		// Prefer per-pattern max_age_candles for BOS-based FVG detection.
+		// Fallback to legacy strategy.execution.fvg_max_age_candles if not set.
+		FVGMaxAgeCandles: func() int {
+			if strategyCfg.Patterns.FVG.MaxAgeCandles > 0 {
+				return strategyCfg.Patterns.FVG.MaxAgeCandles
+			}
+			return strategyCfg.FVGMaxAgeCandles
+		}(),
+		OrderBlockMaxAgeAfterCHOCHCandles: strategyCfg.OrderBlockMaxAgeAfterCHOCHCandles,
+		// Prefer per-pattern max_age_candles for BOS-based OB detection.
+		// Fallback to legacy strategy.execution.order_block_max_age_candles if not set.
+		OrderBlockMaxAgeCandles: func() int {
+			if strategyCfg.Patterns.OrderBlock.MaxAgeCandles > 0 {
+				return strategyCfg.Patterns.OrderBlock.MaxAgeCandles
+			}
+			return strategyCfg.OrderBlockMaxAgeCandles
+		}(),
 		FVGMaxAgeAfterLastBOSCandles:        strategyCfg.Patterns.FVG.MaxAgeAfterLastBOSCandles,
 		OrderBlockMaxAgeAfterLastBOSCandles: strategyCfg.Patterns.OrderBlock.MaxAgeAfterLastBOSCandles,
 		CHOCHExhaustionEnabled:              strategyCfg.CHOCHExhaustionEnabled,
@@ -143,6 +159,7 @@ func NewServiceForExchange(
 		FVGSwingLookback:                    strategyCfg.Patterns.FVG.SwingLookback,
 		FVGImpulseVolumeMult:                strategyCfg.Patterns.FVG.ImpulseVolumeMult,
 		FVGVolumeAvgPeriod:                  strategyCfg.Patterns.FVG.VolumeAvgPeriod,
+		FVGMaxWickPct:                       strategyCfg.Patterns.FVG.MaxWickPct,
 		SLBufferPercent:                     strategyCfg.SLBufferPercent,
 		MaxPriceMovementPct:                 strategyCfg.MaxPriceMovementPct,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
@@ -980,11 +997,15 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		var fvgPatterns []*models.PatternResult
 		var obPatterns []*models.PatternResult
 
-		// BOS-based zone touch validation (required for OB/FVG detection without CHOCH)
+		// BOS-based zone touch validation (optional, for OB/FVG detection without CHOCH)
 		// The extreme point from the BOS chain must touch the liquidation zone
 		// AND if it closes beyond the zone, the next candle must recover inside
 		bosZoneTouchValid := false
-		if len(zoneRawChochResult.BOSLevels) >= 2 && pcfg.CHOCHRequireLiquidationZoneTouch {
+		requireZoneTouchForOB := pcfg.OrderBlockRequireLiquidationZoneTouch
+		requireZoneTouchForFVG := pcfg.FVGRequireLiquidationZoneTouch
+		requireZoneTouchForOBFVG := requireZoneTouchForOB || requireZoneTouchForFVG
+
+		if len(zoneRawChochResult.BOSLevels) >= 2 && requireZoneTouchForOBFVG {
 			// Get the latest BOS candle's extreme price
 			lastBOS := zoneRawChochResult.BOSLevels[len(zoneRawChochResult.BOSLevels)-1]
 			var extremePrice float64
