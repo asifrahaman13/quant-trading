@@ -1116,16 +1116,9 @@ func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection 
 
 // executeCHOCHTrade executes a trade based on LTF CHOCH confirmation.
 func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlist *models.WatchlistCacheData, entry float64, confirmation *models.ConfirmationResult, direction string, log *logger.Logger) {
-	// Apply SL buffer
+	// Use SL from confirmation as-is (FVG/OB zone edges and CHOCH swings are already structural levels).
+	// Do not apply sl_buffer_percent here — it doubled the buffer when pattern detection also applied it.
 	sl := confirmation.StopLoss
-	if s.config.SLBufferPercent > 0 {
-		buffer := sl * s.config.SLBufferPercent
-		if direction == models.TradeSideShort || direction == models.DirectionBearish {
-			sl = sl + buffer // For short, SL is above entry, add buffer
-		} else {
-			sl = sl - buffer // For long, SL is below entry, subtract buffer
-		}
-	}
 
 	// Calculate TP from watchlist liquidity targets
 	var tp float64
@@ -1458,32 +1451,4 @@ func (s *Service) sendTradeNotification(symbol, direction string, entry, sl, tp,
 			log.Warn().Err(err).Str("symbol", symbol).Msg("⚠️ Failed to send trade notification")
 		}
 	}()
-}
-
-// hasOpenPosition checks if there's already an open position for the given symbol.
-func (s *Service) hasOpenPosition(ctx context.Context, symbol string) (bool, error) {
-	positions, err := s.api.GetOpenPositions(ctx)
-	if err != nil {
-		return false, fmt.Errorf("failed to get open positions: %w", err)
-	}
-
-	// Convert symbol to pair format for comparison (e.g., BTCUSDT -> B-BTC_USDT)
-	pair := s.api.ConvertSymbolToPair(symbol)
-
-	for _, pos := range positions {
-		// Check by pair
-		posPair, _ := pos["pair"].(string)
-		if posPair == pair {
-			// Check if there's an active position (non-zero)
-			activePos := 0.0
-			if v, ok := pos["active_pos"].(float64); ok {
-				activePos = v
-			}
-			if activePos != 0 {
-				return true, nil
-			}
-		}
-	}
-
-	return false, nil
 }

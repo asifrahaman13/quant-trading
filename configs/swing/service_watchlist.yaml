@@ -264,8 +264,11 @@ strategy:
         name: "FVG"
         priority: 3
         aggressive_entry: true
-        max_age_candles: 500
-        enabled: false 
+        max_age_candles: 20
+        # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
+        # and still be considered relevant for watchlist entries.
+        max_age_after_last_bos_candles: 100
+        enabled: true 
         entry_level_pct: 0.60
         min_gap_atr_pct: 0.20
         swing_lookback: 64
@@ -276,7 +279,10 @@ strategy:
         priority: 4
         aggressive_entry: true
         max_age_candles: 500
-        enabled: false
+        # Max candles AFTER the latest LTF BOS that an OB is allowed to form
+        # and still be considered relevant for watchlist entries.
+        max_age_after_last_bos_candles: 100
+        enabled: true
         entry_level_pct: 0.50
         min_impulsive: 2
         max_lookback: 64

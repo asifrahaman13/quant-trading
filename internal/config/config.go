@@ -149,6 +149,10 @@ type PatternConfig struct {
 	Priority        int    `yaml:"priority"`         // Lower number = higher priority
 	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
 	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+	// MaxAgeAfterLastBOSCandles limits how many candles AFTER the latest LTF BOS
+	// the pattern is allowed to form and still be considered relevant.
+	// This is used by BOS-based OB/FVG detection (watchlist).
+	MaxAgeAfterLastBOSCandles int `yaml:"max_age_after_last_bos_candles"`
 }
 
 // VolumeRejectionPatternConfig holds configuration for volume rejection pattern.
@@ -181,7 +185,7 @@ type RiskManagementConfig struct {
 	MinSLDistancePct   float64 `yaml:"min_sl_distance_pct"`   // Min SL distance (skip if too tight)
 	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit)
 	TradingFeePercent  float64 `yaml:"trading_fee_percent"`   // Trading fee for net profit calc
-	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer beyond swing point for SL
+	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Unused in execution (SL not widened)
 }
 
 // StrategyConfig holds strategy parameters.
@@ -367,7 +371,7 @@ type StrategyExecutionConfig struct {
 	MaxPriceMovementPct float64 `yaml:"max_price_movement_pct"`
 
 	ExecutionTimeframe  string                `yaml:"execution_timeframe"`
-	SLBufferPercent     float64               `yaml:"sl_buffer_percent"`     // Buffer for SL calculation in pattern detection
+	SLBufferPercent     float64               `yaml:"sl_buffer_percent"`     // Unused: SL is not buffered (zone/structural level used as-is)
 	WatchlistTTLSeconds int                   `yaml:"watchlist_ttl_seconds"` // Watchlist entry expiry (choch_max_age_candles × choch_timeframe)
 	APIRateLimiting     APIRateLimitingConfig `yaml:"api_rate_limiting"`
 }
@@ -403,7 +407,7 @@ type WatcherConfig struct {
 	TradeCooldownMinutes int    `yaml:"trade_cooldown_minutes"`
 
 	// Stop Loss & Take Profit
-	SLBufferPercent float64 `yaml:"sl_buffer_percent"`
+	SLBufferPercent float64 `yaml:"sl_buffer_percent"` // Unused: execution uses confirmation SL as-is
 	UseWatchlistTP  bool    `yaml:"use_watchlist_tp"`
 }
 

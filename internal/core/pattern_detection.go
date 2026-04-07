@@ -365,6 +365,7 @@ func DetectAllOrderBlockPatternsWithBOS(candles models.CandleSlice, direction st
 	// Absolute max age from current candle
 	maxAgeFromCurrent := cfg.OrderBlockMaxAgeCandles
 	currentCandleIdx := len(candles) - 1
+	maxAgeAfterLastBOS := cfg.OrderBlockMaxAgeAfterLastBOSCandles
 
 	// Collect ALL valid order blocks that are within the BOS-defined price range
 	var results []*models.PatternResult
@@ -384,6 +385,24 @@ func DetectAllOrderBlockPatternsWithBOS(candles models.CandleSlice, direction st
 					"max_age":      maxAgeFromCurrent,
 					"ob_high":      ob.High,
 					"ob_low":       ob.Low,
+				})
+				continue
+			}
+		}
+
+		// Age validation: Max candles AFTER the latest BOS
+		// If an OB forms long after the latest BOS, it's usually stale/late for entry.
+		if maxAgeAfterLastBOS > 0 && ob.StartIdx >= lastBOS.Index {
+			after := ob.StartIdx - lastBOS.Index
+			if after > maxAgeAfterLastBOS {
+				debug(cfg, "Order Block (BOS-based) filtered by age after last BOS", map[string]any{
+					"direction":     direction,
+					"ob_start_idx":  ob.StartIdx,
+					"last_bos_idx":  lastBOS.Index,
+					"after_bos":     after,
+					"max_after_bos": maxAgeAfterLastBOS,
+					"ob_high":       ob.High,
+					"ob_low":        ob.Low,
 				})
 				continue
 			}
@@ -427,16 +446,12 @@ func DetectAllOrderBlockPatternsWithBOS(candles models.CandleSlice, direction st
 		// Accept order block
 		entryPrice := ob.Low + (ob.High-ob.Low)*cfg.OrderBlockEntryLevelPct
 
-		// Zone-based SL: SL is placed at the opposite side of the Order Block zone
-		buffer := cfg.SLBufferPercent
+		// Zone-based SL at exact OB edge (no buffer; execution no longer adds sl_buffer_percent)
 		var slPrice float64
-
 		if internalDirection == models.DirectionBullish {
-			// For long: SL at the bottom of the OB zone (with buffer below)
-			slPrice = ob.Low * (1 - buffer)
+			slPrice = ob.Low
 		} else {
-			// For short: SL at the top of the OB zone (with buffer above)
-			slPrice = ob.High * (1 + buffer)
+			slPrice = ob.High
 		}
 
 		debug(cfg, "Order Block (BOS-based) pattern detected", map[string]any{
@@ -612,6 +627,35 @@ func DetectAllFVGPatternsWithBOS(candles models.CandleSlice, direction string, p
 
 		if len(fvgZones) == 0 {
 			debugLog("FVG (BOS-based): all zones filtered by absolute age", map[string]any{"max_age": maxAgeFromCurrent})
+			return nil
+		}
+	}
+
+	// Age filter: FVG must not form too long AFTER the latest BOS
+	// (FVGs formed very late after BOS tend to be stale for entry.)
+	maxAgeAfterLastBOS := cfg.FVGMaxAgeAfterLastBOSCandles
+	if maxAgeAfterLastBOS > 0 {
+		var bosAgeFiltered []models.FVGZone
+		for _, fvg := range fvgZones {
+			if fvg.FVGCandleIdx >= lastBOS.Index {
+				after := fvg.FVGCandleIdx - lastBOS.Index
+				if after > maxAgeAfterLastBOS {
+					debugLog("FVG (BOS-based): filtered by age after last BOS", map[string]any{
+						"fvg_idx":       fvg.FVGCandleIdx,
+						"last_bos_idx":  lastBOS.Index,
+						"after_bos":     after,
+						"max_after_bos": maxAgeAfterLastBOS,
+					})
+					continue
+				}
+			}
+			bosAgeFiltered = append(bosAgeFiltered, fvg)
+		}
+		fvgZones = bosAgeFiltered
+		if len(fvgZones) == 0 {
+			debugLog("FVG (BOS-based): all zones filtered by age after last BOS", map[string]any{
+				"max_after_bos": maxAgeAfterLastBOS,
+			})
 			return nil
 		}
 	}

@@ -165,10 +165,14 @@ type PatternConfig struct {
 	FVGMaxAgeAfterCHOCHCandles int
 	// FVG: Max candles from CURRENT candle (absolute limit)
 	FVGMaxAgeCandles int
+	// FVG: Max candles AFTER the latest LTF BOS candle index
+	FVGMaxAgeAfterLastBOSCandles int
 	// Order Block: Max candles AFTER the CHOCH breaking candle (OB before breaking candle is fine)
 	OrderBlockMaxAgeAfterCHOCHCandles int
 	// Order Block: Max candles from CURRENT candle (absolute limit)
 	OrderBlockMaxAgeCandles int
+	// Order Block: Max candles AFTER the latest LTF BOS candle index
+	OrderBlockMaxAgeAfterLastBOSCandles int
 
 	// **CHOCH Algorithm 2: Liquidity Sweep**
 	// Detects when price sweeps liquidity above/below a BOS level and rejects with a wick.
@@ -216,7 +220,7 @@ type PatternConfig struct {
 	Patterns PatternConfigs
 
 	// Risk Management Settings
-	SLBufferPercent float64 // Stop Loss buffer percentage (e.g., 0.002 = 0.2%)
+	SLBufferPercent float64 // Deprecated/unused: FVG zone SL ignores this; execution does not buffer confirmation.StopLoss
 
 	// Optional debug hook (for detailed Service C logs).
 	// When set, core pattern detection can emit reason-level debug info
