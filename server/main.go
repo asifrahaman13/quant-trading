@@ -169,7 +169,7 @@ func main() {
 				srvLog.Warn().Str("exchange", "coindcx").Msg("⚠ CoinDCX API credentials not found")
 				continue
 			}
-			api, err = exchange.NewExchangeAPI("coindcx", exConfig.BaseURL, apiKey, apiSecret, srvLog, exConfig.UseFutures)
+			api, err = exchange.NewExchangeAPI("coindcx", exConfig.BaseURL, apiKey, apiSecret, srvLog, exConfig.UseFutures, nil)
 			symbols = exConfig.Symbols
 			if len(symbols) == 0 {
 				srvLog.Warn().Str("exchange", "coindcx").Msg("⚠ no symbols configured; skipping exchange registration")
@@ -183,8 +183,22 @@ func main() {
 				srvLog.Warn().Str("exchange", "groww").Msg("⚠ Groww TOTP credentials not found (GROW_TOTP_API_KEY, GROW_TOTP_SECRET)")
 				continue
 			}
-			api, err = exchange.NewExchangeAPI("groww", exConfig.BaseURL, totpAPIKey, totpSecret, srvLog, exConfig.UseFutures)
+			api, err = exchange.NewExchangeAPI("groww", exConfig.BaseURL, totpAPIKey, totpSecret, srvLog, exConfig.UseFutures, nil)
 			symbols = exConfig.Symbols
+
+		case "zerodha", "kite":
+			apiKey := os.Getenv("ZERODHA_API_KEY")
+			accessToken := os.Getenv("ZERODHA_ACCESS_TOKEN")
+			if apiKey == "" || accessToken == "" {
+				srvLog.Warn().Str("exchange", exConfig.Name).Msg("⚠ Zerodha credentials not found (ZERODHA_API_KEY, ZERODHA_ACCESS_TOKEN)")
+				continue
+			}
+			symbols = exConfig.Symbols
+			if len(symbols) == 0 {
+				srvLog.Warn().Str("exchange", exConfig.Name).Msg("⚠ no symbols configured; skipping exchange registration")
+				continue
+			}
+			api, err = exchange.NewExchangeAPI(exConfig.Name, exConfig.BaseURL, apiKey, accessToken, srvLog, exConfig.UseFutures, symbols)
 
 		default:
 			srvLog.Warn().Str("exchange", exConfig.Name).Msg("⚠ Unknown exchange type")

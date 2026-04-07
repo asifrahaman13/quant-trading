@@ -783,6 +783,10 @@ func (c *Config) validate() error {
 // Special case for Groww (TOTP-based authentication):
 //   - GROW_TOTP_API_KEY: JWT with role "auth-totp" (permanent)
 //   - GROW_TOTP_SECRET: TOTP secret for generating 6-digit codes
+//
+// Special case for Zerodha Kite Connect (exchange name "zerodha" or "kite"):
+//   - ZERODHA_API_KEY: Kite API key
+//   - ZERODHA_ACCESS_TOKEN: session access token (from login + /session/token); stored in APISecret slot
 func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*MultiExchangeCredentials, error) {
 	// Try to load .env file if it exists
 	if envPath != "" {
@@ -810,6 +814,12 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 			apiSecret = os.Getenv("GROW_TOTP_SECRET")
 			if apiKey == "" || apiSecret == "" {
 				return nil, fmt.Errorf("GROW_TOTP_API_KEY and GROW_TOTP_SECRET must be set for exchange %s", name)
+			}
+		} else if strings.EqualFold(name, "zerodha") || strings.EqualFold(name, "kite") {
+			apiKey = os.Getenv("ZERODHA_API_KEY")
+			apiSecret = os.Getenv("ZERODHA_ACCESS_TOKEN")
+			if apiKey == "" || apiSecret == "" {
+				return nil, fmt.Errorf("ZERODHA_API_KEY and ZERODHA_ACCESS_TOKEN must be set for exchange %s", name)
 			}
 		} else {
 			// Standard credential loading for other exchanges

@@ -108,6 +108,8 @@ http:
 # API CREDENTIALS:
 # Set via environment variables: {EXCHANGE}_API_KEY and {EXCHANGE}_API_SECRET
 # Example: COINDCX_API_KEY, COINDCX_API_SECRET
+# Zerodha Kite: ZERODHA_API_KEY, ZERODHA_ACCESS_TOKEN (session token; not app secret)
+# Groww: GROW_TOTP_API_KEY, GROW_TOTP_SECRET
 exchanges:
   exchanges:
     # -------------------------------------------------------------------------
@@ -116,7 +118,7 @@ exchanges:
     - name: coindcx
       # ENABLED
       # Set to true to enable trading on this exchange.
-      enabled: true
+      enabled: true 
       
       # BASE_URL
       # API endpoint for the exchange.
@@ -808,6 +810,20 @@ exchanges:
         - WIPRO
         - YESBANK
         - ZYDUSLIFE
+
+    # -------------------------------------------------------------------------
+    # ZERODHA KITE CONNECT (NFO / MCX futures only)
+    # -------------------------------------------------------------------------
+    # Use Kite FUT tradingsymbols exactly as on the exchange (e.g. NIFTY26APRFUT).
+    # Refresh ZERODHA_ACCESS_TOKEN daily after the Kite login + token exchange flow.
+    # Optional: ZERODHA_FNO_PRODUCT=MIS for intraday (default carry-forward NRML).
+    - name: zerodha
+      enabled: false
+      base_url: "https://api.kite.trade"
+      use_futures: true
+      symbols:
+        - NIFTY26APRFUT
+        - BANKNIFTY26APRFUT
     
     # -------------------------------------------------------------------------
     # BINANCE EXCHANGE (Example - Uncomment to enable)

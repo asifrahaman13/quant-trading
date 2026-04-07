@@ -66,12 +66,14 @@ func (r *ExchangeRegistry) Names() []string {
 
 // NewExchangeAPI creates a single exchange API instance based on the exchange name.
 // This is the factory function that creates the appropriate exchange implementation.
-func NewExchangeAPI(exchangeName, baseURL, apiKey, apiSecret string, log *logger.Logger, useFutures bool) (interfaces.ExchangeAPI, error) {
-	return NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret, log, useFutures, DefaultHTTPClientConfig())
+// trackedSymbols is used by Zerodha Kite for batched LTP quotes; pass nil for other exchanges.
+func NewExchangeAPI(exchangeName, baseURL, apiKey, apiSecret string, log *logger.Logger, useFutures bool, trackedSymbols []string) (interfaces.ExchangeAPI, error) {
+	return NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret, log, useFutures, DefaultHTTPClientConfig(), trackedSymbols)
 }
 
 // NewExchangeAPIWithConfig creates a single exchange API instance with custom HTTP settings.
-func NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret string, log *logger.Logger, useFutures bool, httpCfg HTTPClientConfig) (interfaces.ExchangeAPI, error) {
+// trackedSymbols: for Kite, pass configured futures tradingsymbols; nil is fine for coindcx/groww.
+func NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret string, log *logger.Logger, useFutures bool, httpCfg HTTPClientConfig, trackedSymbols []string) (interfaces.ExchangeAPI, error) {
 	switch strings.ToLower(exchangeName) {
 	case "coindcx":
 		api := NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
@@ -82,6 +84,11 @@ func NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret string, l
 		// and apiSecret is the TOTP secret for generating 6-digit codes
 		api := NewGrowwAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
 		return NewGrowwAPIAdapter(api), nil
+
+	case "zerodha", "kite":
+		// apiSecret holds ZERODHA_ACCESS_TOKEN (session token), not the app secret.
+		api := NewKiteAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg, trackedSymbols)
+		return NewKiteAPIAdapter(api), nil
 
 	default:
 		return nil, fmt.Errorf("unsupported exchange: %s", exchangeName)
@@ -130,6 +137,7 @@ func CreateExchangeRegistry(
 				IdleConnTimeoutSecs: httpCfg.IdleConnTimeoutSecs,
 				RequestTimeoutSecs:  httpCfg.RequestTimeoutSecs,
 			},
+			exConfig.Symbols,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create exchange API for %s: %w", exConfig.Name, err)
@@ -169,9 +177,11 @@ func CreateSingleExchangeAPI(
 ) (interfaces.ExchangeAPI, error) {
 	// Find the exchange config
 	var baseURL string
+	var symbols []string
 	for _, ex := range cfg.Exchanges.Exchanges {
 		if strings.EqualFold(ex.Name, exchangeName) {
 			baseURL = ex.BaseURL
+			symbols = ex.Symbols
 			break
 		}
 	}
@@ -180,5 +190,5 @@ func CreateSingleExchangeAPI(
 		return nil, fmt.Errorf("exchange %s not found in config", exchangeName)
 	}
 
-	return NewExchangeAPI(exchangeName, baseURL, apiKey, apiSecret, log, useFutures)
+	return NewExchangeAPI(exchangeName, baseURL, apiKey, apiSecret, log, useFutures, symbols)
 }
