@@ -207,6 +207,9 @@ type PatternConfig struct {
 	FVGEntryLevelPct float64 // Entry level within FVG (0.5 = 50% from gap edge)
 	FVGMinGapATRPct  float64 // Minimum gap size as % of ATR (0.30 = 30%)
 	FVGSwingLookback int     // Lookback candles for swing point detection
+	// FVG impulse-volume confirmation (conviction filter)
+	FVGImpulseVolumeMult float64 // C2 volume must be >= avgVolume * this (0 disables)
+	FVGVolumeAvgPeriod   int     // Avg volume lookback window (candles)
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig

@@ -594,9 +594,11 @@ func DetectAllFVGPatternsWithBOS(candles models.CandleSlice, direction string, p
 		swingLookback = 10
 	}
 	fvgConfig := models.FVGConfig{
-		MinGapATRPct:  cfg.FVGMinGapATRPct,
-		ATRPeriod:     20,
-		SwingLookback: swingLookback,
+		MinGapATRPct:      cfg.FVGMinGapATRPct,
+		ATRPeriod:         20,
+		SwingLookback:     swingLookback,
+		ImpulseVolumeMult: cfg.FVGImpulseVolumeMult,
+		VolumeAvgPeriod:   cfg.FVGVolumeAvgPeriod,
 	}
 	fvgZones := FindFairValueGaps(candles, internalDirection, fvgConfig)
 	if len(fvgZones) == 0 {

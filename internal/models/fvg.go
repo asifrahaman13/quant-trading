@@ -21,6 +21,9 @@ type FVGConfig struct {
 	MinGapATRPct  float64 // Minimum gap size as % of ATR (0.30 = 30%)
 	ATRPeriod     int     // ATR period (default: 20)
 	SwingLookback int     // Lookback candles for swing point detection (default: 10)
+	// Impulse-volume confirmation (conviction filter)
+	ImpulseVolumeMult float64 // C2 volume must be >= avgVolume * this (0 disables)
+	VolumeAvgPeriod   int     // Avg volume lookback window (candles)
 }
 
 // FVGEntryResult holds the result of FVG detection pipeline.

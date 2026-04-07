@@ -4,6 +4,21 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
+func averageVolumeBeforeIdx(candles models.CandleSlice, endExclusive, period int) float64 {
+	if period <= 0 || endExclusive <= 0 || endExclusive > len(candles) {
+		return 0
+	}
+	start := endExclusive - period
+	if start < 0 {
+		return 0
+	}
+	var total float64
+	for i := start; i < endExclusive; i++ {
+		total += candles[i].Volume
+	}
+	return total / float64(period)
+}
+
 // FindFairValueGaps finds Fair Value Gap (FVG) events that create POI zones.
 //
 // Algorithm:
@@ -40,6 +55,14 @@ func FindFairValueGaps(candles models.CandleSlice, direction string, cfg models.
 			c2IsBullish := c2.Close > c2.Open
 
 			if c2IsBullish {
+				// Optional conviction filter: impulse candle volume must be >= avgVolume * multiplier
+				if cfg.ImpulseVolumeMult > 0 && cfg.VolumeAvgPeriod > 0 {
+					avgVol := averageVolumeBeforeIdx(candles, i-1, cfg.VolumeAvgPeriod) // exclude C2 itself
+					if avgVol <= 0 || c2.Volume < avgVol*cfg.ImpulseVolumeMult {
+						continue
+					}
+				}
+
 				gapBottom := c1.High // Lower boundary
 				gapTop := c3.Low     // Upper boundary
 				gapSize := gapTop - gapBottom
@@ -80,6 +103,14 @@ func FindFairValueGaps(candles models.CandleSlice, direction string, cfg models.
 			c2IsBearish := c2.Close < c2.Open
 
 			if c2IsBearish {
+				// Optional conviction filter: impulse candle volume must be >= avgVolume * multiplier
+				if cfg.ImpulseVolumeMult > 0 && cfg.VolumeAvgPeriod > 0 {
+					avgVol := averageVolumeBeforeIdx(candles, i-1, cfg.VolumeAvgPeriod) // exclude C2 itself
+					if avgVol <= 0 || c2.Volume < avgVol*cfg.ImpulseVolumeMult {
+						continue
+					}
+				}
+
 				gapBottom := c3.High // Lower boundary
 				gapTop := c1.Low     // Upper boundary
 				gapSize := gapTop - gapBottom

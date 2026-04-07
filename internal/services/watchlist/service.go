@@ -141,6 +141,8 @@ func NewServiceForExchange(
 		FVGEntryLevelPct:                    strategyCfg.Patterns.FVG.EntryLevelPct,
 		FVGMinGapATRPct:                     strategyCfg.Patterns.FVG.MinGapATRPct,
 		FVGSwingLookback:                    strategyCfg.Patterns.FVG.SwingLookback,
+		FVGImpulseVolumeMult:                strategyCfg.Patterns.FVG.ImpulseVolumeMult,
+		FVGVolumeAvgPeriod:                  strategyCfg.Patterns.FVG.VolumeAvgPeriod,
 		SLBufferPercent:                     strategyCfg.SLBufferPercent,
 		MaxPriceMovementPct:                 strategyCfg.MaxPriceMovementPct,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{

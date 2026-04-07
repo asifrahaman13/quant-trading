@@ -126,6 +126,11 @@ type FVGPatternConfig struct {
 	EntryLevelPct float64 `yaml:"entry_level_pct"`
 	MinGapATRPct  float64 `yaml:"min_gap_atr_pct"`
 	SwingLookback int     `yaml:"swing_lookback"`
+	// ImpulseVolumeMult requires the impulse candle (C2) volume to be >= avgVolume * this multiplier.
+	// Set 0 to disable volume filter.
+	ImpulseVolumeMult float64 `yaml:"impulse_volume_mult"`
+	// VolumeAvgPeriod is the number of candles used to compute average volume for the impulse-volume check.
+	VolumeAvgPeriod int `yaml:"volume_avg_period"`
 }
 
 // OrderBlockPatternConfig holds config for Order Block detection + execution behavior.
