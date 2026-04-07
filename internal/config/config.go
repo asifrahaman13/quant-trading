@@ -33,7 +33,6 @@ type Config struct {
 	OrderManager   OrderManagerConfig   `yaml:"order_manager"`
 	Exchanges      MultiExchangeConfig  `yaml:"exchanges"`
 	Logging        LoggingConfig        `yaml:"logging"`
-	Market         MarketConfig         `yaml:"market"`
 	Telegram       TelegramConfig       `yaml:"-"` // Loaded from env vars only
 }
 
@@ -419,7 +418,7 @@ type ExchangeInstanceConfig struct {
 	Enabled    bool     `yaml:"enabled"`     // Whether this exchange is active
 	BaseURL    string   `yaml:"base_url"`    // API base URL
 	UseFutures bool     `yaml:"use_futures"` // Whether to use futures API
-	Symbols    []string `yaml:"symbols"`     // Symbols to trade on this exchange (overrides global if set)
+	Symbols    []string `yaml:"symbols"`     // Symbols to trade on this exchange (required when exchange is enabled)
 }
 
 // LoggingConfig holds logging settings.
@@ -434,11 +433,6 @@ type LoggingConfig struct {
 	LokiAuthHeader  string `yaml:"loki_auth_header"` // Pre-encoded Authorization header (Basic xxx)
 	LokiBatchSize   int    `yaml:"loki_batch_size"`
 	LokiFlushPeriod int    `yaml:"loki_flush_period_seconds"`
-}
-
-// MarketConfig holds market-related settings.
-type MarketConfig struct {
-	Symbols []string `yaml:"symbols"`
 }
 
 // TelegramConfig holds Telegram MTProto configuration.
@@ -868,6 +862,30 @@ func (c *Config) GetEnabledExchangeNames() []string {
 		}
 	}
 	return names
+}
+
+// UnionEnabledExchangeSymbols returns the union of Symbols from all enabled exchanges,
+// preserving first-seen order and skipping duplicates and empty strings.
+func (c *Config) UnionEnabledExchangeSymbols() []string {
+	seen := make(map[string]struct{})
+	out := make([]string, 0)
+	for _, ex := range c.Exchanges.Exchanges {
+		if !ex.Enabled {
+			continue
+		}
+		for _, s := range ex.Symbols {
+			s = strings.TrimSpace(s)
+			if s == "" {
+				continue
+			}
+			if _, ok := seen[s]; ok {
+				continue
+			}
+			seen[s] = struct{}{}
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // FindConfigPath attempts to find the config file in common locations.

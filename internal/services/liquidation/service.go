@@ -133,7 +133,7 @@ func NewServiceForExchange(
 // NewServiceWithDeps creates a new Liquidation Service with injected dependencies.
 // This constructor enables testing and swapping exchange implementations.
 func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, accountAPI interfaces.AccountOperations, redis *repository.RedisRepository, log *logger.Logger) (*Service, error) {
-	return NewServiceWithExchange(cfg, api, accountAPI, redis, log, "", cfg.Market.Symbols)
+	return NewServiceWithExchange(cfg, api, accountAPI, redis, log, "", cfg.UnionEnabledExchangeSymbols())
 }
 
 // NewServiceWithExchange creates a new Liquidation Service for a specific exchange.

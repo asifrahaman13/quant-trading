@@ -117,9 +117,8 @@ func NewServiceWithDepsAndSymbols(
 		dirCfg.MaxCandles = 120
 	}
 
-	// Use provided symbols or fall back to config
 	if len(symbols) == 0 {
-		symbols = cfg.Market.Symbols
+		symbols = cfg.UnionEnabledExchangeSymbols()
 	}
 
 	// Add exchange name to logger context
@@ -149,7 +148,7 @@ func NewServiceWithDepsAndSymbols(
 // NewServiceWithDeps creates a new Direction Service with injected dependencies.
 // This constructor enables testing and swapping exchange implementations.
 func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, accountAPI interfaces.AccountOperations, redis *repository.RedisRepository, log *logger.Logger) (*Service, error) {
-	return NewServiceWithDepsAndSymbols(cfg, api, accountAPI, redis, cfg.Market.Symbols, "", log)
+	return NewServiceWithDepsAndSymbols(cfg, api, accountAPI, redis, cfg.UnionEnabledExchangeSymbols(), "", log)
 }
 
 // Close closes all connections.

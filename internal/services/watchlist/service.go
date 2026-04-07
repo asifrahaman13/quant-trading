@@ -71,6 +71,10 @@ func NewServiceForExchange(
 	exchangeName string,
 	log *logger.Logger,
 ) (*Service, error) {
+	if len(symbols) == 0 {
+		return nil, fmt.Errorf("watchlist: empty symbols for exchange %s; set exchanges.*.symbols in config", exchangeName)
+	}
+
 	// Setup Redis with exchange-specific key prefix
 	keyPrefix := cfg.Redis.KeyPrefix
 	if exchangeName != "" {
@@ -227,7 +231,7 @@ func NewServiceForExchange(
 
 	log.Info().
 		Str("timeframe", execCfg.Timeframe).
-		Int("symbols", len(cfg.Market.Symbols)).
+		Int("symbols", len(symbols)).
 		Int("interval", execCfg.AnalysisIntervalSeconds).
 		Str("order_block", orderBlockStatus).
 		Str("fvg", fvgStatus).
@@ -258,7 +262,7 @@ func NewServiceForExchange(
 
 	return &Service{
 		config:               execCfg,
-		symbols:              cfg.Market.Symbols,
+		symbols:              symbols,
 		redis:                redis,
 		api:                  api,
 		logger:               log,

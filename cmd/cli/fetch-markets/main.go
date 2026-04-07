@@ -154,9 +154,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	symbols := cfg.Market.Symbols
+	symbols := cfg.UnionEnabledExchangeSymbols()
 	if len(symbols) == 0 {
-		fmt.Println("❌ No symbols found in config")
+		fmt.Println("❌ No symbols on enabled exchanges; set exchanges.*.symbols in shared config")
 		os.Exit(1)
 	}
 

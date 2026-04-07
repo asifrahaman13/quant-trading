@@ -135,10 +135,9 @@ func CreateExchangeRegistry(
 			return nil, fmt.Errorf("failed to create exchange API for %s: %w", exConfig.Name, err)
 		}
 
-		// Determine symbols - use exchange-specific if set, otherwise global
 		symbols := exConfig.Symbols
 		if len(symbols) == 0 {
-			symbols = cfg.Market.Symbols
+			return nil, fmt.Errorf("exchange %q has no symbols configured; add symbols under exchanges in config", exConfig.Name)
 		}
 
 		// Register the exchange instance

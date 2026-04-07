@@ -99,8 +99,7 @@ func main() {
 	cfg := directionCfg
 	if cfg == nil {
 		cfg = &config.Config{
-			Market: config.MarketConfig{Symbols: []string{"BTCUSDT", "ETHUSDT"}},
-			Redis:  config.RedisConfig{Host: "localhost", Port: 6379, KeyPrefix: "quant_go"},
+			Redis: config.RedisConfig{Host: "localhost", Port: 6379, KeyPrefix: "quant_go"},
 		}
 	}
 
@@ -173,7 +172,8 @@ func main() {
 			api, err = exchange.NewExchangeAPI("coindcx", exConfig.BaseURL, apiKey, apiSecret, srvLog, exConfig.UseFutures)
 			symbols = exConfig.Symbols
 			if len(symbols) == 0 {
-				symbols = cfg.Market.Symbols
+				srvLog.Warn().Str("exchange", "coindcx").Msg("⚠ no symbols configured; skipping exchange registration")
+				continue
 			}
 
 		case "groww":
@@ -193,6 +193,11 @@ func main() {
 
 		if err != nil {
 			srvLog.Error().Err(err).Str("exchange", exConfig.Name).Msg("Failed to create exchange API")
+			continue
+		}
+
+		if len(symbols) == 0 {
+			srvLog.Warn().Str("exchange", exConfig.Name).Msg("⚠ no symbols configured; skipping exchange registration")
 			continue
 		}
 
@@ -221,7 +226,7 @@ func main() {
 	controllers.SetProfileConfig(profileConfig)
 
 	// Register routes
-	registerPageRoutes(router, docsLoader, staticFiles, tradingProfile)
+	registerPageRoutes(router, docsLoader, staticFiles)
 	routes.RegisterAPIRoutes(router, controllers)
 
 	// Swagger documentation endpoint
@@ -360,7 +365,7 @@ func loadEnv() {
 	}
 }
 
-func registerPageRoutes(router *gin.Engine, docs *handlers.DocsLoader, staticFS embed.FS, tradingProfile string) {
+func registerPageRoutes(router *gin.Engine, docs *handlers.DocsLoader, staticFS embed.FS) {
 	// Serve static files
 	staticSubFS, _ := fs.Sub(staticFS, "static")
 	router.StaticFS("/static", http.FS(staticSubFS))
