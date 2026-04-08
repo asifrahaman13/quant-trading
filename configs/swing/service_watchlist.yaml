@@ -254,14 +254,14 @@ strategy:
         name: "Structure Break"
         priority: 2
         aggressive_entry: false
-        max_age_candles: 200
+        max_age_candles: 300
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
         name: "Liquidity Sweep"
         priority: 1
         aggressive_entry: true
-        max_age_candles: 50
+        max_age_candles: 300
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
       # Execution can treat this as an independent watchlist trigger.

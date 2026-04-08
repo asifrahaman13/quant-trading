@@ -131,9 +131,13 @@ function getSession(timestamp) {
     const utcMinute = date.getUTCMinutes();
     const timeInMinutes = utcHour * 60 + utcMinute;
     
-    if (timeInMinutes >= 120 && timeInMinutes < 360) return 'Asia';
-    if (timeInMinutes >= 420 && timeInMinutes < 600) return 'London';
-    if (timeInMinutes >= 780 && timeInMinutes < 960) return 'New York';
+    // Full Trading Sessions in UTC:
+    // Asia:     00:00 - 06:00 UTC (5:30 AM - 11:30 AM IST)
+    // London:   07:30 - 15:30 UTC (13:00 PM - 21:00 PM IST)
+    // New York: 13:30 - 20:00 UTC (19:00 PM - 01:30 AM IST next day)
+    if (timeInMinutes >= 0 && timeInMinutes < 360) return 'Asia';           // 00:00 - 06:00 UTC
+    if (timeInMinutes >= 450 && timeInMinutes < 930) return 'London';       // 07:30 - 15:30 UTC
+    if (timeInMinutes >= 810 && timeInMinutes < 1200) return 'New York';    // 13:30 - 20:00 UTC
     return 'Others';
 }
 

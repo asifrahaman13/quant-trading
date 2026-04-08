@@ -171,7 +171,7 @@ exchanges:
         - RLCUSDT
         # - SNXUSDT
         # - CRVUSDT
-        - SUSHIUSDT
+        # - SUSHIUSDT
         # - STORJUSDT
         - AVAXUSDT
         - OPENUSDT
@@ -244,7 +244,7 @@ exchanges:
         - ALCHUSDT
         - ZENUSDT
         - SWARMSUSDT
-        - PROMUSDT
+        # - PROMUSDT
         - SUSDT
         - HOMEUSDT
         - OXTUSDT
@@ -429,7 +429,7 @@ exchanges:
         - IPUSDT
         - CETUSUSDT
         - TLMUSDT
-        - 1000000MOGUSDT
+        # - 1000000MOGUSDT
         - ACTUSDT
         - HIPPOUSDT
         - DEGENUSDT
