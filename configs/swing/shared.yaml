@@ -118,7 +118,7 @@ exchanges:
     - name: coindcx
       # ENABLED
       # Set to true to enable trading on this exchange.
-      enabled: false 
+      enabled: true 
       
       # BASE_URL
       # API endpoint for the exchange.
@@ -820,7 +820,7 @@ exchanges:
     # Refresh ZERODHA_ACCESS_TOKEN daily after the Kite login + token exchange flow.
     # Optional: ZERODHA_FNO_PRODUCT=MIS for intraday (default carry-forward NRML).
     - name: zerodha
-      enabled: true 
+      enabled: false 
       base_url: "https://api.kite.trade"
       use_futures: true
       symbols:

@@ -67,7 +67,7 @@ redis:
   # NOTE: For futures contracts (Zerodha), use 4h instead of 1d because
   # futures contracts only have ~2 months of history before expiry.
   # 4h gives 6x more data points from the same period.
-  analysis_timeframe: "4h"
+  analysis_timeframe: "1d"
 
   # =========================================================================
   # SWING POINT DETECTION
