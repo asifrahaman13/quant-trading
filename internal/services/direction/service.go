@@ -15,7 +15,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/asifr/quant-trading/internal/config"
-	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -154,102 +153,6 @@ func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, a
 // Close closes all connections.
 func (s *Service) Close() error {
 	return s.redis.Close()
-}
-
-// AnalyzeSymbol analyzes market direction for a single symbol using market structure.
-// Returns (symbol, direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, error)
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) (string, string, bool, string, float64, float64, float64, *models.DirectionCacheData, error) {
-	log := s.logger.WithSymbol(symbol)
-
-	// Start trace span for symbol analysis
-	tracer := otel.Tracer("direction-service")
-	ctx, span := tracer.Start(ctx, "analyze.symbol",
-		trace.WithAttributes(
-			attribute.String("symbol", symbol),
-			attribute.String("exchange", s.exchangeName),
-			attribute.String("timeframe", s.config.Timeframe),
-		),
-	)
-	defer span.End()
-
-	// Fetch candle data with tracing
-	_, apiSpan := tracer.Start(ctx, "api.get_klines",
-		trace.WithAttributes(
-			attribute.String("symbol", symbol),
-			attribute.Int("max_candles", s.config.MaxCandles),
-		),
-	)
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles, true)
-	apiSpan.End()
-
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to fetch candles")
-		span.RecordError(err)
-		span.SetAttributes(attribute.String("error", "fetch_failed"))
-		return symbol, "error", false, "", 0, 0, 0, nil, err
-	}
-
-	span.SetAttributes(attribute.Int("candles.fetched", len(candles)))
-
-	minCandles := 30
-	if len(candles) < minCandles {
-		log.Warn().
-			Int("got", len(candles)).
-			Int("need", minCandles).
-			Msg("Insufficient data")
-		span.SetAttributes(attribute.String("error", "insufficient_data"))
-		return symbol, "error", false, "", 0, 0, 0, nil, fmt.Errorf("insufficient data: got %d, need %d", len(candles), minCandles)
-	}
-
-	// Run market structure direction analysis
-	structureCfg := models.MarketStructureConfig{
-		SwingLookback: s.config.SwingLookback,
-		MinSwings:     2,
-		MaxAgeCandles: 0, // No age limit for direction
-	}
-	structureResult := core.AnalyzeMarketStructure(candles, structureCfg)
-
-	// Extract CHOCH info if detected
-	hasCHOCH := structureResult.HasCHOCH
-	chochFrom := structureResult.CHOCHFrom
-	chochBrokenLevel := 0.0
-	chochExtreme := 0.0
-	chochPrevSwing := 0.0
-
-	if hasCHOCH && structureResult.LatestEvent != nil {
-		chochBrokenLevel = structureResult.LatestEvent.SwingPrice
-		chochExtreme = structureResult.LatestEvent.BreakPrice
-		// Find the previous swing of the same type for chochPrevSwing
-		if structureResult.LatestEvent.SwingType == models.SwingTypeHigh && len(structureResult.SwingHighs) > 1 {
-			chochPrevSwing = structureResult.SwingHighs[len(structureResult.SwingHighs)-2].Price
-		} else if structureResult.LatestEvent.SwingType == models.SwingTypeLow && len(structureResult.SwingLows) > 1 {
-			chochPrevSwing = structureResult.SwingLows[len(structureResult.SwingLows)-2].Price
-		}
-	}
-
-	// Add analysis results to span
-	span.SetAttributes(
-		attribute.String("direction", structureResult.Direction),
-		attribute.Bool("has_choch", hasCHOCH),
-		attribute.String("choch_from", chochFrom),
-		attribute.Int("bos_count", len(structureResult.BOSLevels)),
-		attribute.Int("structure_events", len(structureResult.StructureEvents)),
-	)
-
-	// Log the result
-	log.Info().
-		Str("direction", structureResult.Direction).
-		Bool("has_choch", hasCHOCH).
-		Str("choch_from", chochFrom).
-		Int("bos_count", len(structureResult.BOSLevels)).
-		Int("swing_highs", len(structureResult.SwingHighs)).
-		Int("swing_lows", len(structureResult.SwingLows)).
-		Msg("Market structure direction analysis complete")
-
-	// Build direction cache data
-	directionData := s.buildDirectionCacheData(symbol, candles, structureResult)
-
-	return symbol, structureResult.Direction, hasCHOCH, chochFrom, chochBrokenLevel, chochExtreme, chochPrevSwing, directionData, nil
 }
 
 // buildDirectionCacheData builds the cache data structure from market structure result.
@@ -526,7 +429,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 
 			// Prepare bulk write item if we have direction data
 			if result.DirectionData != nil {
-				key := s.redis.BuildKey("direction", result.Symbol)
+				key := s.redis.BuildKey(models.RedisNSDirection, result.Symbol)
 				jsonData, err := json.Marshal(result.DirectionData)
 				if err != nil {
 					s.logger.Error().Err(err).Str("symbol", result.Symbol).Msg("Failed to marshal direction data")
@@ -547,7 +450,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) (map[string][]string, m
 	if len(bulkItems) > 0 {
 		// Clear old direction data just before writing new data
 		// This minimizes the window where Redis has no data
-		pattern := s.redis.BuildKey("direction", "*")
+		pattern := s.redis.BuildKey(models.RedisNSDirection, "*")
 		deleted, err := s.redis.DeleteByPattern(ctx, pattern)
 		if err != nil {
 			s.logger.Warn().Err(err).Msg("Failed to clear old direction data")

@@ -259,7 +259,7 @@ func (s *Service) Close() error {
 
 // getDirectionData gets direction data from Redis (Service A output).
 func (s *Service) getDirectionData(ctx context.Context, symbol string) (*models.DirectionCacheData, error) {
-	key := s.redis.BuildKey("direction", symbol)
+	key := s.redis.BuildKey(models.RedisNSDirection, symbol)
 	data, err := s.redis.Get(ctx, key)
 	if err != nil {
 		return nil, err
@@ -1445,7 +1445,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) []LiquidationResult {
 
 		// Prepare bulk write item if we have cache data
 		if result.Success && result.CacheData != nil {
-			key := s.redis.BuildKey("liquidation", result.Symbol)
+			key := s.redis.BuildKey(models.RedisNSLiquidation, result.Symbol)
 			jsonData, err := json.Marshal(result.CacheData)
 			if err != nil {
 				s.logger.Error().Err(err).Str("symbol", result.Symbol).Msg("Failed to marshal liquidation data")
@@ -1463,7 +1463,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) []LiquidationResult {
 	if len(bulkItems) > 0 {
 		// Clear old liquidation data just before writing new data
 		// This minimizes the window where Redis has no data
-		pattern := s.redis.BuildKey("liquidation", "*")
+		pattern := s.redis.BuildKey(models.RedisNSLiquidation, "*")
 		deleted, err := s.redis.DeleteByPattern(ctx, pattern)
 		if err != nil {
 			s.logger.Warn().Err(err).Msg("Failed to clear old liquidation data")
@@ -2197,79 +2197,4 @@ func (s *Service) generateLiquidityTargets(directionData *models.DirectionCacheD
 		Msg("🎯 Generated liquidity targets (sorted by recency, most recent first)")
 
 	return targets
-}
-
-// getLiquidationFull retrieves liquidation data from Redis.
-func (s *Service) getLiquidationFull(ctx context.Context, symbol string) (*models.LiquidationCacheDataFull, error) {
-	key := s.redis.BuildKey("liquidation", symbol)
-	data, err := s.redis.Get(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	if data == "" {
-		return nil, nil
-	}
-	var result models.LiquidationCacheDataFull
-	if err := json.Unmarshal([]byte(data), &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
-// calculateZoneDistances calculates distance from current price to nearest support and resistance zones.
-func (s *Service) calculateZoneDistances(currentPrice float64, zones []models.LiquidationZoneCacheData) (*models.ZoneDistanceData, *models.ZoneDistanceData) {
-	if currentPrice <= 0 || len(zones) == 0 {
-		return nil, nil
-	}
-
-	var nearestSupport *models.ZoneDistanceData
-	var nearestResistance *models.ZoneDistanceData
-	var minSupportDistance = math.Inf(1)
-	var minResistanceDistance = math.Inf(1)
-
-	for _, zone := range zones {
-		var distance float64
-		var distancePct float64
-
-		switch zone.Type {
-		case models.ZoneTypeSupport:
-			if currentPrice >= zone.High {
-				distance = currentPrice - zone.High
-			} else {
-				distance = zone.Low - currentPrice
-			}
-			distancePct = (distance / currentPrice) * 100
-
-			if distance < minSupportDistance {
-				minSupportDistance = distance
-				nearestSupport = &models.ZoneDistanceData{
-					Type:            models.ZoneTypeSupport,
-					Distance:        distance,
-					DistancePercent: distancePct,
-					ZoneLow:         zone.Low,
-					ZoneHigh:        zone.High,
-				}
-			}
-		case models.ZoneTypeResistance:
-			if currentPrice <= zone.Low {
-				distance = zone.Low - currentPrice
-			} else {
-				distance = currentPrice - zone.High
-			}
-			distancePct = (distance / currentPrice) * 100
-
-			if distance < minResistanceDistance {
-				minResistanceDistance = distance
-				nearestResistance = &models.ZoneDistanceData{
-					Type:            models.ZoneTypeResistance,
-					Distance:        distance,
-					DistancePercent: distancePct,
-					ZoneLow:         zone.Low,
-					ZoneHigh:        zone.High,
-				}
-			}
-		}
-	}
-
-	return nearestSupport, nearestResistance
 }

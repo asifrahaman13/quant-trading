@@ -429,7 +429,7 @@ func timeframeToHours(tf string) int {
 
 // getDirectionData gets direction data from Redis (from Direction Service).
 func (s *Service) getDirectionData(ctx context.Context, symbol string) (*models.DirectionCacheData, error) {
-	key := s.redis.BuildKey("direction", symbol)
+	key := s.redis.BuildKey(models.RedisNSDirection, symbol)
 	data, err := s.redis.Get(ctx, key)
 	if err != nil {
 		return nil, err
@@ -490,6 +490,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.Wa
 // Returns both trade candidates AND raw BOS result (for publishing even without trades).
 func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) ([]*models.WatchlistPotentialTrade, *models.CHOCHResult, *models.VolumeRejectionResult) {
 	log := s.logger.WithSymbol(symbol)
+	pcfg := s.config.PatternConfig
 
 	// Collect limit order trade candidates (FVG/OB)
 	var limitOrderTrades []*models.WatchlistPotentialTrade
@@ -513,71 +514,19 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		return nil, nil, nil
 	}
 
-	// Pre-fetch CHOCH candles once per symbol for BOS detection
-	// This happens BEFORE any filtering so ALL symbols get BOS data published
-	pcfg := s.config.PatternConfig
-	chochCandlesToFetch := s.calculateCHOCHCandles(zones, zoneData.Timeframe, pcfg.CHOCHTimeframe, log)
-
-	// Apply rate limiting before API call
-	if s.rateLimiter != nil {
-		if err := s.rateLimiter.Wait(ctx); err != nil {
-			log.Debug().Err(err).Msg("Rate limiter wait failed")
-		}
-	}
-
-	chochCandles, err := s.api.GetKlines(ctx, symbol, pcfg.CHOCHTimeframe, chochCandlesToFetch, true)
-	if err != nil {
-		log.Debug().
-			Err(err).
-			Str("choch_timeframe", pcfg.CHOCHTimeframe).
-			Int("choch_candles", chochCandlesToFetch).
-			Msg("CHOCH API call failed for symbol")
+	chochCandles, candles, closedCandlesForBOS, ok := s.fetchCHOCHCandles(ctx, symbol, zones, zoneData.Timeframe, log)
+	if !ok {
 		return nil, nil, nil
 	}
 
-	// Reuse the same 5m candles for FVG/OB detection (same timeframe as CHOCH)
-	candles := chochCandles
-
-	// Ensure we have sufficient candles
-	if len(candles) < 10 {
-		log.Debug().
-			Int("available", len(candles)).
-			Msg("Insufficient candles")
-		return nil, nil, nil
-	}
-
-	// Publish LFT BOS data for this symbol BEFORE any filtering
-	// This ensures BOS/internal levels are available for ALL symbols with liquidation zones
-	closedCandlesForBOS := chochCandles[:len(chochCandles)-1]
-	bosPatternBias := marketStructure
-	if marketStructure == models.DirectionRanged && len(zones) > 0 {
-		switch zones[0].Type {
-		case models.ZoneTypeSupport, models.ZoneTypeDemand:
-			bosPatternBias = models.DirectionBullish
-		case models.ZoneTypeResistance, models.ZoneTypeSupply:
-			bosPatternBias = models.DirectionBearish
-		}
-	}
-	bosDirection := marketStructure
-	if marketStructure == models.DirectionRanged {
-		bosDirection = bosPatternBias
-	}
+	_, bosDirection := deriveBOSBias(marketStructure, zones)
 
 	// Get direction data from Redis to find HTF swing point for BOS chain starting point
 	directionData, _ := s.getDirectionData(ctx, symbol)
 	var rawBOSResult models.CHOCHResult
 
 	// Extract swing points from market structure if available
-	var htfSwingHighs, htfSwingLows []models.SwingPointCacheData
-	if directionData != nil && directionData.MarketStructure != nil {
-		for _, sp := range directionData.MarketStructure.SwingPoints {
-			if sp.Type == models.SwingTypeHigh {
-				htfSwingHighs = append(htfSwingHighs, sp)
-			} else {
-				htfSwingLows = append(htfSwingLows, sp)
-			}
-		}
-	}
+	htfSwingHighs, htfSwingLows := splitHTFSwings(directionData)
 
 	if len(htfSwingLows) > 0 && len(htfSwingHighs) > 0 {
 		// Use HTF swing point as starting point for BOS chain
@@ -1654,7 +1603,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		}
 
 		// Prepare bulk write item
-		key := s.redis.BuildKey("watchlist", symbol)
+		key := s.redis.BuildKey(models.RedisNSWatchlist, symbol)
 		jsonData, err := json.Marshal(watchlistData)
 		if err != nil {
 			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to marshal watchlist data")
@@ -1744,7 +1693,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	// Always clear old watchlist data first - even if no new zones found
 	// This ensures stale entries are removed when zones disappear
-	pattern := s.redis.BuildKey("watchlist", "*")
+	pattern := s.redis.BuildKey(models.RedisNSWatchlist, "*")
 	deleted, err := s.redis.DeleteByPattern(ctx, pattern)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("Failed to clear old watchlist data")
@@ -1915,73 +1864,4 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 			}
 		}
 	}
-}
-
-// getLiquidationFull retrieves liquidation data from Redis.
-func (s *Service) getLiquidationFull(ctx context.Context, symbol string) (*models.LiquidationCacheDataFull, error) {
-	key := s.redis.BuildKey("liquidation", symbol)
-	data, err := s.redis.Get(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	if data == "" {
-		return nil, nil
-	}
-	var result models.LiquidationCacheDataFull
-	if err := json.Unmarshal([]byte(data), &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
-// getActiveLiquidationSymbols returns all symbols with active liquidation zones.
-func (s *Service) getActiveLiquidationSymbols(ctx context.Context) ([]string, error) {
-	pattern := s.redis.BuildKey("liquidation", "*")
-	keys, err := s.redis.Keys(ctx, pattern)
-	if err != nil {
-		return nil, err
-	}
-
-	prefix := s.redis.BuildKey("liquidation") + ":"
-	var symbols []string
-	for _, key := range keys {
-		if len(key) > len(prefix) {
-			symbols = append(symbols, key[len(prefix):])
-		}
-	}
-	return symbols, nil
-}
-
-// filterFVGsOutsideOBImpulsiveMoves filters out FVGs that fall within any Order Block's impulsive move range.
-// If an FVG's candle index falls between an OB's ImpulsiveStartIdx and ImpulsiveEndIdx, it's discarded.
-// This is because trading from the OB origin is more profitable than trading from an FVG within the move.
-func filterFVGsOutsideOBImpulsiveMoves(fvgPatterns, obPatterns []*models.PatternResult, log *logger.Logger) []*models.PatternResult {
-	if len(fvgPatterns) == 0 || len(obPatterns) == 0 {
-		return fvgPatterns
-	}
-
-	var filtered []*models.PatternResult
-	for _, fvg := range fvgPatterns {
-		isWithinOBMove := false
-		for _, ob := range obPatterns {
-			// Check if FVG candle index falls within OB impulsive move range
-			if fvg.PatternCandleIdx >= ob.ImpulsiveStartIdx && fvg.PatternCandleIdx <= ob.ImpulsiveEndIdx {
-				log.Debug().
-					Int("fvg_idx", fvg.PatternCandleIdx).
-					Int("ob_start", ob.ImpulsiveStartIdx).
-					Int("ob_end", ob.ImpulsiveEndIdx).
-					Float64("fvg_high", fvg.StructureHigh).
-					Float64("fvg_low", fvg.StructureLow).
-					Float64("ob_high", ob.StructureHigh).
-					Float64("ob_low", ob.StructureLow).
-					Msg("FVG discarded: within OB impulsive move range")
-				isWithinOBMove = true
-				break
-			}
-		}
-		if !isWithinOBMove {
-			filtered = append(filtered, fvg)
-		}
-	}
-	return filtered
 }
