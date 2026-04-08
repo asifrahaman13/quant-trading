@@ -2,17 +2,93 @@
 package config
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/joho/godotenv"
+	kiteconnect "github.com/zerodha/gokiteconnect/v4"
 	"gopkg.in/yaml.v3"
 )
+
+// KiteAccessTokenCache holds the cached Zerodha access token.
+type KiteAccessTokenCache struct {
+	AccessToken string    `json:"access_token"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func kiteAccessTokenCachePath() string {
+	// Override for containers / multi-host setups.
+	if p := strings.TrimSpace(os.Getenv("ZERODHA_ACCESS_TOKEN_CACHE_PATH")); p != "" {
+		return p
+	}
+	// Services run from repo root; keep it local and persistent across restarts.
+	return ".cache/kite/access_token.json"
+}
+
+// KiteAccessTokenCachePath returns where we persist the access token.
+// Exported for CLI tools.
+func KiteAccessTokenCachePath() string { return kiteAccessTokenCachePath() }
+
+// SaveKiteAccessTokenToCache persists the token for reuse across restarts.
+// Exported for CLI tools.
+func SaveKiteAccessTokenToCache(accessToken string) error {
+	return saveKiteAccessTokenToCache(accessToken)
+}
+
+// LoadKiteAccessToken loads the cached access token from disk.
+// Returns the cache struct with AccessToken and CreatedAt fields.
+func LoadKiteAccessToken() (*KiteAccessTokenCache, error) {
+	path := kiteAccessTokenCachePath()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c KiteAccessTokenCache
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func loadKiteAccessTokenFromCache() (string, error) {
+	path := kiteAccessTokenCachePath()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var c KiteAccessTokenCache
+	if err := json.Unmarshal(b, &c); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(c.AccessToken), nil
+}
+
+func saveKiteAccessTokenToCache(accessToken string) error {
+	accessToken = strings.TrimSpace(accessToken)
+	if accessToken == "" {
+		return fmt.Errorf("kite cache: empty access token")
+	}
+	path := kiteAccessTokenCachePath()
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	c := KiteAccessTokenCache{AccessToken: accessToken, CreatedAt: time.Now().UTC()}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
 
 // Telegram configuration defaults
 const (
@@ -803,6 +879,7 @@ func (c *Config) validate() error {
 // Special case for Zerodha Kite Connect (exchange name "zerodha" or "kite"):
 //   - ZERODHA_API_KEY: Kite API key
 //   - ZERODHA_ACCESS_TOKEN: session access token (from login + /session/token); stored in APISecret slot
+//   - OPTIONAL: ZERODHA_API_SECRET + ZERODHA_REQUEST_TOKEN can be used to auto-exchange request_token -> access_token
 func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*MultiExchangeCredentials, error) {
 	// Try to load .env file if it exists
 	if envPath != "" {
@@ -833,9 +910,30 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 			}
 		} else if strings.EqualFold(name, "zerodha") || strings.EqualFold(name, "kite") {
 			apiKey = os.Getenv("ZERODHA_API_KEY")
-			apiSecret = os.Getenv("ZERODHA_ACCESS_TOKEN")
-			if apiKey == "" || apiSecret == "" {
-				return nil, fmt.Errorf("ZERODHA_API_KEY and ZERODHA_ACCESS_TOKEN must be set for exchange %s", name)
+			if apiKey == "" {
+				return nil, fmt.Errorf("ZERODHA_API_KEY must be set for exchange %s", name)
+			}
+
+			// Do NOT read ZERODHA_ACCESS_TOKEN from env (it’s easy to accidentally paste request_token).
+			// Instead: prefer our local cache, else generate via official GenerateSession().
+			apiSecret, _ = loadKiteAccessTokenFromCache()
+			if apiSecret == "" {
+				appSecret := os.Getenv("ZERODHA_API_SECRET")
+				reqTok := os.Getenv("ZERODHA_REQUEST_TOKEN")
+				baseURL := os.Getenv("ZERODHA_BASE_URL")
+				if appSecret == "" || reqTok == "" {
+					return nil, fmt.Errorf("zerodha: missing access token; set ZERODHA_API_SECRET + ZERODHA_REQUEST_TOKEN to auto-generate (access token is cached to %s)", kiteAccessTokenCachePath())
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				tok, err := generateKiteAccessToken(ctx, apiKey, appSecret, reqTok, baseURL)
+				if err != nil {
+					return nil, fmt.Errorf("failed to auto-generate Zerodha access token (request_token is short-lived/single-use; re-login and update ZERODHA_REQUEST_TOKEN): %w", err)
+				}
+				apiSecret = tok
+				_ = saveKiteAccessTokenToCache(tok)
+				// Also export to env for this process so downstream uses work.
+				_ = os.Setenv("ZERODHA_ACCESS_TOKEN", tok)
 			}
 		} else {
 			// Standard credential loading for other exchanges
@@ -856,6 +954,30 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 	}
 
 	return creds, nil
+}
+
+func generateKiteAccessToken(ctx context.Context, apiKey, apiSecret, requestToken, baseURL string) (string, error) {
+	apiKey = strings.TrimSpace(apiKey)
+	apiSecret = strings.TrimSpace(apiSecret)
+	requestToken = strings.TrimSpace(requestToken)
+	if apiKey == "" || apiSecret == "" || requestToken == "" {
+		return "", fmt.Errorf("kite: missing apiKey/apiSecret/requestToken")
+	}
+
+	// baseURL is currently ignored here; gokiteconnect uses the standard Kite endpoint.
+	// (Our runtime exchange client still respects ZERODHA_BASE_URL.)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	kc := kiteconnect.New(apiKey)
+	data, err := kc.GenerateSession(requestToken, apiSecret)
+	if err != nil {
+		return "", err
+	}
+	if data.AccessToken == "" {
+		return "", fmt.Errorf("kite session: missing access_token")
+	}
+	return data.AccessToken, nil
 }
 
 // GetCredentialsForExchange returns credentials for a specific exchange.

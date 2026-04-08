@@ -63,3 +63,4 @@ profiles/
 # Telegram session files
 telegram_session.json
 secret/
+.cache/

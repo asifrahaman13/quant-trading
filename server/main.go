@@ -189,8 +189,17 @@ func main() {
 		case "zerodha", "kite":
 			apiKey := os.Getenv("ZERODHA_API_KEY")
 			accessToken := os.Getenv("ZERODHA_ACCESS_TOKEN")
+
+			// If access token not in env, try loading from cache file (same as services)
+			if accessToken == "" {
+				if cached, err := config.LoadKiteAccessToken(); err == nil && cached.AccessToken != "" {
+					accessToken = cached.AccessToken
+					srvLog.Info().Str("exchange", exConfig.Name).Msg("Loaded Zerodha access token from cache")
+				}
+			}
+
 			if apiKey == "" || accessToken == "" {
-				srvLog.Warn().Str("exchange", exConfig.Name).Msg("⚠ Zerodha credentials not found (ZERODHA_API_KEY, ZERODHA_ACCESS_TOKEN)")
+				srvLog.Warn().Str("exchange", exConfig.Name).Msg("⚠ Zerodha credentials not found (ZERODHA_API_KEY env var required, access token from env or .cache/kite/access_token.json)")
 				continue
 			}
 			symbols = exConfig.Symbols

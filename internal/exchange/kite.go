@@ -13,15 +13,18 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
+	"golang.org/x/time/rate"
 )
 
 // Compile-time interface verification.
@@ -36,6 +39,8 @@ type kiteInstrument struct {
 	Token         int64
 	Exchange      string
 	Tradingsymbol string
+	Name          string
+	Expiry        time.Time
 	LotSize       int
 	TickSize      float64
 	InstrumentTyp string
@@ -54,7 +59,19 @@ type KiteAPI struct {
 	product     string // NRML or MIS
 
 	instrumentMu   sync.RWMutex
-	instrumentsByS map[string]*kiteInstrument // upper(tradingsymbol) -> row
+	instrumentsByS map[string]*kiteInstrument   // upper(tradingsymbol) -> row
+	futuresByName  map[string][]*kiteInstrument // upper(name) -> contracts (sorted by expiry asc)
+
+	// Instruments refresh coordination to avoid hammering /instruments (rate limited).
+	instrumentsRefreshMu       sync.Mutex
+	instrumentsRefreshInFlight bool
+	instrumentsRefreshWaiters  []chan struct{}
+	instrumentsLastRefresh     time.Time
+	instrumentsLastAttempt     time.Time
+	instrumentsLastErr         error
+
+	// Global request rate limiter (Kite has per-endpoint limits; we use a conservative global cap).
+	rateLimiter *rate.Limiter
 }
 
 // NewKiteAPIWithConfig builds a Kite client. accessToken is the session token from /session/token.
@@ -74,7 +91,10 @@ func NewKiteAPIWithConfig(apiKey, accessToken, baseURL string, log *logger.Logge
 	if strings.TrimSpace(strings.ToUpper(os.Getenv("ZERODHA_FNO_PRODUCT"))) == "MIS" {
 		prod = "MIS"
 	}
-	return &KiteAPI{
+
+	// Global throttle: 3 req/sec burst 1 — Kite historical is 3 rps, be conservative.
+	rl := rate.NewLimiter(rate.Limit(3), 1)
+	k := &KiteAPI{
 		apiKey:         strings.TrimSpace(apiKey),
 		accessToken:    strings.TrimSpace(accessToken),
 		baseURL:        strings.TrimSuffix(baseURL, "/"),
@@ -84,7 +104,58 @@ func NewKiteAPIWithConfig(apiKey, accessToken, baseURL string, log *logger.Logge
 		trackedSyms:    append([]string(nil), trackedSymbols...),
 		product:        prod,
 		instrumentsByS: make(map[string]*kiteInstrument),
+		futuresByName:  make(map[string][]*kiteInstrument),
+		rateLimiter:    rl,
 	}
+
+	// Pre-load instruments at startup (blocking) so symbol lookups don't all race to /instruments.
+	if useFutures {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := k.ensureInstrumentsLoadedWithRetry(ctx); err != nil && log != nil {
+			log.Warn().Err(err).Msg("kite: failed to pre-load instruments at startup; will retry on first symbol lookup")
+		}
+	}
+
+	return k
+}
+
+// ensureInstrumentsLoadedWithRetry wraps ensureInstrumentsLoaded with exponential backoff for 429s.
+func (k *KiteAPI) ensureInstrumentsLoadedWithRetry(ctx context.Context) error {
+	var err error
+	backoff := 2 * time.Second
+	for attempt := 0; attempt < 5; attempt++ {
+		err = k.ensureInstrumentsLoaded(ctx)
+		if err == nil {
+			return nil
+		}
+		// If it's a 429, wait and retry.
+		if strings.Contains(err.Error(), "429") || strings.Contains(err.Error(), "Too many requests") {
+			if k.logger != nil {
+				k.logger.Warn().Err(err).Int("attempt", attempt+1).Dur("backoff", backoff).Msg("kite: instruments 429, retrying")
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(backoff):
+			}
+			backoff *= 2
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
+			}
+			continue
+		}
+		// Non-429 error, don't retry.
+		return err
+	}
+	return err
+}
+
+func (k *KiteAPI) waitForRateLimit(ctx context.Context) error {
+	if k.rateLimiter == nil {
+		return nil
+	}
+	return k.rateLimiter.Wait(ctx)
 }
 
 func (k *KiteAPI) authHeader() string {
@@ -92,6 +163,9 @@ func (k *KiteAPI) authHeader() string {
 }
 
 func (k *KiteAPI) doRequest(ctx context.Context, method, path string, body url.Values, bodyJSON []byte) (*http.Response, error) {
+	if err := k.waitForRateLimit(ctx); err != nil {
+		return nil, err
+	}
 	var rdr io.Reader
 	if bodyJSON != nil {
 		rdr = bytes.NewReader(bodyJSON)
@@ -126,6 +200,192 @@ func (k *KiteAPI) parseKiteError(body []byte) string {
 	return string(body)
 }
 
+func (k *KiteAPI) instrumentsCachePath() string {
+	// Keep it overrideable for containers.
+	if p := strings.TrimSpace(os.Getenv("KITE_INSTRUMENTS_CACHE_PATH")); p != "" {
+		return p
+	}
+	// Relative path is fine for this repo; services run from repo root.
+	return ".cache/kite/instruments.csv"
+}
+
+func (k *KiteAPI) withInstrumentsCacheLock(fn func() error) error {
+	lockPath := k.instrumentsCachePath() + ".lock"
+	_ = os.MkdirAll(filepath.Dir(lockPath), 0o755)
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+	return fn()
+}
+
+func (k *KiteAPI) loadInstrumentsFromCache() ([]byte, time.Time, error) {
+	path := k.instrumentsCachePath()
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return b, fi.ModTime(), nil
+}
+
+func (k *KiteAPI) saveInstrumentsToCache(rawCSV []byte) error {
+	path := k.instrumentsCachePath()
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, rawCSV, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func (k *KiteAPI) parseInstrumentsCSV(rawCSV []byte) error {
+	cr := csv.NewReader(bytes.NewReader(rawCSV))
+	cr.FieldsPerRecord = -1
+
+	records, err := cr.ReadAll()
+	if err != nil {
+		return fmt.Errorf("kite instruments csv: %w", err)
+	}
+	if len(records) < 2 {
+		return fmt.Errorf("kite instruments: empty csv")
+	}
+	header := records[0]
+	col := func(name string) int {
+		for i, h := range header {
+			if strings.TrimSpace(h) == name {
+				return i
+			}
+		}
+		return -1
+	}
+	iTok := col("instrument_token")
+	iSym := col("tradingsymbol")
+	iTick := col("tick_size")
+	iLot := col("lot_size")
+	iTyp := col("instrument_type")
+	iExch := col("exchange")
+	iName := col("name")
+	iExp := col("expiry")
+	if iTok < 0 || iSym < 0 || iExch < 0 || iTyp < 0 {
+		return fmt.Errorf("kite instruments: missing columns")
+	}
+
+	newMap := make(map[string]*kiteInstrument)
+	byName := make(map[string][]*kiteInstrument)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	for _, row := range records[1:] {
+		if len(row) <= iTok {
+			continue
+		}
+		typ := strings.TrimSpace(row[iTyp])
+		if typ != "FUT" {
+			continue
+		}
+		exch := strings.TrimSpace(row[iExch])
+		if exch != "NFO" && exch != "MCX" {
+			continue
+		}
+		tok, err := strconv.ParseInt(strings.TrimSpace(row[iTok]), 10, 64)
+		if err != nil {
+			continue
+		}
+		sym := strings.TrimSpace(row[iSym])
+		if sym == "" {
+			continue
+		}
+		name := ""
+		if iName >= 0 && iName < len(row) {
+			name = strings.TrimSpace(row[iName])
+		}
+		var exp time.Time
+		if iExp >= 0 && iExp < len(row) {
+			// Kite instruments uses YYYY-MM-DD for expiry.
+			if t, err := time.Parse("2006-01-02", strings.TrimSpace(row[iExp])); err == nil {
+				exp = t
+			}
+		}
+		lot := 1
+		if iLot >= 0 && iLot < len(row) {
+			if l, err := strconv.Atoi(strings.TrimSpace(row[iLot])); err == nil && l > 0 {
+				lot = l
+			}
+		}
+		tick := 0.05
+		if iTick >= 0 && iTick < len(row) {
+			if t, err := strconv.ParseFloat(strings.TrimSpace(row[iTick]), 64); err == nil && t > 0 {
+				tick = t
+			}
+		}
+		ins := &kiteInstrument{
+			Token:         tok,
+			Exchange:      exch,
+			Tradingsymbol: sym,
+			Name:          name,
+			Expiry:        exp,
+			LotSize:       lot,
+			TickSize:      tick,
+			InstrumentTyp: typ,
+		}
+		key := strings.ToUpper(sym)
+		if prev, ok := newMap[key]; ok {
+			if prev.Exchange == "NFO" {
+				continue
+			}
+			if ins.Exchange == "NFO" {
+				newMap[key] = ins
+			}
+			continue
+		}
+		newMap[key] = ins
+
+		// Track futures by underlying name too (for static config symbols like "NIFTY", "RELIANCE", etc.).
+		// Keep even if expired for now; selection prefers nearest non-expired, else nearest overall.
+		if name != "" {
+			nk := strings.ToUpper(name)
+			byName[nk] = append(byName[nk], ins)
+		}
+	}
+
+	// Sort each underlying's contracts by expiry ascending, then prefer NFO over MCX on ties.
+	for n, list := range byName {
+		sort.Slice(list, func(i, j int) bool {
+			ei := list[i].Expiry
+			ej := list[j].Expiry
+			if !ei.IsZero() && !ej.IsZero() && !ei.Equal(ej) {
+				return ei.Before(ej)
+			}
+			if ei.IsZero() != ej.IsZero() {
+				// unknown expiry goes last
+				return !ei.IsZero()
+			}
+			if list[i].Exchange != list[j].Exchange {
+				return list[i].Exchange == "NFO"
+			}
+			return list[i].Tradingsymbol < list[j].Tradingsymbol
+		})
+
+		// Also drop obviously expired contracts from the front if we can, to speed up lookup.
+		// We still keep the full list in case expiry parsing failed; this is best-effort.
+		_ = today
+		byName[n] = list
+	}
+
+	k.instrumentMu.Lock()
+	k.instrumentsByS = newMap
+	k.futuresByName = byName
+	k.instrumentMu.Unlock()
+	return nil
+}
+
 // refreshInstruments downloads and parses /instruments (gzip CSV).
 func (k *KiteAPI) refreshInstruments(ctx context.Context) error {
 	resp, err := k.doRequest(ctx, http.MethodGet, "/instruments", nil, nil)
@@ -152,116 +412,186 @@ func (k *KiteAPI) refreshInstruments(ctx context.Context) error {
 		}
 		raw = unz
 	}
-	cr := csv.NewReader(bytes.NewReader(raw))
-	cr.FieldsPerRecord = -1
+	// Best-effort cache write (shared across service processes).
+	_ = k.withInstrumentsCacheLock(func() error { return k.saveInstrumentsToCache(raw) })
+	return k.parseInstrumentsCSV(raw)
+}
 
-	records, err := cr.ReadAll()
-	if err != nil {
-		return fmt.Errorf("kite instruments csv: %w", err)
-	}
-	if len(records) < 2 {
-		return fmt.Errorf("kite instruments: empty csv")
-	}
-	header := records[0]
-	col := func(name string) int {
-		for i, h := range header {
-			if strings.TrimSpace(h) == name {
-				return i
-			}
-		}
-		return -1
-	}
-	iTok := col("instrument_token")
-	iSym := col("tradingsymbol")
-	iTick := col("tick_size")
-	iLot := col("lot_size")
-	iTyp := col("instrument_type")
-	iExch := col("exchange")
-	if iTok < 0 || iSym < 0 || iExch < 0 || iTyp < 0 {
-		return fmt.Errorf("kite instruments: missing columns")
+// ensureInstrumentsLoaded refreshes instruments master at most once per refresh window,
+// and prevents concurrent refresh storms across goroutines.
+func (k *KiteAPI) ensureInstrumentsLoaded(ctx context.Context) error {
+	// Fast path: already loaded recently.
+	k.instrumentMu.RLock()
+	loaded := len(k.instrumentsByS) > 0 && len(k.futuresByName) > 0
+	lastRefresh := k.instrumentsLastRefresh
+	k.instrumentMu.RUnlock()
+	if loaded && time.Since(lastRefresh) < 6*time.Hour {
+		return nil
 	}
 
-	newMap := make(map[string]*kiteInstrument)
-	for _, row := range records[1:] {
-		if len(row) <= iTok {
-			continue
+	k.instrumentsRefreshMu.Lock()
+	// If someone else is refreshing, wait.
+	if k.instrumentsRefreshInFlight {
+		ch := make(chan struct{})
+		k.instrumentsRefreshWaiters = append(k.instrumentsRefreshWaiters, ch)
+		k.instrumentsRefreshMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ch:
 		}
-		typ := strings.TrimSpace(row[iTyp])
-		if typ != "FUT" {
-			continue
-		}
-		exch := strings.TrimSpace(row[iExch])
-		if exch != "NFO" && exch != "MCX" {
-			continue
-		}
-		tok, err := strconv.ParseInt(strings.TrimSpace(row[iTok]), 10, 64)
-		if err != nil {
-			continue
-		}
-		sym := strings.TrimSpace(row[iSym])
-		if sym == "" {
-			continue
-		}
-		lot := 1
-		if iLot >= 0 && iLot < len(row) {
-			if l, err := strconv.Atoi(strings.TrimSpace(row[iLot])); err == nil && l > 0 {
-				lot = l
-			}
-		}
-		tick := 0.05
-		if iTick >= 0 && iTick < len(row) {
-			if t, err := strconv.ParseFloat(strings.TrimSpace(row[iTick]), 64); err == nil && t > 0 {
-				tick = t
-			}
-		}
-		ins := &kiteInstrument{
-			Token:         tok,
-			Exchange:      exch,
-			Tradingsymbol: sym,
-			LotSize:       lot,
-			TickSize:      tick,
-			InstrumentTyp: typ,
-		}
-		key := strings.ToUpper(sym)
-		if prev, ok := newMap[key]; ok {
-			if prev.Exchange == "NFO" {
-				continue
-			}
-			if ins.Exchange == "NFO" {
-				newMap[key] = ins
-			}
-			continue
-		}
-		newMap[key] = ins
+		// After wait, return whatever state we have.
+		k.instrumentMu.RLock()
+		err := k.instrumentsLastErr
+		k.instrumentMu.RUnlock()
+		return err
 	}
+
+	// Try cache first (shared across processes).
+	// Instruments only change once daily (new contracts at market open), so 24h TTL is safe.
+	if !loaded {
+		if raw, modTime, err := k.loadInstrumentsFromCache(); err == nil && len(raw) > 0 && time.Since(modTime) < 24*time.Hour {
+			if err := k.parseInstrumentsCSV(raw); err == nil {
+				k.instrumentMu.Lock()
+				k.instrumentsLastRefresh = modTime
+				k.instrumentsLastErr = nil
+				k.instrumentsLastAttempt = time.Now()
+				k.instrumentMu.Unlock()
+				k.instrumentsRefreshMu.Unlock()
+				return nil
+			}
+		}
+	}
+
+	// If the last attempt failed very recently, don't retry immediately (prevents 429 storm).
+	k.instrumentMu.RLock()
+	lastAttempt := k.instrumentsLastAttempt
+	lastErr := k.instrumentsLastErr
+	k.instrumentMu.RUnlock()
+	if lastErr != nil && time.Since(lastAttempt) < 2*time.Minute {
+		k.instrumentsRefreshMu.Unlock()
+		return lastErr
+	}
+
+	k.instrumentsRefreshInFlight = true
+	k.instrumentsRefreshMu.Unlock()
+
+	// Do refresh outside lock.
+	// Use a cross-process lock so only one service process downloads /instruments.
+	err := k.withInstrumentsCacheLock(func() error {
+		// Another process might have refreshed while we waited; re-check cache quickly.
+		if raw, modTime, err := k.loadInstrumentsFromCache(); err == nil && len(raw) > 0 && time.Since(modTime) < 24*time.Hour {
+			if err := k.parseInstrumentsCSV(raw); err == nil {
+				k.instrumentMu.Lock()
+				k.instrumentsLastRefresh = modTime
+				k.instrumentsLastErr = nil
+				k.instrumentsLastAttempt = time.Now()
+				k.instrumentMu.Unlock()
+				return nil
+			}
+		}
+		return k.refreshInstruments(ctx)
+	})
 
 	k.instrumentMu.Lock()
-	k.instrumentsByS = newMap
+	k.instrumentsLastAttempt = time.Now()
+	if err == nil {
+		k.instrumentsLastRefresh = time.Now()
+		k.instrumentsLastErr = nil
+	} else {
+		k.instrumentsLastErr = err
+	}
 	k.instrumentMu.Unlock()
-	return nil
+
+	k.instrumentsRefreshMu.Lock()
+	k.instrumentsRefreshInFlight = false
+	waiters := k.instrumentsRefreshWaiters
+	k.instrumentsRefreshWaiters = nil
+	k.instrumentsRefreshMu.Unlock()
+	for _, ch := range waiters {
+		close(ch)
+	}
+	return err
 }
 
 func (k *KiteAPI) lookupFutures(ctx context.Context, tradingsymbol string) (*kiteInstrument, error) {
 	if !k.useFutures {
 		return nil, fmt.Errorf("kite: futures disabled for this instance")
 	}
-	key := strings.ToUpper(strings.TrimSpace(tradingsymbol))
+	raw := strings.TrimSpace(tradingsymbol)
+	key := strings.ToUpper(raw)
+
+	// Try to load instruments from API/cache.
+	err := k.ensureInstrumentsLoaded(ctx)
+
+	// Check if we have the symbol in loaded instruments.
 	k.instrumentMu.RLock()
 	ins, ok := k.instrumentsByS[key]
+	byName := k.futuresByName[key]
 	k.instrumentMu.RUnlock()
 	if ok && ins != nil {
 		return ins, nil
 	}
-	if err := k.refreshInstruments(ctx); err != nil {
-		return nil, err
+	if len(byName) > 0 {
+		if picked := pickNearestNonExpired(byName); picked != nil {
+			return picked, nil
+		}
+		return byName[0], nil
 	}
-	k.instrumentMu.RLock()
-	ins, ok = k.instrumentsByS[key]
-	k.instrumentMu.RUnlock()
-	if !ok || ins == nil {
-		return nil, fmt.Errorf("kite: unknown FUT tradingsymbol %q (refresh instruments master)", tradingsymbol)
+
+	// Fallback to static tokens if instruments load failed or symbol not found.
+	if st, ok := kiteStaticTokensBySymbol[key]; ok {
+		return &kiteInstrument{
+			Token:         st.Token,
+			Exchange:      st.Exchange,
+			Tradingsymbol: st.Tradingsymbol,
+			LotSize:       st.LotSize,
+			TickSize:      st.TickSize,
+			InstrumentTyp: "FUT",
+		}, nil
 	}
-	return ins, nil
+	if st, ok := kiteStaticFUTTokens[key]; ok {
+		return &kiteInstrument{
+			Token:         st.Token,
+			Exchange:      st.Exchange,
+			Tradingsymbol: st.Tradingsymbol,
+			LotSize:       st.LotSize,
+			TickSize:      st.TickSize,
+			InstrumentTyp: "FUT",
+		}, nil
+	}
+
+	// If instruments load failed, return that error.
+	if err != nil {
+		return nil, fmt.Errorf("kite: instruments load failed and no static fallback for %q: %w", raw, err)
+	}
+	return nil, fmt.Errorf("kite: unknown FUT symbol %q (tradingsymbol or underlying name)", raw)
+}
+
+func pickNearestNonExpired(list []*kiteInstrument) *kiteInstrument {
+	if len(list) == 0 {
+		return nil
+	}
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	for _, ins := range list {
+		if ins == nil {
+			continue
+		}
+		if ins.Expiry.IsZero() {
+			// If expiry is unknown, treat as acceptable fallback but keep looking for real expiry.
+			continue
+		}
+		if !ins.Expiry.Before(today) {
+			return ins
+		}
+	}
+	// No non-expired with known expiry found; pick the first non-nil.
+	for _, ins := range list {
+		if ins != nil {
+			return ins
+		}
+	}
+	return nil
 }
 
 func kiteQuoteKey(exchange, tradingsymbol string) string {
@@ -337,6 +667,9 @@ func (k *KiteAPI) fetchHistorical(
 	}
 	if wrap.Status != "success" {
 		return nil, fmt.Errorf("kite historical: %s", string(body))
+	}
+	if k.logger != nil {
+		k.logger.Debug().Int64("token", token).Str("interval", kitePath).Int("count", len(wrap.Data.Candles)).Msg("kite: fetched candles")
 	}
 	return wrap.Data.Candles, nil
 }
@@ -642,8 +975,17 @@ func (k *KiteAPI) GetAllTickers(ctx context.Context) (map[string]float64, error)
 
 func (k *KiteAPI) GetPricePrecision(symbol string) int {
 	key := strings.ToUpper(strings.TrimSpace(symbol))
+	_ = k.ensureInstrumentsLoaded(context.Background())
 	k.instrumentMu.RLock()
 	ins := k.instrumentsByS[key]
+	if ins == nil {
+		if list := k.futuresByName[key]; len(list) > 0 {
+			ins = pickNearestNonExpired(list)
+			if ins == nil {
+				ins = list[0]
+			}
+		}
+	}
 	k.instrumentMu.RUnlock()
 	if ins == nil || ins.TickSize <= 0 {
 		return 2
@@ -1033,6 +1375,77 @@ type KiteAPIAdapter struct{ *KiteAPI }
 
 func NewKiteAPIAdapter(api *KiteAPI) *KiteAPIAdapter {
 	return &KiteAPIAdapter{KiteAPI: api}
+}
+
+// ListFuturesUnderlyings returns all tradable FUT underlying names (NFO+MCX) seen in instruments master.
+// These are stable names like "NIFTY", "BANKNIFTY", "RELIANCE", etc (no expiry code).
+func (k *KiteAPI) ListFuturesUnderlyings(ctx context.Context) ([]string, error) {
+	if !k.useFutures {
+		return nil, fmt.Errorf("kite: futures disabled for this instance")
+	}
+	if err := k.ensureInstrumentsLoaded(ctx); err != nil {
+		return nil, err
+	}
+
+	k.instrumentMu.RLock()
+	defer k.instrumentMu.RUnlock()
+	out := make([]string, 0, len(k.futuresByName))
+	for name := range k.futuresByName {
+		if name != "" {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+type KiteFuturesContract struct {
+	Exchange      string
+	Name          string
+	Tradingsymbol string
+	Expiry        string // YYYY-MM-DD (empty if unknown)
+}
+
+// ListFuturesContracts returns all FUT contracts (expiry-coded tradingsymbols) from instruments master.
+func (k *KiteAPI) ListFuturesContracts(ctx context.Context) ([]KiteFuturesContract, error) {
+	if !k.useFutures {
+		return nil, fmt.Errorf("kite: futures disabled for this instance")
+	}
+	if err := k.ensureInstrumentsLoaded(ctx); err != nil {
+		return nil, err
+	}
+
+	k.instrumentMu.RLock()
+	defer k.instrumentMu.RUnlock()
+	out := make([]KiteFuturesContract, 0, len(k.instrumentsByS))
+	for _, ins := range k.instrumentsByS {
+		if ins == nil {
+			continue
+		}
+		exp := ""
+		if !ins.Expiry.IsZero() {
+			exp = ins.Expiry.Format("2006-01-02")
+		}
+		out = append(out, KiteFuturesContract{
+			Exchange:      ins.Exchange,
+			Name:          strings.ToUpper(strings.TrimSpace(ins.Name)),
+			Tradingsymbol: strings.ToUpper(strings.TrimSpace(ins.Tradingsymbol)),
+			Expiry:        exp,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Exchange != out[j].Exchange {
+			return out[i].Exchange < out[j].Exchange
+		}
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		if out[i].Expiry != out[j].Expiry {
+			return out[i].Expiry < out[j].Expiry
+		}
+		return out[i].Tradingsymbol < out[j].Tradingsymbol
+	})
+	return out, nil
 }
 
 func (a *KiteAPIAdapter) GetKlines(ctx context.Context, symbol, interval string, limit int, ex bool) (models.CandleSlice, error) {

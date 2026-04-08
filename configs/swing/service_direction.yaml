@@ -46,6 +46,12 @@ redis:
   # Number of parallel workers for processing symbols.
   max_workers: 400
   
+  # MAX_CANDLES
+  # Maximum number of candles to fetch for direction analysis.
+  # More candles = more swing points = better direction detection.
+  # For daily timeframe: 200 candles = ~200 trading days (~9 months)
+  max_candles: 200
+
   # =========================================================================
   # TIMEFRAME SETTINGS
   # =========================================================================
@@ -57,7 +63,11 @@ redis:
   # Swing: "4h" - 4-hour candles for multi-day trend
   # Intraday: "1h" - hourly candles
   # Scalping: "15m" - 15-minute candles
-  analysis_timeframe: "1d"
+  #
+  # NOTE: For futures contracts (Zerodha), use 4h instead of 1d because
+  # futures contracts only have ~2 months of history before expiry.
+  # 4h gives 6x more data points from the same period.
+  analysis_timeframe: "4h"
 
   # =========================================================================
   # SWING POINT DETECTION
@@ -143,7 +153,8 @@ redis:
     
     # SIGNIFICANT_SWING_LOOKBACK
     # Number of candles to look back for significant swing points.
-    significant_swing_lookback: 50
+    # NOTE: For futures with limited history, keep this lower than max_candles/4
+    significant_swing_lookback: 20
     
     # BREAK_SIGNIFICANCE_PCT
     # Minimum percentage move to consider a break significant.

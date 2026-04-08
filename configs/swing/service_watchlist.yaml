@@ -269,7 +269,7 @@ strategy:
         name: "FVG"
         priority: 3
         aggressive_entry: true
-        max_age_candles: 5
+        max_age_candles: 100
         # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
         # and still be considered relevant for watchlist entries.
         max_age_after_last_bos_candles: 100
