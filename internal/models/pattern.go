@@ -153,6 +153,12 @@ type PatternConfig struct {
 	CHOCHSwingLookback   int // Also used for BOS swing validation
 	// If enabled, require the break candle to touch (overlap) the liquidation zone
 	CHOCHRequireLiquidationZoneTouch bool
+	// If enabled, require the BOS extreme point to touch the liquidation zone before considering FVG patterns (BOS-based).
+	// NOTE: This is separate from CHOCHRequireLiquidationZoneTouch.
+	FVGRequireLiquidationZoneTouch bool
+	// If enabled, require the BOS extreme point to touch the liquidation zone before considering Order Block patterns (BOS-based).
+	// NOTE: This is separate from CHOCHRequireLiquidationZoneTouch.
+	OrderBlockRequireLiquidationZoneTouch bool
 	// POI Zone Fibonacci level (0.382 = 38.2% retracement from the extreme)
 	CHOCHPOIZoneFibLevel float64
 
@@ -165,10 +171,14 @@ type PatternConfig struct {
 	FVGMaxAgeAfterCHOCHCandles int
 	// FVG: Max candles from CURRENT candle (absolute limit)
 	FVGMaxAgeCandles int
+	// FVG: Max candles AFTER the latest LTF BOS candle index
+	FVGMaxAgeAfterLastBOSCandles int
 	// Order Block: Max candles AFTER the CHOCH breaking candle (OB before breaking candle is fine)
 	OrderBlockMaxAgeAfterCHOCHCandles int
 	// Order Block: Max candles from CURRENT candle (absolute limit)
 	OrderBlockMaxAgeCandles int
+	// Order Block: Max candles AFTER the latest LTF BOS candle index
+	OrderBlockMaxAgeAfterLastBOSCandles int
 
 	// **CHOCH Algorithm 2: Liquidity Sweep**
 	// Detects when price sweeps liquidity above/below a BOS level and rejects with a wick.
@@ -203,6 +213,11 @@ type PatternConfig struct {
 	FVGEntryLevelPct float64 // Entry level within FVG (0.5 = 50% from gap edge)
 	FVGMinGapATRPct  float64 // Minimum gap size as % of ATR (0.30 = 30%)
 	FVGSwingLookback int     // Lookback candles for swing point detection
+	// FVG impulse-volume confirmation (conviction filter)
+	FVGImpulseVolumeMult float64 // C2 volume must be >= avgVolume * this (0 disables)
+	FVGVolumeAvgPeriod   int     // Avg volume lookback window (candles)
+	// FVG impulse wick filter (conviction filter)
+	FVGMaxWickPct float64 // max(upperWick, lowerWick)/range <= this (0 disables)
 
 	// Liquidity Zone Invalidation Settings
 	LiquidityInvalidation LiquidityInvalidationConfig
@@ -216,7 +231,7 @@ type PatternConfig struct {
 	Patterns PatternConfigs
 
 	// Risk Management Settings
-	SLBufferPercent float64 // Stop Loss buffer percentage (e.g., 0.002 = 0.2%)
+	SLBufferPercent float64 // Deprecated/unused: FVG zone SL ignores this; execution does not buffer confirmation.StopLoss
 
 	// Optional debug hook (for detailed Service C logs).
 	// When set, core pattern detection can emit reason-level debug info

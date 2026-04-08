@@ -217,20 +217,16 @@ func TestFVGDetectionPipeline_StopLossCalculation(t *testing.T) {
 		GapTop:    110,
 		GapBottom: 100,
 	}
-	buffer := 0.002 // 0.2%
+	buffer := 0.002 // ignored; SL is exact zone edge
 
-	// For long: SL at gap bottom with buffer
 	slLong := calculator.Calculate(zone, models.TradeSideLong, 105, buffer)
-	expectedLong := 100 * (1 - buffer) // 99.8
-	if slLong != expectedLong {
-		t.Errorf("Expected long SL at %f, got %f", expectedLong, slLong)
+	if slLong != 100 {
+		t.Errorf("Expected long SL at gap bottom 100, got %f", slLong)
 	}
 
-	// For short: SL at gap top with buffer
 	slShort := calculator.Calculate(zone, models.TradeSideShort, 105, buffer)
-	expectedShort := 110 * (1 + buffer) // 110.22
-	if slShort != expectedShort {
-		t.Errorf("Expected short SL at %f, got %f", expectedShort, slShort)
+	if slShort != 110 {
+		t.Errorf("Expected short SL at gap top 110, got %f", slShort)
 	}
 }
 

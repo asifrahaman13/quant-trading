@@ -108,6 +108,8 @@ http:
 # API CREDENTIALS:
 # Set via environment variables: {EXCHANGE}_API_KEY and {EXCHANGE}_API_SECRET
 # Example: COINDCX_API_KEY, COINDCX_API_SECRET
+# Zerodha Kite: ZERODHA_API_KEY, ZERODHA_ACCESS_TOKEN (session token; not app secret)
+# Groww: GROW_TOTP_API_KEY, GROW_TOTP_SECRET
 exchanges:
   exchanges:
     # -------------------------------------------------------------------------
@@ -116,7 +118,7 @@ exchanges:
     - name: coindcx
       # ENABLED
       # Set to true to enable trading on this exchange.
-      enabled: true
+      enabled: false 
       
       # BASE_URL
       # API endpoint for the exchange.
@@ -169,7 +171,7 @@ exchanges:
         - RLCUSDT
         # - SNXUSDT
         # - CRVUSDT
-        - SUSHIUSDT
+        # - SUSHIUSDT
         # - STORJUSDT
         - AVAXUSDT
         - OPENUSDT
@@ -208,7 +210,7 @@ exchanges:
         - NMRUSDT
         - VIRTUALUSDT
         - SPXUSDT
-        - MEUSDT
+        # - MEUSDT
         - AVAUSDT
         - BARDUSDT
         - YGGUSDT
@@ -242,7 +244,7 @@ exchanges:
         - ALCHUSDT
         - ZENUSDT
         - SWARMSUSDT
-        - PROMUSDT
+        # - PROMUSDT
         - SUSDT
         - HOMEUSDT
         - OXTUSDT
@@ -305,7 +307,7 @@ exchanges:
         - DENTUSDT
         - ALPINEUSDT
         - SYRUPUSDT
-        - IOTXUSDT
+        # - IOTXUSDT
         - FORMUSDT
         - WAXPUSDT
         - AWEUSDT
@@ -427,7 +429,7 @@ exchanges:
         - IPUSDT
         - CETUSUSDT
         - TLMUSDT
-        - 1000000MOGUSDT
+        # - 1000000MOGUSDT
         - ACTUSDT
         - HIPPOUSDT
         - DEGENUSDT
@@ -807,6 +809,267 @@ exchanges:
         - WAAREEENER
         - WIPRO
         - YESBANK
+        - ZYDUSLIFE
+
+    # -------------------------------------------------------------------------
+    # ZERODHA KITE CONNECT (NFO / MCX futures only)
+    # -------------------------------------------------------------------------
+    # You can use FUT *underlying* names (static) like NIFTY, BANKNIFTY, RELIANCE.
+    # The code automatically resolves them to the nearest non-expired FUT contract.
+    # To trade ALL tradable FUT underlyings (NFO+MCX), use: symbols: [ALL_FUTURES]
+    # Refresh ZERODHA_ACCESS_TOKEN daily after the Kite login + token exchange flow.
+    # Optional: ZERODHA_FNO_PRODUCT=MIS for intraday (default carry-forward NRML).
+    - name: zerodha
+      enabled: true 
+      base_url: "https://api.kite.trade"
+      use_futures: true
+      symbols:
+        - 360ONE
+        - ABB
+        - ABCAPITAL
+        - ADANIENSOL
+        - ADANIENT
+        - ADANIGREEN
+        - ADANIPORTS
+        - ADANIPOWER
+        - ALKEM
+        - ALUMINI
+        - ALUMINIUM
+        - AMBER
+        - AMBUJACEM
+        - ANGELONE
+        - APLAPOLLO
+        - APOLLOHOSP
+        - ASHOKLEY
+        - ASIANPAINT
+        - ASTRAL
+        - AUBANK
+        - AUROPHARMA
+        - AXISBANK
+        - BAJAJ-AUTO
+        - BAJAJFINSV
+        - BAJAJHLDNG
+        - BAJFINANCE
+        - BANDHANBNK
+        - BANKBARODA
+        - BANKINDIA
+        - BANKNIFTY
+        - BDL
+        - BEL
+        - BHARATFORG
+        - BHARTIARTL
+        - BHEL
+        - BIOCON
+        - BLUESTARCO
+        - BOSCHLTD
+        - BPCL
+        - BRITANNIA
+        - BSE
+        - CAMS
+        - CANBK
+        - CARDAMOM
+        - CDSL
+        - CGPOWER
+        - CHOLAFIN
+        - CIPLA
+        - COALINDIA
+        - COCHINSHIP
+        - COFORGE
+        - COLPAL
+        - CONCOR
+        - COPPER
+        - COTTON
+        - COTTONOIL
+        - CROMPTON
+        - CRUDEOIL
+        - CRUDEOILM
+        - CUMMINSIND
+        - DABUR
+        - DALBHARAT
+        - DELHIVERY
+        - DIVISLAB
+        - DIXON
+        - DLF
+        - DMART
+        - DRREDDY
+        - EICHERMOT
+        - ELECDMBL
+        - ETERNAL
+        - EXIDEIND
+        - FEDERALBNK
+        - FINNIFTY
+        - FORCEMOT
+        - FORTIS
+        - GAIL
+        - GLENMARK
+        - GMRAIRPORT
+        - GODFRYPHLP
+        - GODREJCP
+        - GODREJPROP
+        - GOLD
+        - GOLDGUINEA
+        - GOLDM
+        - GOLDPETAL
+        - GOLDTEN
+        - GRASIM
+        - HAL
+        - HAVELLS
+        - HCLTECH
+        - HDFCAMC
+        - HDFCBANK
+        - HDFCLIFE
+        - HEROMOTOCO
+        - HINDALCO
+        - HINDPETRO
+        - HINDUNILVR
+        - HINDZINC
+        - HUDCO
+        - HYUNDAI
+        - ICICIBANK
+        - ICICIGI
+        - ICICIPRULI
+        - IDEA
+        - IDFCFIRSTB
+        - IEX
+        - INDHOTEL
+        - INDIANB
+        - INDIGO
+        - INDUSINDBK
+        - INDUSTOWER
+        - INFY
+        - INOXWIND
+        - IOC
+        - IREDA
+        - IRFC
+        - ITC
+        - JINDALSTEL
+        - JIOFIN
+        - JSWENERGY
+        - JSWSTEEL
+        - JUBLFOOD
+        - KALYANKJIL
+        - KAPAS
+        - KAYNES
+        - KEI
+        - KFINTECH
+        - KOTAKBANK
+        - KPITTECH
+        - LAURUSLABS
+        - LEAD
+        - LEADMINI
+        - LICHSGFIN
+        - LICI
+        - LODHA
+        - LT
+        - LTF
+        - LTM
+        - LUPIN
+        - M&M
+        - MANAPPURAM
+        - MANKIND
+        - MARICO
+        - MARUTI
+        - MAXHEALTH
+        - MAZDOCK
+        - MCX
+        - MCXBULLDEX
+        - MCXMETLDEX
+        - MENTHAOIL
+        - MFSL
+        - MIDCPNIFTY
+        - MOTHERSON
+        - MOTILALOFS
+        - MPHASIS
+        - MUTHOOTFIN
+        - NAM-INDIA
+        - NATGASMINI
+        - NATIONALUM
+        - NATURALGAS
+        - NAUKRI
+        - NBCC
+        - NESTLEIND
+        - NHPC
+        - NICKEL
+        - NIFTY
+        - NIFTYNXT50
+        - NMDC
+        - NTPC
+        - NUVAMA
+        - NYKAA
+        - OBEROIRLTY
+        - OFSS
+        - OIL
+        - ONGC
+        - PAGEIND
+        - PATANJALI
+        - PAYTM
+        - PERSISTENT
+        - PETRONET
+        - PFC
+        - PGEL
+        - PHOENIXLTD
+        - PIDILITIND
+        - PIIND
+        - PNB
+        - PNBHOUSING
+        - POLICYBZR
+        - POLYCAB
+        - POWERGRID
+        - POWERINDIA
+        - PPLPHARMA
+        - PREMIERENE
+        - PRESTIGE
+        - RBLBANK
+        - RECLTD
+        - RELIANCE
+        - RVNL
+        - SAIL
+        - SAMMAANCAP
+        - SBICARD
+        - SBILIFE
+        - SBIN
+        - SHREECEM
+        - SHRIRAMFIN
+        - SIEMENS
+        - SILVER
+        - SILVERM
+        - SILVERMIC
+        - SOLARINDS
+        - SONACOMS
+        - SRF
+        - STEELREBAR
+        - SUNPHARMA
+        - SUPREMEIND
+        - SUZLON
+        - SWIGGY
+        - TATACONSUM
+        - TATAELXSI
+        - TATAPOWER
+        - TATASTEEL
+        - TATATECH
+        - TCS
+        - TECHM
+        - TIINDIA
+        - TITAN
+        - TMPV
+        - TORNTPHARM
+        - TORNTPOWER
+        - TRENT
+        - TVSMOTOR
+        - ULTRACEMCO
+        - UNIONBANK
+        - UNITDSPR
+        - UNOMINDA
+        - UPL
+        - VBL
+        - VEDL
+        - VMM
+        - VOLTAS
+        - WAAREEENER
+        - WIPRO
+        - YESBANK
+        - ZINC
+        - ZINCMINI
         - ZYDUSLIFE
     
     # -------------------------------------------------------------------------

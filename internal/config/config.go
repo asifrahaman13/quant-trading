@@ -2,17 +2,93 @@
 package config
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/asifr/quant-trading/internal/models"
 	"github.com/joho/godotenv"
+	kiteconnect "github.com/zerodha/gokiteconnect/v4"
 	"gopkg.in/yaml.v3"
 )
+
+// KiteAccessTokenCache holds the cached Zerodha access token.
+type KiteAccessTokenCache struct {
+	AccessToken string    `json:"access_token"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func kiteAccessTokenCachePath() string {
+	// Override for containers / multi-host setups.
+	if p := strings.TrimSpace(os.Getenv("ZERODHA_ACCESS_TOKEN_CACHE_PATH")); p != "" {
+		return p
+	}
+	// Services run from repo root; keep it local and persistent across restarts.
+	return ".cache/kite/access_token.json"
+}
+
+// KiteAccessTokenCachePath returns where we persist the access token.
+// Exported for CLI tools.
+func KiteAccessTokenCachePath() string { return kiteAccessTokenCachePath() }
+
+// SaveKiteAccessTokenToCache persists the token for reuse across restarts.
+// Exported for CLI tools.
+func SaveKiteAccessTokenToCache(accessToken string) error {
+	return saveKiteAccessTokenToCache(accessToken)
+}
+
+// LoadKiteAccessToken loads the cached access token from disk.
+// Returns the cache struct with AccessToken and CreatedAt fields.
+func LoadKiteAccessToken() (*KiteAccessTokenCache, error) {
+	path := kiteAccessTokenCachePath()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c KiteAccessTokenCache
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func loadKiteAccessTokenFromCache() (string, error) {
+	path := kiteAccessTokenCachePath()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var c KiteAccessTokenCache
+	if err := json.Unmarshal(b, &c); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(c.AccessToken), nil
+}
+
+func saveKiteAccessTokenToCache(accessToken string) error {
+	accessToken = strings.TrimSpace(accessToken)
+	if accessToken == "" {
+		return fmt.Errorf("kite cache: empty access token")
+	}
+	path := kiteAccessTokenCachePath()
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	c := KiteAccessTokenCache{AccessToken: accessToken, CreatedAt: time.Now().UTC()}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
 
 // Telegram configuration defaults
 const (
@@ -126,6 +202,14 @@ type FVGPatternConfig struct {
 	EntryLevelPct float64 `yaml:"entry_level_pct"`
 	MinGapATRPct  float64 `yaml:"min_gap_atr_pct"`
 	SwingLookback int     `yaml:"swing_lookback"`
+	// ImpulseVolumeMult requires the impulse candle (C2) volume to be >= avgVolume * this multiplier.
+	// Set 0 to disable volume filter.
+	ImpulseVolumeMult float64 `yaml:"impulse_volume_mult"`
+	// VolumeAvgPeriod is the number of candles used to compute average volume for the impulse-volume check.
+	VolumeAvgPeriod int `yaml:"volume_avg_period"`
+	// MaxWickPct requires the impulse candle (C2) to have max(upperWick, lowerWick)/range <= this.
+	// Set 0 to disable wick filter.
+	MaxWickPct float64 `yaml:"max_wick_pct"`
 }
 
 // OrderBlockPatternConfig holds config for Order Block detection + execution behavior.
@@ -149,6 +233,10 @@ type PatternConfig struct {
 	Priority        int    `yaml:"priority"`         // Lower number = higher priority
 	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
 	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+	// MaxAgeAfterLastBOSCandles limits how many candles AFTER the latest LTF BOS
+	// the pattern is allowed to form and still be considered relevant.
+	// This is used by BOS-based OB/FVG detection (watchlist).
+	MaxAgeAfterLastBOSCandles int `yaml:"max_age_after_last_bos_candles"`
 }
 
 // VolumeRejectionPatternConfig holds configuration for volume rejection pattern.
@@ -181,7 +269,7 @@ type RiskManagementConfig struct {
 	MinSLDistancePct   float64 `yaml:"min_sl_distance_pct"`   // Min SL distance (skip if too tight)
 	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit)
 	TradingFeePercent  float64 `yaml:"trading_fee_percent"`   // Trading fee for net profit calc
-	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer beyond swing point for SL
+	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer applied to SL at execution (widen stop)
 }
 
 // StrategyConfig holds strategy parameters.
@@ -328,7 +416,11 @@ type StrategyExecutionConfig struct {
 	CHOCHSwingLookback               int     `yaml:"choch_swing_lookback"`           // Also used for BOS swing validation
 	CHOCHInternalRetracementPct      float64 `yaml:"choch_internal_retracement_pct"` // Min retracement % for valid internal level (0.5 = 50%)
 	CHOCHRequireLiquidationZoneTouch bool    `yaml:"choch_require_liquidation_zone_touch"`
-	CHOCHPOIZoneFibLevel             float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
+	// If true, require liquidation zone touch for BOS-based FVG detection (default false).
+	FVGRequireLiquidationZoneTouch bool `yaml:"fvg_require_liquidation_zone_touch"`
+	// If true, require liquidation zone touch for BOS-based Order Block detection (default false).
+	OrderBlockRequireLiquidationZoneTouch bool    `yaml:"order_block_require_liquidation_zone_touch"`
+	CHOCHPOIZoneFibLevel                  float64 `yaml:"choch_poi_zone_fib_level"` // POI Zone Fibonacci level (0.382 = 38.2%)
 
 	// ============================================
 	// Age Validation Settings
@@ -367,7 +459,7 @@ type StrategyExecutionConfig struct {
 	MaxPriceMovementPct float64 `yaml:"max_price_movement_pct"`
 
 	ExecutionTimeframe  string                `yaml:"execution_timeframe"`
-	SLBufferPercent     float64               `yaml:"sl_buffer_percent"`     // Buffer for SL calculation in pattern detection
+	SLBufferPercent     float64               `yaml:"sl_buffer_percent"`     // Unused: SL is not buffered (zone/structural level used as-is)
 	WatchlistTTLSeconds int                   `yaml:"watchlist_ttl_seconds"` // Watchlist entry expiry (choch_max_age_candles × choch_timeframe)
 	APIRateLimiting     APIRateLimitingConfig `yaml:"api_rate_limiting"`
 }
@@ -403,7 +495,7 @@ type WatcherConfig struct {
 	TradeCooldownMinutes int    `yaml:"trade_cooldown_minutes"`
 
 	// Stop Loss & Take Profit
-	SLBufferPercent float64 `yaml:"sl_buffer_percent"`
+	SLBufferPercent float64 `yaml:"sl_buffer_percent"` // Buffer applied to SL at execution (widen stop)
 	UseWatchlistTP  bool    `yaml:"use_watchlist_tp"`
 }
 
@@ -783,6 +875,11 @@ func (c *Config) validate() error {
 // Special case for Groww (TOTP-based authentication):
 //   - GROW_TOTP_API_KEY: JWT with role "auth-totp" (permanent)
 //   - GROW_TOTP_SECRET: TOTP secret for generating 6-digit codes
+//
+// Special case for Zerodha Kite Connect (exchange name "zerodha" or "kite"):
+//   - ZERODHA_API_KEY: Kite API key
+//   - ZERODHA_ACCESS_TOKEN: session access token (from login + /session/token); stored in APISecret slot
+//   - OPTIONAL: ZERODHA_API_SECRET + ZERODHA_REQUEST_TOKEN can be used to auto-exchange request_token -> access_token
 func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*MultiExchangeCredentials, error) {
 	// Try to load .env file if it exists
 	if envPath != "" {
@@ -811,6 +908,33 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 			if apiKey == "" || apiSecret == "" {
 				return nil, fmt.Errorf("GROW_TOTP_API_KEY and GROW_TOTP_SECRET must be set for exchange %s", name)
 			}
+		} else if strings.EqualFold(name, "zerodha") || strings.EqualFold(name, "kite") {
+			apiKey = os.Getenv("ZERODHA_API_KEY")
+			if apiKey == "" {
+				return nil, fmt.Errorf("ZERODHA_API_KEY must be set for exchange %s", name)
+			}
+
+			// Do NOT read ZERODHA_ACCESS_TOKEN from env (it’s easy to accidentally paste request_token).
+			// Instead: prefer our local cache, else generate via official GenerateSession().
+			apiSecret, _ = loadKiteAccessTokenFromCache()
+			if apiSecret == "" {
+				appSecret := os.Getenv("ZERODHA_API_SECRET")
+				reqTok := os.Getenv("ZERODHA_REQUEST_TOKEN")
+				baseURL := os.Getenv("ZERODHA_BASE_URL")
+				if appSecret == "" || reqTok == "" {
+					return nil, fmt.Errorf("zerodha: missing access token; set ZERODHA_API_SECRET + ZERODHA_REQUEST_TOKEN to auto-generate (access token is cached to %s)", kiteAccessTokenCachePath())
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				tok, err := generateKiteAccessToken(ctx, apiKey, appSecret, reqTok, baseURL)
+				if err != nil {
+					return nil, fmt.Errorf("failed to auto-generate Zerodha access token (request_token is short-lived/single-use; re-login and update ZERODHA_REQUEST_TOKEN): %w", err)
+				}
+				apiSecret = tok
+				_ = saveKiteAccessTokenToCache(tok)
+				// Also export to env for this process so downstream uses work.
+				_ = os.Setenv("ZERODHA_ACCESS_TOKEN", tok)
+			}
 		} else {
 			// Standard credential loading for other exchanges
 			envPrefix := strings.ToUpper(name)
@@ -830,6 +954,30 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 	}
 
 	return creds, nil
+}
+
+func generateKiteAccessToken(ctx context.Context, apiKey, apiSecret, requestToken, baseURL string) (string, error) {
+	apiKey = strings.TrimSpace(apiKey)
+	apiSecret = strings.TrimSpace(apiSecret)
+	requestToken = strings.TrimSpace(requestToken)
+	if apiKey == "" || apiSecret == "" || requestToken == "" {
+		return "", fmt.Errorf("kite: missing apiKey/apiSecret/requestToken")
+	}
+
+	// baseURL is currently ignored here; gokiteconnect uses the standard Kite endpoint.
+	// (Our runtime exchange client still respects ZERODHA_BASE_URL.)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	kc := kiteconnect.New(apiKey)
+	data, err := kc.GenerateSession(requestToken, apiSecret)
+	if err != nil {
+		return "", err
+	}
+	if data.AccessToken == "" {
+		return "", fmt.Errorf("kite session: missing access_token")
+	}
+	return data.AccessToken, nil
 }
 
 // GetCredentialsForExchange returns credentials for a specific exchange.

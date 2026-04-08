@@ -138,17 +138,16 @@ func (c *DefaultEntryCalculator) Calculate(fvg models.FVGZone, entryLevelPct flo
 // --- Stop Loss Implementations ---
 
 // Calculate implements FVGStopLossCalculator for ZoneBasedStopLossCalculator.
-// Calculates SL at the opposite side of the FVG zone.
-// For Long: SL is placed at GapBottom (below entry)
-// For Short: SL is placed at GapTop (above entry)
+// Calculates SL at the opposite side of the FVG zone (exact zone edge; no buffer here).
+// Execution must not apply sl_buffer_percent again — that caused double-buffering.
+// For Long: SL at GapBottom; for Short: SL at GapTop.
 func (c *ZoneBasedStopLossCalculator) Calculate(fvg models.FVGZone, direction string, entryPrice float64, buffer float64) float64 {
+	_ = buffer // retained for interface compatibility; SL is not buffered in detection
 	switch direction {
 	case models.DirectionBullish, models.TradeSideLong:
-		// For long: SL at the bottom of the FVG zone (with buffer below)
-		return fvg.GapBottom * (1 - buffer)
+		return fvg.GapBottom
 	default:
-		// For short: SL at the top of the FVG zone (with buffer above)
-		return fvg.GapTop * (1 + buffer)
+		return fvg.GapTop
 	}
 }
 

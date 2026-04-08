@@ -129,16 +129,17 @@ async function switchToExecutionTimeframe() {
     }
 }
 
-// Trading Sessions in IST (India Standard Time = UTC+5:30)
+// Full Trading Sessions in IST (India Standard Time = UTC+5:30)
 // Asia:     5:30 AM - 11:30 AM IST (00:00 - 06:00 UTC)
-// London:  11:30 AM - 14:30 PM IST (06:00 - 09:00 UTC)
-// New York: 17:30 PM - 20:30 PM IST (12:00 - 15:00 UTC)
+// London:  13:00 PM - 21:00 PM IST (07:30 - 15:30 UTC)
+// New York: 19:00 PM - 01:30 AM next day IST (13:30 - 20:00 UTC)
 function drawTradingSessions(candles, firstTime, lastTime) {
-    // Session times in UTC hours
+    // Session times in UTC (using decimal hours for half-hour precision)
+    // startHour/endHour are in decimal: 7.5 = 7:30, 13.5 = 13:30, etc.
     const sessions = [
-        { name: 'Asia', startHour: 0, endHour: 6, color: 'rgba(147, 197, 253, 0.2)', borderColor: 'rgba(147, 197, 253, 0.6)' },
-        { name: 'London', startHour: 6, endHour: 9, color: 'rgba(253, 224, 71, 0.2)', borderColor: 'rgba(253, 224, 71, 0.6)' },
-        { name: 'NY', startHour: 12, endHour: 15, color: 'rgba(134, 239, 172, 0.2)', borderColor: 'rgba(134, 239, 172, 0.6)' }
+        { name: 'Asia', startHour: 0, startMin: 0, endHour: 6, endMin: 0, color: 'rgba(147, 197, 253, 0.15)', borderColor: 'rgba(147, 197, 253, 0.5)' },
+        { name: 'London', startHour: 7, startMin: 30, endHour: 15, endMin: 30, color: 'rgba(253, 224, 71, 0.15)', borderColor: 'rgba(253, 224, 71, 0.5)' },
+        { name: 'NY', startHour: 13, startMin: 30, endHour: 20, endMin: 0, color: 'rgba(134, 239, 172, 0.15)', borderColor: 'rgba(134, 239, 172, 0.5)' }
     ];
     
     // Build a map of candle timestamps for quick lookup
@@ -158,10 +159,10 @@ function drawTradingSessions(candles, firstTime, lastTime) {
     while (currentDate <= endDate) {
         sessions.forEach(session => {
             const sessionStart = new Date(currentDate);
-            sessionStart.setUTCHours(session.startHour, 0, 0, 0);
+            sessionStart.setUTCHours(session.startHour, session.startMin, 0, 0);
             
             const sessionEnd = new Date(currentDate);
-            sessionEnd.setUTCHours(session.endHour, 0, 0, 0);
+            sessionEnd.setUTCHours(session.endHour, session.endMin, 0, 0);
             
             const startTs = Math.floor(sessionStart.getTime() / 1000);
             const endTs = Math.floor(sessionEnd.getTime() / 1000);

@@ -185,7 +185,7 @@ func (c *PartialProfitCalculator) getOriginalTrade(ctx context.Context, pair str
 		return nil
 	}
 
-	key := c.redis.BuildKey("trade", pair)
+	key := c.redis.BuildKey(models.RedisNSTrade, pair)
 	data, err := c.redis.Get(ctx, key)
 	if err != nil || data == "" {
 		return nil

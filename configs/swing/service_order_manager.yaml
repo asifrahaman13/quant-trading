@@ -109,13 +109,13 @@ order_manager:
       - max_sl_distance_pct: 0.5
         activation_sl_multiple: 2.0   # Activate after 2× SL profit
         min_profit_pct: 2.0           # AND minimum 1% price move
-        max_tp_payout: 4.0            # Close at 4% profit max
+        max_tp_payout: 5.0            # Close at 4% profit max
 
       # Tier 2: Tight SL (0.5% - 0.8%)
       - max_sl_distance_pct: 0.8
         activation_sl_multiple: 1.6   # Activate after 1.6× SL profit
         min_profit_pct: 2.0           # AND minimum 1% price move
-        max_tp_payout: 4.0
+        max_tp_payout: 5.0
       
       # Tier 3: Normal SL (0.8% - 1.0%)
       - max_sl_distance_pct: 1.0
@@ -127,14 +127,14 @@ order_manager:
       - max_sl_distance_pct: 1.5
         activation_sl_multiple: 1.5   # Activate after 1.2× SL profit
         min_profit_pct: 1.5           # AND minimum 1.5% price move
-        max_tp_payout: 4.0
+        max_tp_payout: 5.0
       
       # Tier 5: Very wide SL (> 1.5%) - catch-all tier
       # Wide SLs can activate earlier since the move is already significant.
       - max_sl_distance_pct: 100.0
         activation_sl_multiple: 1.0   # Activate after 1× SL profit
         min_profit_pct: 2.0           # AND minimum 2% price move
-        max_tp_payout: 4.0
+        max_tp_payout: 5.0
 
     # =========================================================================
     # PARTIAL PROFIT TAKING
@@ -167,13 +167,13 @@ order_manager:
         # Tier 1: First partial at 3R AND 3% profit
         # Conservative first take - lock in some profit early
         - min_rr_multiple: 2.0           # Minimum 3× risk-reward
-          min_profit_pct: 2.0            # Minimum 3% price move from entry
+          min_profit_pct: 3.0            # Minimum 3% price move from entry
           close_percent: 0.3             # Close 30% of position
         
         # Tier 2: Second partial at 4R AND 4% profit
         # Take more profit as the trade extends
         - min_rr_multiple: 2.0           # Minimum 4× risk-reward
-          min_profit_pct: 3.0            # Minimum 4% price move from entry
+          min_profit_pct: 4.0            # Minimum 4% price move from entry
           close_percent: 0.3             # Close 30% of remaining position
 
     # =========================================================================
