@@ -920,13 +920,12 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 			if apiSecret == "" {
 				appSecret := os.Getenv("ZERODHA_API_SECRET")
 				reqTok := os.Getenv("ZERODHA_REQUEST_TOKEN")
-				baseURL := os.Getenv("ZERODHA_BASE_URL")
 				if appSecret == "" || reqTok == "" {
 					return nil, fmt.Errorf("zerodha: missing access token; set ZERODHA_API_SECRET + ZERODHA_REQUEST_TOKEN to auto-generate (access token is cached to %s)", kiteAccessTokenCachePath())
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
-				tok, err := generateKiteAccessToken(ctx, apiKey, appSecret, reqTok, baseURL)
+				tok, err := generateKiteAccessToken(ctx, apiKey, appSecret, reqTok)
 				if err != nil {
 					return nil, fmt.Errorf("failed to auto-generate Zerodha access token (request_token is short-lived/single-use; re-login and update ZERODHA_REQUEST_TOKEN): %w", err)
 				}
@@ -956,7 +955,7 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 	return creds, nil
 }
 
-func generateKiteAccessToken(ctx context.Context, apiKey, apiSecret, requestToken, baseURL string) (string, error) {
+func generateKiteAccessToken(ctx context.Context, apiKey, apiSecret, requestToken string) (string, error) {
 	apiKey = strings.TrimSpace(apiKey)
 	apiSecret = strings.TrimSpace(apiSecret)
 	requestToken = strings.TrimSpace(requestToken)
@@ -964,8 +963,6 @@ func generateKiteAccessToken(ctx context.Context, apiKey, apiSecret, requestToke
 		return "", fmt.Errorf("kite: missing apiKey/apiSecret/requestToken")
 	}
 
-	// baseURL is currently ignored here; gokiteconnect uses the standard Kite endpoint.
-	// (Our runtime exchange client still respects ZERODHA_BASE_URL.)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
