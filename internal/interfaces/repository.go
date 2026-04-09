@@ -4,6 +4,8 @@ package interfaces
 import (
 	"context"
 	"time"
+
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // =============================================================================
@@ -38,4 +40,14 @@ type KeyValueRepository interface {
 
 	// Ping tests the connection.
 	Ping(ctx context.Context) error
+}
+
+// =============================================================================
+// Service Interfaces
+// =============================================================================
+
+// NotificationService defines the interface for trade notifications.
+type NotificationService interface {
+	NotifyTradeExecution(ctx context.Context, trade models.TradeNotification) error
+	IsEnabled() bool
 }

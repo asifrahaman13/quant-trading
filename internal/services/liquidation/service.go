@@ -71,12 +71,6 @@ type LiquidationConfig struct {
 	EQHLSkipRecentCandles int     // Skip this many recent candles when searching
 }
 
-// Type aliases for backward compatibility - data structs are now in models package
-type LiquidationZone = models.LiquidationZone
-type LiquidationResult = models.LiquidationResult
-type CandleData = models.CandleData
-type RawPOIZone = models.RawPOIZone
-
 // Service is the Liquidation Zone Service (Service B).
 type Service struct {
 	config               LiquidationConfig
@@ -276,18 +270,18 @@ func (s *Service) getDirectionData(ctx context.Context, symbol string) (*models.
 
 // AnalyzeSymbol analyzes liquidation zones for a single symbol.
 // Returns the result with pre-built cache data for bulk publishing.
-func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationResult {
+func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) models.LiquidationResult {
 	log := s.logger.WithSymbol(symbol)
 
 	// Get direction data from Service A
 	directionData, err := s.getDirectionData(ctx, symbol)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to get direction data from Redis")
-		return LiquidationResult{Symbol: symbol, Direction: models.DirectionUnknown, Success: false}
+		return models.LiquidationResult{Symbol: symbol, Direction: models.DirectionUnknown, Success: false}
 	}
 	if directionData == nil {
 		log.Debug().Msg("No direction data available (Service A may not have processed this symbol yet)")
-		return LiquidationResult{Symbol: symbol, Direction: models.DirectionUnknown, Success: false}
+		return models.LiquidationResult{Symbol: symbol, Direction: models.DirectionUnknown, Success: false}
 	}
 
 	direction := directionData.Direction
@@ -296,18 +290,18 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, s.config.MaxCandles, true)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to fetch candle data")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
+		return models.LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
 	if len(candles) < 5 {
 		log.Warn().Int("candles", len(candles)).Msg("Insufficient candle data")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
+		return models.LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
 
 	// Get current price from ticker API
 	ticker, err := s.api.GetTicker(ctx, symbol)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to get ticker for current price")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
+		return models.LiquidationResult{Symbol: symbol, Direction: direction, Success: false}
 	}
 	currentPrice := ticker.GetLastPrice()
 
@@ -335,14 +329,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 
 	if len(zones) == 0 {
 		log.Debug().Msg("No liquidation zones found")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
+		return models.LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
 	}
 
 	// Filter zones based on price context (keep all valid zones, not just one)
 	validZones := s.filterRelevantZones(zones, direction, currentPrice, symbol)
 	if len(validZones) == 0 {
 		log.Debug().Msg("No relevant zones found after price-context filtering")
-		return LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
+		return models.LiquidationResult{Symbol: symbol, Direction: direction, Success: false, CurrentPrice: currentPrice, LiquidityTargets: liquidityTargetsForResult}
 	}
 
 	log.Debug().Int("valid_zones", len(validZones)).Int("total_zones", len(zones)).Msg("Filtered zones by price context")
@@ -350,7 +344,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 	// Build cache data for bulk publishing with ALL valid zones
 	cacheData := s.buildLiquidationCacheData(ctx, symbol, directionData, validZones, currentPrice, liquidityTargets)
 
-	return LiquidationResult{
+	return models.LiquidationResult{
 		Symbol:           symbol,
 		Direction:        direction,
 		Zones:            validZones,
@@ -366,7 +360,7 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) LiquidationR
 // - Bullish market: support zones where zone.Low <= current price (zone below/at current price)
 // - Ranged market: both resistance (above) and support (below) zones are valid
 // Returns all valid zones sorted by priority (OB > FVG > EQH/EQL > SWING).
-func (s *Service) filterRelevantZones(zones []LiquidationZone, direction string, currentPrice float64, symbol string) []LiquidationZone {
+func (s *Service) filterRelevantZones(zones []models.LiquidationZone, direction string, currentPrice float64, symbol string) []models.LiquidationZone {
 	log := s.logger.WithSymbol(symbol)
 
 	log.Debug().
@@ -375,7 +369,7 @@ func (s *Service) filterRelevantZones(zones []LiquidationZone, direction string,
 		Int("total_zones", len(zones)).
 		Msg("🎯 Filtering relevant zones based on price context")
 
-	var validZones []LiquidationZone
+	var validZones []models.LiquidationZone
 
 	switch direction {
 	case models.DirectionBearish:
@@ -463,7 +457,7 @@ func (s *Service) findLiquidationZones(
 	directionData *models.DirectionCacheData,
 	symbol string,
 	currentPrice float64,
-) []LiquidationZone {
+) []models.LiquidationZone {
 	s.logger.Debug().Str("symbol", symbol).Str("direction", direction).Msg("🎯 ENTERING findLiquidationZones")
 
 	if len(candles) < 10 {
@@ -524,11 +518,11 @@ func (s *Service) findLiquidationZones(
 
 // buildLiquidationZone builds a LiquidationZone from raw POI zone data.
 func (s *Service) buildLiquidationZone(
-	raw RawPOIZone,
+	raw models.RawPOIZone,
 	direction string,
 	candleCount int,
 	lastPrice float64,
-) *LiquidationZone {
+) *models.LiquidationZone {
 	zoneLow := raw.ZoneLow
 	zoneHigh := raw.ZoneHigh
 	zoneType := raw.ZoneType
@@ -602,7 +596,7 @@ func (s *Service) buildLiquidationCacheData(
 	ctx context.Context,
 	symbol string,
 	directionData *models.DirectionCacheData,
-	zones []LiquidationZone,
+	zones []models.LiquidationZone,
 	currentPrice float64,
 	liquidityTargets *models.LiquidityTargetsCacheData,
 ) *models.LiquidationCacheData {
@@ -622,7 +616,7 @@ func (s *Service) buildLiquidationCacheData(
 				Msg("🔒 Data is locked: preserving zones, updating price/distance only")
 
 			// Convert existing zones back to our format
-			var existingZones []LiquidationZone
+			var existingZones []models.LiquidationZone
 			for _, zone := range existingData.LiquidationZones {
 				var originCandle *models.CandleData
 				if zone.OriginCandle != nil {
@@ -822,7 +816,7 @@ func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbo
 }
 
 // printLiquidationZonesTable prints a summary table of all selected liquidation zones
-func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
+func (s *Service) printLiquidationZonesTable(results []models.LiquidationResult) {
 	s.logger.Info().Msg("")
 	s.logger.Info().Msg("📋 LIQUIDATION ZONES TABLE")
 	s.logger.Info().Msg("========================================================================================================================================")
@@ -926,14 +920,14 @@ func (s *Service) printLiquidationZonesTable(results []LiquidationResult) {
 }
 
 // generateStructureAwareLiquidationZones generates zones with structure change awareness
-func (s *Service) generateStructureAwareLiquidationZones(candles models.CandleSlice, direction string, symbol string, currentPrice float64) []LiquidationZone {
+func (s *Service) generateStructureAwareLiquidationZones(candles models.CandleSlice, direction string, symbol string, currentPrice float64) []models.LiquidationZone {
 	s.logger.Debug().Str("symbol", symbol).Str("direction", direction).Msg("🎯 Generating structure-aware liquidation zones")
 	// Use existing logic with swing validation to ensure real movement
 	return s.generateZonesFromExistingLogic(candles, direction, symbol, currentPrice)
 }
 
 // generateZonesFromExistingLogic uses the existing zone generation
-func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, direction, symbol string, currentPrice float64) []LiquidationZone {
+func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, direction, symbol string, currentPrice float64) []models.LiquidationZone {
 	s.logger.Debug().Str("direction", direction).Str("symbol", symbol).Msg("SWING_VALIDATION: Starting zone generation with swing validation")
 
 	swingCfg := models.SwingConfig{
@@ -954,7 +948,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 	validSwingHighs := s.validateSwingHighs(swingHighs, swingLows, candles, direction)
 	validSwingLows := s.validateSwingLows(swingHighs, swingLows, candles, direction)
 
-	var rawZones []RawPOIZone
+	var rawZones []models.RawPOIZone
 
 	// Generate zones based on enabled zone types
 	// Priority order: Order Block → FVG → Equal Highs/Lows → Swing (ranged only)
@@ -1044,22 +1038,22 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 
 		// Add only the most recent swing zones
 		if mostRecentResistance != nil {
-			rawZones = append(rawZones, RawPOIZone{
+			rawZones = append(rawZones, models.RawPOIZone{
 				ZoneLow:         mostRecentResistance.ZoneLow,
 				ZoneHigh:        mostRecentResistance.ZoneHigh,
 				ZoneType:        mostRecentResistance.ZoneType,
 				POICandle:       mostRecentResistance.POICandle,
-				Origin:          "SWING",
+				Origin:          models.ZoneOriginSwing,
 				OriginCandleIdx: mostRecentResistance.SwingIdx,
 			})
 		}
 		if mostRecentSupport != nil {
-			rawZones = append(rawZones, RawPOIZone{
+			rawZones = append(rawZones, models.RawPOIZone{
 				ZoneLow:         mostRecentSupport.ZoneLow,
 				ZoneHigh:        mostRecentSupport.ZoneHigh,
 				ZoneType:        mostRecentSupport.ZoneType,
 				POICandle:       mostRecentSupport.POICandle,
-				Origin:          "SWING",
+				Origin:          models.ZoneOriginSwing,
 				OriginCandleIdx: mostRecentSupport.SwingIdx,
 			})
 		}
@@ -1068,8 +1062,8 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 	// Apply final zone limits after combining all sources
 	rawZones = s.applyZoneLimits(rawZones, direction)
 
-	// Convert raw zones to LiquidationZone format
-	zones := make([]LiquidationZone, 0, len(rawZones))
+	// Convert raw zones to models.LiquidationZone format
+	zones := make([]models.LiquidationZone, 0, len(rawZones))
 
 	for _, raw := range rawZones {
 		// Calculate zone size as percentage of current price
@@ -1101,7 +1095,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 			candlesFromEnd = 0
 		}
 
-		zones = append(zones, LiquidationZone{
+		zones = append(zones, models.LiquidationZone{
 			Low:             raw.ZoneLow,
 			High:            raw.ZoneHigh,
 			RawLow:          raw.ZoneLow,
@@ -1121,7 +1115,7 @@ func (s *Service) generateZonesFromExistingLogic(candles models.CandleSlice, dir
 }
 
 // applyZoneLimits applies final zone limits respecting priority order: OB > FVG > EQH/EQL > SWING
-func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []RawPOIZone {
+func (s *Service) applyZoneLimits(rawZones []models.RawPOIZone, direction string) []models.RawPOIZone {
 	if len(rawZones) == 0 {
 		return rawZones
 	}
@@ -1142,8 +1136,8 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 	}
 
 	// Separate zones by type (support/resistance)
-	var supportZones []RawPOIZone
-	var resistanceZones []RawPOIZone
+	var supportZones []models.RawPOIZone
+	var resistanceZones []models.RawPOIZone
 
 	for _, zone := range rawZones {
 		switch zone.ZoneType {
@@ -1160,7 +1154,7 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 		Msg("🔢 Zone separation")
 
 	// Sort zones by priority (lower number = higher priority)
-	sortZonesByPriority := func(zones []RawPOIZone) {
+	sortZonesByPriority := func(zones []models.RawPOIZone) {
 		sort.SliceStable(zones, func(i, j int) bool {
 			priI := priorityOrder[zones[i].Origin]
 			priJ := priorityOrder[zones[j].Origin]
@@ -1192,7 +1186,7 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 	}
 
 	// Apply limits based on market direction - keep highest priority zones
-	var limitedZones []RawPOIZone
+	var limitedZones []models.RawPOIZone
 
 	switch direction {
 	case models.DirectionBullish:
@@ -1236,7 +1230,7 @@ func (s *Service) applyZoneLimits(rawZones []RawPOIZone, direction string) []Raw
 }
 
 // generateNormalLiquidationZonesFromDirectionData uses existing logic with direction data
-func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *models.DirectionCacheData, symbol string, currentPrice float64) []LiquidationZone {
+func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models.CandleSlice, direction string, directionData *models.DirectionCacheData, symbol string, currentPrice float64) []models.LiquidationZone {
 	s.logger.Info().Str("symbol", symbol).Msg("DIRECTIONDATA: generateNormalLiquidationZonesFromDirectionData called")
 
 	// Extract swing points from market structure
@@ -1281,7 +1275,7 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 	// Generate zones based on enabled zone types
 	// Priority order: Order Block → FVG → Equal Highs/Lows → Swing
 	// All algorithms work for all market directions (bullish, bearish, ranged)
-	var rawZones []RawPOIZone
+	var rawZones []models.RawPOIZone
 
 	// 1. Order Block zones (highest priority) - only if enabled
 	// Also get OB results for FVG filtering
@@ -1367,22 +1361,22 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 
 		// Add only the most recent swing zones
 		if mostRecentResistance != nil {
-			rawZones = append(rawZones, RawPOIZone{
+			rawZones = append(rawZones, models.RawPOIZone{
 				ZoneLow:         mostRecentResistance.ZoneLow,
 				ZoneHigh:        mostRecentResistance.ZoneHigh,
 				ZoneType:        mostRecentResistance.ZoneType,
 				POICandle:       mostRecentResistance.POICandle,
-				Origin:          "SWING",
+				Origin:          models.ZoneOriginSwing,
 				OriginCandleIdx: mostRecentResistance.SwingIdx,
 			})
 		}
 		if mostRecentSupport != nil {
-			rawZones = append(rawZones, RawPOIZone{
+			rawZones = append(rawZones, models.RawPOIZone{
 				ZoneLow:         mostRecentSupport.ZoneLow,
 				ZoneHigh:        mostRecentSupport.ZoneHigh,
 				ZoneType:        mostRecentSupport.ZoneType,
 				POICandle:       mostRecentSupport.POICandle,
-				Origin:          "SWING",
+				Origin:          models.ZoneOriginSwing,
 				OriginCandleIdx: mostRecentSupport.SwingIdx,
 			})
 		}
@@ -1395,7 +1389,7 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 		return nil
 	}
 
-	var zones []LiquidationZone
+	var zones []models.LiquidationZone
 
 	for _, rz := range rawZones {
 		zone := s.buildLiquidationZone(rz, direction, len(candles), currentPrice)
@@ -1408,10 +1402,10 @@ func (s *Service) generateNormalLiquidationZonesFromDirectionData(candles models
 }
 
 // analyzeAllSymbols analyzes all symbols concurrently and bulk writes to Redis.
-func (s *Service) analyzeAllSymbols(ctx context.Context) []LiquidationResult {
+func (s *Service) analyzeAllSymbols(ctx context.Context) []models.LiquidationResult {
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan string, len(s.symbols))
-	resultsChan := make(chan LiquidationResult, len(s.symbols))
+	resultsChan := make(chan models.LiquidationResult, len(s.symbols))
 
 	var wg sync.WaitGroup
 	for w := 0; w < maxWorkers; w++ {
@@ -1436,7 +1430,7 @@ func (s *Service) analyzeAllSymbols(ctx context.Context) []LiquidationResult {
 	}()
 
 	// Collect results and prepare bulk write items
-	var results []LiquidationResult
+	var results []models.LiquidationResult
 	var bulkItems []models.BulkSetItem
 	ttl := time.Duration(s.config.LiquidationTTL) * time.Second
 
@@ -1620,7 +1614,7 @@ func (s *Service) validateSwingLows(swingHighs, swingLows []models.SwingPoint, c
 // buildOrderBlockLiquidityZones identifies order block zones using the shared OrderBlockDetector.
 // Order Block = the last opposing candle before consecutive impulsive candles
 // Returns the zones and the OB results (for FVG filtering).
-func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction, symbol string, currentPrice float64) ([]RawPOIZone, []models.OrderBlockResult) {
+func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, direction, symbol string, currentPrice float64) ([]models.RawPOIZone, []models.OrderBlockResult) {
 	s.logger.Debug().
 		Str("direction", direction).
 		Str("symbol", symbol).
@@ -1729,7 +1723,7 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 	}
 
 	// Build zones for ALL valid OBs
-	var zones []RawPOIZone
+	var zones []models.RawPOIZone
 	for _, ob := range validOBs {
 		s.logger.Debug().
 			Int("ob_candle_idx", ob.CandleIdx).
@@ -1742,7 +1736,7 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 			Str("symbol", symbol).
 			Msg("✅ Order Block found with valid DISPLACEMENT")
 
-		zone := RawPOIZone{
+		zone := models.RawPOIZone{
 			ZoneLow:         ob.Low,
 			ZoneHigh:        ob.High,
 			ZoneType:        zoneType,
@@ -1764,13 +1758,13 @@ func (s *Service) buildOrderBlockLiquidityZones(candles models.CandleSlice, dire
 
 // buildFVGLiquidityZones identifies Fair Value Gap zones
 // Returns ALL valid FVG zones that are NOT within any OB's impulsive move range.
-func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction string, obResults []models.OrderBlockResult) []RawPOIZone {
+func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction string, obResults []models.OrderBlockResult) []models.RawPOIZone {
 	s.logger.Debug().
 		Str("direction", direction).
 		Int("ob_count", len(obResults)).
 		Msg("🎯 Building FVG liquidity zones")
 
-	var zones []RawPOIZone
+	var zones []models.RawPOIZone
 
 	fvgConfig := models.FVGConfig{
 		MinGapATRPct:      s.config.HTFFVGMinGapATRPct,
@@ -1844,7 +1838,7 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 			poiCandle = &candles[fvg.FVGCandleIdx]
 		}
 
-		zone := RawPOIZone{
+		zone := models.RawPOIZone{
 			ZoneLow:         fvg.GapBottom,
 			ZoneHigh:        fvg.GapTop,
 			ZoneType:        zoneType,
@@ -1875,8 +1869,8 @@ func (s *Service) buildFVGLiquidityZones(candles models.CandleSlice, direction s
 // For bearish: find equal highs → zone from high to buffer% above (buy stops)
 // For bullish: find equal lows → zone from low to buffer% below (sell stops)
 // Includes invalidation logic: if price closes beyond the zone, skip and find next valid one.
-func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction string) []RawPOIZone {
-	var zones []RawPOIZone
+func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction string) []models.RawPOIZone {
+	var zones []models.RawPOIZone
 
 	// Get config values - NO defaults, must be set in config
 	minCandles := s.config.EQHLMinCandles
@@ -1893,11 +1887,11 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 		// Keep searching until we find a valid (non-invalidated) one
 		eqHighResult := s.findEqualHighsWithInvalidation(candles, minCandles, tolerance, lookbackWindow, buffer, lastClosedIdx, skipRecent)
 		if eqHighResult != nil {
-			zone := &RawPOIZone{
+			zone := &models.RawPOIZone{
 				ZoneLow:         eqHighResult.Price,
 				ZoneHigh:        eqHighResult.Price * (1 + buffer),
 				ZoneType:        models.ZoneTypeResistance,
-				Origin:          "EQH",
+				Origin:          models.ZoneOriginEQH,
 				OriginCandleIdx: eqHighResult.CandleIdx,
 			}
 			zones = append(zones, *zone)
@@ -1914,11 +1908,11 @@ func (s *Service) buildEqualHighsLowsZones(candles models.CandleSlice, direction
 		// Keep searching until we find a valid (non-invalidated) one
 		eqLowResult := s.findEqualLowsWithInvalidation(candles, minCandles, tolerance, lookbackWindow, buffer, lastClosedIdx, skipRecent)
 		if eqLowResult != nil {
-			zone := &RawPOIZone{
+			zone := &models.RawPOIZone{
 				ZoneLow:         eqLowResult.Price * (1 - buffer),
 				ZoneHigh:        eqLowResult.Price,
 				ZoneType:        models.ZoneTypeSupport,
-				Origin:          "EQL",
+				Origin:          models.ZoneOriginEQL,
 				OriginCandleIdx: eqLowResult.CandleIdx,
 			}
 			zones = append(zones, *zone)

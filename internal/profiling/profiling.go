@@ -28,16 +28,3 @@ func StartServer(port int, log *logger.Logger) {
 		}
 	}()
 }
-
-// DefaultPorts returns the default pprof ports for each service.
-// These are offset from 6060 to avoid conflicts.
-func DefaultPorts() map[string]int {
-	return map[string]int{
-		"web_server":            6060,
-		"service_execution":     6061,
-		"service_watchlist":     6062,
-		"service_liquidation":   6063,
-		"service_direction":     6064,
-		"service_order_manager": 6065,
-	}
-}
