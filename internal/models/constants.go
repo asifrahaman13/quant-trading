@@ -63,6 +63,7 @@ const (
 	EntryZoneTypeChangeOfChar    = "Change of Character"
 	EntryZoneTypeLiquiditySweep  = "Liquidity Sweep"
 	EntryZoneTypeVolumeRejection = "Volume Rejection"
+	EntryZoneTypeVolumeProfile   = "Volume Profile"
 )
 
 // ZoneOrigin constants for zone origin/source

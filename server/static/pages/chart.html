@@ -88,6 +88,10 @@
                                     <span class="filter-dot" style="background: #a855f7;"></span> POI
                                 </button>
                             </div>
+                            <button class="toggle-btn" id="toggle-volumeprofile" onclick="toggleOverlay('volumeprofile')">
+                                <span class="indicator" style="background: #fb923c;"></span>
+                                HVN Zones
+                            </button>
                             <button class="toggle-btn" id="toggle-bos" onclick="toggleOverlay('bos')">
                                 <span class="indicator" style="background: #f472b6;"></span>
                                 LTF BOS
@@ -231,6 +235,18 @@
                         <div class="legend-item" id="legend-vr-confirmation" style="display: none;">
                             <div class="legend-color" style="background: #22c55e; border-radius: 2px; width: 10px; height: 10px;"></div>
                             <span>VR Confirmation</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-poc" style="display: none;">
+                            <div class="legend-color" style="background: #facc15; width: 12px; height: 3px;"></div>
+                            <span>VP POC</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-va" style="display: none;">
+                            <div class="legend-color" style="background: #a78bfa; width: 12px; height: 3px;"></div>
+                            <span>VP Value Area</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-hvn" style="display: none;">
+                            <div class="legend-color" style="background: rgba(139, 92, 246, 0.4); border: 1px solid #8b5cf6; width: 12px; height: 10px;"></div>
+                            <span>VP HVN</span>
                         </div>
                         <div class="legend-item" id="legend-session-asia" style="display: none;">
                             <div class="legend-color" style="background: rgba(147, 197, 253, 0.3); border: 1px solid #93c5fd; width: 12px; height: 10px;"></div>

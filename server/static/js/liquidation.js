@@ -161,6 +161,9 @@ function renderRow(data) {
         if (watchlistEntry === 'volume_rejection' || watchlistEntry === 'Volume Rejection') {
             displayText = 'Vol Reject';
             badgeClass = 'volume-rejection';
+        } else if (watchlistEntry === 'volume_profile' || watchlistEntry === 'Volume Profile') {
+            displayText = 'Vol Profile';
+            badgeClass = 'volume-profile';
         } else if (watchlistEntry === 'FVG') {
             badgeClass = 'fvg';
         } else if (watchlistEntry === 'OB') {

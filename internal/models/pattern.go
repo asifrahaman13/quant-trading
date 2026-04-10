@@ -11,6 +11,7 @@ const (
 	PatternOrderBlock      PatternType = "order_block"      // OPTIONAL: Order Block Entry Tool
 	PatternFVG             PatternType = "fvg"              // OPTIONAL: Fair Value Gap Entry Tool (Alternative to Order Block)
 	PatternVolumeRejection PatternType = "volume_rejection" // Volume rejection with confirmation
+	PatternVolumeProfile   PatternType = "volume_profile"   // Volume Profile CHOCH (HVN breakout)
 )
 
 // TradeDirection represents trade direction.
@@ -115,6 +116,7 @@ type VolumeRejectionResult struct {
 // PatternConfigs holds configuration for different pattern types.
 type PatternConfigs struct {
 	VolumeRejection VolumeRejectionPatternEntry
+	VolumeProfile   VolumeProfilePatternEntry
 	StructureBreak  PatternConfigEntry
 	LiquiditySweep  PatternConfigEntry
 	FVG             PatternConfigEntry
@@ -143,6 +145,22 @@ type VolumeRejectionPatternEntry struct {
 	ConfirmationMinBodyPct float64 // Min body % for confirmation candle (0.80 = 80%)
 	ConfirmationLookback   int     // Max candles to look for confirmation after rejection
 	VolumeAvgPeriod        int     // Number of candles to calculate average volume
+}
+
+// VolumeProfilePatternEntry holds configuration for volume profile CHOCH pattern.
+type VolumeProfilePatternEntry struct {
+	Name            string // Display name for the pattern
+	Priority        int    // Lower number = higher priority
+	AggressiveEntry bool   // If true, enter immediately without LTF confirmation
+	MaxAgeCandles   int    // Max age of pattern for aggressive entry
+	Enabled         bool   // Enable/disable volume profile CHOCH detection
+
+	// Volume Profile specific settings
+	NumLevels       int     // Number of price levels for VP calculation (default: 50)
+	HVNMinVolumePct float64 // Minimum volume % for HVN detection (default: 0.02 = 2%)
+	MinNodeLevels   int     // Minimum consecutive levels to form a node (default: 3)
+	MinHVNs         int     // Minimum HVNs required for CHOCH (default: 1)
+	HVNBreakoutPct  float64 // % above/below HVN to confirm breakout (default: 0.001 = 0.1%)
 }
 
 // PatternConfig holds configuration for pattern detection.

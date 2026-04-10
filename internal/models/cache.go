@@ -212,18 +212,19 @@ type Signal struct {
 // WatchlistCacheData represents a symbol on the watchlist with all entry zones.
 // Published by service_watchlist, consumed by service_watcher.
 type WatchlistCacheData struct {
-	Symbol           string                     `json:"symbol"`
-	Direction        string                     `json:"direction"`                   // "long" or "short"
-	MarketStructure  string                     `json:"market_structure"`            // "bullish", "bearish", "ranged"
-	Zone             WatchlistZoneData          `json:"zone"`                        // HTF liquidation zone
-	CHOCH            *WatchlistCHOCHData        `json:"choch,omitempty"`             // CHOCH data if detected
-	VolumeRejection  *WatchlistVolumeRejection  `json:"volume_rejection,omitempty"`  // Volume rejection pattern if detected
-	FVGs             []WatchlistFVGData         `json:"fvgs"`                        // ALL valid FVGs (not just first/last)
-	OrderBlocks      []WatchlistOrderBlockData  `json:"order_blocks"`                // ALL valid Order Blocks
-	LiquidityTargets *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"` // TP targets
-	Timestamp        string                     `json:"timestamp"`
-	ExpiresAt        string                     `json:"expires_at"` // When this watchlist entry expires
-	Timeframe        string                     `json:"timeframe"`  // HTF timeframe used for analysis
+	Symbol           string                      `json:"symbol"`
+	Direction        string                      `json:"direction"`                   // "long" or "short"
+	MarketStructure  string                      `json:"market_structure"`            // "bullish", "bearish", "ranged"
+	Zone             WatchlistZoneData           `json:"zone"`                        // HTF liquidation zone
+	CHOCH            *WatchlistCHOCHData         `json:"choch,omitempty"`             // CHOCH data if detected
+	VolumeRejection  *WatchlistVolumeRejection   `json:"volume_rejection,omitempty"`  // Volume rejection pattern if detected
+	VolumeProfile    *WatchlistVolumeProfileData `json:"volume_profile,omitempty"`    // Volume Profile CHOCH if detected
+	FVGs             []WatchlistFVGData          `json:"fvgs"`                        // ALL valid FVGs (not just first/last)
+	OrderBlocks      []WatchlistOrderBlockData   `json:"order_blocks"`                // ALL valid Order Blocks
+	LiquidityTargets *LiquidityTargetsCacheData  `json:"liquidity_targets,omitempty"` // TP targets
+	Timestamp        string                      `json:"timestamp"`
+	ExpiresAt        string                      `json:"expires_at"` // When this watchlist entry expires
+	Timeframe        string                      `json:"timeframe"`  // HTF timeframe used for analysis
 }
 
 // WatchlistZoneData represents the HTF liquidation zone.
@@ -376,4 +377,64 @@ type LTFCHOCHCacheData struct {
 	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
 	// Internal level that was broken for confirmation (for liquidity_sweep)
 	InternalLevelTime int64 `json:"internal_level_time,omitempty"` // Timestamp of the internal level candle
+}
+
+// ============================================
+// Volume Profile Cache Data (for watchlist)
+// ============================================
+
+// WatchlistVolumeProfileData represents Volume Profile CHOCH detection data.
+type WatchlistVolumeProfileData struct {
+	HasCHOCH        bool    `json:"has_choch"`
+	Direction       string  `json:"direction"`         // "bullish" or "bearish"
+	BreakPrice      float64 `json:"break_price"`       // Price at which CHOCH occurred
+	BreakCandleIdx  int     `json:"break_candle_idx"`  // Index of the break candle
+	BreakCandleTime int64   `json:"break_candle_time"` // Timestamp of the break candle
+
+	// Volume Profile levels
+	POC float64 `json:"poc"` // Point of Control
+	VAH float64 `json:"vah"` // Value Area High
+	VAL float64 `json:"val"` // Value Area Low
+
+	// HVN that was broken for CHOCH
+	BrokenHVN *WatchlistHVNData `json:"broken_hvn,omitempty"`
+
+	// All HVNs for display
+	HVNs []WatchlistHVNData `json:"hvns"`
+
+	// Price levels for histogram display
+	PriceLevels []WatchlistVPPriceLevel `json:"price_levels,omitempty"`
+
+	// Range info
+	StartIdx    int     `json:"start_idx"`    // Start candle index (BOS start)
+	EndIdx      int     `json:"end_idx"`      // End candle index (last BOS)
+	StartTime   int64   `json:"start_time"`   // Start timestamp (Unix)
+	EndTime     int64   `json:"end_time"`     // End timestamp (Unix)
+	TotalVolume float64 `json:"total_volume"` // Total volume in the range
+
+	// Pattern metadata
+	PatternName     string `json:"pattern_name"`
+	PatternPriority int    `json:"pattern_priority"`
+	AggressiveEntry bool   `json:"aggressive_entry"`
+	MaxAgeCandles   int    `json:"max_age_candles"`
+	Timeframe       string `json:"timeframe"`
+}
+
+// WatchlistHVNData represents a High Volume Node for watchlist display.
+type WatchlistHVNData struct {
+	Price      float64 `json:"price"`       // Center price
+	Low        float64 `json:"low"`         // Lower boundary
+	High       float64 `json:"high"`        // Upper boundary
+	Volume     float64 `json:"volume"`      // Total volume
+	VolumePct  float64 `json:"volume_pct"`  // Percentage of total volume
+	LevelCount int     `json:"level_count"` // Number of price levels
+}
+
+// WatchlistVPPriceLevel represents a price level for histogram display.
+type WatchlistVPPriceLevel struct {
+	Price     float64 `json:"price"`
+	Volume    float64 `json:"volume"`
+	VolumePct float64 `json:"volume_pct"`
+	IsPOC     bool    `json:"is_poc,omitempty"`
+	InVA      bool    `json:"in_va,omitempty"` // Is within Value Area
 }

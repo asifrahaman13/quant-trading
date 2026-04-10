@@ -236,6 +236,19 @@ strategy:
         confirmation_lookback: 5
         # Volume average period (number of candles to calculate average)
         volume_avg_period: 20
+
+      # Volume Profile CHOCH - Detects CHOCH based on HVN breakout
+      volume_profile:
+        name: "Volume Profile"
+        priority: 6
+        aggressive_entry: false
+        max_age_candles: 30
+        enabled: false
+        num_levels: 50
+        hvn_min_volume_pct: 0.02
+        min_node_levels: 3
+        min_hvns: 1
+        hvn_breakout_pct: 0.001
       
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
