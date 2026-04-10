@@ -20,11 +20,6 @@ type TrailingSLCalculator struct {
 	log   *logger.Logger
 }
 
-// MaxTPResult contains the result of max TP payout check.
-type MaxTPResult struct {
-	UpdateType string
-}
-
 // Compile-time interface verification
 var _ interfaces.TrailingSLCalculator = (*TrailingSLCalculator)(nil)
 
@@ -54,7 +49,7 @@ func (c *TrailingSLCalculator) CheckMaxTPPayout(
 	avgPrice float64,
 	currentPrice float64,
 	currentSL float64,
-) (profitPct float64, result *MaxTPResult) {
+) (profitPct float64, result *models.MaxTPResult) {
 	// Try to get original SL distance from Redis by pair
 	var slDistancePct float64
 
@@ -113,7 +108,7 @@ func (c *TrailingSLCalculator) CheckMaxTPPayout(
 			Float64("entry_price", avgPrice).
 			Float64("current_price", currentPrice).
 			Msg("💰 Max TP payout reached - closing position to book profit")
-		return profitPct, &MaxTPResult{
+		return profitPct, &models.MaxTPResult{
 			UpdateType: models.TSLUpdateTypeClosePosition,
 		}
 	}

@@ -333,7 +333,7 @@ exchanges:
         - TOWNSUSDT
         - XPLUSDT
         - MITOUSDT
-        - ATAUSDT
+        # - ATAUSDT
         - SKYUSDT
         - AVNTUSDT
         - 0GUSDT

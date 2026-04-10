@@ -26,27 +26,6 @@ type CHOCHExitCalculator struct {
 	log   *logger.Logger
 }
 
-// BOSPoint represents a Break of Structure point in the BOS chain
-type BOSPoint struct {
-	Index     int       // Candle index
-	Price     float64   // BOS price (the extreme that was broken)
-	BreakHigh float64   // High of the BOS candle
-	BreakLow  float64   // Low of the BOS candle
-	Timestamp time.Time // Timestamp of the BOS candle
-}
-
-// CHOCHExitResult contains the result of CHOCH exit check
-type CHOCHExitResult struct {
-	ShouldExit     bool    // Whether to exit the trade
-	Reason         string  // Reason for exit
-	InternalLevel  float64 // The internal level that was broken
-	BreakPrice     float64 // Price at which CHOCH occurred
-	BreakCandleIdx int     // Index of the candle that broke the internal level
-	BOSCount       int     // Number of BOS found
-	LastBOSIdx     int     // Index of the last BOS candle
-	LastBOSPrice   float64 // Price of the last BOS
-}
-
 // NewCHOCHExitCalculator creates a new CHOCH exit calculator.
 func NewCHOCHExitCalculator(
 	cfg config.CHOCHExitConfig,
@@ -72,8 +51,8 @@ func (c *CHOCHExitCalculator) CheckCHOCHExit(
 	entryPrice float64,
 	entryTime time.Time,
 	candles []models.Candle,
-) (*CHOCHExitResult, error) {
-	result := &CHOCHExitResult{
+) (*models.CHOCHExitResult, error) {
+	result := &models.CHOCHExitResult{
 		ShouldExit:     false,
 		BreakCandleIdx: -1,
 		LastBOSIdx:     -1,
@@ -118,8 +97,8 @@ func (c *CHOCHExitCalculator) checkShortCHOCHExit(
 	candles []models.Candle,
 	entryIdx int,
 	symbol string,
-) (*CHOCHExitResult, error) {
-	result := &CHOCHExitResult{
+) (*models.CHOCHExitResult, error) {
+	result := &models.CHOCHExitResult{
 		ShouldExit:     false,
 		BreakCandleIdx: -1,
 		LastBOSIdx:     -1,
@@ -223,8 +202,8 @@ func (c *CHOCHExitCalculator) checkLongCHOCHExit(
 	candles []models.Candle,
 	entryIdx int,
 	symbol string,
-) (*CHOCHExitResult, error) {
-	result := &CHOCHExitResult{
+) (*models.CHOCHExitResult, error) {
+	result := &models.CHOCHExitResult{
 		ShouldExit:     false,
 		BreakCandleIdx: -1,
 		LastBOSIdx:     -1,
@@ -325,15 +304,15 @@ func (c *CHOCHExitCalculator) buildBearishBOSChain(
 	candles []models.Candle,
 	startIdx int,
 	endIdx int,
-) []BOSPoint {
+) []models.BOSPoint {
 	if startIdx >= endIdx || startIdx < 0 {
 		return nil
 	}
 
-	var bosChain []BOSPoint
+	var bosChain []models.BOSPoint
 
 	// First BOS is the entry candle
-	firstBOS := BOSPoint{
+	firstBOS := models.BOSPoint{
 		Index:     startIdx,
 		Price:     candles[startIdx].Low, // For bearish, track the low
 		BreakHigh: candles[startIdx].High,
@@ -373,7 +352,7 @@ func (c *CHOCHExitCalculator) buildBearishBOSChain(
 				}
 			}
 
-			bos := BOSPoint{
+			bos := models.BOSPoint{
 				Index:     extendedIdx,
 				Price:     extendedLow,
 				BreakHigh: candles[extendedIdx].High,
@@ -396,15 +375,15 @@ func (c *CHOCHExitCalculator) buildBullishBOSChain(
 	candles []models.Candle,
 	startIdx int,
 	endIdx int,
-) []BOSPoint {
+) []models.BOSPoint {
 	if startIdx >= endIdx || startIdx < 0 {
 		return nil
 	}
 
-	var bosChain []BOSPoint
+	var bosChain []models.BOSPoint
 
 	// First BOS is the entry candle
-	firstBOS := BOSPoint{
+	firstBOS := models.BOSPoint{
 		Index:     startIdx,
 		Price:     candles[startIdx].High, // For bullish, track the high
 		BreakHigh: candles[startIdx].High,
@@ -452,7 +431,7 @@ func (c *CHOCHExitCalculator) buildBullishBOSChain(
 				}
 			}
 
-			bos := BOSPoint{
+			bos := models.BOSPoint{
 				Index:     extendedIdx,
 				Price:     extendedHigh,
 				BreakHigh: candles[extendedIdx].High,

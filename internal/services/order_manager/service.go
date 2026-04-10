@@ -548,7 +548,7 @@ func (s *Service) checkCHOCHExit(ctx context.Context, job models.PositionJob, sy
 }
 
 // closePositionForCHOCH closes a position due to CHOCH exit signal.
-func (s *Service) closePositionForCHOCH(ctx context.Context, symbol string, job models.PositionJob, chochResult *CHOCHExitResult, currentPrice float64) *models.PositionResult {
+func (s *Service) closePositionForCHOCH(ctx context.Context, symbol string, job models.PositionJob, chochResult *models.CHOCHExitResult, currentPrice float64) *models.PositionResult {
 	s.log.Info().
 		Str("symbol", symbol).
 		Str("position_id", job.PositionID).

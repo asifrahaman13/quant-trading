@@ -78,3 +78,29 @@ type PartialProfitState struct {
 	OriginalQty    float64   `json:"original_qty"`   // Original position quantity
 	LastUpdateTime time.Time `json:"last_update_time"`
 }
+
+// MaxTPResult contains the result of max TP payout check.
+type MaxTPResult struct {
+	UpdateType string
+}
+
+// BOSPoint represents a Break of Structure point in the BOS chain
+type BOSPoint struct {
+	Index     int       // Candle index
+	Price     float64   // BOS price (the extreme that was broken)
+	BreakHigh float64   // High of the BOS candle
+	BreakLow  float64   // Low of the BOS candle
+	Timestamp time.Time // Timestamp of the BOS candle
+}
+
+// CHOCHExitResult contains the result of CHOCH exit check
+type CHOCHExitResult struct {
+	ShouldExit     bool    // Whether to exit the trade
+	Reason         string  // Reason for exit
+	InternalLevel  float64 // The internal level that was broken
+	BreakPrice     float64 // Price at which CHOCH occurred
+	BreakCandleIdx int     // Index of the candle that broke the internal level
+	BOSCount       int     // Number of BOS found
+	LastBOSIdx     int     // Index of the last BOS candle
+	LastBOSPrice   float64 // Price of the last BOS
+}
