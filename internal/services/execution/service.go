@@ -758,7 +758,7 @@ func (s *Service) detectLTFCHOCHFromTimestamp(candles models.CandleSlice, htfDir
 	// If Liquidity Sweep didn't find CHOCH, try Structure Break algorithm
 	if !result.HasCHOCH {
 		log.Debug().Msg("Liquidity Sweep: no CHOCH found, trying Structure Break")
-		result = core.DetectCHOCHRawWithHTFSwing(slicedCandles, chochDirection, cfg, symbol, 0, firstCandleTimestamp)
+		result = core.DetectCHOCH(slicedCandles, chochDirection, cfg, symbol, firstCandleTimestamp)
 		if result.HasCHOCH {
 			log.Debug().
 				Str("algorithm", "structure_break").

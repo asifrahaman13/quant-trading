@@ -182,7 +182,7 @@ strategy:
     # - 0.382 = POI zone covers only the shallow 38.2% retracement
     #
     # Higher values = deeper retracement required = more conservative entries
-    choch_poi_zone_fib_level: 0.618
+    choch_poi_zone_fib_level: 0.5
     
     # CHOCH_EXHAUSTION_ENABLED (Currently unused)
     # If true, checks for exhaustion patterns at the CHOCH point.

@@ -197,19 +197,6 @@ func DetectCHOCHPattern(
 	}
 }
 
-// DetectCHOCHRaw exposes the raw CHOCH detection algorithm for timing validation
-func DetectCHOCHRaw(candles models.CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string) models.CHOCHResult {
-	return DetectCHOCH(candles, htfDirection, cfg, symbol, 0)
-}
-
-// DetectCHOCHRawWithHTFSwing detects CHOCH starting from an HTF swing point.
-// htfSwingPrice: The price of the HTF swing point (low for bearish, high for bullish) - unused, kept for API compatibility
-// htfSwingTimestamp: Unix timestamp of the HTF swing point
-// This finds the LTF candle closest to the HTF swing and starts BOS chain building from there.
-func DetectCHOCHRawWithHTFSwing(candles models.CandleSlice, htfDirection string, cfg models.PatternConfig, symbol string, htfSwingPrice float64, htfSwingTimestamp int64) models.CHOCHResult {
-	return DetectCHOCH(candles, htfDirection, cfg, symbol, htfSwingTimestamp)
-}
-
 // DetectAllOrderBlockPatternsWithBOS detects Order Blocks validated by BOS chain structure.
 // Instead of requiring CHOCH, this validates OBs based on their price position relative to:
 // - For bearish: OB must be in the price range between the internal level (lowest low between last 2 BOS) and the latest BOS high

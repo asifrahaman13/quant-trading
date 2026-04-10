@@ -362,10 +362,10 @@ func TestDetectAllFVGPatternsWithBOS_InsufficientBOS(t *testing.T) {
 }
 
 // =============================================================================
-// DetectCHOCHRaw Tests
+// DetectCHOCH Tests
 // =============================================================================
 
-func TestDetectCHOCHRaw(t *testing.T) {
+func TestDetectCHOCH(t *testing.T) {
 	candles := createBullishCHOCHCandles()
 
 	cfg := models.PatternConfig{
@@ -373,13 +373,13 @@ func TestDetectCHOCHRaw(t *testing.T) {
 		CHOCHMaxAgeCandles: 100,
 	}
 
-	result := core.DetectCHOCHRaw(candles, models.DirectionBearish, cfg, "TEST")
+	result := core.DetectCHOCH(candles, models.DirectionBearish, cfg, "TEST", 0)
 
-	t.Logf("CHOCH Raw: HasCHOCH=%v, NewStructure=%s, BOSLevels=%d",
+	t.Logf("CHOCH: HasCHOCH=%v, NewStructure=%s, BOSLevels=%d",
 		result.HasCHOCH, result.NewStructure, len(result.BOSLevels))
 }
 
-func TestDetectCHOCHRawWithHTFSwing(t *testing.T) {
+func TestDetectCHOCHWithHTFSwing(t *testing.T) {
 	candles := createBullishCHOCHCandles()
 
 	cfg := models.PatternConfig{
@@ -390,16 +390,15 @@ func TestDetectCHOCHRawWithHTFSwing(t *testing.T) {
 	// Use a timestamp from the middle of the candles
 	htfSwingTimestamp := candles[10].Timestamp.Unix()
 
-	result := core.DetectCHOCHRawWithHTFSwing(
+	result := core.DetectCHOCH(
 		candles,
 		models.DirectionBearish,
 		cfg,
 		"TEST",
-		100.0, // HTF swing price
 		htfSwingTimestamp,
 	)
 
-	t.Logf("CHOCH Raw with HTF Swing: HasCHOCH=%v, NewStructure=%s, BOSLevels=%d",
+	t.Logf("CHOCH with HTF Swing: HasCHOCH=%v, NewStructure=%s, BOSLevels=%d",
 		result.HasCHOCH, result.NewStructure, len(result.BOSLevels))
 }
 
