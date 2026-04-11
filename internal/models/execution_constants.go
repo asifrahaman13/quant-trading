@@ -15,6 +15,7 @@ const (
 	ConfirmationTypeWatchlistDirect = "watchlist_direct"
 	ConfirmationTypeWatchlistFVG    = "watchlist_fvg"
 	ConfirmationTypeWatchlistOB     = "watchlist_ob"
+	ConfirmationTypeWatchlistVP     = "watchlist_vp"
 	ConfirmationTypeLTFCHOCH        = "ltf_choch"
 	ConfirmationTypeVolumeRejection = "volume_rejection"
 )

@@ -405,6 +405,10 @@ type WatchlistVolumeProfileData struct {
 	// Price levels for histogram display
 	PriceLevels []WatchlistVPPriceLevel `json:"price_levels,omitempty"`
 
+	// POI Zone: Entry zone for LTF confirmation (like CHOCH POI zone)
+	// For VP, this is the broken HVN zone or Value Area
+	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
+
 	// Range info
 	StartIdx    int     `json:"start_idx"`    // Start candle index (BOS start)
 	EndIdx      int     `json:"end_idx"`      // End candle index (last BOS)

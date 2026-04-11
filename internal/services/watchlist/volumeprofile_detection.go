@@ -145,6 +145,29 @@ func detectVolumeProfileCHOCH(
 			VolumePct:  vpResult.HVNBroken.VolumePct,
 			LevelCount: vpResult.HVNBroken.LevelCount,
 		}
+
+		// Create POI Zone from the broken HVN (like CHOCH POI zone)
+		// This is the entry zone for LTF confirmation
+		poiLow := vpResult.HVNBroken.Low
+		poiHigh := vpResult.HVNBroken.High
+
+		// Get the break candle timestamp for the POI zone start
+		var startTimestamp string
+		if vpResult.BreakCandleIdx >= 0 && vpResult.BreakCandleIdx < len(candles) {
+			startTimestamp = candles[vpResult.BreakCandleIdx].Timestamp.Format("2006-01-02T15:04:05Z07:00")
+		}
+
+		watchlistVP.POIZone = &models.WatchlistPOIZoneData{
+			Low:            poiLow,
+			High:           poiHigh,
+			StartTimestamp: startTimestamp,
+		}
+
+		log.Debug().
+			Float64("poi_low", poiLow).
+			Float64("poi_high", poiHigh).
+			Str("start_timestamp", startTimestamp).
+			Msg("Volume Profile: POI zone created from broken HVN")
 	}
 
 	// Convert price levels for histogram display

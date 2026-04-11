@@ -11,27 +11,6 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
-// selectStructuralStopLoss chooses the base (structural) stop-loss to use for execution.
-// Buffering is applied separately via applyStopLossBuffer().
-func (s *Service) selectStructuralStopLoss(confirmation *models.ConfirmationResult) float64 {
-	if confirmation == nil {
-		return 0
-	}
-	return confirmation.StopLoss
-}
-
-func (s *Service) applyStopLossBuffer(structuralSL float64, direction string) float64 {
-	sl := structuralSL
-	if s.config.SLBufferPercent <= 0 || sl <= 0 {
-		return sl
-	}
-
-	if direction == models.TradeSideShort || direction == models.DirectionBearish {
-		return sl * (1 + s.config.SLBufferPercent)
-	}
-	return sl * (1 - s.config.SLBufferPercent)
-}
-
 // VPSLInput holds the input parameters for VP-based SL calculation.
 type VPSLInput struct {
 	Symbol        string
@@ -42,6 +21,7 @@ type VPSLInput struct {
 	PatternType   string  // "fvg", "order_block", "choch", "volume_rejection"
 	BOSHigh       float64 // BOS high for VP range start
 	BOSLow        float64 // BOS low for reference
+	BOSTimestamp  int64   // Unix timestamp of the last BOS (for finding correct start candle)
 }
 
 // VPSLOutput holds the output of VP-based SL calculation.
@@ -64,8 +44,22 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 		return result
 	}
 
+	// Calculate how many candles we need based on BOS timestamp
+	candlesToFetch := 500
+	if input.BOSTimestamp > 0 {
+		timeframeDuration := s.parseTimeframeDuration(s.config.LTFTimeframe)
+		timeSinceBOS := time.Since(time.Unix(input.BOSTimestamp, 0))
+		candlesNeeded := int(timeSinceBOS/timeframeDuration) + 20
+		if candlesNeeded > candlesToFetch {
+			candlesToFetch = candlesNeeded
+		}
+		if candlesToFetch > 1500 {
+			candlesToFetch = 1500
+		}
+	}
+
 	// Fetch LTF candles for VP calculation
-	candles, err := s.api.GetKlines(ctx, input.Symbol, s.config.LTFTimeframe, 500, true)
+	candles, err := s.api.GetKlines(ctx, input.Symbol, s.config.LTFTimeframe, candlesToFetch, true)
 	if err != nil {
 		result.Message = "Failed to fetch candles for VP SL"
 		log.Warn().Err(err).Msg(result.Message)
@@ -81,26 +75,59 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 	// Find the candle range for VP calculation
 	isLong := input.Direction == "long" || input.Direction == models.TradeSideLong || input.Direction == models.DirectionBullish
 
-	var startIdx int
-	bosPrice := input.BOSHigh
-	if isLong {
-		bosPrice = input.BOSLow
+	startIdx := -1
+
+	// First, try to find by BOS timestamp (most accurate)
+	if input.BOSTimestamp > 0 {
+		for i := range candles {
+			if candles[i].Timestamp.Unix() == input.BOSTimestamp {
+				startIdx = i
+				log.Debug().Int("found_at_idx", i).Int64("bos_timestamp", input.BOSTimestamp).Msg("VP SL: found start by exact timestamp")
+				break
+			}
+		}
+		// If exact match not found, find the candle that contains the BOS timestamp
+		if startIdx == -1 {
+			timeframeDuration := s.parseTimeframeDuration(s.config.LTFTimeframe)
+			for i := range candles {
+				candleTime := candles[i].Timestamp.Unix()
+				candleEndTime := candleTime + int64(timeframeDuration.Seconds())
+				if input.BOSTimestamp >= candleTime && input.BOSTimestamp < candleEndTime {
+					startIdx = i
+					log.Debug().Int("found_at_idx", i).Int64("bos_timestamp", input.BOSTimestamp).Msg("VP SL: found start by time range")
+					break
+				}
+			}
+		}
 	}
 
-	// Find the candle that contains the BOS price
-	for i := 0; i < len(candles); i++ {
-		if candles[i].High >= bosPrice && candles[i].Low <= bosPrice {
-			startIdx = i
-			break
+	// Fallback: find by BOS price if timestamp didn't work
+	if startIdx == -1 {
+		bosPrice := input.BOSHigh
+		if isLong {
+			bosPrice = input.BOSLow
 		}
-		if !isLong && candles[i].High >= bosPrice {
-			startIdx = i
-			break
+		for i := 0; i < len(candles); i++ {
+			if candles[i].High >= bosPrice && candles[i].Low <= bosPrice {
+				startIdx = i
+				log.Debug().Int("found_at_idx", i).Float64("bos_price", bosPrice).Msg("VP SL: found start by price (fallback)")
+				break
+			}
+			if !isLong && candles[i].High >= bosPrice {
+				startIdx = i
+				break
+			}
+			if isLong && candles[i].Low <= bosPrice {
+				startIdx = i
+				break
+			}
 		}
-		if isLong && candles[i].Low <= bosPrice {
-			startIdx = i
-			break
-		}
+	}
+
+	if startIdx == -1 {
+		result.Message = "Could not find BOS candle for VP calculation"
+		log.Warn().Int64("bos_timestamp", input.BOSTimestamp).Float64("bos_high", input.BOSHigh).Float64("bos_low", input.BOSLow).Msg(result.Message)
+		return result
 	}
 
 	endIdx := len(candles) - 1
@@ -109,6 +136,14 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 		log.Debug().Int("start", startIdx).Int("end", endIdx).Msg(result.Message)
 		return result
 	}
+
+	log.Debug().
+		Int("start_idx", startIdx).
+		Int("end_idx", endIdx).
+		Int("vp_candles", endIdx-startIdx+1).
+		Int64("start_time", candles[startIdx].Timestamp.Unix()).
+		Int64("end_time", candles[endIdx].Timestamp.Unix()).
+		Msg("VP SL: candle range determined")
 
 	// Calculate Volume Profile
 	vpCandles := candles[startIdx : endIdx+1]

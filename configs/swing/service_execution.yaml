@@ -176,7 +176,7 @@ strategy:
     # VP_SL_NUM_LEVELS
     # Number of price levels to divide the VP range into.
     # More levels = finer granularity but slower calculation.
-    vp_sl_num_levels: 50
+    vp_sl_num_levels: 500
     
     # VP_SL_HVN_MIN_VOLUME_PCT
     # Minimum volume percentage for a level to be considered high volume.

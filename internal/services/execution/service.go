@@ -554,8 +554,8 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 		return
 	}
 
-	// Get BOS high/low from watchlist for VP range
-	bosHigh, bosLow := s.getBOSRangeFromWatchlist(watchlist, direction)
+	// Get BOS high/low and timestamp from watchlist for VP range
+	bosHigh, bosLow, bosTimestamp := s.getBOSRangeFromWatchlist(watchlist, direction)
 
 	// Determine entry zone for HVN matching based on pattern type
 	entryZoneHigh, entryZoneLow := s.getEntryZoneForVPSL(watchlist, confirmation, direction)
@@ -569,6 +569,7 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 		PatternType:   confirmation.Type,
 		BOSHigh:       bosHigh,
 		BOSLow:        bosLow,
+		BOSTimestamp:  bosTimestamp,
 	}
 
 	vpResult := s.calculateVolumeProfileSL(ctx, vpInput, log)
@@ -638,6 +639,7 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 		Msg("🚀 EXECUTING LTF CHOCH TRADE")
 
 	// Save VP data to Redis for frontend display
+	// This VP is calculated from the watchlist BOS (HTF) to current candle
 	if vpData != nil {
 		s.saveExecutionVPToRedis(ctx, symbol, vpData, log)
 	}
@@ -675,10 +677,10 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 	}
 }
 
-// getBOSRangeFromWatchlist extracts BOS high/low from watchlist data for VP calculation.
-func (s *Service) getBOSRangeFromWatchlist(watchlist *models.WatchlistCacheData, direction string) (bosHigh, bosLow float64) {
+// getBOSRangeFromWatchlist extracts BOS high/low and timestamp from watchlist data for VP calculation.
+func (s *Service) getBOSRangeFromWatchlist(watchlist *models.WatchlistCacheData, direction string) (bosHigh, bosLow float64, bosTimestamp int64) {
 	if watchlist == nil {
-		return 0, 0
+		return 0, 0, 0
 	}
 
 	// Try to get from CHOCH BOS levels
@@ -687,6 +689,7 @@ func (s *Service) getBOSRangeFromWatchlist(watchlist *models.WatchlistCacheData,
 		lastBOS := watchlist.CHOCH.BOSLevels[len(watchlist.CHOCH.BOSLevels)-1]
 		bosHigh = lastBOS.Price
 		bosLow = lastBOS.Price
+		bosTimestamp = lastBOS.Timestamp
 
 		// Find the range from all BOS levels
 		for _, bos := range watchlist.CHOCH.BOSLevels {
@@ -697,15 +700,15 @@ func (s *Service) getBOSRangeFromWatchlist(watchlist *models.WatchlistCacheData,
 				bosLow = bos.Price
 			}
 		}
-		return bosHigh, bosLow
+		return bosHigh, bosLow, bosTimestamp
 	}
 
 	// Fallback to zone boundaries
 	if watchlist.Zone.High > 0 && watchlist.Zone.Low > 0 {
-		return watchlist.Zone.High, watchlist.Zone.Low
+		return watchlist.Zone.High, watchlist.Zone.Low, 0
 	}
 
-	return 0, 0
+	return 0, 0, 0
 }
 
 // getEntryZoneForVPSL determines the entry zone price to match against HVNs.
