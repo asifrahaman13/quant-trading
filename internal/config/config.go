@@ -230,10 +230,10 @@ type OrderBlockPatternConfig struct {
 
 // PatternConfig holds configuration for a single pattern type.
 type PatternConfig struct {
-	Name            string `yaml:"name"`             // Display name for the pattern
-	Priority        int    `yaml:"priority"`         // Lower number = higher priority
-	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+	Name          string `yaml:"name"`            // Display name for the pattern
+	Priority      int    `yaml:"priority"`        // Lower number = higher priority
+	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
 	// MaxAgeAfterLastBOSCandles limits how many candles AFTER the latest LTF BOS
 	// the pattern is allowed to form and still be considered relevant.
 	// This is used by BOS-based OB/FVG detection (watchlist).
@@ -242,10 +242,10 @@ type PatternConfig struct {
 
 // VolumeRejectionPatternConfig holds configuration for volume rejection pattern.
 type VolumeRejectionPatternConfig struct {
-	Name            string `yaml:"name"`             // Display name for the pattern
-	Priority        int    `yaml:"priority"`         // Lower number = higher priority
-	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+	Name          string `yaml:"name"`            // Display name for the pattern
+	Priority      int    `yaml:"priority"`        // Lower number = higher priority
+	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
 
 	// Volume Rejection specific settings
 	RejectionVolumeMult    float64 `yaml:"rejection_volume_mult"`     // Volume multiplier for rejection candle (2.0 = 2x avg)
@@ -258,11 +258,11 @@ type VolumeRejectionPatternConfig struct {
 
 // VolumeProfilePatternConfig holds configuration for volume profile CHOCH pattern.
 type VolumeProfilePatternConfig struct {
-	Name            string `yaml:"name"`             // Display name for the pattern
-	Priority        int    `yaml:"priority"`         // Lower number = higher priority
-	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
-	Enabled         bool   `yaml:"enabled"`          // Enable/disable volume profile CHOCH detection
+	Name          string `yaml:"name"`            // Display name for the pattern
+	Priority      int    `yaml:"priority"`        // Lower number = higher priority
+	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
+	Enabled       bool   `yaml:"enabled"`         // Enable/disable volume profile CHOCH detection
 
 	// Volume Profile specific settings
 	NumLevels       int     `yaml:"num_levels"`         // Number of price levels for VP calculation (default: 50)

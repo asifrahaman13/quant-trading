@@ -259,10 +259,10 @@ type WatchlistCHOCHData struct {
 	SweepHigh       float64 `json:"sweep_high,omitempty"`        // High of the sweep candle
 	SweepLow        float64 `json:"sweep_low,omitempty"`         // Low of the sweep candle
 	// Pattern metadata for execution behavior
-	PatternName     string `json:"pattern_name,omitempty"`     // Display name (e.g., "Structure Break", "Liquidity Sweep")
+	PatternName     string `json:"pattern_name,omitempty"`     // Pattern identifier (e.g., "structure_break", "liquidity_sweep")
 	PatternPriority int    `json:"pattern_priority,omitempty"` // Lower = higher priority
-	AggressiveEntry bool   `json:"aggressive_entry,omitempty"` // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    `json:"max_age_candles,omitempty"`  // Max age for aggressive entry
+	EntryType       string `json:"entry_type,omitempty"`       // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles   int    `json:"max_age_candles,omitempty"`  // Max age for entry validity
 }
 
 // WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.
@@ -291,7 +291,7 @@ type WatchlistFVGData struct {
 	// Pattern metadata (execution behavior)
 	PatternName     string `json:"pattern_name"`
 	PatternPriority int    `json:"pattern_priority"`
-	AggressiveEntry bool   `json:"aggressive_entry"`
+	EntryType       string `json:"entry_type"` // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles   int    `json:"max_age_candles"`
 }
 
@@ -311,7 +311,7 @@ type WatchlistOrderBlockData struct {
 	// Pattern metadata (execution behavior)
 	PatternName     string `json:"pattern_name"`
 	PatternPriority int    `json:"pattern_priority"`
-	AggressiveEntry bool   `json:"aggressive_entry"`
+	EntryType       string `json:"entry_type"` // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles   int    `json:"max_age_candles"`
 }
 
@@ -345,7 +345,7 @@ type WatchlistVolumeRejection struct {
 	// Pattern metadata
 	PatternName     string `json:"pattern_name"`
 	PatternPriority int    `json:"pattern_priority"`
-	AggressiveEntry bool   `json:"aggressive_entry"`
+	EntryType       string `json:"entry_type"` // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles   int    `json:"max_age_candles"`
 	Timeframe       string `json:"timeframe"`
 }
@@ -415,7 +415,7 @@ type WatchlistVolumeProfileData struct {
 	// Pattern metadata
 	PatternName     string `json:"pattern_name"`
 	PatternPriority int    `json:"pattern_priority"`
-	AggressiveEntry bool   `json:"aggressive_entry"`
+	EntryType       string `json:"entry_type"` // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles   int    `json:"max_age_candles"`
 	Timeframe       string `json:"timeframe"`
 }

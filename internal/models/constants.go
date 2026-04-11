@@ -66,6 +66,18 @@ const (
 	EntryZoneTypeVolumeProfile   = "volume_profile"
 )
 
+// EntryType constants define how the execution service should handle entries.
+// These are set by the watchlist service and read by the execution service.
+const (
+	// EntryTypeDirect means enter immediately when price touches the zone.
+	// No confirmation required - used for high-conviction setups.
+	EntryTypeDirect = "direct_entry"
+
+	// EntryTypeOnCHOCH means wait for CHOCH confirmation in execution timeframe.
+	// The execution service will monitor for CHOCH and enter when confirmed.
+	EntryTypeOnCHOCH = "entry_on_choch"
+)
+
 // ZoneOrigin constants for zone origin/source
 const (
 	ZoneOriginOB      = "order_block"

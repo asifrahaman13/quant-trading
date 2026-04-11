@@ -170,33 +170,33 @@ func NewServiceForExchange(
 		},
 		Patterns: models.PatternConfigs{
 			StructureBreak: models.PatternConfigEntry{
-				Name:            strategyCfg.Patterns.StructureBreak.Name,
-				Priority:        strategyCfg.Patterns.StructureBreak.Priority,
-				AggressiveEntry: strategyCfg.Patterns.StructureBreak.AggressiveEntry,
-				MaxAgeCandles:   strategyCfg.Patterns.StructureBreak.MaxAgeCandles,
+				Name:          strategyCfg.Patterns.StructureBreak.Name,
+				Priority:      strategyCfg.Patterns.StructureBreak.Priority,
+				EntryType:     strategyCfg.Patterns.StructureBreak.EntryType,
+				MaxAgeCandles: strategyCfg.Patterns.StructureBreak.MaxAgeCandles,
 			},
 			LiquiditySweep: models.PatternConfigEntry{
-				Name:            strategyCfg.Patterns.LiquiditySweep.Name,
-				Priority:        strategyCfg.Patterns.LiquiditySweep.Priority,
-				AggressiveEntry: strategyCfg.Patterns.LiquiditySweep.AggressiveEntry,
-				MaxAgeCandles:   strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
+				Name:          strategyCfg.Patterns.LiquiditySweep.Name,
+				Priority:      strategyCfg.Patterns.LiquiditySweep.Priority,
+				EntryType:     strategyCfg.Patterns.LiquiditySweep.EntryType,
+				MaxAgeCandles: strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
 			},
 			FVG: models.PatternConfigEntry{
-				Name:            strategyCfg.Patterns.FVG.Name,
-				Priority:        strategyCfg.Patterns.FVG.Priority,
-				AggressiveEntry: strategyCfg.Patterns.FVG.AggressiveEntry,
-				MaxAgeCandles:   strategyCfg.Patterns.FVG.MaxAgeCandles,
+				Name:          strategyCfg.Patterns.FVG.Name,
+				Priority:      strategyCfg.Patterns.FVG.Priority,
+				EntryType:     strategyCfg.Patterns.FVG.EntryType,
+				MaxAgeCandles: strategyCfg.Patterns.FVG.MaxAgeCandles,
 			},
 			OrderBlock: models.PatternConfigEntry{
-				Name:            strategyCfg.Patterns.OrderBlock.Name,
-				Priority:        strategyCfg.Patterns.OrderBlock.Priority,
-				AggressiveEntry: strategyCfg.Patterns.OrderBlock.AggressiveEntry,
-				MaxAgeCandles:   strategyCfg.Patterns.OrderBlock.MaxAgeCandles,
+				Name:          strategyCfg.Patterns.OrderBlock.Name,
+				Priority:      strategyCfg.Patterns.OrderBlock.Priority,
+				EntryType:     strategyCfg.Patterns.OrderBlock.EntryType,
+				MaxAgeCandles: strategyCfg.Patterns.OrderBlock.MaxAgeCandles,
 			},
 			VolumeRejection: models.VolumeRejectionPatternEntry{
 				Name:                   strategyCfg.Patterns.VolumeRejection.Name,
 				Priority:               strategyCfg.Patterns.VolumeRejection.Priority,
-				AggressiveEntry:        strategyCfg.Patterns.VolumeRejection.AggressiveEntry,
+				EntryType:              strategyCfg.Patterns.VolumeRejection.EntryType,
 				MaxAgeCandles:          strategyCfg.Patterns.VolumeRejection.MaxAgeCandles,
 				RejectionVolumeMult:    strategyCfg.Patterns.VolumeRejection.RejectionVolumeMult,
 				RejectionMinWickPct:    strategyCfg.Patterns.VolumeRejection.RejectionMinWickPct,
@@ -208,7 +208,7 @@ func NewServiceForExchange(
 			VolumeProfile: models.VolumeProfilePatternEntry{
 				Name:            strategyCfg.Patterns.VolumeProfile.Name,
 				Priority:        strategyCfg.Patterns.VolumeProfile.Priority,
-				AggressiveEntry: strategyCfg.Patterns.VolumeProfile.AggressiveEntry,
+				EntryType:       strategyCfg.Patterns.VolumeProfile.EntryType,
 				MaxAgeCandles:   strategyCfg.Patterns.VolumeProfile.MaxAgeCandles,
 				Enabled:         strategyCfg.Patterns.VolumeProfile.Enabled,
 				NumLevels:       strategyCfg.Patterns.VolumeProfile.NumLevels,
@@ -1206,7 +1206,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					GapSize:         pattern.StructureHigh - pattern.StructureLow,
 					PatternName:     fvgCfg.Name,
 					PatternPriority: fvgCfg.Priority,
-					AggressiveEntry: fvgCfg.AggressiveEntry,
+					EntryType:       fvgCfg.EntryType,
 					MaxAgeCandles:   fvgCfg.MaxAgeCandles,
 				}
 				// Add timestamp from pattern candle for dynamic LTF candle calculation
@@ -1226,7 +1226,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					StopLoss:        pattern.PatternSLPrice,
 					PatternName:     obCfg.Name,
 					PatternPriority: obCfg.Priority,
-					AggressiveEntry: obCfg.AggressiveEntry,
+					EntryType:       obCfg.EntryType,
 					MaxAgeCandles:   obCfg.MaxAgeCandles,
 				}
 				if pattern.PatternCandle != nil {
@@ -1274,14 +1274,14 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 							patternCfg := s.config.PatternConfig.Patterns.LiquiditySweep
 							watchlistData.CHOCH.PatternName = patternCfg.Name
 							watchlistData.CHOCH.PatternPriority = patternCfg.Priority
-							watchlistData.CHOCH.AggressiveEntry = patternCfg.AggressiveEntry
+							watchlistData.CHOCH.EntryType = patternCfg.EntryType
 							watchlistData.CHOCH.MaxAgeCandles = patternCfg.MaxAgeCandles
 						} else {
 							// Default to structure_break
 							patternCfg := s.config.PatternConfig.Patterns.StructureBreak
 							watchlistData.CHOCH.PatternName = patternCfg.Name
 							watchlistData.CHOCH.PatternPriority = patternCfg.Priority
-							watchlistData.CHOCH.AggressiveEntry = patternCfg.AggressiveEntry
+							watchlistData.CHOCH.EntryType = patternCfg.EntryType
 							watchlistData.CHOCH.MaxAgeCandles = patternCfg.MaxAgeCandles
 						}
 					}
@@ -1295,7 +1295,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				if watchlistData.VolumeProfile != nil {
 					watchlistData.VolumeProfile.PatternName = vpCfg.Name
 					watchlistData.VolumeProfile.PatternPriority = vpCfg.Priority
-					watchlistData.VolumeProfile.AggressiveEntry = vpCfg.AggressiveEntry
+					watchlistData.VolumeProfile.EntryType = vpCfg.EntryType
 					watchlistData.VolumeProfile.MaxAgeCandles = vpCfg.MaxAgeCandles
 				}
 			}
@@ -1345,7 +1345,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				StopLoss:               vrResult.StopLoss,
 				PatternName:            vrCfg.Name,
 				PatternPriority:        vrCfg.Priority,
-				AggressiveEntry:        vrCfg.AggressiveEntry,
+				EntryType:              vrCfg.EntryType,
 				MaxAgeCandles:          vrCfg.MaxAgeCandles,
 				Timeframe:              s.config.PatternConfig.CHOCHTimeframe,
 			}

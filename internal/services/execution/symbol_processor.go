@@ -9,7 +9,9 @@ import (
 )
 
 // processSymbol processes a single symbol from the watchlist.
-// Entry logic: Volume rejection > direct watchlist > LTF confirmation.
+// Entry logic is determined by the entry_type field published by the watchlist service:
+// - direct_entry: Enter immediately when price touches the zone
+// - entry_on_choch: Wait for LTF CHOCH confirmation before entering
 func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs map[string]struct{}) {
 	log := s.logger.WithSymbol(symbol)
 
@@ -27,24 +29,25 @@ func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs ma
 		return
 	}
 
-	// Highest priority: volume rejection immediate entry
+	// Process entries based on entry_type from watchlist
+	// Priority order: Volume Rejection > FVG > Order Block > CHOCH
 	if s.tryVolumeRejection(ctx, symbol, watchlistData, log) {
 		return
 	}
 
-	// No CHOCH (common for BOS-validated FVG/OB setups): attempt direct entries.
-	if s.tryDirectEntryWithoutCHOCH(ctx, symbol, watchlistData, log) {
+	if s.tryFVGEntry(ctx, symbol, watchlistData, log) {
 		return
 	}
 
-	// Direct watchlist CHOCH entry if configured
-	if watchlistData.CHOCH != nil && watchlistData.CHOCH.POIZone != nil && watchlistData.CHOCH.AggressiveEntry {
-		s.processDirectWatchlistEntry(ctx, symbol, watchlistData, log)
+	if s.tryOrderBlockEntry(ctx, symbol, watchlistData, log) {
 		return
 	}
 
-	// Standard flow: wait for LTF CHOCH confirmation.
-	s.processLTFConfirmationFlow(ctx, symbol, watchlistData, log)
+	if s.tryCHOCHEntry(ctx, symbol, watchlistData, log) {
+		return
+	}
+
+	log.Debug().Msg("No valid entry patterns found in watchlist")
 }
 
 func (s *Service) hasOpenPosition(symbol string, openPairs map[string]struct{}) bool {
@@ -79,22 +82,27 @@ func (s *Service) isInCooldown(ctx context.Context, symbol string, log *logger.L
 }
 
 func (s *Service) tryVolumeRejection(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
-	if watchlistData.VolumeRejection == nil || !watchlistData.VolumeRejection.AggressiveEntry {
+	if watchlistData.VolumeRejection == nil {
 		return false
 	}
+
+	vr := watchlistData.VolumeRejection
+	if vr.EntryType != models.EntryTypeDirect {
+		log.Debug().Str("entry_type", vr.EntryType).Msg("Volume rejection requires CHOCH confirmation, skipping direct entry")
+		return false
+	}
+
 	s.processVolumeRejectionEntry(ctx, symbol, watchlistData, log)
 	return true
 }
 
-func (s *Service) tryDirectEntryWithoutCHOCH(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
-	if watchlistData.CHOCH != nil && watchlistData.CHOCH.POIZone != nil {
+func (s *Service) tryFVGEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
+	if len(watchlistData.FVGs) == 0 {
 		return false
 	}
 
-	// Some watchlist entries are published without CHOCH (e.g., BOS-validated FVG/OB setups).
-	// In that case, execute directly using the entry/SL from the first available zone.
-	if len(watchlistData.FVGs) > 0 {
-		fvg := watchlistData.FVGs[0]
+	fvg := watchlistData.FVGs[0]
+	if fvg.EntryType == models.EntryTypeDirect {
 		confirmation := &models.ConfirmationResult{
 			Type:      models.ConfirmationTypeWatchlistFVG,
 			CandleIdx: fvg.FVGCandleIdx,
@@ -105,13 +113,23 @@ func (s *Service) tryDirectEntryWithoutCHOCH(ctx context.Context, symbol string,
 			Float64("sl", fvg.StopLoss).
 			Float64("gap_top", fvg.GapTop).
 			Float64("gap_bottom", fvg.GapBottom).
-			Msg("🎯 Direct entry on watchlist FVG (no CHOCH)")
+			Str("entry_type", fvg.EntryType).
+			Msg("🎯 Direct entry on FVG")
 		s.executeCHOCHTrade(ctx, symbol, watchlistData, fvg.EntryPrice, confirmation, watchlistData.Direction, log)
 		return true
 	}
 
-	if len(watchlistData.OrderBlocks) > 0 {
-		ob := watchlistData.OrderBlocks[0]
+	// entry_on_choch: will be handled by LTF confirmation flow
+	return false
+}
+
+func (s *Service) tryOrderBlockEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
+	if len(watchlistData.OrderBlocks) == 0 {
+		return false
+	}
+
+	ob := watchlistData.OrderBlocks[0]
+	if ob.EntryType == models.EntryTypeDirect {
 		confirmation := &models.ConfirmationResult{
 			Type:      models.ConfirmationTypeWatchlistOB,
 			CandleIdx: ob.CandleIdx,
@@ -122,12 +140,30 @@ func (s *Service) tryDirectEntryWithoutCHOCH(ctx context.Context, symbol string,
 			Float64("sl", ob.StopLoss).
 			Float64("ob_high", ob.High).
 			Float64("ob_low", ob.Low).
-			Msg("🎯 Direct entry on watchlist OB (no CHOCH)")
+			Str("entry_type", ob.EntryType).
+			Msg("🎯 Direct entry on Order Block")
 		s.executeCHOCHTrade(ctx, symbol, watchlistData, ob.EntryPrice, confirmation, watchlistData.Direction, log)
 		return true
 	}
 
-	log.Debug().Msg("No CHOCH/FVG/OB data in watchlist, skipping")
+	// entry_on_choch: will be handled by LTF confirmation flow
+	return false
+}
+
+func (s *Service) tryCHOCHEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
+	if watchlistData.CHOCH == nil || watchlistData.CHOCH.POIZone == nil {
+		return false
+	}
+
+	choch := watchlistData.CHOCH
+	if choch.EntryType == models.EntryTypeDirect {
+		// Direct entry on CHOCH POI zone
+		s.processDirectWatchlistEntry(ctx, symbol, watchlistData, log)
+		return true
+	}
+
+	// entry_on_choch: wait for LTF CHOCH confirmation
+	s.processLTFConfirmationFlow(ctx, symbol, watchlistData, log)
 	return true
 }
 

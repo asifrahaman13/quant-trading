@@ -125,18 +125,18 @@ type PatternConfigs struct {
 
 // PatternConfigEntry holds configuration for a single pattern type.
 type PatternConfigEntry struct {
-	Name            string // Display name for the pattern
-	Priority        int    // Lower number = higher priority
-	AggressiveEntry bool   // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    // Max age of pattern for aggressive entry
+	Name          string // Display name for the pattern
+	Priority      int    // Lower number = higher priority
+	EntryType     string // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    // Max age of pattern for entry validity
 }
 
 // VolumeRejectionPatternEntry holds configuration for volume rejection pattern.
 type VolumeRejectionPatternEntry struct {
-	Name            string // Display name for the pattern
-	Priority        int    // Lower number = higher priority
-	AggressiveEntry bool   // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    // Max age of pattern for aggressive entry
+	Name          string // Display name for the pattern
+	Priority      int    // Lower number = higher priority
+	EntryType     string // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    // Max age of pattern for entry validity
 
 	// Volume Rejection specific settings
 	RejectionVolumeMult    float64 // Volume multiplier for rejection candle (2.0 = 2x avg)
@@ -149,11 +149,11 @@ type VolumeRejectionPatternEntry struct {
 
 // VolumeProfilePatternEntry holds configuration for volume profile CHOCH pattern.
 type VolumeProfilePatternEntry struct {
-	Name            string // Display name for the pattern
-	Priority        int    // Lower number = higher priority
-	AggressiveEntry bool   // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    // Max age of pattern for aggressive entry
-	Enabled         bool   // Enable/disable volume profile CHOCH detection
+	Name          string // Display name for the pattern
+	Priority      int    // Lower number = higher priority
+	EntryType     string // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    // Max age of pattern for entry validity
+	Enabled       bool   // Enable/disable volume profile CHOCH detection
 
 	// Volume Profile specific settings
 	NumLevels       int     // Number of price levels for VP calculation (default: 50)

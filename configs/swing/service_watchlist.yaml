@@ -224,8 +224,8 @@ strategy:
     # Each pattern can have:
     # - name: Display name for the pattern
     # - priority: Lower number = higher priority (used for sorting/selection)
-    # - aggressive_entry: If true, execution service enters immediately without LTF confirmation
-    # - max_age_candles: Maximum age of pattern in watchlist timeframe candles for aggressive entry
+    # - entry_type: "direct_entry" (enter immediately) or "entry_on_choch" (wait for LTF CHOCH)
+    # - max_age_candles: Maximum age of pattern in watchlist timeframe candles for entry validity
     # -------------------------------------------------------------------------
     
     patterns:
@@ -234,7 +234,7 @@ strategy:
       volume_rejection:
         name: volume_rejection
         priority: 1
-        aggressive_entry: true
+        entry_type: direct_entry
         max_age_candles: 20
         # Volume multiplier for rejection candle (2.0 = 2x average volume)
         rejection_volume_mult: 1.5
@@ -255,7 +255,7 @@ strategy:
       volume_profile:
         name: volume_profile
         priority: 3
-        aggressive_entry: true
+        entry_type: direct_entry
         # Max age of the CHOCH break candle from the current candle
         # If the HVN breakout occurred more than this many candles ago, it's considered stale
         # Example: 20 candles on 5m timeframe = 1 hour 40 minutes
@@ -276,14 +276,14 @@ strategy:
       structure_break:
         name: structure_break
         priority: 5
-        aggressive_entry: false
+        entry_type: entry_on_choch
         max_age_candles: 300
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
         name: liquidity_sweep
         priority: 4
-        aggressive_entry: true
+        entry_type: direct_entry
         max_age_candles: 20
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
@@ -291,12 +291,12 @@ strategy:
       fvg:
         name: fvg
         priority: 2
-        aggressive_entry: true
+        entry_type: direct_entry
         max_age_candles: 10
         # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
         # and still be considered relevant for watchlist entries.
         # The FVG must not be formed too long after the last BOS. Otherwise, it is likely stale , RR is reduced and is not a good entry.
-        max_age_after_last_bos_candles: 100
+        max_age_after_last_bos_candles: 50
         # Conviction filter: impulse candle (C2) must have volume >= avgVolume * this multiplier
         impulse_volume_mult: 1.3
         # Candles used to compute avgVolume for the impulse candle volume check
@@ -313,7 +313,7 @@ strategy:
       order_block:
         name: order_block
         priority: 6
-        aggressive_entry: true
+        entry_type: direct_entry
         max_age_candles: 5
         # Max candles AFTER the latest LTF BOS that an OB is allowed to form
         # and still be considered relevant for watchlist entries.
