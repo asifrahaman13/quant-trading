@@ -35,12 +35,16 @@ type MockExchangeAPI struct {
 	CancelFuturesOrderCalls []CancelFuturesOrderCall
 
 	// GetOpenPositions mock
-	GetOpenPositionsFunc  func(ctx context.Context) ([]map[string]interface{}, error)
+	GetOpenPositionsFunc  func(ctx context.Context) ([]models.Position, error)
 	GetOpenPositionsCalls int
 
 	// GetFuturesWallets mock
-	GetFuturesWalletsFunc  func(ctx context.Context) ([]map[string]interface{}, error)
+	GetFuturesWalletsFunc  func(ctx context.Context) ([]models.FuturesWallet, error)
 	GetFuturesWalletsCalls int
+
+	// GetCrossMarginDetails mock
+	GetCrossMarginDetailsFunc  func(ctx context.Context) (*models.CrossMarginDetails, error)
+	GetCrossMarginDetailsCalls int
 
 	// Symbol conversion
 	ConvertSymbolToPairFunc func(symbol string) string
@@ -169,7 +173,7 @@ func (m *MockExchangeAPI) CancelFuturesOrder(ctx context.Context, orderID string
 }
 
 // GetOpenPositions implements AccountOperations.
-func (m *MockExchangeAPI) GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error) {
+func (m *MockExchangeAPI) GetOpenPositions(ctx context.Context) ([]models.Position, error) {
 	m.mu.Lock()
 	m.GetOpenPositionsCalls++
 	m.mu.Unlock()
@@ -181,7 +185,7 @@ func (m *MockExchangeAPI) GetOpenPositions(ctx context.Context) ([]map[string]in
 }
 
 // GetFuturesWallets implements AccountOperations.
-func (m *MockExchangeAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
+func (m *MockExchangeAPI) GetFuturesWallets(ctx context.Context) ([]models.FuturesWallet, error) {
 	m.mu.Lock()
 	m.GetFuturesWalletsCalls++
 	m.mu.Unlock()
@@ -190,6 +194,18 @@ func (m *MockExchangeAPI) GetFuturesWallets(ctx context.Context) ([]map[string]i
 		return m.GetFuturesWalletsFunc(ctx)
 	}
 	return nil, nil
+}
+
+// GetCrossMarginDetails implements AccountOperations.
+func (m *MockExchangeAPI) GetCrossMarginDetails(ctx context.Context) (*models.CrossMarginDetails, error) {
+	m.mu.Lock()
+	m.GetCrossMarginDetailsCalls++
+	m.mu.Unlock()
+
+	if m.GetCrossMarginDetailsFunc != nil {
+		return m.GetCrossMarginDetailsFunc(ctx)
+	}
+	return &models.CrossMarginDetails{}, nil
 }
 
 // ConvertSymbolToPair implements SymbolConverter.
@@ -219,6 +235,7 @@ func (m *MockExchangeAPI) Reset() {
 	m.CancelFuturesOrderCalls = nil
 	m.GetOpenPositionsCalls = 0
 	m.GetFuturesWalletsCalls = 0
+	m.GetCrossMarginDetailsCalls = 0
 }
 
 // MockTickerResult implements interfaces.TickerResult.

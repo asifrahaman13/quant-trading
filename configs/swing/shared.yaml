@@ -549,7 +549,7 @@ exchanges:
         - INXUSDT
         - IOTAUSDT
         - MAGMAUSDT
-        - MEGAUSDT
+        # - MEGAUSDT
         - MERLUSDT
         - METUSDT
         - POWERUSDT

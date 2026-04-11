@@ -16,8 +16,9 @@ type WatchlistPotentialTrade struct {
 type WatchlistAnalysisResult struct {
 	Symbol          string
 	LimitOrders     []*WatchlistPotentialTrade
-	RawBOSResult    *CHOCHResult           // Raw BOS/internal levels (published even without CHOCH)
-	VolumeRejection *VolumeRejectionResult // Volume rejection pattern if detected
+	RawBOSResult    *CHOCHResult                // Raw BOS/internal levels (published even without CHOCH)
+	VolumeRejection *VolumeRejectionResult      // Volume rejection pattern if detected
+	VolumeProfile   *WatchlistVolumeProfileData // Volume profile CHOCH if detected
 }
 
 // WatchlistAnalysisJob represents a job for the worker pool with pre-fetched data.

@@ -150,11 +150,6 @@ func NewServiceWithDeps(cfg *config.Config, api interfaces.MarketDataProvider, a
 	return NewServiceWithDepsAndSymbols(cfg, api, accountAPI, redis, cfg.UnionEnabledExchangeSymbols(), "", log)
 }
 
-// Close closes all connections.
-func (s *Service) Close() error {
-	return s.redis.Close()
-}
-
 // buildDirectionCacheData builds the cache data structure from market structure result.
 func (s *Service) buildDirectionCacheData(symbol string, candles models.CandleSlice, result models.MarketStructureResult) *models.DirectionCacheData {
 	candleCount := len(candles)
@@ -604,20 +599,6 @@ func (s *Service) printDirectionReasonTable(results map[string][]string, detaile
 	s.logger.Info().Msg("================================================================================================================================")
 }
 
-// logCycleComplete logs the final cycle completion with total time prominently.
-func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
-	s.logger.Info().Msg("")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().
-		Int64("cycle_id", cycleID).
-		Int("symbols_processed", symbolCount).
-		Str("total_time", cycleTime.String()).
-		Float64("total_seconds", cycleTime.Seconds()).
-		Msg("✅ CYCLE COMPLETE")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().Msg("")
-}
-
 // joinStrings joins strings with a separator.
 func joinStrings(strs []string, sep string) string {
 	if len(strs) == 0 {
@@ -662,4 +643,23 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 			}
 		}
 	}
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
+}
+
+// Close closes all connections.
+func (s *Service) Close() error {
+	return s.redis.Close()
 }

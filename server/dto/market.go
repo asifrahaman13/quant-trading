@@ -8,7 +8,7 @@ type LiquidationZone struct {
 	High   float64 `json:"high,omitempty" example:"45200.00"`
 	Side   string  `json:"side" example:"buy" enums:"buy,sell"`
 	Type   string  `json:"type" example:"support"`
-	Origin string  `json:"origin,omitempty" example:"OTE"`
+	Origin string  `json:"origin,omitempty" example:"ote"`
 }
 
 // ChartCandle represents a candlestick for chart display.

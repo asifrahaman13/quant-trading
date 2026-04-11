@@ -187,6 +187,7 @@ func (c *Config) GetHTTPConfigWithDefaults() HTTPConfig {
 // PatternConfigs holds configuration for different pattern types.
 type PatternConfigs struct {
 	VolumeRejection VolumeRejectionPatternConfig `yaml:"volume_rejection"`
+	VolumeProfile   VolumeProfilePatternConfig   `yaml:"volume_profile"`
 	StructureBreak  PatternConfig                `yaml:"structure_break"`
 	LiquiditySweep  PatternConfig                `yaml:"liquidity_sweep"`
 	FVG             FVGPatternConfig             `yaml:"fvg"`
@@ -229,10 +230,10 @@ type OrderBlockPatternConfig struct {
 
 // PatternConfig holds configuration for a single pattern type.
 type PatternConfig struct {
-	Name            string `yaml:"name"`             // Display name for the pattern
-	Priority        int    `yaml:"priority"`         // Lower number = higher priority
-	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+	Name          string `yaml:"name"`            // Display name for the pattern
+	Priority      int    `yaml:"priority"`        // Lower number = higher priority
+	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
 	// MaxAgeAfterLastBOSCandles limits how many candles AFTER the latest LTF BOS
 	// the pattern is allowed to form and still be considered relevant.
 	// This is used by BOS-based OB/FVG detection (watchlist).
@@ -241,10 +242,10 @@ type PatternConfig struct {
 
 // VolumeRejectionPatternConfig holds configuration for volume rejection pattern.
 type VolumeRejectionPatternConfig struct {
-	Name            string `yaml:"name"`             // Display name for the pattern
-	Priority        int    `yaml:"priority"`         // Lower number = higher priority
-	AggressiveEntry bool   `yaml:"aggressive_entry"` // If true, enter immediately without LTF confirmation
-	MaxAgeCandles   int    `yaml:"max_age_candles"`  // Max age of pattern for aggressive entry
+	Name          string `yaml:"name"`            // Display name for the pattern
+	Priority      int    `yaml:"priority"`        // Lower number = higher priority
+	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
 
 	// Volume Rejection specific settings
 	RejectionVolumeMult    float64 `yaml:"rejection_volume_mult"`     // Volume multiplier for rejection candle (2.0 = 2x avg)
@@ -253,6 +254,22 @@ type VolumeRejectionPatternConfig struct {
 	ConfirmationMinBodyPct float64 `yaml:"confirmation_min_body_pct"` // Min body % for confirmation candle (0.80 = 80%)
 	ConfirmationLookback   int     `yaml:"confirmation_lookback"`     // Max candles to look for confirmation after rejection
 	VolumeAvgPeriod        int     `yaml:"volume_avg_period"`         // Number of candles to calculate average volume
+}
+
+// VolumeProfilePatternConfig holds configuration for volume profile CHOCH pattern.
+type VolumeProfilePatternConfig struct {
+	Name          string `yaml:"name"`            // Display name for the pattern
+	Priority      int    `yaml:"priority"`        // Lower number = higher priority
+	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
+	Enabled       bool   `yaml:"enabled"`         // Enable/disable volume profile CHOCH detection
+
+	// Volume Profile specific settings
+	NumLevels       int     `yaml:"num_levels"`         // Number of price levels for VP calculation (default: 50)
+	HVNMinVolumePct float64 `yaml:"hvn_min_volume_pct"` // Minimum volume % for HVN detection (default: 0.02 = 2%)
+	MinNodeLevels   int     `yaml:"min_node_levels"`    // Minimum consecutive levels to form a node (default: 3)
+	MinHVNs         int     `yaml:"min_hvns"`           // Minimum HVNs required for CHOCH (default: 1)
+	HVNBreakoutPct  float64 `yaml:"hvn_breakout_pct"`   // % above/below HVN to confirm breakout (default: 0.001 = 0.1%)
 }
 
 // RiskManagementConfig holds risk management parameters.

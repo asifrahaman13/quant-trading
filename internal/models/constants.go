@@ -56,22 +56,35 @@ const (
 
 // EntryZoneType constants for entry zone types (FVG, OB, CHOCH, etc.)
 const (
-	EntryZoneTypeFVG             = "FVG"
-	EntryZoneTypeOB              = "OB"
-	EntryZoneTypeCHOCH           = "CHOCH"
+	EntryZoneTypeFVG             = "fvg"
+	EntryZoneTypeOB              = "order_block"
+	EntryZoneTypeCHOCH           = "choch"
 	EntryZoneTypeCHOCHPOI        = "choch_poi"
-	EntryZoneTypeChangeOfChar    = "Change of Character"
-	EntryZoneTypeLiquiditySweep  = "Liquidity Sweep"
-	EntryZoneTypeVolumeRejection = "Volume Rejection"
+	EntryZoneTypeChangeOfChar    = "structure_break"
+	EntryZoneTypeLiquiditySweep  = "liquidity_sweep"
+	EntryZoneTypeVolumeRejection = "volume_rejection"
+	EntryZoneTypeVolumeProfile   = "volume_profile"
+)
+
+// EntryType constants define how the execution service should handle entries.
+// These are set by the watchlist service and read by the execution service.
+const (
+	// EntryTypeDirect means enter immediately when price touches the zone.
+	// No confirmation required - used for high-conviction setups.
+	EntryTypeDirect = "direct_entry"
+
+	// EntryTypeOnCHOCH means wait for CHOCH confirmation in execution timeframe.
+	// The execution service will monitor for CHOCH and enter when confirmed.
+	EntryTypeOnCHOCH = "entry_on_choch"
 )
 
 // ZoneOrigin constants for zone origin/source
 const (
-	ZoneOriginOB      = "OB"
-	ZoneOriginFVG     = "FVG"
-	ZoneOriginEQH     = "EQH"
-	ZoneOriginEQL     = "EQL"
-	ZoneOriginSwing   = "SWING"
+	ZoneOriginOB      = "order_block"
+	ZoneOriginFVG     = "fvg"
+	ZoneOriginEQH     = "eqh"
+	ZoneOriginEQL     = "eql"
+	ZoneOriginSwing   = "swing"
 	ZoneOriginUnknown = "unknown"
 )
 

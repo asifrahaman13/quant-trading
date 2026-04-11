@@ -1175,13 +1175,10 @@ func (k *KiteAPI) ExitPosition(ctx context.Context, positionID string) error {
 	var qty float64
 	key := strings.ToUpper(strings.TrimSpace(positionID))
 	for _, p := range positions {
-		pair, _ := p["pair"].(string)
-		if strings.ToUpper(pair) != key {
+		if strings.ToUpper(p.Pair) != key {
 			continue
 		}
-		if ap, ok := p["active_pos"].(float64); ok {
-			qty = ap
-		}
+		qty = p.ActivePos
 		break
 	}
 	if qty == 0 {
@@ -1221,7 +1218,7 @@ func (k *KiteAPI) PartialClosePosition(ctx context.Context, _, symbol, side stri
 	return err
 }
 
-func (k *KiteAPI) GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error) {
+func (k *KiteAPI) GetOpenPositions(ctx context.Context) ([]models.Position, error) {
 	resp, err := k.doRequest(ctx, http.MethodGet, "/portfolio/positions", nil, nil)
 	if err != nil {
 		return nil, err
@@ -1243,7 +1240,7 @@ func (k *KiteAPI) GetOpenPositions(ctx context.Context) ([]map[string]interface{
 	if err := json.Unmarshal(body, &wrap); err != nil {
 		return nil, err
 	}
-	normalized := make([]map[string]interface{}, 0, len(wrap.Data.Net))
+	positions := make([]models.Position, 0, len(wrap.Data.Net))
 	for _, p := range wrap.Data.Net {
 		ts, _ := p["tradingsymbol"].(string)
 		if ts == "" {
@@ -1275,19 +1272,18 @@ func (k *KiteAPI) GetOpenPositions(ctx context.Context) ([]map[string]interface{
 		if v, ok := p["last_price"].(float64); ok {
 			mark = v
 		}
-		normalized = append(normalized, map[string]interface{}{
-			"pair":       k.ConvertSymbolToPair(ts),
-			"active_pos": qty,
-			"side":       side,
-			"avg_price":  avg,
-			"mark_price": mark,
-			"raw":        p,
+		positions = append(positions, models.Position{
+			Pair:      k.ConvertSymbolToPair(ts),
+			ActivePos: qty,
+			Side:      side,
+			AvgPrice:  avg,
+			MarkPrice: mark,
 		})
 	}
-	return normalized, nil
+	return positions, nil
 }
 
-func (k *KiteAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
+func (k *KiteAPI) GetFuturesWallets(ctx context.Context) ([]models.FuturesWallet, error) {
 	resp, err := k.doRequest(ctx, http.MethodGet, "/user/margins", nil, nil)
 	if err != nil {
 		return nil, err
@@ -1320,15 +1316,14 @@ func (k *KiteAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface
 		return nil, err
 	}
 	eq := wrap.Data.Equity
-	m := map[string]interface{}{
-		"available_margin":     eq.Available.LiveBalance,
-		"total_account_equity": eq.Net,
-		"cash":                 eq.Available.Cash,
-		"unrealised_pnl":       eq.Utilised.M2MUnrealised,
-		"realised_pnl":         eq.Utilised.M2MRealised,
-		"raw":                  wrap.Data,
-	}
-	return []map[string]interface{}{m}, nil
+	return []models.FuturesWallet{
+		{
+			Currency:         "INR",
+			Balance:          eq.Net,
+			AvailableBalance: eq.Available.LiveBalance,
+			UnrealizedPnL:    eq.Utilised.M2MUnrealised,
+		},
+	}, nil
 }
 
 func (k *KiteAPI) GetAvailableBalance(ctx context.Context) (float64, error) {
@@ -1336,18 +1331,20 @@ func (k *KiteAPI) GetAvailableBalance(ctx context.Context) (float64, error) {
 	if err != nil || len(w) == 0 {
 		return 0, err
 	}
-	if v, ok := w[0]["available_margin"].(float64); ok {
-		return v, nil
-	}
-	return 0, nil
+	return w[0].AvailableBalance, nil
 }
 
-func (k *KiteAPI) GetCrossMarginDetails(ctx context.Context) (map[string]interface{}, error) {
+func (k *KiteAPI) GetCrossMarginDetails(ctx context.Context) (*models.CrossMarginDetails, error) {
 	w, err := k.GetFuturesWallets(ctx)
 	if err != nil || len(w) == 0 {
-		return map[string]interface{}{}, err
+		return &models.CrossMarginDetails{}, err
 	}
-	return w[0], nil
+	return &models.CrossMarginDetails{
+		TotalWalletBalance:    w[0].Balance,
+		AvailableBalanceCross: w[0].AvailableBalance,
+		TotalAccountEquity:    w[0].Balance,
+		PnL:                   w[0].UnrealizedPnL,
+	}, nil
 }
 
 func (k *KiteAPI) GetInstrumentData(ctx context.Context, symbol string) (*models.InstrumentDataWrapper, error) {
@@ -1487,16 +1484,16 @@ func (a *KiteAPIAdapter) ExitPosition(ctx context.Context, positionID string) er
 func (a *KiteAPIAdapter) PartialClosePosition(ctx context.Context, positionID, symbol, side string, quantity float64) error {
 	return a.KiteAPI.PartialClosePosition(ctx, positionID, symbol, side, quantity)
 }
-func (a *KiteAPIAdapter) GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error) {
+func (a *KiteAPIAdapter) GetOpenPositions(ctx context.Context) ([]models.Position, error) {
 	return a.KiteAPI.GetOpenPositions(ctx)
 }
-func (a *KiteAPIAdapter) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
+func (a *KiteAPIAdapter) GetFuturesWallets(ctx context.Context) ([]models.FuturesWallet, error) {
 	return a.KiteAPI.GetFuturesWallets(ctx)
 }
 func (a *KiteAPIAdapter) GetAvailableBalance(ctx context.Context) (float64, error) {
 	return a.KiteAPI.GetAvailableBalance(ctx)
 }
-func (a *KiteAPIAdapter) GetCrossMarginDetails(ctx context.Context) (map[string]interface{}, error) {
+func (a *KiteAPIAdapter) GetCrossMarginDetails(ctx context.Context) (*models.CrossMarginDetails, error) {
 	return a.KiteAPI.GetCrossMarginDetails(ctx)
 }
 func (a *KiteAPIAdapter) ConvertSymbolToPair(symbol string) string {

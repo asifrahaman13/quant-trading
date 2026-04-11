@@ -276,9 +276,11 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 		entry := ""
 		hasCHOCH := false
 		if wd, ok := watchlistData[item.Symbol]; ok {
-			// Priority order: Volume Rejection > FVG > OB > CHOCH
+			// Priority order: Volume Rejection > Volume Profile > FVG > OB > CHOCH
 			if wd.VolumeRejection != nil {
 				entry = "volume_rejection"
+			} else if wd.VolumeProfile != nil && wd.VolumeProfile.HasCHOCH {
+				entry = "volume_profile"
 			} else if len(wd.FVGs) > 0 {
 				entry = models.EntryZoneTypeFVG
 			} else if len(wd.OrderBlocks) > 0 {
@@ -292,8 +294,8 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			// HasCHOCH is used by the UI "Watchlist" tab to filter rows.
-			// Treat any actionable watchlist signal as "watchlist=true" (FVG/OB/VR/CHOCH).
-			if wd.VolumeRejection != nil || len(wd.FVGs) > 0 || len(wd.OrderBlocks) > 0 || (wd.CHOCH != nil && wd.CHOCH.HasCHOCH) {
+			// Treat any actionable watchlist signal as "watchlist=true" (FVG/OB/VR/VP/CHOCH).
+			if wd.VolumeRejection != nil || (wd.VolumeProfile != nil && wd.VolumeProfile.HasCHOCH) || len(wd.FVGs) > 0 || len(wd.OrderBlocks) > 0 || (wd.CHOCH != nil && wd.CHOCH.HasCHOCH) {
 				hasCHOCH = true
 			}
 		}

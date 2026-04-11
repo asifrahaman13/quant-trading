@@ -62,12 +62,12 @@
                                 Zones
                             </button>
                             <div class="zone-filter-group" id="zone-filters" style="display: none;">
-                                <button class="filter-pill active" data-filter="zone" data-value="OTE" onclick="toggleFilterPill(this)">OTE</button>
-                                <button class="filter-pill active" data-filter="zone" data-value="OB" onclick="toggleFilterPill(this)">OB</button>
-                                <button class="filter-pill active" data-filter="zone" data-value="FVG" onclick="toggleFilterPill(this)">FVG</button>
-                                <button class="filter-pill active" data-filter="zone" data-value="SWING" onclick="toggleFilterPill(this)">Swing</button>
-                                <button class="filter-pill active" data-filter="zone" data-value="EQH" onclick="toggleFilterPill(this)">EQH</button>
-                                <button class="filter-pill active" data-filter="zone" data-value="EQL" onclick="toggleFilterPill(this)">EQL</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="ote" onclick="toggleFilterPill(this)">OTE</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="order_block" onclick="toggleFilterPill(this)">OB</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="fvg" onclick="toggleFilterPill(this)">FVG</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="swing" onclick="toggleFilterPill(this)">Swing</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="eqh" onclick="toggleFilterPill(this)">EQH</button>
+                                <button class="filter-pill active" data-filter="zone" data-value="eql" onclick="toggleFilterPill(this)">EQL</button>
                             </div>
                             <button class="toggle-btn" id="toggle-targets" onclick="toggleOverlay('targets')">
                                 <span class="indicator red"></span>
@@ -88,6 +88,10 @@
                                     <span class="filter-dot" style="background: #a855f7;"></span> POI
                                 </button>
                             </div>
+                            <button class="toggle-btn" id="toggle-volumeprofile" onclick="toggleOverlay('volumeprofile')">
+                                <span class="indicator" style="background: #fb923c;"></span>
+                                HVN Zones
+                            </button>
                             <button class="toggle-btn" id="toggle-bos" onclick="toggleOverlay('bos')">
                                 <span class="indicator" style="background: #f472b6;"></span>
                                 LTF BOS
@@ -232,6 +236,18 @@
                             <div class="legend-color" style="background: #22c55e; border-radius: 2px; width: 10px; height: 10px;"></div>
                             <span>VR Confirmation</span>
                         </div>
+                        <div class="legend-item" id="legend-vp-poc" style="display: none;">
+                            <div class="legend-color" style="background: #facc15; width: 12px; height: 3px;"></div>
+                            <span>VP POC</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-va" style="display: none;">
+                            <div class="legend-color" style="background: #a78bfa; width: 12px; height: 3px;"></div>
+                            <span>VP Value Area</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-hvn" style="display: none;">
+                            <div class="legend-color" style="background: rgba(139, 92, 246, 0.4); border: 1px solid #8b5cf6; width: 12px; height: 10px;"></div>
+                            <span>VP HVN</span>
+                        </div>
                         <div class="legend-item" id="legend-session-asia" style="display: none;">
                             <div class="legend-color" style="background: rgba(147, 197, 253, 0.3); border: 1px solid #93c5fd; width: 12px; height: 10px;"></div>
                             <span>Asia (5:30-11:30 IST)</span>
@@ -256,7 +272,17 @@
     </div>
 
     <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="/static/js/core.js"></script>
     <script src="/static/js/exchange.js"></script>
-    <script src="/static/js/chart.js"></script>
+    <script src="/static/js/chart/config.js"></script>
+    <script src="/static/js/chart/state.js"></script>
+    <script src="/static/js/chart/overlays/base.js"></script>
+    <script src="/static/js/chart/overlays/zones.js"></script>
+    <script src="/static/js/chart/overlays/watchlist.js"></script>
+    <script src="/static/js/chart/overlays/bos.js"></script>
+    <script src="/static/js/chart/overlays/structure.js"></script>
+    <script src="/static/js/chart/overlays/volumeprofile.js"></script>
+    <script src="/static/js/chart/manager.js"></script>
+    <script src="/static/js/chart/index.js"></script>
 </body>
 </html>

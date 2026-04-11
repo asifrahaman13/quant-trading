@@ -826,7 +826,7 @@ func (api *GrowwAPI) PartialClosePosition(ctx context.Context, positionID, symbo
 }
 
 // GetOpenPositions returns all open positions.
-func (api *GrowwAPI) GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error) {
+func (api *GrowwAPI) GetOpenPositions(ctx context.Context) ([]models.Position, error) {
 	segment := "FNO"
 	if !api.useFutures {
 		segment = "CASH"
@@ -854,13 +854,11 @@ func (api *GrowwAPI) GetOpenPositions(ctx context.Context) ([]map[string]interfa
 		return nil, err
 	}
 
-	// Normalize into the format expected by shared execution logic:
-	// - pair: string (used to match symbol)
-	// - active_pos: float64 (non-zero means open position)
-	normalized := make([]map[string]interface{}, 0, len(posResp.Payload.Positions))
+	// Normalize into the Position struct format
+	positions := make([]models.Position, 0, len(posResp.Payload.Positions))
 	for _, p := range posResp.Payload.Positions {
 		tradingSymbol, _ := p["trading_symbol"].(string)
-		activePos := 0.0
+		var activePos float64
 		switch v := p["quantity"].(type) {
 		case float64:
 			activePos = v
@@ -870,19 +868,23 @@ func (api *GrowwAPI) GetOpenPositions(ctx context.Context) ([]map[string]interfa
 			activePos = float64(v)
 		}
 
-		out := map[string]interface{}{
-			"pair":       api.ConvertSymbolToPair(tradingSymbol),
-			"active_pos": activePos,
-			"raw":        p,
+		avgPrice := 0.0
+		if v, ok := p["average_price"].(float64); ok {
+			avgPrice = v
 		}
-		normalized = append(normalized, out)
+
+		positions = append(positions, models.Position{
+			Pair:      api.ConvertSymbolToPair(tradingSymbol),
+			ActivePos: activePos,
+			AvgPrice:  avgPrice,
+		})
 	}
 
-	return normalized, nil
+	return positions, nil
 }
 
 // GetFuturesWallets retrieves futures wallet balances.
-func (api *GrowwAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
+func (api *GrowwAPI) GetFuturesWallets(ctx context.Context) ([]models.FuturesWallet, error) {
 	// Docs: GET /v1/margins/detail/user
 	url := fmt.Sprintf("%s/v1/margins/detail/user", api.baseURL)
 	resp, body, err := api.doAuthedRequest(ctx, "GET", url, nil)
@@ -902,41 +904,41 @@ func (api *GrowwAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interf
 		return nil, err
 	}
 
-	// Normalize the payload to preserve old field names used by sizing logic.
-	normalized := marginResp.Payload
-	if normalized == nil {
-		normalized = map[string]interface{}{}
+	// Extract values from the payload
+	payload := marginResp.Payload
+	if payload == nil {
+		return nil, nil
 	}
-	// Map Groww's "future_balance_available" to our legacy "available_margin" key.
-	if _, ok := normalized["available_margin"]; !ok {
-		if fno, ok := normalized["fno_margin_details"].(map[string]interface{}); ok {
-			if v, ok := fno["future_balance_available"]; ok {
-				normalized["available_margin"] = v
-			}
-		}
-	}
-	// Provide a best-effort "total_account_equity" if absent.
-	// For now, use clear_cash + collateral_available + adhoc_margin (all in rupees).
-	if _, ok := normalized["total_account_equity"]; !ok {
-		sum := func(v interface{}) float64 {
-			switch t := v.(type) {
-			case float64:
-				return t
-			case int:
-				return float64(t)
-			case int64:
-				return float64(t)
-			default:
-				return 0
-			}
-		}
-		total := sum(normalized["clear_cash"]) + sum(normalized["collateral_available"]) + sum(normalized["adhoc_margin"])
-		if total > 0 {
-			normalized["total_account_equity"] = total
+
+	getFloat := func(v interface{}) float64 {
+		switch t := v.(type) {
+		case float64:
+			return t
+		case int:
+			return float64(t)
+		case int64:
+			return float64(t)
+		default:
+			return 0
 		}
 	}
 
-	return []map[string]interface{}{normalized}, nil
+	// Get available margin from FNO margin details
+	availableBalance := 0.0
+	if fno, ok := payload["fno_margin_details"].(map[string]interface{}); ok {
+		availableBalance = getFloat(fno["future_balance_available"])
+	}
+
+	// Calculate total balance
+	totalBalance := getFloat(payload["clear_cash"]) + getFloat(payload["collateral_available"]) + getFloat(payload["adhoc_margin"])
+
+	return []models.FuturesWallet{
+		{
+			Currency:         "INR",
+			Balance:          totalBalance,
+			AvailableBalance: availableBalance,
+		},
+	}, nil
 }
 
 // GetAvailableBalance returns the available balance for trading.
@@ -947,26 +949,28 @@ func (api *GrowwAPI) GetAvailableBalance(ctx context.Context) (float64, error) {
 	}
 
 	if len(wallets) > 0 {
-		if available, ok := wallets[0]["available_margin"].(float64); ok {
-			return available, nil
-		}
+		return wallets[0].AvailableBalance, nil
 	}
 
 	return 0, nil
 }
 
 // GetCrossMarginDetails returns cross margin account details.
-func (api *GrowwAPI) GetCrossMarginDetails(ctx context.Context) (map[string]interface{}, error) {
+func (api *GrowwAPI) GetCrossMarginDetails(ctx context.Context) (*models.CrossMarginDetails, error) {
 	wallets, err := api.GetFuturesWallets(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	if len(wallets) > 0 {
-		return wallets[0], nil
+		return &models.CrossMarginDetails{
+			TotalWalletBalance:    wallets[0].Balance,
+			AvailableBalanceCross: wallets[0].AvailableBalance,
+			TotalAccountEquity:    wallets[0].Balance,
+		}, nil
 	}
 
-	return make(map[string]interface{}), nil
+	return &models.CrossMarginDetails{}, nil
 }
 
 // GrowwAPIAdapter wraps GrowwAPI to implement interfaces.ExchangeAPI.
@@ -1046,12 +1050,12 @@ func (a *GrowwAPIAdapter) PartialClosePosition(ctx context.Context, positionID, 
 }
 
 // GetOpenPositions implements interfaces.AccountOperations.
-func (a *GrowwAPIAdapter) GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error) {
+func (a *GrowwAPIAdapter) GetOpenPositions(ctx context.Context) ([]models.Position, error) {
 	return a.GrowwAPI.GetOpenPositions(ctx)
 }
 
 // GetFuturesWallets implements interfaces.AccountOperations.
-func (a *GrowwAPIAdapter) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
+func (a *GrowwAPIAdapter) GetFuturesWallets(ctx context.Context) ([]models.FuturesWallet, error) {
 	return a.GrowwAPI.GetFuturesWallets(ctx)
 }
 
@@ -1061,7 +1065,7 @@ func (a *GrowwAPIAdapter) GetAvailableBalance(ctx context.Context) (float64, err
 }
 
 // GetCrossMarginDetails implements interfaces.AccountOperations.
-func (a *GrowwAPIAdapter) GetCrossMarginDetails(ctx context.Context) (map[string]interface{}, error) {
+func (a *GrowwAPIAdapter) GetCrossMarginDetails(ctx context.Context) (*models.CrossMarginDetails, error) {
 	return a.GrowwAPI.GetCrossMarginDetails(ctx)
 }
 

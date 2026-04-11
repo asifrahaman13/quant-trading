@@ -206,26 +206,44 @@ func detectBearishLiquiditySweep(candles models.CandleSlice, startIdx, currentCa
 		"last_bos_high": lastBOSHigh,
 	})
 
-	// Step 4: Find sweep candle - wicks above last BOS high, closes below it
-	sweepCandleIdx := -1
+	// Step 4: Find sweep candle - must be the EXTREME candle (highest high after last BOS)
+	// that wicks above last BOS high and closes below it
+	if lastBOS.Idx+1 >= len(candles) {
+		debug(cfg, "❌ Liquidity Sweep: No candles after last BOS", map[string]any{
+			"symbol": symbol,
+		})
+		return result
+	}
+
+	// Find the highest high after the last BOS - this is the extreme candle
+	extremeIdx := lastBOS.Idx + 1
+	extremeHigh := candles[extremeIdx].High
 	for i := lastBOS.Idx + 1; i < len(candles); i++ {
-		// Wick above BOS high but close below it
-		if candles[i].High > lastBOSHigh && candles[i].Close < lastBOSHigh {
-			sweepCandleIdx = i
-			debug(cfg, "🎯 Liquidity Sweep: Sweep candle found", map[string]any{
-				"symbol":      symbol,
-				"sweep_idx":   i,
-				"sweep_high":  candles[i].High,
-				"sweep_close": candles[i].Close,
-				"bos_high":    lastBOSHigh,
-			})
-			break
+		if candles[i].High > extremeHigh {
+			extremeHigh = candles[i].High
+			extremeIdx = i
 		}
 	}
 
-	if sweepCandleIdx == -1 {
-		debug(cfg, "❌ Liquidity Sweep: No sweep candle found", map[string]any{
-			"symbol": symbol,
+	// Check if the extreme candle is a valid sweep (wicks above BOS high, closes below it)
+	sweepCandleIdx := -1
+	if candles[extremeIdx].High >= lastBOSHigh && candles[extremeIdx].Close < lastBOSHigh {
+		sweepCandleIdx = extremeIdx
+		debug(cfg, "🎯 Liquidity Sweep: Extreme candle is valid sweep", map[string]any{
+			"symbol":      symbol,
+			"sweep_idx":   extremeIdx,
+			"sweep_high":  candles[extremeIdx].High,
+			"sweep_close": candles[extremeIdx].Close,
+			"bos_high":    lastBOSHigh,
+		})
+	} else {
+		debug(cfg, "❌ Liquidity Sweep: Extreme candle is not a valid sweep", map[string]any{
+			"symbol":        symbol,
+			"extreme_idx":   extremeIdx,
+			"extreme_high":  extremeHigh,
+			"extreme_close": candles[extremeIdx].Close,
+			"bos_high":      lastBOSHigh,
+			"reason":        "extreme candle must wick at/above BOS high AND close below it",
 		})
 		return result
 	}
@@ -423,26 +441,44 @@ func detectBullishLiquiditySweep(candles models.CandleSlice, startIdx, currentCa
 		"last_bos_low": lastBOSLow,
 	})
 
-	// Step 4: Find sweep candle - wicks below last BOS low, closes above it
-	sweepCandleIdx := -1
+	// Step 4: Find sweep candle - must be the EXTREME candle (lowest low after last BOS)
+	// that wicks below last BOS low and closes above it
+	if lastBOS.Idx+1 >= len(candles) {
+		debug(cfg, "❌ Liquidity Sweep: No candles after last BOS", map[string]any{
+			"symbol": symbol,
+		})
+		return result
+	}
+
+	// Find the lowest low after the last BOS - this is the extreme candle
+	extremeIdx := lastBOS.Idx + 1
+	extremeLow := candles[extremeIdx].Low
 	for i := lastBOS.Idx + 1; i < len(candles); i++ {
-		// Wick below BOS low but close above it
-		if candles[i].Low < lastBOSLow && candles[i].Close > lastBOSLow {
-			sweepCandleIdx = i
-			debug(cfg, "🎯 Liquidity Sweep: Sweep candle found", map[string]any{
-				"symbol":      symbol,
-				"sweep_idx":   i,
-				"sweep_low":   candles[i].Low,
-				"sweep_close": candles[i].Close,
-				"bos_low":     lastBOSLow,
-			})
-			break
+		if candles[i].Low < extremeLow {
+			extremeLow = candles[i].Low
+			extremeIdx = i
 		}
 	}
 
-	if sweepCandleIdx == -1 {
-		debug(cfg, "❌ Liquidity Sweep: No sweep candle found", map[string]any{
-			"symbol": symbol,
+	// Check if the extreme candle is a valid sweep (wicks below BOS low, closes above it)
+	sweepCandleIdx := -1
+	if candles[extremeIdx].Low <= lastBOSLow && candles[extremeIdx].Close > lastBOSLow {
+		sweepCandleIdx = extremeIdx
+		debug(cfg, "🎯 Liquidity Sweep: Extreme candle is valid sweep", map[string]any{
+			"symbol":      symbol,
+			"sweep_idx":   extremeIdx,
+			"sweep_low":   candles[extremeIdx].Low,
+			"sweep_close": candles[extremeIdx].Close,
+			"bos_low":     lastBOSLow,
+		})
+	} else {
+		debug(cfg, "❌ Liquidity Sweep: Extreme candle is not a valid sweep", map[string]any{
+			"symbol":        symbol,
+			"extreme_idx":   extremeIdx,
+			"extreme_low":   extremeLow,
+			"extreme_close": candles[extremeIdx].Close,
+			"bos_low":       lastBOSLow,
+			"reason":        "extreme candle must wick at/below BOS low AND close above it",
 		})
 		return result
 	}

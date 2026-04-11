@@ -170,33 +170,33 @@ func NewServiceForExchange(
 		},
 		Patterns: models.PatternConfigs{
 			StructureBreak: models.PatternConfigEntry{
-				Name:            strategyCfg.Patterns.StructureBreak.Name,
-				Priority:        strategyCfg.Patterns.StructureBreak.Priority,
-				AggressiveEntry: strategyCfg.Patterns.StructureBreak.AggressiveEntry,
-				MaxAgeCandles:   strategyCfg.Patterns.StructureBreak.MaxAgeCandles,
+				Name:          strategyCfg.Patterns.StructureBreak.Name,
+				Priority:      strategyCfg.Patterns.StructureBreak.Priority,
+				EntryType:     strategyCfg.Patterns.StructureBreak.EntryType,
+				MaxAgeCandles: strategyCfg.Patterns.StructureBreak.MaxAgeCandles,
 			},
 			LiquiditySweep: models.PatternConfigEntry{
-				Name:            strategyCfg.Patterns.LiquiditySweep.Name,
-				Priority:        strategyCfg.Patterns.LiquiditySweep.Priority,
-				AggressiveEntry: strategyCfg.Patterns.LiquiditySweep.AggressiveEntry,
-				MaxAgeCandles:   strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
+				Name:          strategyCfg.Patterns.LiquiditySweep.Name,
+				Priority:      strategyCfg.Patterns.LiquiditySweep.Priority,
+				EntryType:     strategyCfg.Patterns.LiquiditySweep.EntryType,
+				MaxAgeCandles: strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
 			},
 			FVG: models.PatternConfigEntry{
-				Name:            strategyCfg.Patterns.FVG.Name,
-				Priority:        strategyCfg.Patterns.FVG.Priority,
-				AggressiveEntry: strategyCfg.Patterns.FVG.AggressiveEntry,
-				MaxAgeCandles:   strategyCfg.Patterns.FVG.MaxAgeCandles,
+				Name:          strategyCfg.Patterns.FVG.Name,
+				Priority:      strategyCfg.Patterns.FVG.Priority,
+				EntryType:     strategyCfg.Patterns.FVG.EntryType,
+				MaxAgeCandles: strategyCfg.Patterns.FVG.MaxAgeCandles,
 			},
 			OrderBlock: models.PatternConfigEntry{
-				Name:            strategyCfg.Patterns.OrderBlock.Name,
-				Priority:        strategyCfg.Patterns.OrderBlock.Priority,
-				AggressiveEntry: strategyCfg.Patterns.OrderBlock.AggressiveEntry,
-				MaxAgeCandles:   strategyCfg.Patterns.OrderBlock.MaxAgeCandles,
+				Name:          strategyCfg.Patterns.OrderBlock.Name,
+				Priority:      strategyCfg.Patterns.OrderBlock.Priority,
+				EntryType:     strategyCfg.Patterns.OrderBlock.EntryType,
+				MaxAgeCandles: strategyCfg.Patterns.OrderBlock.MaxAgeCandles,
 			},
 			VolumeRejection: models.VolumeRejectionPatternEntry{
 				Name:                   strategyCfg.Patterns.VolumeRejection.Name,
 				Priority:               strategyCfg.Patterns.VolumeRejection.Priority,
-				AggressiveEntry:        strategyCfg.Patterns.VolumeRejection.AggressiveEntry,
+				EntryType:              strategyCfg.Patterns.VolumeRejection.EntryType,
 				MaxAgeCandles:          strategyCfg.Patterns.VolumeRejection.MaxAgeCandles,
 				RejectionVolumeMult:    strategyCfg.Patterns.VolumeRejection.RejectionVolumeMult,
 				RejectionMinWickPct:    strategyCfg.Patterns.VolumeRejection.RejectionMinWickPct,
@@ -204,6 +204,18 @@ func NewServiceForExchange(
 				ConfirmationMinBodyPct: strategyCfg.Patterns.VolumeRejection.ConfirmationMinBodyPct,
 				ConfirmationLookback:   strategyCfg.Patterns.VolumeRejection.ConfirmationLookback,
 				VolumeAvgPeriod:        strategyCfg.Patterns.VolumeRejection.VolumeAvgPeriod,
+			},
+			VolumeProfile: models.VolumeProfilePatternEntry{
+				Name:            strategyCfg.Patterns.VolumeProfile.Name,
+				Priority:        strategyCfg.Patterns.VolumeProfile.Priority,
+				EntryType:       strategyCfg.Patterns.VolumeProfile.EntryType,
+				MaxAgeCandles:   strategyCfg.Patterns.VolumeProfile.MaxAgeCandles,
+				Enabled:         strategyCfg.Patterns.VolumeProfile.Enabled,
+				NumLevels:       strategyCfg.Patterns.VolumeProfile.NumLevels,
+				HVNMinVolumePct: strategyCfg.Patterns.VolumeProfile.HVNMinVolumePct,
+				MinNodeLevels:   strategyCfg.Patterns.VolumeProfile.MinNodeLevels,
+				MinHVNs:         strategyCfg.Patterns.VolumeProfile.MinHVNs,
+				HVNBreakoutPct:  strategyCfg.Patterns.VolumeProfile.HVNBreakoutPct,
 			},
 		},
 		DebugLog: debugLogFunc,
@@ -278,8 +290,8 @@ func NewServiceForExchange(
 	positionLimitChecker := common.NewPositionLimitChecker(api, cfg.PositionLimits.MaxOpenPositions, log)
 
 	// Create distributed lock for analysis cycle coordination
-	// Lock TTL should be longer than the longest expected cycle (2 minutes should be safe)
-	analysisCycleLock := common.NewAnalysisCycleLock(redis, "watchlist", 2*time.Minute, log)
+	// Lock TTL should be short to allow quick recovery if service crashes
+	analysisCycleLock := common.NewAnalysisCycleLock(redis, "watchlist", 15*time.Second, log)
 
 	return &Service{
 		config:               execCfg,
@@ -291,11 +303,6 @@ func NewServiceForExchange(
 		positionLimitChecker: positionLimitChecker,
 		analysisCycleLock:    analysisCycleLock,
 	}, nil
-}
-
-// Close closes all connections.
-func (s *Service) Close() error {
-	return s.redis.Close()
 }
 
 // convertPatternBiasToTradeDirection converts pattern bias to trade direction
@@ -481,14 +488,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.Wa
 		s.logger.WithSymbol(symbol).Error().Err(err).Msg("Failed to get market price")
 		return nil
 	}
-	trades, _, _ := s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
+	trades, _, _, _ := s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
 	return trades
 }
 
 // AnalyzeSymbolWithData analyzes a symbol with pre-fetched zone data and market price.
 // This is the optimized version that avoids redundant Redis reads and API calls.
 // Returns both trade candidates AND raw BOS result (for publishing even without trades).
-func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) ([]*models.WatchlistPotentialTrade, *models.CHOCHResult, *models.VolumeRejectionResult) {
+func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) ([]*models.WatchlistPotentialTrade, *models.CHOCHResult, *models.VolumeRejectionResult, *models.WatchlistVolumeProfileData) {
 	log := s.logger.WithSymbol(symbol)
 	pcfg := s.config.PatternConfig
 
@@ -497,12 +504,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 	if zoneData == nil {
 		log.Debug().Msg("No liquidation data (skipping)")
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	if marketPriceValue <= 0 {
 		log.Debug().Msg("Invalid market price (skipping)")
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	// Extract direction
@@ -511,12 +518,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	zones := zoneData.LiquidationZones
 	if len(zones) == 0 {
 		log.Debug().Msg("No liquidation zones (skipping)")
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	chochCandles, candles, closedCandlesForBOS, ok := s.fetchCHOCHCandles(ctx, symbol, zones, zoneData.Timeframe, log)
 	if !ok {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	_, bosDirection := deriveBOSBias(marketStructure, zones)
@@ -527,7 +534,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	// Apply market direction filter for POI pattern detection
 	if s.shouldSkipMarket(marketStructure) {
 		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
-		return nil, &rawBOSResult, nil
+		return nil, &rawBOSResult, nil, nil
 	}
 
 	// Check verification requirement
@@ -537,7 +544,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 				Bool("locked", zoneData.Locked).
 				Msg("Skipping symbol: zones not verified (require_verified_zones=true)")
 			// Still return the raw BOS result for publishing
-			return nil, &rawBOSResult, nil
+			return nil, &rawBOSResult, nil, nil
 		}
 		log.Debug().Msg("✅ Symbol verified (locked=true)")
 	}
@@ -811,14 +818,115 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		}
 	}
 
-	// Return collected trades, raw BOS result, and volume rejection
+	// Volume Profile CHOCH detection
+	// NOTE: rawBOSResult uses closedCandlesForBOS (chochCandles[:len-1]), so indices are relative to that
+	// We pass closedCandlesForBOS to keep indices aligned
+	var volumeProfileResult *models.WatchlistVolumeProfileData
+	vpCfg := pcfg.Patterns.VolumeProfile
+	if vpCfg.Enabled && len(rawBOSResult.BOSLevels) >= 2 && len(zones) > 0 {
+		// Validate: last BOS must penetrate into the HTF liquidity zone
+		lastBOS := rawBOSResult.BOSLevels[len(rawBOSResult.BOSLevels)-1]
+		zone := zones[0]
+		lastBOSPenetrates := lastBOS.BOSPrice >= zone.Low && lastBOS.BOSPrice <= zone.High
+
+		if !lastBOSPenetrates {
+			log.Debug().
+				Float64("last_bos_price", lastBOS.BOSPrice).
+				Float64("zone_low", zone.Low).
+				Float64("zone_high", zone.High).
+				Msg("Volume Profile: last BOS does not penetrate HTF zone, skipping")
+		} else {
+			// Determine VP direction based on market structure
+			vpDirection := models.DirectionBullish
+			if marketStructure == models.DirectionBearish {
+				vpDirection = models.DirectionBearish
+			}
+			// Use closedCandlesForBOS to match the indices from rawBOSResult
+			volumeProfileResult = detectVolumeProfileCHOCH(closedCandlesForBOS, rawBOSResult.BOSLevels, vpDirection, vpCfg, log)
+			if volumeProfileResult != nil {
+				volumeProfileResult.Timeframe = s.config.PatternConfig.CHOCHTimeframe
+				log.Info().
+					Bool("has_choch", volumeProfileResult.HasCHOCH).
+					Float64("poc", volumeProfileResult.POC).
+					Int("hvns", len(volumeProfileResult.HVNs)).
+					Msg("📊 Volume Profile analysis complete")
+
+				// If VP CHOCH detected, add as tradeable pattern
+				if volumeProfileResult.HasCHOCH && volumeProfileResult.BrokenHVN != nil {
+					// Use the first zone for the trade entry (VP CHOCH is symbol-level, not zone-specific)
+					if len(zones) > 0 {
+						zone := zones[0]
+						zoneType := zone.Type
+						if zoneType == "" {
+							if marketStructure == models.DirectionBearish {
+								zoneType = "resistance"
+							} else {
+								zoneType = "support"
+							}
+						}
+
+						// Determine trade direction from VP direction
+						var tradeDirection models.TradeDirection
+						if volumeProfileResult.Direction == models.DirectionBullish {
+							tradeDirection = models.DirectionLong
+						} else {
+							tradeDirection = models.DirectionShort
+						}
+
+						// Calculate entry and SL from broken HVN
+						brokenHVN := volumeProfileResult.BrokenHVN
+						var entryPrice, slPrice float64
+						if tradeDirection == models.DirectionLong {
+							// Bullish: entry at HVN high, SL below HVN low
+							entryPrice = brokenHVN.High
+							slPrice = brokenHVN.Low
+						} else {
+							// Bearish: entry at HVN low, SL above HVN high
+							entryPrice = brokenHVN.Low
+							slPrice = brokenHVN.High
+						}
+
+						vpPattern := &models.PatternResult{
+							Direction:      tradeDirection,
+							PatternType:    models.PatternVolumeProfile,
+							PatternSLPrice: slPrice,
+							EntryPrice:     entryPrice,
+							StructureHigh:  brokenHVN.High,
+							StructureLow:   brokenHVN.Low,
+						}
+
+						potentialTrade := s.createPotentialTrade(
+							symbol,
+							vpPattern,
+							zone,
+							1,
+							marketStructure,
+							marketPriceValue,
+							zoneData.LiquidityTargets,
+						)
+
+						log.Info().
+							Str("pattern", string(vpPattern.PatternType)).
+							Float64("entry", vpPattern.EntryPrice).
+							Float64("sl", vpPattern.PatternSLPrice).
+							Float64("poc", volumeProfileResult.POC).
+							Msg("📊 Volume Profile CHOCH entry collected")
+						limitOrderTrades = append(limitOrderTrades, potentialTrade)
+					}
+				}
+			}
+		}
+	}
+
+	// Return collected trades, raw BOS result, volume rejection, and volume profile
 	log.Debug().
 		Str("market_structure", marketStructure).
 		Int("zones", len(zones)).
 		Int("limit_order_candidates", len(limitOrderTrades)).
 		Bool("volume_rejection", volumeRejectionResult != nil).
+		Bool("volume_profile", volumeProfileResult != nil).
 		Msg("Symbol analysis complete")
-	return limitOrderTrades, &rawBOSResult, volumeRejectionResult
+	return limitOrderTrades, &rawBOSResult, volumeRejectionResult, volumeProfileResult
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
@@ -965,12 +1073,13 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	}
 
 	// Analyze all symbols - collect limit order candidates AND raw BOS results (pass pre-fetched zone data AND prices)
-	limitOrders, symbolBOSResults, symbolVolumeRejections := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
+	limitOrders, symbolBOSResults, symbolVolumeRejections, symbolVolumeProfiles := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
 
 	s.logger.Info().
 		Int("limit_order_candidates", len(limitOrders)).
 		Int("symbols_with_bos_data", len(symbolBOSResults)).
 		Int("symbols_with_volume_rejection", len(symbolVolumeRejections)).
+		Int("symbols_with_volume_profile", len(symbolVolumeProfiles)).
 		Msg("📋 Trade candidates collected")
 
 	// Group trades by symbol for publishing to Redis
@@ -1092,7 +1201,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					GapSize:         pattern.StructureHigh - pattern.StructureLow,
 					PatternName:     fvgCfg.Name,
 					PatternPriority: fvgCfg.Priority,
-					AggressiveEntry: fvgCfg.AggressiveEntry,
+					EntryType:       fvgCfg.EntryType,
 					MaxAgeCandles:   fvgCfg.MaxAgeCandles,
 				}
 				// Add timestamp from pattern candle for dynamic LTF candle calculation
@@ -1112,7 +1221,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					StopLoss:        pattern.PatternSLPrice,
 					PatternName:     obCfg.Name,
 					PatternPriority: obCfg.Priority,
-					AggressiveEntry: obCfg.AggressiveEntry,
+					EntryType:       obCfg.EntryType,
 					MaxAgeCandles:   obCfg.MaxAgeCandles,
 				}
 				if pattern.PatternCandle != nil {
@@ -1160,17 +1269,29 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 							patternCfg := s.config.PatternConfig.Patterns.LiquiditySweep
 							watchlistData.CHOCH.PatternName = patternCfg.Name
 							watchlistData.CHOCH.PatternPriority = patternCfg.Priority
-							watchlistData.CHOCH.AggressiveEntry = patternCfg.AggressiveEntry
+							watchlistData.CHOCH.EntryType = patternCfg.EntryType
 							watchlistData.CHOCH.MaxAgeCandles = patternCfg.MaxAgeCandles
 						} else {
 							// Default to structure_break
 							patternCfg := s.config.PatternConfig.Patterns.StructureBreak
 							watchlistData.CHOCH.PatternName = patternCfg.Name
 							watchlistData.CHOCH.PatternPriority = patternCfg.Priority
-							watchlistData.CHOCH.AggressiveEntry = patternCfg.AggressiveEntry
+							watchlistData.CHOCH.EntryType = patternCfg.EntryType
 							watchlistData.CHOCH.MaxAgeCandles = patternCfg.MaxAgeCandles
 						}
 					}
+				}
+
+			case models.PatternVolumeProfile:
+				// Volume Profile pattern is handled separately via symbolVolumeProfiles
+				// The VP data is already added to watchlistData.VolumeProfile
+				// Just log that we have a VP trade entry
+				vpCfg := s.config.PatternConfig.Patterns.VolumeProfile
+				if watchlistData.VolumeProfile != nil {
+					watchlistData.VolumeProfile.PatternName = vpCfg.Name
+					watchlistData.VolumeProfile.PatternPriority = vpCfg.Priority
+					watchlistData.VolumeProfile.EntryType = vpCfg.EntryType
+					watchlistData.VolumeProfile.MaxAgeCandles = vpCfg.MaxAgeCandles
 				}
 			}
 		}
@@ -1219,10 +1340,15 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				StopLoss:               vrResult.StopLoss,
 				PatternName:            vrCfg.Name,
 				PatternPriority:        vrCfg.Priority,
-				AggressiveEntry:        vrCfg.AggressiveEntry,
+				EntryType:              vrCfg.EntryType,
 				MaxAgeCandles:          vrCfg.MaxAgeCandles,
 				Timeframe:              s.config.PatternConfig.CHOCHTimeframe,
 			}
+		}
+
+		// Add Volume Profile data if detected
+		if vpResult, ok := symbolVolumeProfiles[symbol]; ok && vpResult != nil {
+			watchlistData.VolumeProfile = vpResult
 		}
 
 		// Prepare bulk write item
@@ -1312,6 +1438,25 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				CandleCount: watchlistData.VolumeRejection.ConfirmationCandleIdx - watchlistData.VolumeRejection.RejectionCandleIdx,
 			})
 		}
+
+		// Add Volume Profile CHOCH to the summary if detected
+		if watchlistData.VolumeProfile != nil && watchlistData.VolumeProfile.HasCHOCH {
+			zoneLow := watchlistData.VolumeProfile.VAL
+			zoneHigh := watchlistData.VolumeProfile.VAH
+			if watchlistData.VolumeProfile.BrokenHVN != nil {
+				zoneLow = watchlistData.VolumeProfile.BrokenHVN.Low
+				zoneHigh = watchlistData.VolumeProfile.BrokenHVN.High
+			}
+			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
+				Symbol:      symbol,
+				OrderType:   watchlistData.Direction,
+				ZoneLow:     zoneLow,
+				ZoneHigh:    zoneHigh,
+				ZoneType:    models.EntryZoneTypeVolumeProfile,
+				BrokenLevel: watchlistData.VolumeProfile.BreakPrice,
+				CandleCount: watchlistData.VolumeProfile.BreakCandleIdx,
+			})
+		}
 	}
 
 	// Always clear old watchlist data first - even if no new zones found
@@ -1387,24 +1532,10 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	return nil
 }
 
-// logCycleComplete logs the final cycle completion with total time prominently.
-func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
-	s.logger.Info().Msg("")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().
-		Int64("cycle_id", cycleID).
-		Int("symbols_processed", symbolCount).
-		Str("total_time", cycleTime.String()).
-		Float64("total_seconds", cycleTime.Seconds()).
-		Msg("✅ CYCLE COMPLETE")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().Msg("")
-}
-
 // analyzeAllSymbolsWithData analyzes all symbols concurrently with pre-fetched zone data and prices.
 // This avoids double Redis reads and per-symbol ticker API calls.
 // Returns both trade candidates AND a map of raw BOS results per symbol (for publishing even without trades).
-func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) ([]*models.WatchlistPotentialTrade, map[string]*models.CHOCHResult, map[string]*models.VolumeRejectionResult) {
+func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) ([]*models.WatchlistPotentialTrade, map[string]*models.CHOCHResult, map[string]*models.VolumeRejectionResult, map[string]*models.WatchlistVolumeProfileData) {
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan models.WatchlistAnalysisJob, len(symbolsData))
 	resultsChan := make(chan models.WatchlistAnalysisResult, len(symbolsData))
@@ -1415,12 +1546,13 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				limitOrders, rawBOS, volumeRejection := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
+				limitOrders, rawBOS, volumeRejection, volumeProfile := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
 				resultsChan <- models.WatchlistAnalysisResult{
 					Symbol:          job.Symbol,
 					LimitOrders:     limitOrders,
 					RawBOSResult:    rawBOS,
 					VolumeRejection: volumeRejection,
+					VolumeProfile:   volumeProfile,
 				}
 			}
 		}()
@@ -1444,6 +1576,7 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 	var allLimitOrders []*models.WatchlistPotentialTrade
 	symbolBOSResults := make(map[string]*models.CHOCHResult)
 	symbolVolumeRejections := make(map[string]*models.VolumeRejectionResult)
+	symbolVolumeProfiles := make(map[string]*models.WatchlistVolumeProfileData)
 	for ar := range resultsChan {
 		allLimitOrders = append(allLimitOrders, ar.LimitOrders...)
 		if ar.RawBOSResult != nil {
@@ -1452,9 +1585,12 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 		if ar.VolumeRejection != nil {
 			symbolVolumeRejections[ar.Symbol] = ar.VolumeRejection
 		}
+		if ar.VolumeProfile != nil {
+			symbolVolumeProfiles[ar.Symbol] = ar.VolumeProfile
+		}
 	}
 
-	return allLimitOrders, symbolBOSResults, symbolVolumeRejections
+	return allLimitOrders, symbolBOSResults, symbolVolumeRejections, symbolVolumeProfiles
 }
 
 // Run runs the watchlist service continuously.
@@ -1487,4 +1623,23 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 			}
 		}
 	}
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
+}
+
+// Close closes all connections.
+func (s *Service) Close() error {
+	return s.redis.Close()
 }

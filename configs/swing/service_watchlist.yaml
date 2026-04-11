@@ -224,17 +224,17 @@ strategy:
     # Each pattern can have:
     # - name: Display name for the pattern
     # - priority: Lower number = higher priority (used for sorting/selection)
-    # - aggressive_entry: If true, execution service enters immediately without LTF confirmation
-    # - max_age_candles: Maximum age of pattern in watchlist timeframe candles for aggressive entry
+    # - entry_type: "direct_entry" (enter immediately) or "entry_on_choch" (wait for LTF CHOCH)
+    # - max_age_candles: Maximum age of pattern in watchlist timeframe candles for entry validity
     # -------------------------------------------------------------------------
     
     patterns:
       # Volume Rejection - High volume candle with rejection wick + follow-through
       # HIGHEST PRIORITY - enters immediately when detected
       volume_rejection:
-        name: "Volume Rejection"
+        name: volume_rejection
         priority: 1
-        aggressive_entry: true
+        entry_type: direct_entry
         max_age_candles: 20
         # Volume multiplier for rejection candle (2.0 = 2x average volume)
         rejection_volume_mult: 1.5
@@ -248,27 +248,50 @@ strategy:
         confirmation_lookback: 20
         # Volume average period (number of candles to calculate average)
         volume_avg_period: 20
+
+      # Volume Profile CHOCH - Detects CHOCH based on HVN breakout
+      # Calculates VP from BOS structure, finds HVN clusters, and detects CHOCH
+      # when price breaks above/below the most recent HVN
+      volume_profile:
+        name: volume_profile
+        priority: 3
+        entry_type: direct_entry
+        # Max age of the CHOCH break candle from the current candle
+        # If the HVN breakout occurred more than this many candles ago, it's considered stale
+        # Example: 20 candles on 5m timeframe = 1 hour 40 minutes
+        max_age_candles: 20
+        enabled: true  # Disabled by default, enable to use VP-based CHOCH
+        # Number of price levels for VP calculation (higher = more granular)
+        num_levels: 500
+        # Minimum volume percentage for HVN detection (0.02 = 2% of total volume)
+        hvn_min_volume_pct: 0.015
+        # Minimum consecutive levels to form a node (2 = more sensitive, 3 = stricter)
+        min_node_levels: 2
+        # Minimum HVNs required for CHOCH detection
+        min_hvns: 1
+        # Percentage above/below HVN to confirm breakout (0.001 = 0.1%)
+        hvn_breakout_pct: 0.001
       
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
-        name: "Structure Break"
-        priority: 4
-        aggressive_entry: false
+        name: structure_break
+        priority: 5
+        entry_type: entry_on_choch
         max_age_candles: 300
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
-        name: "Liquidity Sweep"
-        priority: 3
-        aggressive_entry: true
-        max_age_candles: 50
+        name: liquidity_sweep
+        priority: 4
+        entry_type: direct_entry
+        max_age_candles: 20
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
       # Execution can treat this as an independent watchlist trigger.
       fvg:
-        name: "FVG"
+        name: fvg
         priority: 2
-        aggressive_entry: true
+        entry_type: direct_entry
         max_age_candles: 10
         # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
         # and still be considered relevant for watchlist entries.
@@ -288,9 +311,9 @@ strategy:
 
       # Order Block (OB) - does NOT require CHOCH confirmation
       order_block:
-        name: "OB"
-        priority: 5
-        aggressive_entry: true
+        name: order_block
+        priority: 6
+        entry_type: direct_entry
         max_age_candles: 5
         # Max candles AFTER the latest LTF BOS that an OB is allowed to form
         # and still be considered relevant for watchlist entries.

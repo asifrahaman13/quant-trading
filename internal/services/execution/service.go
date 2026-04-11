@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -152,350 +151,6 @@ func NewServiceForExchange(
 // SetNotificationService sets the notification service for trade alerts.
 func (s *Service) SetNotificationService(ns interfaces.NotificationService) {
 	s.notificationService = ns
-}
-
-// Run executes the watcher service in a loop with the specified interval.
-func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
-	if !s.config.Enabled {
-		s.logger.Debug().Msg("Watcher service disabled")
-		return nil
-	}
-
-	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
-	defer ticker.Stop()
-
-	s.logger.Info().Int("interval_seconds", intervalSeconds).Msg("🚀 Execution service started (running in loop)")
-
-	// Run immediately on start
-	s.runCycle(ctx)
-
-	// Then run on each tick
-	for {
-		select {
-		case <-ctx.Done():
-			s.logger.Info().Msg("Execution service shutting down...")
-			return ctx.Err()
-		case <-ticker.C:
-			s.runCycle(ctx)
-		}
-	}
-}
-
-// runCycle executes one cycle of the watcher service.
-func (s *Service) runCycle(ctx context.Context) {
-	startTime := time.Now()
-	cycleID := startTime.Unix()
-
-	// Start trace span for the execution cycle
-	tracer := otel.Tracer("execution-service")
-	ctx, span := tracer.Start(ctx, "execution.cycle",
-		trace.WithAttributes(
-			attribute.Int64("cycle.id", cycleID),
-			attribute.String("exchange", s.exchangeName),
-		),
-	)
-	defer span.End()
-
-	s.logger.Info().Msg("🔍 Execution cycle starting...")
-
-	// Check max open positions limit early to avoid unnecessary processing
-	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
-		return
-	}
-
-	// Log account balance/equity snapshot once per cycle (helps verify exchange integration).
-	if details, err := s.api.GetCrossMarginDetails(ctx); err != nil {
-		s.logger.Warn().Err(err).Msg("Failed to fetch account balance (cross margin details)")
-	} else {
-		totalEq := 0.0
-		if v, ok := details["total_account_equity"]; ok {
-			switch vv := v.(type) {
-			case float64:
-				totalEq = vv
-			case int:
-				totalEq = float64(vv)
-			case int64:
-				totalEq = float64(vv)
-			}
-		}
-		avail := 0.0
-		if v, ok := details["available_margin"]; ok {
-			switch vv := v.(type) {
-			case float64:
-				avail = vv
-			case int:
-				avail = float64(vv)
-			case int64:
-				avail = float64(vv)
-			}
-		}
-		s.logger.Info().
-			Float64("total_account_equity", totalEq).
-			Float64("available_margin", avail).
-			Msg("💰 Account balance")
-	}
-
-	// Get all symbols on watchlist
-	watchlistSymbols, err := s.getWatchlistSymbols(ctx)
-	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to get watchlist symbols")
-		span.RecordError(err)
-		return
-	}
-
-	if len(watchlistSymbols) == 0 {
-		s.logger.Info().Msg("No symbols on watchlist")
-		span.SetAttributes(attribute.Int("symbols.count", 0))
-		return
-	}
-
-	span.SetAttributes(attribute.Int("symbols.count", len(watchlistSymbols)))
-	s.logger.Info().Int("symbols", len(watchlistSymbols)).Msg("Processing watchlist symbols")
-
-	// Fetch open positions once per cycle (shared across workers).
-	// This avoids N× API calls and matches how CoinDCX behaves.
-	openPairs := map[string]struct{}{}
-	if positions, err := s.api.GetOpenPositions(ctx); err != nil {
-		s.logger.Warn().Err(err).Msg("⚠️ Failed to fetch open positions for cycle; will not skip symbols by position")
-	} else {
-		for _, pos := range positions {
-			posPair, _ := pos["pair"].(string)
-			activePos := 0.0
-			if v, ok := pos["active_pos"].(float64); ok {
-				activePos = v
-			}
-			if posPair != "" && activePos != 0 {
-				openPairs[posPair] = struct{}{}
-			}
-		}
-	}
-
-	// Process symbols using worker pool for controlled concurrency
-	maxWorkers := s.config.MaxWorkers
-	jobs := make(chan string, len(watchlistSymbols))
-	var wg sync.WaitGroup
-
-	// Start workers
-	for w := 0; w < maxWorkers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for sym := range jobs {
-				s.processSymbol(ctx, sym, openPairs)
-			}
-		}()
-	}
-
-	// Send jobs
-	for _, symbol := range watchlistSymbols {
-		jobs <- symbol
-	}
-	close(jobs)
-
-	// Wait for all workers to finish
-	wg.Wait()
-
-	cycleTime := time.Since(startTime)
-	span.SetAttributes(attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()))
-
-	s.logger.Info().Msg("✅ Execution cycle complete")
-	s.logCycleComplete(cycleID, cycleTime, len(watchlistSymbols))
-}
-
-// logCycleComplete logs the final cycle completion with total time prominently.
-func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
-	s.logger.Info().Msg("")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().
-		Int64("cycle_id", cycleID).
-		Int("symbols_processed", symbolCount).
-		Str("total_time", cycleTime.String()).
-		Float64("total_seconds", cycleTime.Seconds()).
-		Msg("✅ CYCLE COMPLETE")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().Msg("")
-}
-
-// Close closes the service resources.
-func (s *Service) Close() error {
-	return s.redis.Close()
-}
-
-// calculatePositionSize calculates position size based on account equity and risk management.
-// This implements professional risk management: position size is determined by max risk per trade.
-//
-// Formula:
-//   - Risk Amount = Account Equity × Max Risk Per Trade %
-//   - Position Size (in base currency) = Risk Amount / (SL Distance % × Entry Price)
-//   - Position Size (in USDT) = Position Size × Entry Price
-//
-// Example with 1% max risk:
-//   - Account Equity: $10,000
-//   - Max Risk: 1% = $100
-//   - Entry: $50,000, SL: $49,000 (2% SL distance)
-//   - Position Size = $100 / (0.02 × $50,000) = $100 / $1,000 = 0.1 BTC
-//   - Position Value = 0.1 × $50,000 = $5,000 USDT
-func (s *Service) calculatePositionSize(ctx context.Context, entry, slDistance float64, log *logger.Logger) (float64, error) {
-	// Get account equity from cross margin details
-	accountDetails, err := s.api.GetCrossMarginDetails(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("failed to get account details: %w", err)
-	}
-
-	// Extract base account equity from the map
-	baseEquity := 0.0
-	if equity, ok := accountDetails["total_account_equity"]; ok {
-		switch v := equity.(type) {
-		case float64:
-			baseEquity = v
-		case int:
-			baseEquity = float64(v)
-		case int64:
-			baseEquity = float64(v)
-		}
-	}
-
-	if baseEquity <= 0 {
-		return 0, fmt.Errorf("invalid account equity: %.2f", baseEquity)
-	}
-
-	// Calculate unrealized PnL from open positions using live ticker prices
-	// This matches how the frontend calculates total equity
-	unrealizedPnL := 0.0
-	positions, err := s.api.GetOpenPositions(ctx)
-	if err != nil {
-		log.Warn().Err(err).Msg("Failed to fetch open positions for PnL calculation, using base equity only")
-	} else if len(positions) > 0 {
-		// Fetch live ticker prices for accurate PnL calculation
-		tickerPrices, tickerErr := s.api.GetAllTickers(ctx)
-		if tickerErr != nil {
-			log.Warn().Err(tickerErr).Msg("Failed to fetch ticker prices, using mark_price from positions")
-		}
-
-		for _, pos := range positions {
-			// Get position details
-			activePos := 0.0
-			if v, ok := pos["active_pos"].(float64); ok {
-				activePos = v
-			}
-			if activePos == 0 {
-				continue
-			}
-
-			entryPrice := 0.0
-			if v, ok := pos["avg_price"].(float64); ok {
-				entryPrice = v
-			}
-
-			// Get symbol from pair (e.g., "B-ETHFI_USDT" -> "ETHFIUSDT")
-			pair := ""
-			if v, ok := pos["pair"].(string); ok {
-				pair = v
-			}
-			symbol := s.api.ConvertPairToSymbol(pair)
-
-			// Get current price: prefer ticker price, fallback to mark_price
-			currentPrice := 0.0
-			if tickerPrices != nil {
-				if price, ok := tickerPrices[symbol]; ok && price > 0 {
-					currentPrice = price
-				}
-			}
-			if currentPrice == 0 {
-				if v, ok := pos["mark_price"].(float64); ok {
-					currentPrice = v
-				}
-			}
-
-			if entryPrice > 0 && currentPrice > 0 {
-				size := math.Abs(activePos)
-				var pnl float64
-				if activePos > 0 {
-					pnl = (currentPrice - entryPrice) * size
-				} else {
-					pnl = (entryPrice - currentPrice) * size
-				}
-				unrealizedPnL += pnl
-
-				log.Debug().
-					Str("symbol", symbol).
-					Float64("active_pos", activePos).
-					Float64("entry_price", entryPrice).
-					Float64("current_price", currentPrice).
-					Float64("pnl", pnl).
-					Msg("Position PnL calculated")
-			}
-		}
-	}
-
-	// Total account equity = base equity + unrealized PnL
-	accountEquity := baseEquity + unrealizedPnL
-
-	log.Info().
-		Float64("base_equity", baseEquity).
-		Float64("unrealized_pnl", unrealizedPnL).
-		Float64("total_equity", accountEquity).
-		Msg("📊 Account equity calculated with unrealized PnL")
-
-	// Get max risk percentage (default 1%)
-	maxRiskPct := s.config.MaxRiskPerTradePct
-	if maxRiskPct <= 0 {
-		maxRiskPct = 1.0
-	}
-
-	// Calculate SL distance as percentage of entry price
-	slDistancePct := (slDistance / entry) * 100.0
-
-	// Position sizing formula:
-	// - If SL distance <= maxRiskPct: Use full account equity
-	// - If SL distance > maxRiskPct: Scale down proportionally
-	//
-	// Formula: Position Size (USDT) = Account Equity × min(1, maxRiskPct / slDistancePct)
-	//
-	// Examples (with maxRiskPct = 1%):
-	// - SL 0.5% → scaleFactor = min(1, 1/0.5) = min(1, 2) = 1 → 100% of equity
-	// - SL 1.0% → scaleFactor = min(1, 1/1.0) = min(1, 1) = 1 → 100% of equity
-	// - SL 2.0% → scaleFactor = min(1, 1/2.0) = min(1, 0.5) = 0.5 → 50% of equity
-	// - SL 5.0% → scaleFactor = min(1, 1/5.0) = min(1, 0.2) = 0.2 → 20% of equity
-
-	scaleFactor := 1.0
-	if slDistancePct > maxRiskPct {
-		scaleFactor = maxRiskPct / slDistancePct
-	}
-
-	// Position size in USDT (before margin cap)
-	positionSizeUSDT := accountEquity * scaleFactor
-
-	// Cap position size to configured percentage of equity to leave room for fees and margin
-	// This prevents "Insufficient funds" errors
-	maxPositionPct := s.config.MaxPositionPct
-	if maxPositionPct <= 0 {
-		maxPositionPct = 0.95 // Default to 95%
-	}
-	maxPositionUSDT := accountEquity * maxPositionPct
-	if positionSizeUSDT > maxPositionUSDT {
-		log.Debug().
-			Float64("original_position_usdt", positionSizeUSDT).
-			Float64("max_position_usdt", maxPositionUSDT).
-			Float64("max_position_pct", maxPositionPct*100).
-			Msg("Position size capped to max position %")
-		positionSizeUSDT = maxPositionUSDT
-	}
-
-	// Convert to base currency (e.g., BTC, ETH)
-	positionSizeBase := positionSizeUSDT / entry
-
-	log.Info().
-		Float64("account_equity", accountEquity).
-		Float64("max_risk_pct", maxRiskPct).
-		Float64("sl_distance_pct", slDistancePct).
-		Float64("scale_factor", scaleFactor).
-		Float64("position_size_usdt", positionSizeUSDT).
-		Float64("position_size_base", positionSizeBase).
-		Float64("entry_price", entry).
-		Msg("💰 Position size calculated (risk-based)")
-
-	return positionSizeBase, nil
 }
 
 // getLTFCandlesCount returns the number of LTF candles to fetch for CHOCH detection.
@@ -1126,4 +781,144 @@ func (s *Service) sendTradeNotification(symbol, direction string, entry, sl, tp,
 			log.Warn().Err(err).Str("symbol", symbol).Msg("⚠️ Failed to send trade notification")
 		}
 	}()
+}
+
+// Run executes the watcher service in a loop with the specified interval.
+func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
+	if !s.config.Enabled {
+		s.logger.Debug().Msg("Watcher service disabled")
+		return nil
+	}
+
+	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)
+	defer ticker.Stop()
+
+	s.logger.Info().Int("interval_seconds", intervalSeconds).Msg("🚀 Execution service started (running in loop)")
+
+	// Run immediately on start
+	s.runCycle(ctx)
+
+	// Then run on each tick
+	for {
+		select {
+		case <-ctx.Done():
+			s.logger.Info().Msg("Execution service shutting down...")
+			return ctx.Err()
+		case <-ticker.C:
+			s.runCycle(ctx)
+		}
+	}
+}
+
+// runCycle executes one cycle of the watcher service.
+func (s *Service) runCycle(ctx context.Context) {
+	startTime := time.Now()
+	cycleID := startTime.Unix()
+
+	// Start trace span for the execution cycle
+	tracer := otel.Tracer("execution-service")
+	ctx, span := tracer.Start(ctx, "execution.cycle",
+		trace.WithAttributes(
+			attribute.Int64("cycle.id", cycleID),
+			attribute.String("exchange", s.exchangeName),
+		),
+	)
+	defer span.End()
+
+	s.logger.Info().Msg("🔍 Execution cycle starting...")
+
+	// Check max open positions limit early to avoid unnecessary processing
+	if s.positionLimitChecker.ShouldSkipCycle(ctx, span) {
+		return
+	}
+
+	// Log account balance/equity snapshot once per cycle (helps verify exchange integration).
+	if details, err := s.api.GetCrossMarginDetails(ctx); err != nil {
+		s.logger.Warn().Err(err).Msg("Failed to fetch account balance (cross margin details)")
+	} else if details != nil {
+		s.logger.Info().
+			Float64("total_account_equity", details.TotalAccountEquity).
+			Float64("available_margin", details.AvailableBalanceCross).
+			Msg("💰 Account balance")
+	}
+
+	// Get all symbols on watchlist
+	watchlistSymbols, err := s.getWatchlistSymbols(ctx)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("Failed to get watchlist symbols")
+		span.RecordError(err)
+		return
+	}
+
+	if len(watchlistSymbols) == 0 {
+		s.logger.Info().Msg("No symbols on watchlist")
+		span.SetAttributes(attribute.Int("symbols.count", 0))
+		return
+	}
+
+	span.SetAttributes(attribute.Int("symbols.count", len(watchlistSymbols)))
+	s.logger.Info().Int("symbols", len(watchlistSymbols)).Msg("Processing watchlist symbols")
+
+	// Fetch open positions once per cycle (shared across workers).
+	// This avoids N× API calls and matches how CoinDCX behaves.
+	openPairs := map[string]struct{}{}
+	if positions, err := s.api.GetOpenPositions(ctx); err != nil {
+		s.logger.Warn().Err(err).Msg("⚠️ Failed to fetch open positions for cycle; will not skip symbols by position")
+	} else {
+		for _, pos := range positions {
+			if pos.Pair != "" && pos.ActivePos != 0 {
+				openPairs[pos.Pair] = struct{}{}
+			}
+		}
+	}
+
+	// Process symbols using worker pool for controlled concurrency
+	maxWorkers := s.config.MaxWorkers
+	jobs := make(chan string, len(watchlistSymbols))
+	var wg sync.WaitGroup
+
+	// Start workers
+	for w := 0; w < maxWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for sym := range jobs {
+				s.processSymbol(ctx, sym, openPairs)
+			}
+		}()
+	}
+
+	// Send jobs
+	for _, symbol := range watchlistSymbols {
+		jobs <- symbol
+	}
+	close(jobs)
+
+	// Wait for all workers to finish
+	wg.Wait()
+
+	cycleTime := time.Since(startTime)
+	span.SetAttributes(attribute.Int64("cycle.duration_ms", cycleTime.Milliseconds()))
+
+	s.logger.Info().Msg("✅ Execution cycle complete")
+	s.logCycleComplete(cycleID, cycleTime, len(watchlistSymbols))
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
+}
+
+// Close closes the service resources.
+func (s *Service) Close() error {
+	return s.redis.Close()
 }

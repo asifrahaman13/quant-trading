@@ -9,6 +9,7 @@ import (
 
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // PositionLimitChecker provides position limit checking functionality.
@@ -37,19 +38,10 @@ type PositionLimitResult struct {
 
 // countActivePositions filters positions to count only those with non-zero active_pos.
 // The API returns all positions, but only those with active_pos != 0 are actually open.
-func countActivePositions(positions []map[string]interface{}) int {
+func countActivePositions(positions []models.Position) int {
 	count := 0
 	for _, pos := range positions {
-		var activePos float64
-		switch v := pos["active_pos"].(type) {
-		case float64:
-			activePos = v
-		case int:
-			activePos = float64(v)
-		case int64:
-			activePos = float64(v)
-		}
-		if activePos != 0 {
+		if pos.ActivePos != 0 {
 			count++
 		}
 	}

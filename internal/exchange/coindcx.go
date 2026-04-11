@@ -855,14 +855,14 @@ func (api *CoinDCXAPI) placeOrderOnce(
 }
 
 // GetOpenPositions returns all open positions with retry logic.
-func (api *CoinDCXAPI) GetOpenPositions(ctx context.Context) ([]map[string]interface{}, error) {
-	return withRetry(ctx, DefaultRetryConfig(), func() ([]map[string]interface{}, error) {
+func (api *CoinDCXAPI) GetOpenPositions(ctx context.Context) ([]models.Position, error) {
+	return withRetry(ctx, DefaultRetryConfig(), func() ([]models.Position, error) {
 		return api.getOpenPositionsOnce(ctx)
 	})
 }
 
 // getOpenPositionsOnce performs a single attempt to fetch open positions.
-func (api *CoinDCXAPI) getOpenPositionsOnce(ctx context.Context) ([]map[string]interface{}, error) {
+func (api *CoinDCXAPI) getOpenPositionsOnce(ctx context.Context) ([]models.Position, error) {
 	body := map[string]interface{}{
 		"margin_currency_short_name": []string{"USDT"},
 	}
@@ -877,7 +877,7 @@ func (api *CoinDCXAPI) getOpenPositionsOnce(ctx context.Context) ([]map[string]i
 		return nil, fmt.Errorf("positions status %d", resp.StatusCode)
 	}
 
-	var out []map[string]interface{}
+	var out []models.Position
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, fmt.Errorf("parse positions response: %w", err)
 	}
@@ -1050,39 +1050,6 @@ func (api *CoinDCXAPI) createPositionTPSLOnce(ctx context.Context, positionID st
 	return result, nil
 }
 
-// GetFuturesWallets retrieves futures wallet balances with retry logic.
-func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]map[string]interface{}, error) {
-	return withRetry(ctx, DefaultRetryConfig(), func() ([]map[string]interface{}, error) {
-		return api.getFuturesWalletsOnce(ctx)
-	})
-}
-
-// getFuturesWalletsOnce performs a single attempt to fetch futures wallets.
-func (api *CoinDCXAPI) getFuturesWalletsOnce(ctx context.Context) ([]map[string]interface{}, error) {
-	body := map[string]interface{}{
-		"timestamp": time.Now().UnixMilli(),
-		"stage":     "all",
-		"page":      "1",
-		"size":      "10",
-	}
-
-	resp, _, err := api.doAuthedJSON(ctx, "GET", "/exchange/v1/derivatives/futures/wallets", body)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("wallets status %d", resp.StatusCode)
-	}
-
-	var out []map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, fmt.Errorf("parse wallets response: %w", err)
-	}
-	return out, nil
-}
-
 // GetCrossMarginDetails retrieves cross margin account details including available balance.
 func (api *CoinDCXAPI) GetCrossMarginDetails(ctx context.Context) (*models.CrossMarginDetails, error) {
 	return withRetry(ctx, DefaultRetryConfig(), func() (*models.CrossMarginDetails, error) {
@@ -1111,6 +1078,27 @@ func (api *CoinDCXAPI) getCrossMarginDetailsOnce(ctx context.Context) (*models.C
 		return nil, fmt.Errorf("parse cross margin details response: %w", err)
 	}
 	return &details, nil
+}
+
+// GetFuturesWallets retrieves futures wallet balances.
+func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]models.FuturesWallet, error) {
+	details, err := api.GetCrossMarginDetails(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if details == nil {
+		return nil, nil
+	}
+	// Return USDT wallet derived from cross margin details
+	return []models.FuturesWallet{
+		{
+			Currency:         "USDT",
+			Balance:          details.TotalWalletBalance,
+			AvailableBalance: details.AvailableBalanceCross,
+			LockedBalance:    details.TotalInitialMargin,
+			UnrealizedPnL:    details.PnL,
+		},
+	}, nil
 }
 
 // GetAvailableBalance returns the available USDT balance for trading in cross margin mode.
@@ -1261,31 +1249,17 @@ func (a *CoinDCXAPIAdapter) GetPricePrecision(symbol string) int {
 	return a.CoinDCXAPI.GetPricePrecision(symbol)
 }
 
-// GetCrossMarginDetails implements interfaces.AccountOperations.
-func (a *CoinDCXAPIAdapter) GetCrossMarginDetails(ctx context.Context) (map[string]interface{}, error) {
-	details, err := a.CoinDCXAPI.GetCrossMarginDetails(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if details == nil {
-		return nil, nil
-	}
+// GetOpenPositions implements interfaces.AccountOperations.
+func (a *CoinDCXAPIAdapter) GetOpenPositions(ctx context.Context) ([]models.Position, error) {
+	return a.CoinDCXAPI.GetOpenPositions(ctx)
+}
 
-	// Convert struct to map for interface compatibility
-	return map[string]interface{}{
-		"pnl":                                   details.PnL,
-		"maintenance_margin":                    details.MaintenanceMargin,
-		"available_wallet_balance":              details.AvailableWalletBalance,
-		"total_wallet_balance":                  details.TotalWalletBalance,
-		"total_initial_margin":                  details.TotalInitialMargin,
-		"total_initial_margin_isolated":         details.TotalInitialMarginIsolated,
-		"total_initial_margin_crossed":          details.TotalInitialMarginCrossed,
-		"total_open_order_initial_margin_cross": details.TotalOpenOrderInitialMarginCross,
-		"available_balance_cross":               details.AvailableBalanceCross,
-		"available_balance_isolated":            details.AvailableBalanceIsolated,
-		"margin_ratio_cross":                    details.MarginRatioCross,
-		"withdrawable_balance":                  details.WithdrawableBalance,
-		"total_account_equity":                  details.TotalAccountEquity,
-		"updated_at":                            details.UpdatedAt,
-	}, nil
+// GetFuturesWallets implements interfaces.AccountOperations.
+func (a *CoinDCXAPIAdapter) GetFuturesWallets(ctx context.Context) ([]models.FuturesWallet, error) {
+	return a.CoinDCXAPI.GetFuturesWallets(ctx)
+}
+
+// GetCrossMarginDetails implements interfaces.AccountOperations.
+func (a *CoinDCXAPIAdapter) GetCrossMarginDetails(ctx context.Context) (*models.CrossMarginDetails, error) {
+	return a.CoinDCXAPI.GetCrossMarginDetails(ctx)
 }

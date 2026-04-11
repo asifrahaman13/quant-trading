@@ -1,0 +1,177 @@
+package watchlist
+
+import (
+	"github.com/asifr/quant-trading/internal/core"
+	"github.com/asifr/quant-trading/internal/logger"
+	"github.com/asifr/quant-trading/internal/models"
+)
+
+// detectVolumeProfileCHOCH detects Volume Profile based CHOCH.
+// It calculates VP from the BOS structure start to the last BOS,
+// finds HVN clusters, and detects CHOCH when price breaks above/below the most recent HVN.
+func detectVolumeProfileCHOCH(
+	candles models.CandleSlice,
+	bosLevels []models.BOSLevel,
+	direction string,
+	vpCfg models.VolumeProfilePatternEntry,
+	log *logger.Logger,
+) *models.WatchlistVolumeProfileData {
+	if !vpCfg.Enabled || len(candles) < 10 || len(bosLevels) < 2 {
+		return nil
+	}
+
+	// Get BOS range indices - these are relative to the candles slice passed in
+	startIdx := bosLevels[0].Index
+	lastBOSIdx := bosLevels[len(bosLevels)-1].Index
+
+	if startIdx < 0 || lastBOSIdx >= len(candles) || startIdx >= lastBOSIdx {
+		log.Debug().
+			Int("start_idx", startIdx).
+			Int("last_bos_idx", lastBOSIdx).
+			Int("candles", len(candles)).
+			Msg("Volume Profile: invalid BOS range")
+		return nil
+	}
+
+	// Log the exact candle range being used
+	log.Debug().
+		Int("start_idx", startIdx).
+		Int("end_idx", lastBOSIdx).
+		Int("total_candles", len(candles)).
+		Int64("start_time", candles[startIdx].Timestamp.Unix()).
+		Int64("end_time", candles[lastBOSIdx].Timestamp.Unix()).
+		Float64("start_price", candles[startIdx].Close).
+		Float64("end_price", candles[lastBOSIdx].Close).
+		Msg("Volume Profile: candle range for histogram")
+
+	// Build VP config from pattern config
+	coreCfg := core.VolumeProfileCHOCHConfig{
+		VPConfig: core.VolumeProfileConfig{
+			NumLevels:       vpCfg.NumLevels,
+			HVNMinVolumePct: vpCfg.HVNMinVolumePct,
+			MinNodeLevels:   vpCfg.MinNodeLevels,
+		},
+		MinHVNs:        vpCfg.MinHVNs,
+		HVNBreakoutPct: vpCfg.HVNBreakoutPct,
+	}
+
+	// Apply defaults if not set
+	if coreCfg.VPConfig.NumLevels <= 0 {
+		coreCfg.VPConfig.NumLevels = 50
+	}
+	if coreCfg.VPConfig.HVNMinVolumePct <= 0 {
+		coreCfg.VPConfig.HVNMinVolumePct = 0.02
+	}
+	if coreCfg.VPConfig.MinNodeLevels <= 0 {
+		coreCfg.VPConfig.MinNodeLevels = 3
+	}
+	if coreCfg.MinHVNs <= 0 {
+		coreCfg.MinHVNs = 1
+	}
+	if coreCfg.HVNBreakoutPct <= 0 {
+		coreCfg.HVNBreakoutPct = 0.001
+	}
+
+	// Detect VP CHOCH
+	vpResult := core.DetectVolumeProfileCHOCH(candles, startIdx, lastBOSIdx, direction, coreCfg)
+	if vpResult == nil {
+		log.Debug().
+			Int("start_idx", startIdx).
+			Int("last_bos_idx", lastBOSIdx).
+			Str("direction", direction).
+			Msg("Volume Profile: no result")
+		return nil
+	}
+
+	// Enforce max age: CHOCH break candle must be within max_age_candles from the end
+	if vpResult.HasCHOCH && vpCfg.MaxAgeCandles > 0 {
+		candlesFromEnd := len(candles) - 1 - vpResult.BreakCandleIdx
+		if candlesFromEnd > vpCfg.MaxAgeCandles {
+			log.Debug().
+				Int("break_candle_idx", vpResult.BreakCandleIdx).
+				Int("candles_from_end", candlesFromEnd).
+				Int("max_age_candles", vpCfg.MaxAgeCandles).
+				Msg("Volume Profile: CHOCH too old, skipping")
+			vpResult.HasCHOCH = false
+		}
+	}
+
+	// Convert to watchlist data
+	watchlistVP := &models.WatchlistVolumeProfileData{
+		HasCHOCH:        vpResult.HasCHOCH,
+		Direction:       vpResult.Direction,
+		BreakPrice:      vpResult.BreakPrice,
+		BreakCandleIdx:  vpResult.BreakCandleIdx,
+		POC:             vpResult.POC,
+		VAH:             vpResult.VAH,
+		VAL:             vpResult.VAL,
+		StartIdx:        startIdx,
+		EndIdx:          lastBOSIdx,
+		StartTime:       candles[startIdx].Timestamp.Unix(),
+		EndTime:         candles[lastBOSIdx].Timestamp.Unix(),
+		PatternName:     vpCfg.Name,
+		PatternPriority: vpCfg.Priority,
+		EntryType:       vpCfg.EntryType,
+		MaxAgeCandles:   vpCfg.MaxAgeCandles,
+	}
+
+	// Add break candle time if CHOCH detected
+	if vpResult.HasCHOCH && vpResult.BreakCandleIdx >= 0 && vpResult.BreakCandleIdx < len(candles) {
+		watchlistVP.BreakCandleTime = candles[vpResult.BreakCandleIdx].Timestamp.Unix()
+	}
+
+	// Convert HVNs
+	if len(vpResult.HVNs) > 0 {
+		watchlistVP.HVNs = make([]models.WatchlistHVNData, len(vpResult.HVNs))
+		for i, hvn := range vpResult.HVNs {
+			watchlistVP.HVNs[i] = models.WatchlistHVNData{
+				Price:      hvn.Price,
+				Low:        hvn.Low,
+				High:       hvn.High,
+				Volume:     hvn.Volume,
+				VolumePct:  hvn.VolumePct,
+				LevelCount: hvn.LevelCount,
+			}
+		}
+	}
+
+	// Add broken HVN if CHOCH detected
+	if vpResult.HasCHOCH {
+		watchlistVP.BrokenHVN = &models.WatchlistHVNData{
+			Price:      vpResult.HVNBroken.Price,
+			Low:        vpResult.HVNBroken.Low,
+			High:       vpResult.HVNBroken.High,
+			Volume:     vpResult.HVNBroken.Volume,
+			VolumePct:  vpResult.HVNBroken.VolumePct,
+			LevelCount: vpResult.HVNBroken.LevelCount,
+		}
+	}
+
+	// Convert price levels for histogram display
+	if vpResult.VolumeProfile != nil {
+		watchlistVP.TotalVolume = vpResult.VolumeProfile.TotalVolume
+		if len(vpResult.VolumeProfile.PriceLevels) > 0 {
+			watchlistVP.PriceLevels = make([]models.WatchlistVPPriceLevel, len(vpResult.VolumeProfile.PriceLevels))
+			for i, level := range vpResult.VolumeProfile.PriceLevels {
+				watchlistVP.PriceLevels[i] = models.WatchlistVPPriceLevel{
+					Price:     level.Price,
+					Volume:    level.Volume,
+					VolumePct: level.VolumePct,
+					IsPOC:     level.Price == vpResult.POC,
+					InVA:      level.Price >= vpResult.VAL && level.Price <= vpResult.VAH,
+				}
+			}
+		}
+	}
+
+	log.Debug().
+		Bool("has_choch", vpResult.HasCHOCH).
+		Float64("poc", vpResult.POC).
+		Float64("vah", vpResult.VAH).
+		Float64("val", vpResult.VAL).
+		Int("hvns", len(vpResult.HVNs)).
+		Float64("break_price", vpResult.BreakPrice).
+		Msg("Volume Profile analysis complete")
+
+	return watchlistVP
+}
