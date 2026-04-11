@@ -40,7 +40,7 @@ type TradeNotification struct {
 	LTFTimeframe       string `json:"ltf_timeframe"`       // Entry/execution timeframe (e.g., "1m")
 
 	// Pattern details
-	PatternType string  `json:"pattern_type"`        // "CHOCH", "FVG", "OB"
+	PatternType string  `json:"pattern_type"`        // "choch", "fvg", "order_block"
 	Algorithm   string  `json:"algorithm,omitempty"` // "structure_break" or "liquidity_sweep"
 	POIZoneLow  float64 `json:"poi_zone_low,omitempty"`
 	POIZoneHigh float64 `json:"poi_zone_high,omitempty"`

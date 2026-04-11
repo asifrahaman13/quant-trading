@@ -56,23 +56,23 @@ const (
 
 // EntryZoneType constants for entry zone types (FVG, OB, CHOCH, etc.)
 const (
-	EntryZoneTypeFVG             = "FVG"
-	EntryZoneTypeOB              = "OB"
-	EntryZoneTypeCHOCH           = "CHOCH"
+	EntryZoneTypeFVG             = "fvg"
+	EntryZoneTypeOB              = "order_block"
+	EntryZoneTypeCHOCH           = "choch"
 	EntryZoneTypeCHOCHPOI        = "choch_poi"
-	EntryZoneTypeChangeOfChar    = "Change of Character"
-	EntryZoneTypeLiquiditySweep  = "Liquidity Sweep"
-	EntryZoneTypeVolumeRejection = "Volume Rejection"
-	EntryZoneTypeVolumeProfile   = "Volume Profile"
+	EntryZoneTypeChangeOfChar    = "structure_break"
+	EntryZoneTypeLiquiditySweep  = "liquidity_sweep"
+	EntryZoneTypeVolumeRejection = "volume_rejection"
+	EntryZoneTypeVolumeProfile   = "volume_profile"
 )
 
 // ZoneOrigin constants for zone origin/source
 const (
-	ZoneOriginOB      = "OB"
-	ZoneOriginFVG     = "FVG"
-	ZoneOriginEQH     = "EQH"
-	ZoneOriginEQL     = "EQL"
-	ZoneOriginSwing   = "SWING"
+	ZoneOriginOB      = "order_block"
+	ZoneOriginFVG     = "fvg"
+	ZoneOriginEQH     = "eqh"
+	ZoneOriginEQL     = "eql"
+	ZoneOriginSwing   = "swing"
 	ZoneOriginUnknown = "unknown"
 )
 

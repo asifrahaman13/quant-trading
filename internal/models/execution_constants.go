@@ -5,9 +5,9 @@ package models
 
 // TradeNotification pattern labels (human/UI facing).
 const (
-	TradeNotificationPatternCHOCH = "CHOCH"
-	TradeNotificationPatternFVG   = "FVG"
-	TradeNotificationPatternOB    = "OB"
+	TradeNotificationPatternCHOCH = "choch"
+	TradeNotificationPatternFVG   = "fvg"
+	TradeNotificationPatternOB    = "order_block"
 )
 
 // Confirmation "Type" values used by execution service.

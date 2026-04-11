@@ -33,7 +33,7 @@ type LiquidationZone struct {
 	SizePercent     float64
 	OriginCandle    *CandleData
 	// New fields for structure change context
-	Origin          string    `json:"origin"`            // "OB", "FVG", "OTE", "EQH", "EQL", "SWING"
+	Origin          string    `json:"origin"`            // "order_block", "fvg", "ote", "eqh", "eql", "swing"
 	OriginCandleIdx int       `json:"origin_candle_idx"` // Candle index in HTF timeframe for dynamic CHOCH calculation
 	CreatedAt       time.Time `json:"created_at"`
 }
@@ -67,7 +67,7 @@ type RawPOIZone struct {
 	ZoneHigh        float64
 	ZoneType        string
 	POICandle       *Candle
-	Origin          string // Source: "OB", "OTE", "FVG", "SWING", "EQH", "EQL"
+	Origin          string // Source: "order_block", "ote", "fvg", "swing", "eqh", "eql"
 	OriginCandleIdx int    // Candle index in HTF timeframe (for dynamic CHOCH calculation)
 }
 

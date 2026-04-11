@@ -1,463 +1,7 @@
 basePath: /api
 definitions:
-  github_com_asifr_quant-trading_internal_models.BOSLevel:
-    properties:
-      bos_price:
-        description: Close price of the BOS candle
-        type: number
-      index:
-        description: Candle index where BOS occurred
-        type: integer
-      price:
-        description: Price level of the BOS (swing high/low that was broken)
-        type: number
-      timestamp:
-        description: Unix timestamp of the BOS candle
-        type: integer
-    type: object
-  github_com_asifr_quant-trading_internal_models.BOSLevelData:
-    properties:
-      bos_price:
-        type: number
-      index:
-        type: integer
-      price:
-        type: number
-      timestamp:
-        type: integer
-    type: object
-  github_com_asifr_quant-trading_internal_models.CandleCacheData:
-    properties:
-      close:
-        type: number
-      high:
-        type: number
-      low:
-        type: number
-      open:
-        type: number
-      timestamp:
-        type: string
-      volume:
-        type: number
-    type: object
-  github_com_asifr_quant-trading_internal_models.DirectionCacheData:
-    properties:
-      candles_analyzed:
-        type: integer
-      direction:
-        type: string
-      last_candle:
-        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.CandleCacheData'
-      market_structure:
-        allOf:
-        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.MarketStructureCacheData'
-        description: Market structure
-      symbol:
-        type: string
-      timeframe:
-        type: string
-      timestamp:
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.InternalLevel:
-    properties:
-      from_bos:
-        description: Index of the prior BOS (0-based)
-        type: integer
-      index:
-        description: Candle index where the internal level was found
-        type: integer
-      price:
-        description: The internal low (bearish) or high (bullish) between two BOS
-        type: number
-      timestamp:
-        description: Unix timestamp of the internal level candle
-        type: integer
-      to_bos:
-        description: Index of the next BOS (0-based)
-        type: integer
-    type: object
-  github_com_asifr_quant-trading_internal_models.LTFCHOCHCacheData:
-    properties:
-      bos_levels:
-        description: All BOS levels found
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.BOSLevelData'
-        type: array
-      break_candle_idx:
-        description: Index of the break candle
-        type: integer
-      break_candle_time:
-        description: Timestamp of the break candle
-        type: integer
-      break_price:
-        description: Price at which CHOCH occurred
-        type: number
-      candles_analyzed:
-        description: Number of candles analyzed
-        type: integer
-      choch_direction:
-        description: 'CHOCH direction we''re looking for: bullish, bearish'
-        type: string
-      has_choch:
-        description: Whether CHOCH was detected
-        type: boolean
-      htf_direction:
-        description: 'HTF direction from watchlist: long, short'
-        type: string
-      internal_level:
-        description: Current internal level (between last two BOS)
-        type: number
-      internal_levels:
-        description: Internal levels between BOS pairs
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.InternalLevel'
-        type: array
-      new_structure:
-        description: New market structure after CHOCH
-        type: string
-      protected_swing:
-        description: The swing that was broken (SL level)
-        type: number
-      start_timestamp:
-        description: Timestamp we started CHOCH detection from
-        type: integer
-      symbol:
-        type: string
-      timeframe:
-        description: Execution timeframe used
-        type: string
-      timestamp:
-        description: When this data was generated
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.LiquidationWithWatchlist:
-    properties:
-      current_price:
-        type: number
-      direction: {}
-      fvg_zones: {}
-      has_watchlist:
-        type: boolean
-      liquidation_zones: {}
-      liquidity_targets:
-        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData'
-      locked:
-        type: boolean
-      manual_override:
-        type: boolean
-      nearest_resistance:
-        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.ZoneDistanceData'
-      nearest_support:
-        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.ZoneDistanceData'
-      service_version:
-        type: string
-      symbol:
-        type: string
-      timeframe:
-        type: string
-      timestamp:
-        type: string
-      watchlist_entry:
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.LiquidityTargetData:
-    properties:
-      distance:
-        type: number
-      distance_pct:
-        type: number
-      index:
-        type: integer
-      price:
-        type: number
-      type:
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData:
-    properties:
-      buy_side_liquidity:
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetData'
-        type: array
-      sell_side_liquidity:
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetData'
-        type: array
-    type: object
-  github_com_asifr_quant-trading_internal_models.MarketStructureCacheData:
-    properties:
-      current_trend:
-        description: bullish/bearish/unknown
-        type: string
-      last_bos:
-        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
-      last_choch:
-        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
-      structure_events:
-        description: BOS/CHOCH events
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
-        type: array
-      swing_points:
-        description: All significant swing points
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.SwingPointCacheData'
-        type: array
-    type: object
-  github_com_asifr_quant-trading_internal_models.StructureEventCacheData:
-    properties:
-      break_index:
-        description: Index of the break candle
-        type: integer
-      break_price:
-        description: Price at which break occurred
-        type: number
-      break_timestamp:
-        description: Unix timestamp
-        type: integer
-      direction:
-        description: Direction AFTER this event
-        type: string
-      swing_index:
-        description: Index of the broken swing
-        type: integer
-      swing_price:
-        description: Price of the broken swing
-        type: number
-      swing_type:
-        description: '"high" or "low"'
-        type: string
-      type:
-        description: '"BOS" or "CHOCH"'
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.SwingPointCacheData:
-    properties:
-      index:
-        type: integer
-      label:
-        description: '"HH", "HL", "LH", "LL" based on structure'
-        type: string
-      price:
-        type: number
-      timestamp:
-        type: integer
-      type:
-        description: '"high" or "low"'
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.Trade:
-    properties:
-      confirmation_type:
-        type: string
-      created_at:
-        type: string
-      direction:
-        type: string
-      entry:
-        type: number
-      entry_zone_type:
-        type: string
-      exchange:
-        type: string
-      order_id:
-        type: string
-      original_sl:
-        type: number
-      original_sl_distance_pct:
-        type: number
-      original_tp:
-        type: number
-      pair:
-        type: string
-      quantity:
-        type: number
-      side:
-        type: string
-      symbol:
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.WatchlistCHOCHData:
-    properties:
-      bos_levels:
-        description: LTF BOS levels found during CHOCH analysis
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.BOSLevel'
-        type: array
-      break_candle_idx:
-        type: integer
-      break_price:
-        type: number
-      candle_count:
-        description: Number of candles used for CHOCH detection
-        type: integer
-      has_choch:
-        type: boolean
-      internal_level:
-        description: Internal level between last two BOS (the level that must be broken
-          for CHOCH)
-        type: number
-      internal_level_idx:
-        description: Index of the candle with the internal level
-        type: integer
-      internal_levels:
-        description: Internal levels between consecutive BOS pairs
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.InternalLevel'
-        type: array
-      poi_zone:
-        allOf:
-        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistPOIZoneData'
-        description: 'POI Zone: Area from extreme swing to CHOCH break candle'
-      swing_index:
-        type: integer
-      swing_price:
-        type: number
-      timeframe:
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.WatchlistCacheData:
-    properties:
-      choch:
-        allOf:
-        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistCHOCHData'
-        description: CHOCH data if detected
-      direction:
-        description: '"long" or "short"'
-        type: string
-      expires_at:
-        description: When this watchlist entry expires
-        type: string
-      fvgs:
-        description: ALL valid FVGs (not just first/last)
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistFVGData'
-        type: array
-      liquidity_targets:
-        allOf:
-        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData'
-        description: TP targets
-      market_structure:
-        description: '"bullish", "bearish", "ranged"'
-        type: string
-      order_blocks:
-        description: ALL valid Order Blocks
-        items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistOrderBlockData'
-        type: array
-      symbol:
-        type: string
-      timeframe:
-        description: HTF timeframe used for analysis
-        type: string
-      timestamp:
-        type: string
-      zone:
-        allOf:
-        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistZoneData'
-        description: HTF liquidation zone
-    type: object
-  github_com_asifr_quant-trading_internal_models.WatchlistFVGData:
-    properties:
-      atr:
-        type: number
-      entry_price:
-        description: Calculated entry at configured %
-        type: number
-      fvg_candle_idx:
-        type: integer
-      fvg_type:
-        description: '"bullish" or "bearish"'
-        type: string
-      gap_bottom:
-        type: number
-      gap_size:
-        type: number
-      gap_top:
-        type: number
-      stop_loss:
-        description: Calculated SL at opposite side of zone
-        type: number
-      timestamp:
-        description: When the FVG candle was formed (for dynamic LTF candle calculation)
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.WatchlistOrderBlockData:
-    properties:
-      candle_idx:
-        type: integer
-      close:
-        type: number
-      displacement:
-        description: Price displacement after OB
-        type: number
-      entry_price:
-        description: Calculated entry at configured %
-        type: number
-      high:
-        type: number
-      low:
-        type: number
-      ob_type:
-        description: '"bullish" or "bearish"'
-        type: string
-      open:
-        type: number
-      stop_loss:
-        description: Calculated SL
-        type: number
-      timestamp:
-        description: When the OB candle was formed (for dynamic LTF candle calculation)
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.WatchlistPOIZoneData:
-    properties:
-      algorithm:
-        description: '"structure_break" or "liquidity_sweep"'
-        type: string
-      end_idx:
-        type: integer
-      end_timestamp:
-        type: string
-      high:
-        type: number
-      low:
-        type: number
-      start_idx:
-        type: integer
-      start_timestamp:
-        type: string
-    type: object
-  github_com_asifr_quant-trading_internal_models.WatchlistZoneData:
-    properties:
-      high:
-        type: number
-      low:
-        type: number
-      type:
-        description: '"support" or "resistance"'
-        type: string
-      zone_idx:
-        description: Zone index from liquidation service
-        type: integer
-    type: object
-  github_com_asifr_quant-trading_internal_models.ZoneDistanceData:
-    properties:
-      distance:
-        type: number
-      distance_pct:
-        type: number
-      type:
-        type: string
-      zone_high:
-        type: number
-      zone_low:
-        type: number
-    type: object
-  github_com_asifr_quant-trading_server_dto.ChartCandle:
-    description: OHLC candlestick data for charting
+  dto.ChartCandle:
+    description: OHLCV candlestick data for charting
     properties:
       close:
         example: 45200
@@ -474,8 +18,17 @@ definitions:
       time:
         example: 1710000000
         type: integer
+      volume:
+        example: 1234.56
+        type: number
+      volume_ma20:
+        description: |-
+          VolumeMA20 is the 20-period SMA of volume for the candle timeframe.
+          Null for the first 19 candles.
+        example: 1100.25
+        type: number
     type: object
-  github_com_asifr_quant-trading_server_dto.LiquidationZone:
+  dto.LiquidationZone:
     description: Liquidation zone with price levels and metadata
     properties:
       high:
@@ -485,7 +38,7 @@ definitions:
         example: 44800
         type: number
       origin:
-        example: OTE
+        example: ote
         type: string
       price:
         example: 45000.5
@@ -500,7 +53,7 @@ definitions:
         example: support
         type: string
     type: object
-  github_com_asifr_quant-trading_server_dto.PositionSummary:
+  dto.PositionSummary:
     description: Aggregated position summary combining partial closes
     properties:
       duration:
@@ -549,7 +102,7 @@ definitions:
         example: 2
         type: integer
     type: object
-  github_com_asifr_quant-trading_server_dto.PrecisionResponse:
+  dto.PrecisionResponse:
     description: Price precision information for a trading symbol
     properties:
       precision:
@@ -559,7 +112,7 @@ definitions:
         example: BTCUSDT
         type: string
     type: object
-  github_com_asifr_quant-trading_server_dto.TradeHistory:
+  dto.TradeHistory:
     description: Individual completed trade with profit/loss calculation
     properties:
       duration:
@@ -623,21 +176,21 @@ definitions:
         example: BTCUSDT
         type: string
     type: object
-  github_com_asifr_quant-trading_server_dto.TradeHistoryResponse:
+  dto.TradeHistoryResponse:
     description: Complete trade history with individual trades, positions, and statistics
     properties:
       positions:
         items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.PositionSummary'
+          $ref: '#/definitions/dto.PositionSummary'
         type: array
       stats:
-        $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.TradeStats'
+        $ref: '#/definitions/dto.TradeStats'
       trades:
         items:
-          $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.TradeHistory'
+          $ref: '#/definitions/dto.TradeHistory'
         type: array
     type: object
-  github_com_asifr_quant-trading_server_dto.TradeStats:
+  dto.TradeStats:
     description: Trading statistics and performance metrics
     properties:
       losses:
@@ -667,6 +220,706 @@ definitions:
       wins:
         example: 18
         type: integer
+    type: object
+  models.BOSLevel:
+    properties:
+      bos_price:
+        description: Close price of the BOS candle
+        type: number
+      index:
+        description: Candle index where BOS occurred
+        type: integer
+      invalidated_by:
+        description: Candle index that invalidated this BOS (-1 if valid)
+        type: integer
+      is_valid:
+        description: Whether this BOS is still valid (not invalidated by later structure)
+        type: boolean
+      price:
+        description: Price level of the BOS (swing high/low that was broken)
+        type: number
+      timestamp:
+        description: Unix timestamp of the BOS candle
+        type: integer
+    type: object
+  models.BOSLevelData:
+    properties:
+      bos_price:
+        type: number
+      index:
+        type: integer
+      invalidated_by:
+        type: integer
+      is_valid:
+        type: boolean
+      price:
+        type: number
+      timestamp:
+        type: integer
+    type: object
+  models.CandleCacheData:
+    properties:
+      close:
+        type: number
+      high:
+        type: number
+      low:
+        type: number
+      open:
+        type: number
+      timestamp:
+        type: string
+      volume:
+        type: number
+    type: object
+  models.DirectionCacheData:
+    properties:
+      candles_analyzed:
+        type: integer
+      direction:
+        type: string
+      last_candle:
+        $ref: '#/definitions/models.CandleCacheData'
+      market_structure:
+        allOf:
+        - $ref: '#/definitions/models.MarketStructureCacheData'
+        description: Market structure
+      symbol:
+        type: string
+      timeframe:
+        type: string
+      timestamp:
+        type: string
+    type: object
+  models.InternalLevel:
+    properties:
+      from_bos:
+        description: Index of the prior BOS (0-based)
+        type: integer
+      index:
+        description: Candle index where the internal level was found
+        type: integer
+      invalid_reason:
+        description: '"no_retracement" or "structure_broken" or ""'
+        type: string
+      invalidated_by:
+        description: Candle index that invalidated this level (-1 if valid)
+        type: integer
+      is_valid:
+        description: Whether this internal level is valid for CHOCH
+        type: boolean
+      price:
+        description: The internal low (bearish) or high (bullish) between two BOS
+        type: number
+      retracement_pct:
+        description: Actual retracement percentage achieved (0.0 to 1.0)
+        type: number
+      timestamp:
+        description: Unix timestamp of the internal level candle
+        type: integer
+      to_bos:
+        description: Index of the next BOS (0-based)
+        type: integer
+    type: object
+  models.LTFCHOCHCacheData:
+    properties:
+      algorithm:
+        description: '"structure_break" or "liquidity_sweep"'
+        type: string
+      bos_levels:
+        description: All BOS levels found
+        items:
+          $ref: '#/definitions/models.BOSLevelData'
+        type: array
+      break_candle_idx:
+        description: Index of the break candle
+        type: integer
+      break_candle_time:
+        description: Timestamp of the break candle
+        type: integer
+      break_price:
+        description: Price at which CHOCH occurred
+        type: number
+      candles_analyzed:
+        description: Number of candles analyzed
+        type: integer
+      choch_direction:
+        description: 'CHOCH direction we''re looking for: bullish, bearish'
+        type: string
+      has_choch:
+        description: Whether CHOCH was detected
+        type: boolean
+      htf_direction:
+        description: 'HTF direction from watchlist: long, short'
+        type: string
+      internal_level:
+        description: Current internal level (between last two BOS)
+        type: number
+      internal_level_time:
+        description: Internal level that was broken for confirmation (for liquidity_sweep)
+        type: integer
+      internal_levels:
+        description: Internal levels between BOS pairs
+        items:
+          $ref: '#/definitions/models.InternalLevel'
+        type: array
+      new_structure:
+        description: New market structure after CHOCH
+        type: string
+      protected_swing:
+        description: The swing that was broken (SL level)
+        type: number
+      start_timestamp:
+        description: Timestamp we started CHOCH detection from
+        type: integer
+      sweep_candle_idx:
+        description: Liquidity Sweep specific fields
+        type: integer
+      sweep_candle_time:
+        description: Timestamp of the sweep candle
+        type: integer
+      sweep_high:
+        description: High of the sweep candle
+        type: number
+      sweep_low:
+        description: Low of the sweep candle
+        type: number
+      symbol:
+        type: string
+      timeframe:
+        description: Execution timeframe used
+        type: string
+      timestamp:
+        description: When this data was generated
+        type: string
+    type: object
+  models.LiquidationWithWatchlist:
+    properties:
+      current_price:
+        type: number
+      direction: {}
+      fvg_zones: {}
+      has_choch:
+        type: boolean
+      has_watchlist:
+        type: boolean
+      liquidation_zones: {}
+      liquidity_targets:
+        $ref: '#/definitions/models.LiquidityTargetsCacheData'
+      locked:
+        type: boolean
+      manual_override:
+        type: boolean
+      nearest_resistance:
+        $ref: '#/definitions/models.ZoneDistanceData'
+      nearest_support:
+        $ref: '#/definitions/models.ZoneDistanceData'
+      service_version:
+        type: string
+      symbol:
+        type: string
+      timeframe:
+        type: string
+      timestamp:
+        type: string
+      watchlist_entry:
+        type: string
+    type: object
+  models.LiquidityTargetData:
+    properties:
+      distance:
+        type: number
+      distance_pct:
+        type: number
+      index:
+        type: integer
+      price:
+        type: number
+      type:
+        type: string
+    type: object
+  models.LiquidityTargetsCacheData:
+    properties:
+      buy_side_liquidity:
+        items:
+          $ref: '#/definitions/models.LiquidityTargetData'
+        type: array
+      sell_side_liquidity:
+        items:
+          $ref: '#/definitions/models.LiquidityTargetData'
+        type: array
+    type: object
+  models.MarketStructureCacheData:
+    properties:
+      current_trend:
+        description: bullish/bearish/unknown
+        type: string
+      last_bos:
+        $ref: '#/definitions/models.StructureEventCacheData'
+      last_choch:
+        $ref: '#/definitions/models.StructureEventCacheData'
+      structure_events:
+        description: BOS/CHOCH events
+        items:
+          $ref: '#/definitions/models.StructureEventCacheData'
+        type: array
+      swing_points:
+        description: All significant swing points
+        items:
+          $ref: '#/definitions/models.SwingPointCacheData'
+        type: array
+    type: object
+  models.StructureEventCacheData:
+    properties:
+      break_index:
+        description: Index of the break candle
+        type: integer
+      break_price:
+        description: Price at which break occurred
+        type: number
+      break_timestamp:
+        description: Unix timestamp
+        type: integer
+      direction:
+        description: Direction AFTER this event
+        type: string
+      swing_index:
+        description: Index of the broken swing
+        type: integer
+      swing_price:
+        description: Price of the broken swing
+        type: number
+      swing_type:
+        description: '"high" or "low"'
+        type: string
+      type:
+        description: '"BOS" or "CHOCH"'
+        type: string
+    type: object
+  models.SwingPointCacheData:
+    properties:
+      index:
+        type: integer
+      label:
+        description: '"HH", "HL", "LH", "LL" based on structure'
+        type: string
+      price:
+        type: number
+      timestamp:
+        type: integer
+      type:
+        description: '"high" or "low"'
+        type: string
+    type: object
+  models.Trade:
+    properties:
+      confirmation_type:
+        type: string
+      created_at:
+        type: string
+      direction:
+        type: string
+      entry:
+        type: number
+      entry_zone_type:
+        type: string
+      exchange:
+        type: string
+      order_id:
+        type: string
+      original_sl:
+        type: number
+      original_sl_distance_pct:
+        type: number
+      original_tp:
+        type: number
+      pair:
+        type: string
+      quantity:
+        type: number
+      side:
+        type: string
+      symbol:
+        type: string
+    type: object
+  models.WatchlistCHOCHData:
+    properties:
+      aggressive_entry:
+        description: If true, enter immediately without LTF confirmation
+        type: boolean
+      bos_levels:
+        description: LTF BOS levels found during CHOCH analysis
+        items:
+          $ref: '#/definitions/models.BOSLevel'
+        type: array
+      break_candle_idx:
+        type: integer
+      break_price:
+        type: number
+      candle_count:
+        description: Number of candles used for CHOCH detection
+        type: integer
+      has_choch:
+        type: boolean
+      internal_level:
+        description: Internal level between last two BOS (the level that must be broken
+          for CHOCH)
+        type: number
+      internal_level_idx:
+        description: Index of the candle with the internal level
+        type: integer
+      internal_levels:
+        description: Internal levels between consecutive BOS pairs
+        items:
+          $ref: '#/definitions/models.InternalLevel'
+        type: array
+      max_age_candles:
+        description: Max age for aggressive entry
+        type: integer
+      pattern_name:
+        description: Pattern metadata for execution behavior
+        type: string
+      pattern_priority:
+        description: Lower = higher priority
+        type: integer
+      poi_zone:
+        allOf:
+        - $ref: '#/definitions/models.WatchlistPOIZoneData'
+        description: 'POI Zone: Area from extreme swing to CHOCH break candle'
+      sweep_candle_idx:
+        description: Liquidity Sweep specific fields
+        type: integer
+      sweep_candle_time:
+        description: Timestamp of the sweep candle
+        type: integer
+      sweep_high:
+        description: High of the sweep candle
+        type: number
+      sweep_low:
+        description: Low of the sweep candle
+        type: number
+      swing_index:
+        type: integer
+      swing_price:
+        type: number
+      timeframe:
+        type: string
+    type: object
+  models.WatchlistCacheData:
+    properties:
+      choch:
+        allOf:
+        - $ref: '#/definitions/models.WatchlistCHOCHData'
+        description: CHOCH data if detected
+      direction:
+        description: '"long" or "short"'
+        type: string
+      expires_at:
+        description: When this watchlist entry expires
+        type: string
+      fvgs:
+        description: ALL valid FVGs (not just first/last)
+        items:
+          $ref: '#/definitions/models.WatchlistFVGData'
+        type: array
+      liquidity_targets:
+        allOf:
+        - $ref: '#/definitions/models.LiquidityTargetsCacheData'
+        description: TP targets
+      market_structure:
+        description: '"bullish", "bearish", "ranged"'
+        type: string
+      order_blocks:
+        description: ALL valid Order Blocks
+        items:
+          $ref: '#/definitions/models.WatchlistOrderBlockData'
+        type: array
+      symbol:
+        type: string
+      timeframe:
+        description: HTF timeframe used for analysis
+        type: string
+      timestamp:
+        type: string
+      volume_profile:
+        allOf:
+        - $ref: '#/definitions/models.WatchlistVolumeProfileData'
+        description: Volume Profile CHOCH if detected
+      volume_rejection:
+        allOf:
+        - $ref: '#/definitions/models.WatchlistVolumeRejection'
+        description: Volume rejection pattern if detected
+      zone:
+        allOf:
+        - $ref: '#/definitions/models.WatchlistZoneData'
+        description: HTF liquidation zone
+    type: object
+  models.WatchlistFVGData:
+    properties:
+      aggressive_entry:
+        type: boolean
+      atr:
+        type: number
+      entry_price:
+        description: Calculated entry at configured %
+        type: number
+      fvg_candle_idx:
+        type: integer
+      fvg_type:
+        description: '"bullish" or "bearish"'
+        type: string
+      gap_bottom:
+        type: number
+      gap_size:
+        type: number
+      gap_top:
+        type: number
+      max_age_candles:
+        type: integer
+      pattern_name:
+        description: Pattern metadata (execution behavior)
+        type: string
+      pattern_priority:
+        type: integer
+      stop_loss:
+        description: Calculated SL at opposite side of zone
+        type: number
+      timestamp:
+        description: When the FVG candle was formed (for dynamic LTF candle calculation)
+        type: string
+    type: object
+  models.WatchlistHVNData:
+    properties:
+      high:
+        description: Upper boundary
+        type: number
+      level_count:
+        description: Number of price levels
+        type: integer
+      low:
+        description: Lower boundary
+        type: number
+      price:
+        description: Center price
+        type: number
+      volume:
+        description: Total volume
+        type: number
+      volume_pct:
+        description: Percentage of total volume
+        type: number
+    type: object
+  models.WatchlistOrderBlockData:
+    properties:
+      aggressive_entry:
+        type: boolean
+      candle_idx:
+        type: integer
+      close:
+        type: number
+      displacement:
+        description: Price displacement after OB
+        type: number
+      entry_price:
+        description: Calculated entry at configured %
+        type: number
+      high:
+        type: number
+      low:
+        type: number
+      max_age_candles:
+        type: integer
+      ob_type:
+        description: '"bullish" or "bearish"'
+        type: string
+      open:
+        type: number
+      pattern_name:
+        description: Pattern metadata (execution behavior)
+        type: string
+      pattern_priority:
+        type: integer
+      stop_loss:
+        description: Calculated SL
+        type: number
+      timestamp:
+        description: When the OB candle was formed (for dynamic LTF candle calculation)
+        type: string
+    type: object
+  models.WatchlistPOIZoneData:
+    properties:
+      algorithm:
+        description: '"structure_break" or "liquidity_sweep"'
+        type: string
+      end_idx:
+        type: integer
+      end_timestamp:
+        type: string
+      high:
+        type: number
+      low:
+        type: number
+      start_idx:
+        type: integer
+      start_timestamp:
+        type: string
+    type: object
+  models.WatchlistVPPriceLevel:
+    properties:
+      in_va:
+        description: Is within Value Area
+        type: boolean
+      is_poc:
+        type: boolean
+      price:
+        type: number
+      volume:
+        type: number
+      volume_pct:
+        type: number
+    type: object
+  models.WatchlistVolumeProfileData:
+    properties:
+      aggressive_entry:
+        type: boolean
+      break_candle_idx:
+        description: Index of the break candle
+        type: integer
+      break_candle_time:
+        description: Timestamp of the break candle
+        type: integer
+      break_price:
+        description: Price at which CHOCH occurred
+        type: number
+      broken_hvn:
+        allOf:
+        - $ref: '#/definitions/models.WatchlistHVNData'
+        description: HVN that was broken for CHOCH
+      direction:
+        description: '"bullish" or "bearish"'
+        type: string
+      end_idx:
+        description: End candle index (last BOS)
+        type: integer
+      end_time:
+        description: End timestamp (Unix)
+        type: integer
+      has_choch:
+        type: boolean
+      hvns:
+        description: All HVNs for display
+        items:
+          $ref: '#/definitions/models.WatchlistHVNData'
+        type: array
+      max_age_candles:
+        type: integer
+      pattern_name:
+        description: Pattern metadata
+        type: string
+      pattern_priority:
+        type: integer
+      poc:
+        description: Volume Profile levels
+        type: number
+      price_levels:
+        description: Price levels for histogram display
+        items:
+          $ref: '#/definitions/models.WatchlistVPPriceLevel'
+        type: array
+      start_idx:
+        description: Range info
+        type: integer
+      start_time:
+        description: Start timestamp (Unix)
+        type: integer
+      timeframe:
+        type: string
+      total_volume:
+        description: Total volume in the range
+        type: number
+      vah:
+        description: Value Area High
+        type: number
+      val:
+        description: Value Area Low
+        type: number
+    type: object
+  models.WatchlistVolumeRejection:
+    properties:
+      aggressive_entry:
+        type: boolean
+      average_volume:
+        description: Volume stats
+        type: number
+      confirmation_body_pct:
+        type: number
+      confirmation_candle_idx:
+        description: Confirmation candle info
+        type: integer
+      confirmation_candle_time:
+        type: integer
+      confirmation_high:
+        type: number
+      confirmation_low:
+        type: number
+      confirmation_volume:
+        type: number
+      direction:
+        description: '"bullish" or "bearish"'
+        type: string
+      entry_price:
+        description: Trade levels
+        type: number
+      max_age_candles:
+        type: integer
+      pattern_name:
+        description: Pattern metadata
+        type: string
+      pattern_priority:
+        type: integer
+      rejection_candle_idx:
+        description: Rejection candle info
+        type: integer
+      rejection_candle_time:
+        type: integer
+      rejection_high:
+        type: number
+      rejection_low:
+        type: number
+      rejection_volume:
+        type: number
+      rejection_wick_pct:
+        type: number
+      stop_loss:
+        type: number
+      timeframe:
+        type: string
+    type: object
+  models.WatchlistZoneData:
+    properties:
+      high:
+        type: number
+      low:
+        type: number
+      type:
+        description: '"support" or "resistance"'
+        type: string
+      zone_idx:
+        description: Zone index from liquidation service
+        type: integer
+    type: object
+  models.ZoneDistanceData:
+    properties:
+      distance:
+        type: number
+      distance_pct:
+        type: number
+      type:
+        type: string
+      zone_high:
+        type: number
+      zone_low:
+        type: number
     type: object
 host: localhost:3000
 info:
@@ -735,6 +988,10 @@ paths:
         minimum: 1
         name: limit
         type: integer
+      - description: End timestamp (unix seconds) for historical data
+        in: query
+        name: end_time
+        type: integer
       - default: coindcx
         description: Exchange name
         in: query
@@ -747,7 +1004,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.ChartCandle'
+              $ref: '#/definitions/dto.ChartCandle'
             type: array
       summary: Get candlestick data
       tags:
@@ -776,7 +1033,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.LiquidationZone'
+              $ref: '#/definitions/dto.LiquidationZone'
             type: array
       summary: Get liquidation zones for a symbol
       tags:
@@ -864,7 +1121,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.DirectionCacheData'
+            $ref: '#/definitions/models.DirectionCacheData'
       summary: Get swing points data
       tags:
       - Chart
@@ -890,7 +1147,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistCacheData'
+            $ref: '#/definitions/models.WatchlistCacheData'
       summary: Get watchlist data for a symbol
       tags:
       - Chart
@@ -957,7 +1214,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidationWithWatchlist'
+              $ref: '#/definitions/models.LiquidationWithWatchlist'
             type: array
       summary: Get all liquidation data
       tags:
@@ -985,7 +1242,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LTFCHOCHCacheData'
+            $ref: '#/definitions/models.LTFCHOCHCacheData'
       summary: Get execution CHOCH data
       tags:
       - Liquidation
@@ -1011,7 +1268,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.PrecisionResponse'
+            $ref: '#/definitions/dto.PrecisionResponse'
       summary: Get price precision
       tags:
       - Market
@@ -1065,7 +1322,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.Trade'
+              $ref: '#/definitions/models.Trade'
             type: array
       summary: Get active trades
       tags:
@@ -1091,7 +1348,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.TradeHistoryResponse'
+            $ref: '#/definitions/dto.TradeHistoryResponse'
       summary: Get trade history
       tags:
       - Trades

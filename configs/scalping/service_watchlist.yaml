@@ -220,7 +220,7 @@ strategy:
       # Volume Rejection - High volume candle with rejection wick + follow-through
       # HIGHEST PRIORITY - enters immediately when detected
       volume_rejection:
-        name: "Volume Rejection"
+        name: volume_rejection
         priority: 1
         aggressive_entry: true
         max_age_candles: 5
@@ -239,7 +239,7 @@ strategy:
 
       # Volume Profile CHOCH - Detects CHOCH based on HVN breakout
       volume_profile:
-        name: "Volume Profile"
+        name: volume_profile
         priority: 6
         aggressive_entry: false
         max_age_candles: 30
@@ -252,7 +252,7 @@ strategy:
       
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
-        name: "Structure Break"
+        name: structure_break
         priority: 4
         aggressive_entry: true
         # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
@@ -261,7 +261,7 @@ strategy:
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
-        name: "Liquidity Sweep"
+        name: liquidity_sweep
         priority: 3
         aggressive_entry: true
         # Max age of pattern in candles (used for both detection and aggressive entry)
@@ -270,7 +270,7 @@ strategy:
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
       fvg:
-        name: "FVG"
+        name: fvg
         priority: 2
         aggressive_entry: true
         # Absolute age limit from current candle. Keep this high and rely on
@@ -293,7 +293,7 @@ strategy:
 
       # Order Block (OB) - does NOT require CHOCH confirmation
       order_block:
-        name: "OB"
+        name: order_block
         priority: 5
         aggressive_entry: true
         # Absolute age limit from current candle. Keep this high and rely on

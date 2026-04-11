@@ -102,6 +102,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "integer",
+                        "description": "End timestamp (unix seconds) for historical data",
+                        "name": "end_time",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "default": "coindcx",
                         "description": "Exchange name",
@@ -115,7 +121,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/github_com_asifr_quant-trading_server_dto.ChartCandle"
+                                "$ref": "#/definitions/dto.ChartCandle"
                             }
                         }
                     }
@@ -157,7 +163,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/github_com_asifr_quant-trading_server_dto.LiquidationZone"
+                                "$ref": "#/definitions/dto.LiquidationZone"
                             }
                         }
                     }
@@ -287,7 +293,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.DirectionCacheData"
+                            "$ref": "#/definitions/models.DirectionCacheData"
                         }
                     }
                 }
@@ -326,7 +332,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistCacheData"
+                            "$ref": "#/definitions/models.WatchlistCacheData"
                         }
                     }
                 }
@@ -428,7 +434,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.LiquidationWithWatchlist"
+                                "$ref": "#/definitions/models.LiquidationWithWatchlist"
                             }
                         }
                     }
@@ -468,7 +474,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.LTFCHOCHCacheData"
+                            "$ref": "#/definitions/models.LTFCHOCHCacheData"
                         }
                     }
                 }
@@ -507,7 +513,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_server_dto.PrecisionResponse"
+                            "$ref": "#/definitions/dto.PrecisionResponse"
                         }
                     }
                 }
@@ -589,7 +595,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.Trade"
+                                "$ref": "#/definitions/models.Trade"
                             }
                         }
                     }
@@ -628,7 +634,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_server_dto.TradeHistoryResponse"
+                            "$ref": "#/definitions/dto.TradeHistoryResponse"
                         }
                     }
                 }
@@ -636,679 +642,8 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "github_com_asifr_quant-trading_internal_models.BOSLevel": {
-            "type": "object",
-            "properties": {
-                "bos_price": {
-                    "description": "Close price of the BOS candle",
-                    "type": "number"
-                },
-                "index": {
-                    "description": "Candle index where BOS occurred",
-                    "type": "integer"
-                },
-                "price": {
-                    "description": "Price level of the BOS (swing high/low that was broken)",
-                    "type": "number"
-                },
-                "timestamp": {
-                    "description": "Unix timestamp of the BOS candle",
-                    "type": "integer"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.BOSLevelData": {
-            "type": "object",
-            "properties": {
-                "bos_price": {
-                    "type": "number"
-                },
-                "index": {
-                    "type": "integer"
-                },
-                "price": {
-                    "type": "number"
-                },
-                "timestamp": {
-                    "type": "integer"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.CandleCacheData": {
-            "type": "object",
-            "properties": {
-                "close": {
-                    "type": "number"
-                },
-                "high": {
-                    "type": "number"
-                },
-                "low": {
-                    "type": "number"
-                },
-                "open": {
-                    "type": "number"
-                },
-                "timestamp": {
-                    "type": "string"
-                },
-                "volume": {
-                    "type": "number"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.DirectionCacheData": {
-            "type": "object",
-            "properties": {
-                "candles_analyzed": {
-                    "type": "integer"
-                },
-                "direction": {
-                    "type": "string"
-                },
-                "last_candle": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.CandleCacheData"
-                },
-                "market_structure": {
-                    "description": "Market structure",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.MarketStructureCacheData"
-                        }
-                    ]
-                },
-                "symbol": {
-                    "type": "string"
-                },
-                "timeframe": {
-                    "type": "string"
-                },
-                "timestamp": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.InternalLevel": {
-            "type": "object",
-            "properties": {
-                "from_bos": {
-                    "description": "Index of the prior BOS (0-based)",
-                    "type": "integer"
-                },
-                "index": {
-                    "description": "Candle index where the internal level was found",
-                    "type": "integer"
-                },
-                "price": {
-                    "description": "The internal low (bearish) or high (bullish) between two BOS",
-                    "type": "number"
-                },
-                "timestamp": {
-                    "description": "Unix timestamp of the internal level candle",
-                    "type": "integer"
-                },
-                "to_bos": {
-                    "description": "Index of the next BOS (0-based)",
-                    "type": "integer"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.LTFCHOCHCacheData": {
-            "type": "object",
-            "properties": {
-                "bos_levels": {
-                    "description": "All BOS levels found",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.BOSLevelData"
-                    }
-                },
-                "break_candle_idx": {
-                    "description": "Index of the break candle",
-                    "type": "integer"
-                },
-                "break_candle_time": {
-                    "description": "Timestamp of the break candle",
-                    "type": "integer"
-                },
-                "break_price": {
-                    "description": "Price at which CHOCH occurred",
-                    "type": "number"
-                },
-                "candles_analyzed": {
-                    "description": "Number of candles analyzed",
-                    "type": "integer"
-                },
-                "choch_direction": {
-                    "description": "CHOCH direction we're looking for: bullish, bearish",
-                    "type": "string"
-                },
-                "has_choch": {
-                    "description": "Whether CHOCH was detected",
-                    "type": "boolean"
-                },
-                "htf_direction": {
-                    "description": "HTF direction from watchlist: long, short",
-                    "type": "string"
-                },
-                "internal_level": {
-                    "description": "Current internal level (between last two BOS)",
-                    "type": "number"
-                },
-                "internal_levels": {
-                    "description": "Internal levels between BOS pairs",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.InternalLevel"
-                    }
-                },
-                "new_structure": {
-                    "description": "New market structure after CHOCH",
-                    "type": "string"
-                },
-                "protected_swing": {
-                    "description": "The swing that was broken (SL level)",
-                    "type": "number"
-                },
-                "start_timestamp": {
-                    "description": "Timestamp we started CHOCH detection from",
-                    "type": "integer"
-                },
-                "symbol": {
-                    "type": "string"
-                },
-                "timeframe": {
-                    "description": "Execution timeframe used",
-                    "type": "string"
-                },
-                "timestamp": {
-                    "description": "When this data was generated",
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.LiquidationWithWatchlist": {
-            "type": "object",
-            "properties": {
-                "current_price": {
-                    "type": "number"
-                },
-                "direction": {},
-                "fvg_zones": {},
-                "has_watchlist": {
-                    "type": "boolean"
-                },
-                "liquidation_zones": {},
-                "liquidity_targets": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData"
-                },
-                "locked": {
-                    "type": "boolean"
-                },
-                "manual_override": {
-                    "type": "boolean"
-                },
-                "nearest_resistance": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.ZoneDistanceData"
-                },
-                "nearest_support": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.ZoneDistanceData"
-                },
-                "service_version": {
-                    "type": "string"
-                },
-                "symbol": {
-                    "type": "string"
-                },
-                "timeframe": {
-                    "type": "string"
-                },
-                "timestamp": {
-                    "type": "string"
-                },
-                "watchlist_entry": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.LiquidityTargetData": {
-            "type": "object",
-            "properties": {
-                "distance": {
-                    "type": "number"
-                },
-                "distance_pct": {
-                    "type": "number"
-                },
-                "index": {
-                    "type": "integer"
-                },
-                "price": {
-                    "type": "number"
-                },
-                "type": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData": {
-            "type": "object",
-            "properties": {
-                "buy_side_liquidity": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetData"
-                    }
-                },
-                "sell_side_liquidity": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetData"
-                    }
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.MarketStructureCacheData": {
-            "type": "object",
-            "properties": {
-                "current_trend": {
-                    "description": "bullish/bearish/unknown",
-                    "type": "string"
-                },
-                "last_bos": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData"
-                },
-                "last_choch": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData"
-                },
-                "structure_events": {
-                    "description": "BOS/CHOCH events",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData"
-                    }
-                },
-                "swing_points": {
-                    "description": "All significant swing points",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.SwingPointCacheData"
-                    }
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.StructureEventCacheData": {
-            "type": "object",
-            "properties": {
-                "break_index": {
-                    "description": "Index of the break candle",
-                    "type": "integer"
-                },
-                "break_price": {
-                    "description": "Price at which break occurred",
-                    "type": "number"
-                },
-                "break_timestamp": {
-                    "description": "Unix timestamp",
-                    "type": "integer"
-                },
-                "direction": {
-                    "description": "Direction AFTER this event",
-                    "type": "string"
-                },
-                "swing_index": {
-                    "description": "Index of the broken swing",
-                    "type": "integer"
-                },
-                "swing_price": {
-                    "description": "Price of the broken swing",
-                    "type": "number"
-                },
-                "swing_type": {
-                    "description": "\"high\" or \"low\"",
-                    "type": "string"
-                },
-                "type": {
-                    "description": "\"BOS\" or \"CHOCH\"",
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.SwingPointCacheData": {
-            "type": "object",
-            "properties": {
-                "index": {
-                    "type": "integer"
-                },
-                "label": {
-                    "description": "\"HH\", \"HL\", \"LH\", \"LL\" based on structure",
-                    "type": "string"
-                },
-                "price": {
-                    "type": "number"
-                },
-                "timestamp": {
-                    "type": "integer"
-                },
-                "type": {
-                    "description": "\"high\" or \"low\"",
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.Trade": {
-            "type": "object",
-            "properties": {
-                "confirmation_type": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "direction": {
-                    "type": "string"
-                },
-                "entry": {
-                    "type": "number"
-                },
-                "entry_zone_type": {
-                    "type": "string"
-                },
-                "exchange": {
-                    "type": "string"
-                },
-                "order_id": {
-                    "type": "string"
-                },
-                "original_sl": {
-                    "type": "number"
-                },
-                "original_sl_distance_pct": {
-                    "type": "number"
-                },
-                "original_tp": {
-                    "type": "number"
-                },
-                "pair": {
-                    "type": "string"
-                },
-                "quantity": {
-                    "type": "number"
-                },
-                "side": {
-                    "type": "string"
-                },
-                "symbol": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.WatchlistCHOCHData": {
-            "type": "object",
-            "properties": {
-                "bos_levels": {
-                    "description": "LTF BOS levels found during CHOCH analysis",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.BOSLevel"
-                    }
-                },
-                "break_candle_idx": {
-                    "type": "integer"
-                },
-                "break_price": {
-                    "type": "number"
-                },
-                "candle_count": {
-                    "description": "Number of candles used for CHOCH detection",
-                    "type": "integer"
-                },
-                "has_choch": {
-                    "type": "boolean"
-                },
-                "internal_level": {
-                    "description": "Internal level between last two BOS (the level that must be broken for CHOCH)",
-                    "type": "number"
-                },
-                "internal_level_idx": {
-                    "description": "Index of the candle with the internal level",
-                    "type": "integer"
-                },
-                "internal_levels": {
-                    "description": "Internal levels between consecutive BOS pairs",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.InternalLevel"
-                    }
-                },
-                "poi_zone": {
-                    "description": "POI Zone: Area from extreme swing to CHOCH break candle",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistPOIZoneData"
-                        }
-                    ]
-                },
-                "swing_index": {
-                    "type": "integer"
-                },
-                "swing_price": {
-                    "type": "number"
-                },
-                "timeframe": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.WatchlistCacheData": {
-            "type": "object",
-            "properties": {
-                "choch": {
-                    "description": "CHOCH data if detected",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistCHOCHData"
-                        }
-                    ]
-                },
-                "direction": {
-                    "description": "\"long\" or \"short\"",
-                    "type": "string"
-                },
-                "expires_at": {
-                    "description": "When this watchlist entry expires",
-                    "type": "string"
-                },
-                "fvgs": {
-                    "description": "ALL valid FVGs (not just first/last)",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistFVGData"
-                    }
-                },
-                "liquidity_targets": {
-                    "description": "TP targets",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData"
-                        }
-                    ]
-                },
-                "market_structure": {
-                    "description": "\"bullish\", \"bearish\", \"ranged\"",
-                    "type": "string"
-                },
-                "order_blocks": {
-                    "description": "ALL valid Order Blocks",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistOrderBlockData"
-                    }
-                },
-                "symbol": {
-                    "type": "string"
-                },
-                "timeframe": {
-                    "description": "HTF timeframe used for analysis",
-                    "type": "string"
-                },
-                "timestamp": {
-                    "type": "string"
-                },
-                "zone": {
-                    "description": "HTF liquidation zone",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistZoneData"
-                        }
-                    ]
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.WatchlistFVGData": {
-            "type": "object",
-            "properties": {
-                "atr": {
-                    "type": "number"
-                },
-                "entry_price": {
-                    "description": "Calculated entry at configured %",
-                    "type": "number"
-                },
-                "fvg_candle_idx": {
-                    "type": "integer"
-                },
-                "fvg_type": {
-                    "description": "\"bullish\" or \"bearish\"",
-                    "type": "string"
-                },
-                "gap_bottom": {
-                    "type": "number"
-                },
-                "gap_size": {
-                    "type": "number"
-                },
-                "gap_top": {
-                    "type": "number"
-                },
-                "stop_loss": {
-                    "description": "Calculated SL at opposite side of zone",
-                    "type": "number"
-                },
-                "timestamp": {
-                    "description": "When the FVG candle was formed (for dynamic LTF candle calculation)",
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.WatchlistOrderBlockData": {
-            "type": "object",
-            "properties": {
-                "candle_idx": {
-                    "type": "integer"
-                },
-                "close": {
-                    "type": "number"
-                },
-                "displacement": {
-                    "description": "Price displacement after OB",
-                    "type": "number"
-                },
-                "entry_price": {
-                    "description": "Calculated entry at configured %",
-                    "type": "number"
-                },
-                "high": {
-                    "type": "number"
-                },
-                "low": {
-                    "type": "number"
-                },
-                "ob_type": {
-                    "description": "\"bullish\" or \"bearish\"",
-                    "type": "string"
-                },
-                "open": {
-                    "type": "number"
-                },
-                "stop_loss": {
-                    "description": "Calculated SL",
-                    "type": "number"
-                },
-                "timestamp": {
-                    "description": "When the OB candle was formed (for dynamic LTF candle calculation)",
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.WatchlistPOIZoneData": {
-            "type": "object",
-            "properties": {
-                "algorithm": {
-                    "description": "\"structure_break\" or \"liquidity_sweep\"",
-                    "type": "string"
-                },
-                "end_idx": {
-                    "type": "integer"
-                },
-                "end_timestamp": {
-                    "type": "string"
-                },
-                "high": {
-                    "type": "number"
-                },
-                "low": {
-                    "type": "number"
-                },
-                "start_idx": {
-                    "type": "integer"
-                },
-                "start_timestamp": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.WatchlistZoneData": {
-            "type": "object",
-            "properties": {
-                "high": {
-                    "type": "number"
-                },
-                "low": {
-                    "type": "number"
-                },
-                "type": {
-                    "description": "\"support\" or \"resistance\"",
-                    "type": "string"
-                },
-                "zone_idx": {
-                    "description": "Zone index from liquidation service",
-                    "type": "integer"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_internal_models.ZoneDistanceData": {
-            "type": "object",
-            "properties": {
-                "distance": {
-                    "type": "number"
-                },
-                "distance_pct": {
-                    "type": "number"
-                },
-                "type": {
-                    "type": "string"
-                },
-                "zone_high": {
-                    "type": "number"
-                },
-                "zone_low": {
-                    "type": "number"
-                }
-            }
-        },
-        "github_com_asifr_quant-trading_server_dto.ChartCandle": {
-            "description": "OHLC candlestick data for charting",
+        "dto.ChartCandle": {
+            "description": "OHLCV candlestick data for charting",
             "type": "object",
             "properties": {
                 "close": {
@@ -1330,10 +665,19 @@ const docTemplate = `{
                 "time": {
                     "type": "integer",
                     "example": 1710000000
+                },
+                "volume": {
+                    "type": "number",
+                    "example": 1234.56
+                },
+                "volume_ma20": {
+                    "description": "VolumeMA20 is the 20-period SMA of volume for the candle timeframe.\nNull for the first 19 candles.",
+                    "type": "number",
+                    "example": 1100.25
                 }
             }
         },
-        "github_com_asifr_quant-trading_server_dto.LiquidationZone": {
+        "dto.LiquidationZone": {
             "description": "Liquidation zone with price levels and metadata",
             "type": "object",
             "properties": {
@@ -1347,7 +691,7 @@ const docTemplate = `{
                 },
                 "origin": {
                     "type": "string",
-                    "example": "OTE"
+                    "example": "ote"
                 },
                 "price": {
                     "type": "number",
@@ -1367,7 +711,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_asifr_quant-trading_server_dto.PositionSummary": {
+        "dto.PositionSummary": {
             "description": "Aggregated position summary combining partial closes",
             "type": "object",
             "properties": {
@@ -1433,7 +777,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_asifr_quant-trading_server_dto.PrecisionResponse": {
+        "dto.PrecisionResponse": {
             "description": "Price precision information for a trading symbol",
             "type": "object",
             "properties": {
@@ -1447,7 +791,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_asifr_quant-trading_server_dto.TradeHistory": {
+        "dto.TradeHistory": {
             "description": "Individual completed trade with profit/loss calculation",
             "type": "object",
             "properties": {
@@ -1533,28 +877,28 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_asifr_quant-trading_server_dto.TradeHistoryResponse": {
+        "dto.TradeHistoryResponse": {
             "description": "Complete trade history with individual trades, positions, and statistics",
             "type": "object",
             "properties": {
                 "positions": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_server_dto.PositionSummary"
+                        "$ref": "#/definitions/dto.PositionSummary"
                     }
                 },
                 "stats": {
-                    "$ref": "#/definitions/github_com_asifr_quant-trading_server_dto.TradeStats"
+                    "$ref": "#/definitions/dto.TradeStats"
                 },
                 "trades": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_asifr_quant-trading_server_dto.TradeHistory"
+                        "$ref": "#/definitions/dto.TradeHistory"
                     }
                 }
             }
         },
-        "github_com_asifr_quant-trading_server_dto.TradeStats": {
+        "dto.TradeStats": {
             "description": "Trading statistics and performance metrics",
             "type": "object",
             "properties": {
@@ -1593,6 +937,1026 @@ const docTemplate = `{
                 "wins": {
                     "type": "integer",
                     "example": 18
+                }
+            }
+        },
+        "models.BOSLevel": {
+            "type": "object",
+            "properties": {
+                "bos_price": {
+                    "description": "Close price of the BOS candle",
+                    "type": "number"
+                },
+                "index": {
+                    "description": "Candle index where BOS occurred",
+                    "type": "integer"
+                },
+                "invalidated_by": {
+                    "description": "Candle index that invalidated this BOS (-1 if valid)",
+                    "type": "integer"
+                },
+                "is_valid": {
+                    "description": "Whether this BOS is still valid (not invalidated by later structure)",
+                    "type": "boolean"
+                },
+                "price": {
+                    "description": "Price level of the BOS (swing high/low that was broken)",
+                    "type": "number"
+                },
+                "timestamp": {
+                    "description": "Unix timestamp of the BOS candle",
+                    "type": "integer"
+                }
+            }
+        },
+        "models.BOSLevelData": {
+            "type": "object",
+            "properties": {
+                "bos_price": {
+                    "type": "number"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "invalidated_by": {
+                    "type": "integer"
+                },
+                "is_valid": {
+                    "type": "boolean"
+                },
+                "price": {
+                    "type": "number"
+                },
+                "timestamp": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.CandleCacheData": {
+            "type": "object",
+            "properties": {
+                "close": {
+                    "type": "number"
+                },
+                "high": {
+                    "type": "number"
+                },
+                "low": {
+                    "type": "number"
+                },
+                "open": {
+                    "type": "number"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "volume": {
+                    "type": "number"
+                }
+            }
+        },
+        "models.DirectionCacheData": {
+            "type": "object",
+            "properties": {
+                "candles_analyzed": {
+                    "type": "integer"
+                },
+                "direction": {
+                    "type": "string"
+                },
+                "last_candle": {
+                    "$ref": "#/definitions/models.CandleCacheData"
+                },
+                "market_structure": {
+                    "description": "Market structure",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.MarketStructureCacheData"
+                        }
+                    ]
+                },
+                "symbol": {
+                    "type": "string"
+                },
+                "timeframe": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.InternalLevel": {
+            "type": "object",
+            "properties": {
+                "from_bos": {
+                    "description": "Index of the prior BOS (0-based)",
+                    "type": "integer"
+                },
+                "index": {
+                    "description": "Candle index where the internal level was found",
+                    "type": "integer"
+                },
+                "invalid_reason": {
+                    "description": "\"no_retracement\" or \"structure_broken\" or \"\"",
+                    "type": "string"
+                },
+                "invalidated_by": {
+                    "description": "Candle index that invalidated this level (-1 if valid)",
+                    "type": "integer"
+                },
+                "is_valid": {
+                    "description": "Whether this internal level is valid for CHOCH",
+                    "type": "boolean"
+                },
+                "price": {
+                    "description": "The internal low (bearish) or high (bullish) between two BOS",
+                    "type": "number"
+                },
+                "retracement_pct": {
+                    "description": "Actual retracement percentage achieved (0.0 to 1.0)",
+                    "type": "number"
+                },
+                "timestamp": {
+                    "description": "Unix timestamp of the internal level candle",
+                    "type": "integer"
+                },
+                "to_bos": {
+                    "description": "Index of the next BOS (0-based)",
+                    "type": "integer"
+                }
+            }
+        },
+        "models.LTFCHOCHCacheData": {
+            "type": "object",
+            "properties": {
+                "algorithm": {
+                    "description": "\"structure_break\" or \"liquidity_sweep\"",
+                    "type": "string"
+                },
+                "bos_levels": {
+                    "description": "All BOS levels found",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.BOSLevelData"
+                    }
+                },
+                "break_candle_idx": {
+                    "description": "Index of the break candle",
+                    "type": "integer"
+                },
+                "break_candle_time": {
+                    "description": "Timestamp of the break candle",
+                    "type": "integer"
+                },
+                "break_price": {
+                    "description": "Price at which CHOCH occurred",
+                    "type": "number"
+                },
+                "candles_analyzed": {
+                    "description": "Number of candles analyzed",
+                    "type": "integer"
+                },
+                "choch_direction": {
+                    "description": "CHOCH direction we're looking for: bullish, bearish",
+                    "type": "string"
+                },
+                "has_choch": {
+                    "description": "Whether CHOCH was detected",
+                    "type": "boolean"
+                },
+                "htf_direction": {
+                    "description": "HTF direction from watchlist: long, short",
+                    "type": "string"
+                },
+                "internal_level": {
+                    "description": "Current internal level (between last two BOS)",
+                    "type": "number"
+                },
+                "internal_level_time": {
+                    "description": "Internal level that was broken for confirmation (for liquidity_sweep)",
+                    "type": "integer"
+                },
+                "internal_levels": {
+                    "description": "Internal levels between BOS pairs",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.InternalLevel"
+                    }
+                },
+                "new_structure": {
+                    "description": "New market structure after CHOCH",
+                    "type": "string"
+                },
+                "protected_swing": {
+                    "description": "The swing that was broken (SL level)",
+                    "type": "number"
+                },
+                "start_timestamp": {
+                    "description": "Timestamp we started CHOCH detection from",
+                    "type": "integer"
+                },
+                "sweep_candle_idx": {
+                    "description": "Liquidity Sweep specific fields",
+                    "type": "integer"
+                },
+                "sweep_candle_time": {
+                    "description": "Timestamp of the sweep candle",
+                    "type": "integer"
+                },
+                "sweep_high": {
+                    "description": "High of the sweep candle",
+                    "type": "number"
+                },
+                "sweep_low": {
+                    "description": "Low of the sweep candle",
+                    "type": "number"
+                },
+                "symbol": {
+                    "type": "string"
+                },
+                "timeframe": {
+                    "description": "Execution timeframe used",
+                    "type": "string"
+                },
+                "timestamp": {
+                    "description": "When this data was generated",
+                    "type": "string"
+                }
+            }
+        },
+        "models.LiquidationWithWatchlist": {
+            "type": "object",
+            "properties": {
+                "current_price": {
+                    "type": "number"
+                },
+                "direction": {},
+                "fvg_zones": {},
+                "has_choch": {
+                    "type": "boolean"
+                },
+                "has_watchlist": {
+                    "type": "boolean"
+                },
+                "liquidation_zones": {},
+                "liquidity_targets": {
+                    "$ref": "#/definitions/models.LiquidityTargetsCacheData"
+                },
+                "locked": {
+                    "type": "boolean"
+                },
+                "manual_override": {
+                    "type": "boolean"
+                },
+                "nearest_resistance": {
+                    "$ref": "#/definitions/models.ZoneDistanceData"
+                },
+                "nearest_support": {
+                    "$ref": "#/definitions/models.ZoneDistanceData"
+                },
+                "service_version": {
+                    "type": "string"
+                },
+                "symbol": {
+                    "type": "string"
+                },
+                "timeframe": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "watchlist_entry": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.LiquidityTargetData": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "type": "number"
+                },
+                "distance_pct": {
+                    "type": "number"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "price": {
+                    "type": "number"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.LiquidityTargetsCacheData": {
+            "type": "object",
+            "properties": {
+                "buy_side_liquidity": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.LiquidityTargetData"
+                    }
+                },
+                "sell_side_liquidity": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.LiquidityTargetData"
+                    }
+                }
+            }
+        },
+        "models.MarketStructureCacheData": {
+            "type": "object",
+            "properties": {
+                "current_trend": {
+                    "description": "bullish/bearish/unknown",
+                    "type": "string"
+                },
+                "last_bos": {
+                    "$ref": "#/definitions/models.StructureEventCacheData"
+                },
+                "last_choch": {
+                    "$ref": "#/definitions/models.StructureEventCacheData"
+                },
+                "structure_events": {
+                    "description": "BOS/CHOCH events",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.StructureEventCacheData"
+                    }
+                },
+                "swing_points": {
+                    "description": "All significant swing points",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.SwingPointCacheData"
+                    }
+                }
+            }
+        },
+        "models.StructureEventCacheData": {
+            "type": "object",
+            "properties": {
+                "break_index": {
+                    "description": "Index of the break candle",
+                    "type": "integer"
+                },
+                "break_price": {
+                    "description": "Price at which break occurred",
+                    "type": "number"
+                },
+                "break_timestamp": {
+                    "description": "Unix timestamp",
+                    "type": "integer"
+                },
+                "direction": {
+                    "description": "Direction AFTER this event",
+                    "type": "string"
+                },
+                "swing_index": {
+                    "description": "Index of the broken swing",
+                    "type": "integer"
+                },
+                "swing_price": {
+                    "description": "Price of the broken swing",
+                    "type": "number"
+                },
+                "swing_type": {
+                    "description": "\"high\" or \"low\"",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "\"BOS\" or \"CHOCH\"",
+                    "type": "string"
+                }
+            }
+        },
+        "models.SwingPointCacheData": {
+            "type": "object",
+            "properties": {
+                "index": {
+                    "type": "integer"
+                },
+                "label": {
+                    "description": "\"HH\", \"HL\", \"LH\", \"LL\" based on structure",
+                    "type": "string"
+                },
+                "price": {
+                    "type": "number"
+                },
+                "timestamp": {
+                    "type": "integer"
+                },
+                "type": {
+                    "description": "\"high\" or \"low\"",
+                    "type": "string"
+                }
+            }
+        },
+        "models.Trade": {
+            "type": "object",
+            "properties": {
+                "confirmation_type": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "direction": {
+                    "type": "string"
+                },
+                "entry": {
+                    "type": "number"
+                },
+                "entry_zone_type": {
+                    "type": "string"
+                },
+                "exchange": {
+                    "type": "string"
+                },
+                "order_id": {
+                    "type": "string"
+                },
+                "original_sl": {
+                    "type": "number"
+                },
+                "original_sl_distance_pct": {
+                    "type": "number"
+                },
+                "original_tp": {
+                    "type": "number"
+                },
+                "pair": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "number"
+                },
+                "side": {
+                    "type": "string"
+                },
+                "symbol": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.WatchlistCHOCHData": {
+            "type": "object",
+            "properties": {
+                "aggressive_entry": {
+                    "description": "If true, enter immediately without LTF confirmation",
+                    "type": "boolean"
+                },
+                "bos_levels": {
+                    "description": "LTF BOS levels found during CHOCH analysis",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.BOSLevel"
+                    }
+                },
+                "break_candle_idx": {
+                    "type": "integer"
+                },
+                "break_price": {
+                    "type": "number"
+                },
+                "candle_count": {
+                    "description": "Number of candles used for CHOCH detection",
+                    "type": "integer"
+                },
+                "has_choch": {
+                    "type": "boolean"
+                },
+                "internal_level": {
+                    "description": "Internal level between last two BOS (the level that must be broken for CHOCH)",
+                    "type": "number"
+                },
+                "internal_level_idx": {
+                    "description": "Index of the candle with the internal level",
+                    "type": "integer"
+                },
+                "internal_levels": {
+                    "description": "Internal levels between consecutive BOS pairs",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.InternalLevel"
+                    }
+                },
+                "max_age_candles": {
+                    "description": "Max age for aggressive entry",
+                    "type": "integer"
+                },
+                "pattern_name": {
+                    "description": "Pattern metadata for execution behavior",
+                    "type": "string"
+                },
+                "pattern_priority": {
+                    "description": "Lower = higher priority",
+                    "type": "integer"
+                },
+                "poi_zone": {
+                    "description": "POI Zone: Area from extreme swing to CHOCH break candle",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.WatchlistPOIZoneData"
+                        }
+                    ]
+                },
+                "sweep_candle_idx": {
+                    "description": "Liquidity Sweep specific fields",
+                    "type": "integer"
+                },
+                "sweep_candle_time": {
+                    "description": "Timestamp of the sweep candle",
+                    "type": "integer"
+                },
+                "sweep_high": {
+                    "description": "High of the sweep candle",
+                    "type": "number"
+                },
+                "sweep_low": {
+                    "description": "Low of the sweep candle",
+                    "type": "number"
+                },
+                "swing_index": {
+                    "type": "integer"
+                },
+                "swing_price": {
+                    "type": "number"
+                },
+                "timeframe": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.WatchlistCacheData": {
+            "type": "object",
+            "properties": {
+                "choch": {
+                    "description": "CHOCH data if detected",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.WatchlistCHOCHData"
+                        }
+                    ]
+                },
+                "direction": {
+                    "description": "\"long\" or \"short\"",
+                    "type": "string"
+                },
+                "expires_at": {
+                    "description": "When this watchlist entry expires",
+                    "type": "string"
+                },
+                "fvgs": {
+                    "description": "ALL valid FVGs (not just first/last)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.WatchlistFVGData"
+                    }
+                },
+                "liquidity_targets": {
+                    "description": "TP targets",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.LiquidityTargetsCacheData"
+                        }
+                    ]
+                },
+                "market_structure": {
+                    "description": "\"bullish\", \"bearish\", \"ranged\"",
+                    "type": "string"
+                },
+                "order_blocks": {
+                    "description": "ALL valid Order Blocks",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.WatchlistOrderBlockData"
+                    }
+                },
+                "symbol": {
+                    "type": "string"
+                },
+                "timeframe": {
+                    "description": "HTF timeframe used for analysis",
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "volume_profile": {
+                    "description": "Volume Profile CHOCH if detected",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.WatchlistVolumeProfileData"
+                        }
+                    ]
+                },
+                "volume_rejection": {
+                    "description": "Volume rejection pattern if detected",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.WatchlistVolumeRejection"
+                        }
+                    ]
+                },
+                "zone": {
+                    "description": "HTF liquidation zone",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.WatchlistZoneData"
+                        }
+                    ]
+                }
+            }
+        },
+        "models.WatchlistFVGData": {
+            "type": "object",
+            "properties": {
+                "aggressive_entry": {
+                    "type": "boolean"
+                },
+                "atr": {
+                    "type": "number"
+                },
+                "entry_price": {
+                    "description": "Calculated entry at configured %",
+                    "type": "number"
+                },
+                "fvg_candle_idx": {
+                    "type": "integer"
+                },
+                "fvg_type": {
+                    "description": "\"bullish\" or \"bearish\"",
+                    "type": "string"
+                },
+                "gap_bottom": {
+                    "type": "number"
+                },
+                "gap_size": {
+                    "type": "number"
+                },
+                "gap_top": {
+                    "type": "number"
+                },
+                "max_age_candles": {
+                    "type": "integer"
+                },
+                "pattern_name": {
+                    "description": "Pattern metadata (execution behavior)",
+                    "type": "string"
+                },
+                "pattern_priority": {
+                    "type": "integer"
+                },
+                "stop_loss": {
+                    "description": "Calculated SL at opposite side of zone",
+                    "type": "number"
+                },
+                "timestamp": {
+                    "description": "When the FVG candle was formed (for dynamic LTF candle calculation)",
+                    "type": "string"
+                }
+            }
+        },
+        "models.WatchlistHVNData": {
+            "type": "object",
+            "properties": {
+                "high": {
+                    "description": "Upper boundary",
+                    "type": "number"
+                },
+                "level_count": {
+                    "description": "Number of price levels",
+                    "type": "integer"
+                },
+                "low": {
+                    "description": "Lower boundary",
+                    "type": "number"
+                },
+                "price": {
+                    "description": "Center price",
+                    "type": "number"
+                },
+                "volume": {
+                    "description": "Total volume",
+                    "type": "number"
+                },
+                "volume_pct": {
+                    "description": "Percentage of total volume",
+                    "type": "number"
+                }
+            }
+        },
+        "models.WatchlistOrderBlockData": {
+            "type": "object",
+            "properties": {
+                "aggressive_entry": {
+                    "type": "boolean"
+                },
+                "candle_idx": {
+                    "type": "integer"
+                },
+                "close": {
+                    "type": "number"
+                },
+                "displacement": {
+                    "description": "Price displacement after OB",
+                    "type": "number"
+                },
+                "entry_price": {
+                    "description": "Calculated entry at configured %",
+                    "type": "number"
+                },
+                "high": {
+                    "type": "number"
+                },
+                "low": {
+                    "type": "number"
+                },
+                "max_age_candles": {
+                    "type": "integer"
+                },
+                "ob_type": {
+                    "description": "\"bullish\" or \"bearish\"",
+                    "type": "string"
+                },
+                "open": {
+                    "type": "number"
+                },
+                "pattern_name": {
+                    "description": "Pattern metadata (execution behavior)",
+                    "type": "string"
+                },
+                "pattern_priority": {
+                    "type": "integer"
+                },
+                "stop_loss": {
+                    "description": "Calculated SL",
+                    "type": "number"
+                },
+                "timestamp": {
+                    "description": "When the OB candle was formed (for dynamic LTF candle calculation)",
+                    "type": "string"
+                }
+            }
+        },
+        "models.WatchlistPOIZoneData": {
+            "type": "object",
+            "properties": {
+                "algorithm": {
+                    "description": "\"structure_break\" or \"liquidity_sweep\"",
+                    "type": "string"
+                },
+                "end_idx": {
+                    "type": "integer"
+                },
+                "end_timestamp": {
+                    "type": "string"
+                },
+                "high": {
+                    "type": "number"
+                },
+                "low": {
+                    "type": "number"
+                },
+                "start_idx": {
+                    "type": "integer"
+                },
+                "start_timestamp": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.WatchlistVPPriceLevel": {
+            "type": "object",
+            "properties": {
+                "in_va": {
+                    "description": "Is within Value Area",
+                    "type": "boolean"
+                },
+                "is_poc": {
+                    "type": "boolean"
+                },
+                "price": {
+                    "type": "number"
+                },
+                "volume": {
+                    "type": "number"
+                },
+                "volume_pct": {
+                    "type": "number"
+                }
+            }
+        },
+        "models.WatchlistVolumeProfileData": {
+            "type": "object",
+            "properties": {
+                "aggressive_entry": {
+                    "type": "boolean"
+                },
+                "break_candle_idx": {
+                    "description": "Index of the break candle",
+                    "type": "integer"
+                },
+                "break_candle_time": {
+                    "description": "Timestamp of the break candle",
+                    "type": "integer"
+                },
+                "break_price": {
+                    "description": "Price at which CHOCH occurred",
+                    "type": "number"
+                },
+                "broken_hvn": {
+                    "description": "HVN that was broken for CHOCH",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.WatchlistHVNData"
+                        }
+                    ]
+                },
+                "direction": {
+                    "description": "\"bullish\" or \"bearish\"",
+                    "type": "string"
+                },
+                "end_idx": {
+                    "description": "End candle index (last BOS)",
+                    "type": "integer"
+                },
+                "end_time": {
+                    "description": "End timestamp (Unix)",
+                    "type": "integer"
+                },
+                "has_choch": {
+                    "type": "boolean"
+                },
+                "hvns": {
+                    "description": "All HVNs for display",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.WatchlistHVNData"
+                    }
+                },
+                "max_age_candles": {
+                    "type": "integer"
+                },
+                "pattern_name": {
+                    "description": "Pattern metadata",
+                    "type": "string"
+                },
+                "pattern_priority": {
+                    "type": "integer"
+                },
+                "poc": {
+                    "description": "Volume Profile levels",
+                    "type": "number"
+                },
+                "price_levels": {
+                    "description": "Price levels for histogram display",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.WatchlistVPPriceLevel"
+                    }
+                },
+                "start_idx": {
+                    "description": "Range info",
+                    "type": "integer"
+                },
+                "start_time": {
+                    "description": "Start timestamp (Unix)",
+                    "type": "integer"
+                },
+                "timeframe": {
+                    "type": "string"
+                },
+                "total_volume": {
+                    "description": "Total volume in the range",
+                    "type": "number"
+                },
+                "vah": {
+                    "description": "Value Area High",
+                    "type": "number"
+                },
+                "val": {
+                    "description": "Value Area Low",
+                    "type": "number"
+                }
+            }
+        },
+        "models.WatchlistVolumeRejection": {
+            "type": "object",
+            "properties": {
+                "aggressive_entry": {
+                    "type": "boolean"
+                },
+                "average_volume": {
+                    "description": "Volume stats",
+                    "type": "number"
+                },
+                "confirmation_body_pct": {
+                    "type": "number"
+                },
+                "confirmation_candle_idx": {
+                    "description": "Confirmation candle info",
+                    "type": "integer"
+                },
+                "confirmation_candle_time": {
+                    "type": "integer"
+                },
+                "confirmation_high": {
+                    "type": "number"
+                },
+                "confirmation_low": {
+                    "type": "number"
+                },
+                "confirmation_volume": {
+                    "type": "number"
+                },
+                "direction": {
+                    "description": "\"bullish\" or \"bearish\"",
+                    "type": "string"
+                },
+                "entry_price": {
+                    "description": "Trade levels",
+                    "type": "number"
+                },
+                "max_age_candles": {
+                    "type": "integer"
+                },
+                "pattern_name": {
+                    "description": "Pattern metadata",
+                    "type": "string"
+                },
+                "pattern_priority": {
+                    "type": "integer"
+                },
+                "rejection_candle_idx": {
+                    "description": "Rejection candle info",
+                    "type": "integer"
+                },
+                "rejection_candle_time": {
+                    "type": "integer"
+                },
+                "rejection_high": {
+                    "type": "number"
+                },
+                "rejection_low": {
+                    "type": "number"
+                },
+                "rejection_volume": {
+                    "type": "number"
+                },
+                "rejection_wick_pct": {
+                    "type": "number"
+                },
+                "stop_loss": {
+                    "type": "number"
+                },
+                "timeframe": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.WatchlistZoneData": {
+            "type": "object",
+            "properties": {
+                "high": {
+                    "type": "number"
+                },
+                "low": {
+                    "type": "number"
+                },
+                "type": {
+                    "description": "\"support\" or \"resistance\"",
+                    "type": "string"
+                },
+                "zone_idx": {
+                    "description": "Zone index from liquidation service",
+                    "type": "integer"
+                }
+            }
+        },
+        "models.ZoneDistanceData": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "type": "number"
+                },
+                "distance_pct": {
+                    "type": "number"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "zone_high": {
+                    "type": "number"
+                },
+                "zone_low": {
+                    "type": "number"
                 }
             }
         }

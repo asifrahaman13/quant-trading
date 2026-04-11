@@ -212,16 +212,12 @@ class LiquidationPage extends Core.Component {
 
         const badgeMap = {
             'volume_rejection': { text: 'Vol Reject', class: 'volume-rejection' },
-            'Volume Rejection': { text: 'Vol Reject', class: 'volume-rejection' },
             'volume_profile': { text: 'Vol Profile', class: 'volume-profile' },
-            'Volume Profile': { text: 'Vol Profile', class: 'volume-profile' },
-            'FVG': { text: 'FVG', class: 'fvg' },
-            'OB': { text: 'OB', class: 'ob' },
-            'CHOCH': { text: 'CHOCH', class: 'structure-break' },
+            'fvg': { text: 'FVG', class: 'fvg' },
+            'order_block': { text: 'OB', class: 'ob' },
+            'choch': { text: 'CHOCH', class: 'structure-break' },
             'structure_break': { text: 'CHOCH', class: 'structure-break' },
-            'Change of Character': { text: 'CHOCH', class: 'structure-break' },
             'liquidity_sweep': { text: 'Liq Sweep', class: 'liquidity-sweep' },
-            'Liquidity Sweep': { text: 'Liq Sweep', class: 'liquidity-sweep' },
         };
 
         const badge = badgeMap[entry] || { text: entry, class: 'watchlist' };

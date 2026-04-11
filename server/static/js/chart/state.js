@@ -19,7 +19,7 @@ class ChartState extends Core.EventEmitter {
         };
         
         this._filters = {
-            zones: new Set(['OTE', 'OB', 'FVG', 'SWING', 'EQH', 'EQL']),
+            zones: new Set(['ote', 'order_block', 'fvg', 'swing', 'eqh', 'eql']),
             watchlist: { fvg: true, ob: true, poi: true },
         };
         
