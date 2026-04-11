@@ -50,6 +50,13 @@ type ExecutionConfig struct {
 	SLBufferPercent float64
 	UseWatchlistTP  bool
 
+	// Volume Profile based SL (required for all entries)
+	VPSLEnabled         bool    // Enable VP-based SL
+	VPSLNumLevels       int     // Number of price levels for VP calculation
+	VPSLHVNMinVolumePct float64 // Min volume % for HVN detection
+	VPSLMinNodeLevels   int     // Min consecutive levels to form HVN
+	VPSLBufferPct       float64 // Buffer beyond HVN boundary
+
 	// Risk management
 	Leverage           int
 	MaxRiskPerTradePct float64 // Max risk per trade as % of account equity (e.g., 1.0 = 1%)
@@ -125,14 +132,35 @@ func NewServiceForExchange(
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
 		SLBufferPercent:             watcher.SLBufferPercent,
 		UseWatchlistTP:              watcher.UseWatchlistTP,
-		Leverage:                    cfg.RiskManagement.Leverage,
-		MaxRiskPerTradePct:          cfg.RiskManagement.MaxRiskPerTradePct,
-		MaxPositionPct:              cfg.RiskManagement.MaxPositionPct,
-		MinRiskRewardRatio:          cfg.RiskManagement.MinRiskRewardRatio,
-		MinSLDistancePct:            cfg.RiskManagement.MinSLDistancePct,
-		MaxTPDistancePct:            cfg.RiskManagement.MaxTPDistancePct,
-		TradingFeePercent:           cfg.RiskManagement.TradingFeePercent,
-		MaxWorkers:                  watcher.MaxWorkers,
+		// Volume Profile SL settings (required for all entries)
+		VPSLEnabled:         watcher.VPSLEnabled,
+		VPSLNumLevels:       watcher.VPSLNumLevels,
+		VPSLHVNMinVolumePct: watcher.VPSLHVNMinVolumePct,
+		VPSLMinNodeLevels:   watcher.VPSLMinNodeLevels,
+		VPSLBufferPct:       watcher.VPSLBufferPct,
+		// Risk management
+		Leverage:           cfg.RiskManagement.Leverage,
+		MaxRiskPerTradePct: cfg.RiskManagement.MaxRiskPerTradePct,
+		MaxPositionPct:     cfg.RiskManagement.MaxPositionPct,
+		MinRiskRewardRatio: cfg.RiskManagement.MinRiskRewardRatio,
+		MinSLDistancePct:   cfg.RiskManagement.MinSLDistancePct,
+		MaxTPDistancePct:   cfg.RiskManagement.MaxTPDistancePct,
+		TradingFeePercent:  cfg.RiskManagement.TradingFeePercent,
+		MaxWorkers:         watcher.MaxWorkers,
+	}
+
+	// Apply VP SL defaults if not set
+	if execCfg.VPSLNumLevels <= 0 {
+		execCfg.VPSLNumLevels = 50
+	}
+	if execCfg.VPSLHVNMinVolumePct <= 0 {
+		execCfg.VPSLHVNMinVolumePct = 0.02
+	}
+	if execCfg.VPSLMinNodeLevels <= 0 {
+		execCfg.VPSLMinNodeLevels = 2
+	}
+	if execCfg.VPSLBufferPct <= 0 {
+		execCfg.VPSLBufferPct = 0.001
 	}
 
 	// Create position limit checker using shared config
@@ -520,8 +548,42 @@ func (s *Service) saveLTFCHOCHToRedis(ctx context.Context, symbol, htfDirection 
 
 // executeCHOCHTrade executes a trade based on LTF CHOCH confirmation.
 func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlist *models.WatchlistCacheData, entry float64, confirmation *models.ConfirmationResult, direction string, log *logger.Logger) {
-	structuralSL := s.selectStructuralStopLoss(confirmation)
-	sl := s.applyStopLossBuffer(structuralSL, direction)
+	// Calculate VP-based SL (required, no fallback)
+	if !s.config.VPSLEnabled {
+		log.Info().Msg("❌ Trade rejected: VP SL is required but disabled")
+		return
+	}
+
+	// Get BOS high/low from watchlist for VP range
+	bosHigh, bosLow := s.getBOSRangeFromWatchlist(watchlist, direction)
+
+	// Determine entry zone for HVN matching based on pattern type
+	entryZoneHigh, entryZoneLow := s.getEntryZoneForVPSL(watchlist, confirmation, direction)
+
+	vpInput := VPSLInput{
+		Symbol:        symbol,
+		Direction:     direction,
+		EntryPrice:    entry,
+		EntryZoneHigh: entryZoneHigh,
+		EntryZoneLow:  entryZoneLow,
+		PatternType:   confirmation.Type,
+		BOSHigh:       bosHigh,
+		BOSLow:        bosLow,
+	}
+
+	vpResult := s.calculateVolumeProfileSL(ctx, vpInput, log)
+	if !vpResult.Valid {
+		log.Info().Str("reason", vpResult.Message).Msg("❌ Trade rejected: No valid VP-based SL found")
+		return
+	}
+
+	sl := vpResult.SL
+	vpData := vpResult.VPData
+
+	log.Info().
+		Float64("vp_sl", sl).
+		Str("sl_source", vpData.SLSource).
+		Msg("📊 Using VP-based SL")
 
 	slDistance, _, _, _, _ := computeRiskMetrics(entry, sl, entry) // tp placeholder to compute slDistance only
 	tp, tpSource := s.selectTakeProfit(entry, slDistance, direction, watchlist)
@@ -575,6 +637,11 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 		Float64("quantity", quantity).
 		Msg("🚀 EXECUTING LTF CHOCH TRADE")
 
+	// Save VP data to Redis for frontend display
+	if vpData != nil {
+		s.saveExecutionVPToRedis(ctx, symbol, vpData, log)
+	}
+
 	if !s.config.ExecutionEnabled {
 		log.Info().
 			Str("direction", direction).
@@ -606,6 +673,107 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 		ttl := time.Duration(s.config.TradeCooldownMinutes) * time.Minute
 		_ = s.setTradeCooldown(ctx, symbol, ttl)
 	}
+}
+
+// getBOSRangeFromWatchlist extracts BOS high/low from watchlist data for VP calculation.
+func (s *Service) getBOSRangeFromWatchlist(watchlist *models.WatchlistCacheData, direction string) (bosHigh, bosLow float64) {
+	if watchlist == nil {
+		return 0, 0
+	}
+
+	// Try to get from CHOCH BOS levels
+	if watchlist.CHOCH != nil && len(watchlist.CHOCH.BOSLevels) > 0 {
+		// Get the last BOS level
+		lastBOS := watchlist.CHOCH.BOSLevels[len(watchlist.CHOCH.BOSLevels)-1]
+		bosHigh = lastBOS.Price
+		bosLow = lastBOS.Price
+
+		// Find the range from all BOS levels
+		for _, bos := range watchlist.CHOCH.BOSLevels {
+			if bos.Price > bosHigh {
+				bosHigh = bos.Price
+			}
+			if bos.Price < bosLow {
+				bosLow = bos.Price
+			}
+		}
+		return bosHigh, bosLow
+	}
+
+	// Fallback to zone boundaries
+	if watchlist.Zone.High > 0 && watchlist.Zone.Low > 0 {
+		return watchlist.Zone.High, watchlist.Zone.Low
+	}
+
+	return 0, 0
+}
+
+// getEntryZoneForVPSL determines the entry zone price to match against HVNs.
+func (s *Service) getEntryZoneForVPSL(watchlist *models.WatchlistCacheData, confirmation *models.ConfirmationResult, direction string) (entryZoneHigh, entryZoneLow float64) {
+	isLong := direction == "long" || direction == models.TradeSideLong || direction == models.DirectionBullish
+
+	// Based on confirmation type, determine the zone to match
+	switch confirmation.Type {
+	case models.ConfirmationTypeWatchlistFVG:
+		// FVG: match the gap boundaries
+		if len(watchlist.FVGs) > 0 {
+			fvg := watchlist.FVGs[0]
+			return fvg.GapTop, fvg.GapBottom
+		}
+
+	case models.ConfirmationTypeWatchlistOB:
+		// Order Block: match the OB boundaries
+		if len(watchlist.OrderBlocks) > 0 {
+			ob := watchlist.OrderBlocks[0]
+			return ob.High, ob.Low
+		}
+
+	case models.ConfirmationTypeLTFCHOCH:
+		// LTF CHOCH: match the protected swing (current SL location)
+		if confirmation.StopLoss > 0 {
+			// For shorts, SL is above entry (swing high)
+			// For longs, SL is below entry (swing low)
+			if isLong {
+				return confirmation.StopLoss, confirmation.StopLoss
+			}
+			return confirmation.StopLoss, confirmation.StopLoss
+		}
+
+	case models.ConfirmationTypeVolumeRejection:
+		// Volume Rejection: match the rejection candle
+		if watchlist.VolumeRejection != nil {
+			return watchlist.VolumeRejection.RejectionHigh, watchlist.VolumeRejection.RejectionLow
+		}
+	}
+
+	// Fallback to zone boundaries
+	if watchlist != nil {
+		return watchlist.Zone.High, watchlist.Zone.Low
+	}
+
+	return 0, 0
+}
+
+// saveExecutionVPToRedis saves the execution Volume Profile data to Redis for frontend display.
+func (s *Service) saveExecutionVPToRedis(ctx context.Context, symbol string, vpData *models.ExecutionVolumeProfileData, log *logger.Logger) {
+	key := s.redis.BuildKey(models.RedisNSExecutionVP, symbol)
+	data, err := json.Marshal(vpData)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to marshal execution VP data")
+		return
+	}
+
+	if err := s.redis.Set(ctx, key, string(data), 24*time.Hour); err != nil {
+		log.Error().Err(err).Msg("Failed to save execution VP data to Redis")
+		return
+	}
+
+	log.Debug().
+		Str("symbol", symbol).
+		Float64("poc", vpData.POC).
+		Int("hvns", len(vpData.HVNs)).
+		Str("sl_source", vpData.SLSource).
+		Msg("💾 Execution VP data saved to Redis")
 }
 
 // Redis helper functions

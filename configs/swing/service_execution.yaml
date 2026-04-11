@@ -153,12 +153,45 @@ strategy:
     # Prevents stop hunting by giving some breathing room.
     #
     # 0.001 = 0.1% buffer
-    sl_buffer_percent: 0.002
+    sl_buffer_percent: 0.001
     
     # USE_WATCHLIST_TP
     # If true, uses the take profit level from the watchlist entry (liquidity targets).
     # Trades without liquidity targets will be skipped.
     use_watchlist_tp: true
+
+    # =========================================================================
+    # VOLUME PROFILE BASED STOP LOSS (REQUIRED)
+    # =========================================================================
+    # SL is calculated based on Volume Profile HVN (High Volume Node) boundaries.
+    # HVNs represent areas of significant institutional activity.
+    # Trades are REJECTED if no valid VP-based SL can be determined.
+    
+    # VP_SL_ENABLED
+    # Enable Volume Profile based stop loss calculation.
+    # When enabled, SL is placed beyond the HVN containing the entry zone.
+    # Trades are rejected if VP SL cannot be calculated.
+    vp_sl_enabled: true
+    
+    # VP_SL_NUM_LEVELS
+    # Number of price levels to divide the VP range into.
+    # More levels = finer granularity but slower calculation.
+    vp_sl_num_levels: 50
+    
+    # VP_SL_HVN_MIN_VOLUME_PCT
+    # Minimum volume percentage for a level to be considered high volume.
+    # 0.02 = 2% of total volume
+    vp_sl_hvn_min_volume_pct: 0.02
+    
+    # VP_SL_MIN_NODE_LEVELS
+    # Minimum consecutive high-volume levels to form an HVN cluster.
+    # Lower = more HVNs detected, higher = fewer but stronger HVNs.
+    vp_sl_min_node_levels: 2
+    
+    # VP_SL_BUFFER_PCT
+    # Buffer beyond HVN boundary for SL placement.
+    # 0.001 = 0.1% beyond the HVN edge
+    vp_sl_buffer_pct: 0.001
 
 # =============================================================================
 # RISK MANAGEMENT

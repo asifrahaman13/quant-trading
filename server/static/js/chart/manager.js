@@ -33,6 +33,7 @@ class ChartManager {
             poi: new POIOverlay(this),
             volumeRejection: new VolumeRejectionOverlay(this),
             volumeProfile: new VolumeProfileOverlay(this),
+            executionVP: new ExecutionVPOverlay(this),
             bos: new BOSOverlay(this),
             execution: new ExecutionOverlay(this),
             marketStructure: new MarketStructureOverlay(this),
@@ -337,6 +338,11 @@ class ChartManager {
             promises.push(this._overlays.execution.fetchData(symbol));
         }
 
+        if (this.state.isOverlayActive('executionVP')) {
+            console.log('[ExecutionVP] Overlay is active, fetching data...');
+            promises.push(this._fetchExecutionVPData(symbol));
+        }
+
         if (this.state.isOverlayActive('marketStructure')) {
             promises.push(this._overlays.marketStructure.fetchData(symbol));
         }
@@ -346,6 +352,24 @@ class ChartManager {
         }
 
         await Promise.all(promises);
+    }
+
+    async _fetchExecutionVPData(symbol) {
+        try {
+            console.log('[ExecutionVP] Fetching data for symbol:', symbol);
+            const res = await fetchWithExchange(`/api/chart/execution-vp/${symbol}`);
+            if (res.ok) {
+                const data = await res.json();
+                console.log('[ExecutionVP] Data received:', data);
+                this.state.data.executionVPData = data;
+            } else {
+                console.log('[ExecutionVP] Response not OK:', res.status);
+                this.state.data.executionVPData = null;
+            }
+        } catch (err) {
+            console.debug('[ExecutionVP] Error fetching data:', err.message);
+            this.state.data.executionVPData = null;
+        }
     }
 
     _clearAllOverlays() {
@@ -482,6 +506,7 @@ class ChartManager {
             'hvnZones': 'volumeprofile',
             'marketStructure': 'marketstructure',
             'omBos': 'ombos',
+            'executionVP': 'executionvp',
         };
         
         const btnId = idMap[name] || name;
@@ -636,6 +661,20 @@ class ChartManager {
             return;
         }
 
+        // Execution VP toggle - fetch data and redraw without full chart reload
+        if (type === 'executionVP') {
+            if (value) {
+                const symbol = document.getElementById('symbol').value.toUpperCase();
+                this._fetchExecutionVPData(symbol).then(() => {
+                    this._overlays.executionVP.clear();
+                    this._overlays.executionVP.render();
+                });
+            } else {
+                this._overlays.executionVP.clear();
+            }
+            return;
+        }
+
         if (type === 'execution' && value) {
             this._switchToExecutionTimeframe();
         }
@@ -696,6 +735,9 @@ class ChartManager {
 
         if (this._overlays.volumeProfile) {
             this._overlays.volumeProfile.onResize();
+        }
+        if (this._overlays.executionVP) {
+            this._overlays.executionVP.onResize();
         }
     }
 }

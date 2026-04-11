@@ -14,6 +14,7 @@ class ChartState extends Core.EventEmitter {
             bos: false,
             omBos: false,
             execution: false,
+            executionVP: false,
             sessions: false,
             hvnZones: false,
         };
@@ -29,6 +30,7 @@ class ChartState extends Core.EventEmitter {
             liquidationZones: [],
             watchlistData: null,
             volumeProfile: null,
+            executionVPData: null,
         };
         
         this._history = {
@@ -157,6 +159,7 @@ class ChartState extends Core.EventEmitter {
             liquidationZones: [],
             watchlistData: null,
             volumeProfile: null,
+            executionVPData: null,
         };
         this.resetHistory();
         this.emit('reset');

@@ -287,6 +287,9 @@ func RegisterAPIRoutes(router *gin.Engine, c *Controllers) {
 			chart.GET("/ordermanager-bos", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
 				ctrl.OrderManagerBOS(ctx.Writer, ctx.Request)
 			}))
+			chart.GET("/execution-vp/:symbol", c.withMarketController(func(ctx *gin.Context, ctrl *market.Controller) {
+				ctrl.ExecutionVP(ctx.Writer, ctx.Request)
+			}))
 		}
 
 		// Liquidation endpoints

@@ -438,3 +438,36 @@ type WatchlistVPPriceLevel struct {
 	IsPOC     bool    `json:"is_poc,omitempty"`
 	InVA      bool    `json:"in_va,omitempty"` // Is within Value Area
 }
+
+// ExecutionVolumeProfileData represents Volume Profile data calculated during execution for SL placement.
+type ExecutionVolumeProfileData struct {
+	Symbol    string  `json:"symbol"`
+	Timeframe string  `json:"timeframe"`
+	StartIdx  int     `json:"start_idx"`
+	EndIdx    int     `json:"end_idx"`
+	StartTime string  `json:"start_time"`
+	EndTime   string  `json:"end_time"`
+	BOSHigh   float64 `json:"bos_high"` // BOS high used as VP start
+	BOSLow    float64 `json:"bos_low"`  // BOS low (for reference)
+
+	// Volume Profile levels
+	POC         float64                 `json:"poc"`
+	VAH         float64                 `json:"vah"`
+	VAL         float64                 `json:"val"`
+	HVNs        []WatchlistHVNData      `json:"hvns"`
+	PriceLevels []WatchlistVPPriceLevel `json:"price_levels,omitempty"`
+	TotalVolume float64                 `json:"total_volume"`
+
+	// SL calculation details
+	EntryPrice    float64 `json:"entry_price"`
+	EntryZoneHigh float64 `json:"entry_zone_high"` // The zone we're matching (e.g., FVG top, OB edge)
+	EntryZoneLow  float64 `json:"entry_zone_low"`
+	EntryHVNIdx   int     `json:"entry_hvn_idx"` // Index of HVN containing entry zone (-1 if none)
+	SLHVNIdx      int     `json:"sl_hvn_idx"`    // Index of HVN used for SL (-1 if VAH/VAL)
+	CalculatedSL  float64 `json:"calculated_sl"` // VP-based SL
+	SLSource      string  `json:"sl_source"`     // "hvn_boundary", "vah", "val"
+	Direction     string  `json:"direction"`     // "long" or "short"
+	PatternType   string  `json:"pattern_type"`  // "fvg", "order_block", "choch", etc.
+
+	Timestamp string `json:"timestamp"`
+}

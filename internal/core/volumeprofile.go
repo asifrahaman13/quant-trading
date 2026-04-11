@@ -7,6 +7,19 @@ import (
 	"github.com/asifr/quant-trading/internal/models"
 )
 
+// Direction constants for VP SL calculation
+const (
+	DirectionLong  = "long"
+	DirectionShort = "short"
+)
+
+// SL source constants for VP SL calculation
+const (
+	SLSourceHVNBoundary = "hvn_boundary"
+	SLSourceVAH         = "vah"
+	SLSourceVAL         = "val"
+)
+
 // VolumeProfileConfig holds configuration for Volume Profile calculation.
 type VolumeProfileConfig struct {
 	NumLevels       int     // Number of price levels to divide the range into (default: 50)
@@ -540,4 +553,160 @@ func FindNearestHVN(hvns []HighVolumeNode, price float64) *HighVolumeNode {
 	}
 
 	return nearest
+}
+
+// FindHVNContainingPrice finds the HVN that contains the given price.
+// Returns the HVN index and the HVN itself, or -1 and nil if no HVN contains the price.
+func FindHVNContainingPrice(hvns []HighVolumeNode, price float64) (int, *HighVolumeNode) {
+	for i := range hvns {
+		hvn := &hvns[i]
+		if price >= hvn.Low && price <= hvn.High {
+			return i, hvn
+		}
+	}
+	return -1, nil
+}
+
+// FindHVNAbovePrice finds the nearest HVN above the given price.
+// Used for short entries to find SL HVN.
+func FindHVNAbovePrice(hvns []HighVolumeNode, price float64) (int, *HighVolumeNode) {
+	var nearest *HighVolumeNode
+	nearestIdx := -1
+	minDistance := math.MaxFloat64
+
+	for i := range hvns {
+		hvn := &hvns[i]
+		// HVN must be above the price
+		if hvn.Low > price {
+			distance := hvn.Low - price
+			if distance < minDistance {
+				minDistance = distance
+				nearest = hvn
+				nearestIdx = i
+			}
+		}
+	}
+	return nearestIdx, nearest
+}
+
+// FindHVNBelowPrice finds the nearest HVN below the given price.
+// Used for long entries to find SL HVN.
+func FindHVNBelowPrice(hvns []HighVolumeNode, price float64) (int, *HighVolumeNode) {
+	var nearest *HighVolumeNode
+	nearestIdx := -1
+	minDistance := math.MaxFloat64
+
+	for i := range hvns {
+		hvn := &hvns[i]
+		// HVN must be below the price
+		if hvn.High < price {
+			distance := price - hvn.High
+			if distance < minDistance {
+				minDistance = distance
+				nearest = hvn
+				nearestIdx = i
+			}
+		}
+	}
+	return nearestIdx, nearest
+}
+
+// VPSLResult holds the result of Volume Profile based SL calculation.
+type VPSLResult struct {
+	CalculatedSL float64         // The VP-based SL price
+	EntryHVNIdx  int             // Index of HVN containing entry zone (-1 if none)
+	SLHVNIdx     int             // Index of HVN used for SL (-1 if none found)
+	SLSource     string          // "hvn_boundary", "vah", "val"
+	EntryHVN     *HighVolumeNode // HVN containing entry zone (nil if none)
+	SLHVN        *HighVolumeNode // HVN used for SL (nil if using VAH/VAL)
+	Valid        bool            // Whether a valid VP-based SL was found
+}
+
+// CalculateVPBasedSL calculates Stop Loss based on Volume Profile HVN boundaries.
+// entryZonePrice: the price level to match against HVNs (e.g., FVG top, OB edge, BOS high)
+// direction: "long" or "short"
+// bufferPct: buffer to add beyond HVN boundary (e.g., 0.001 = 0.1%)
+// vp: the calculated volume profile
+// Returns Valid=false if no suitable VP-based SL could be determined.
+func CalculateVPBasedSL(entryZonePrice float64, direction string, bufferPct float64, vp *VolumeProfileResult) VPSLResult {
+	result := VPSLResult{
+		CalculatedSL: 0,
+		EntryHVNIdx:  -1,
+		SLHVNIdx:     -1,
+		SLSource:     "",
+		Valid:        false,
+	}
+
+	if vp == nil || len(vp.HVNs) == 0 {
+		return result
+	}
+
+	// Step 1: Find HVN containing the entry zone price
+	entryHVNIdx, entryHVN := FindHVNContainingPrice(vp.HVNs, entryZonePrice)
+	result.EntryHVNIdx = entryHVNIdx
+	result.EntryHVN = entryHVN
+
+	isLong := direction == DirectionLong || direction == models.DirectionBullish || direction == models.TradeSideLong
+
+	if entryHVN != nil {
+		// Entry zone is within an HVN - place SL beyond this HVN
+		if isLong {
+			// Long: SL below the HVN
+			result.CalculatedSL = entryHVN.Low * (1 - bufferPct)
+			result.SLHVNIdx = entryHVNIdx
+			result.SLHVN = entryHVN
+			result.SLSource = SLSourceHVNBoundary
+			result.Valid = true
+		} else {
+			// Short: SL above the HVN
+			result.CalculatedSL = entryHVN.High * (1 + bufferPct)
+			result.SLHVNIdx = entryHVNIdx
+			result.SLHVN = entryHVN
+			result.SLSource = SLSourceHVNBoundary
+			result.Valid = true
+		}
+		return result
+	}
+
+	// Step 2: Entry zone not in any HVN - find nearest HVN in the correct direction
+	if isLong {
+		// Long: find HVN below entry zone price
+		slHVNIdx, slHVN := FindHVNBelowPrice(vp.HVNs, entryZonePrice)
+		if slHVN != nil {
+			result.CalculatedSL = slHVN.Low * (1 - bufferPct)
+			result.SLHVNIdx = slHVNIdx
+			result.SLHVN = slHVN
+			result.SLSource = SLSourceHVNBoundary
+			result.Valid = true
+			return result
+		}
+		// No HVN below - use VAL
+		if vp.VAL > 0 {
+			result.CalculatedSL = vp.VAL * (1 - bufferPct)
+			result.SLSource = SLSourceVAL
+			result.Valid = true
+			return result
+		}
+	} else {
+		// Short: find HVN above entry zone price
+		slHVNIdx, slHVN := FindHVNAbovePrice(vp.HVNs, entryZonePrice)
+		if slHVN != nil {
+			result.CalculatedSL = slHVN.High * (1 + bufferPct)
+			result.SLHVNIdx = slHVNIdx
+			result.SLHVN = slHVN
+			result.SLSource = SLSourceHVNBoundary
+			result.Valid = true
+			return result
+		}
+		// No HVN above - use VAH
+		if vp.VAH > 0 {
+			result.CalculatedSL = vp.VAH * (1 + bufferPct)
+			result.SLSource = SLSourceVAH
+			result.Valid = true
+			return result
+		}
+	}
+
+	// No valid VP-based SL found
+	return result
 }
