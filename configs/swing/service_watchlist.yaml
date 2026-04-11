@@ -284,7 +284,7 @@ strategy:
         name: liquidity_sweep
         priority: 4
         aggressive_entry: true
-        max_age_candles: 100
+        max_age_candles: 20
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
       # Execution can treat this as an independent watchlist trigger.
