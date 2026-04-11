@@ -305,11 +305,6 @@ func NewServiceForExchange(
 	}, nil
 }
 
-// Close closes all connections.
-func (s *Service) Close() error {
-	return s.redis.Close()
-}
-
 // convertPatternBiasToTradeDirection converts pattern bias to trade direction
 func convertPatternBiasToTradeDirection(patternBias string) string {
 	switch patternBias {
@@ -1537,20 +1532,6 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	return nil
 }
 
-// logCycleComplete logs the final cycle completion with total time prominently.
-func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
-	s.logger.Info().Msg("")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().
-		Int64("cycle_id", cycleID).
-		Int("symbols_processed", symbolCount).
-		Str("total_time", cycleTime.String()).
-		Float64("total_seconds", cycleTime.Seconds()).
-		Msg("✅ CYCLE COMPLETE")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().Msg("")
-}
-
 // analyzeAllSymbolsWithData analyzes all symbols concurrently with pre-fetched zone data and prices.
 // This avoids double Redis reads and per-symbol ticker API calls.
 // Returns both trade candidates AND a map of raw BOS results per symbol (for publishing even without trades).
@@ -1642,4 +1623,23 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 			}
 		}
 	}
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
+}
+
+// Close closes all connections.
+func (s *Service) Close() error {
+	return s.redis.Close()
 }

@@ -246,11 +246,6 @@ func NewServiceWithExchange(
 	}, nil
 }
 
-// Close closes all connections.
-func (s *Service) Close() error {
-	return s.redis.Close()
-}
-
 // getDirectionData gets direction data from Redis (Service A output).
 func (s *Service) getDirectionData(ctx context.Context, symbol string) (*models.DirectionCacheData, error) {
 	key := s.redis.BuildKey(models.RedisNSDirection, symbol)
@@ -799,20 +794,6 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	s.logCycleComplete(cycleID, cycleTime, len(s.symbols))
 
 	return nil
-}
-
-// logCycleComplete logs the final cycle completion with total time prominently.
-func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
-	s.logger.Info().Msg("")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().
-		Int64("cycle_id", cycleID).
-		Int("symbols_processed", symbolCount).
-		Str("total_time", cycleTime.String()).
-		Float64("total_seconds", cycleTime.Seconds()).
-		Msg("✅ CYCLE COMPLETE")
-	s.logger.Info().Msg("⏱️ ================================================================================")
-	s.logger.Info().Msg("")
 }
 
 // printLiquidationZonesTable prints a summary table of all selected liquidation zones
@@ -2191,4 +2172,23 @@ func (s *Service) generateLiquidityTargets(directionData *models.DirectionCacheD
 		Msg("🎯 Generated liquidity targets (sorted by recency, most recent first)")
 
 	return targets
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, symbolCount int) {
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().
+		Int64("cycle_id", cycleID).
+		Int("symbols_processed", symbolCount).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.logger.Info().Msg("⏱️ ================================================================================")
+	s.logger.Info().Msg("")
+}
+
+// Close closes all connections.
+func (s *Service) Close() error {
+	return s.redis.Close()
 }

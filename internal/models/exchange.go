@@ -121,3 +121,34 @@ type CrossMarginDetails struct {
 	TotalAccountEquity               float64 `json:"total_account_equity"`
 	UpdatedAt                        int64   `json:"updated_at"`
 }
+
+// Position represents an open trading position.
+type Position struct {
+	ID                string  `json:"id"`
+	Pair              string  `json:"pair"`
+	Side              string  `json:"side"`
+	Quantity          float64 `json:"quantity"`
+	AvgPrice          float64 `json:"avg_price"`
+	ActivePos         float64 `json:"active_pos"`
+	MarkPrice         float64 `json:"mark_price"`
+	TakeProfitTrigger float64 `json:"take_profit_trigger"`
+	StopLossTrigger   float64 `json:"stop_loss_trigger"`
+	UnrealizedPnL     float64 `json:"unrealized_pnl"`
+	RealizedPnL       float64 `json:"realized_pnl"`
+	Leverage          float64 `json:"leverage"`
+	MarginMode        string  `json:"margin_mode"`
+	LiquidationPrice  float64 `json:"liquidation_price"`
+	InitialMargin     float64 `json:"initial_margin"`
+	MaintenanceMargin float64 `json:"maintenance_margin"`
+	CreatedAt         int64   `json:"created_at"`
+	UpdatedAt         int64   `json:"updated_at"`
+}
+
+// FuturesWallet represents a futures wallet balance.
+type FuturesWallet struct {
+	Currency         string  `json:"currency"`
+	Balance          float64 `json:"balance"`
+	AvailableBalance float64 `json:"available_balance"`
+	LockedBalance    float64 `json:"locked_balance"`
+	UnrealizedPnL    float64 `json:"unrealized_pnl"`
+}

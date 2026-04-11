@@ -3,7 +3,6 @@ package order_manager
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -90,43 +89,6 @@ func NewServiceWithDeps(cfg config.OrderManagerConfig, api interfaces.ExchangeAP
 	}
 }
 
-func (s *Service) Close() error {
-	return s.redis.Close()
-}
-
-func (s *Service) Run(ctx context.Context) error {
-	if !s.cfg.Enabled {
-		s.log.Info().Msg("Order Manager disabled (exiting)")
-		return nil
-	}
-
-	interval := time.Duration(s.cfg.IntervalMinutes) * time.Minute
-
-	s.log.Info().
-		Int("interval_minutes", s.cfg.IntervalMinutes).
-		Int("cancel_after_minutes", s.cfg.CancelAfterMinutes).
-		Int("max_pages", s.cfg.MaxPages).
-		Int("page_size", s.cfg.PageSize).
-		Bool("trailing_sl_enabled", s.cfg.TrailingSL.Enabled).
-		Msg("🚀 Order Manager (Service D) initialized")
-
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	// run once immediately
-	s.RunCycle(ctx)
-
-	for {
-		select {
-		case <-ctx.Done():
-			s.log.Info().Msg("🛑 Service stopped")
-			return ctx.Err()
-		case <-ticker.C:
-			s.RunCycle(ctx)
-		}
-	}
-}
-
 // RunCycle runs a single order management cycle.
 func (s *Service) RunCycle(ctx context.Context) {
 	startTime := time.Now()
@@ -167,21 +129,6 @@ func (s *Service) RunCycle(ctx context.Context) {
 	s.logCycleComplete(cycleID, cycleTime, cancelled, trailedPositions)
 }
 
-// logCycleComplete logs the final cycle completion with total time prominently.
-func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, cancelled, trailed int) {
-	s.log.Info().Msg("")
-	s.log.Info().Msg("⏱️ ================================================================================")
-	s.log.Info().
-		Int64("cycle_id", cycleID).
-		Int("orders_cancelled", cancelled).
-		Int("positions_trailed", trailed).
-		Str("total_time", cycleTime.String()).
-		Float64("total_seconds", cycleTime.Seconds()).
-		Msg("✅ CYCLE COMPLETE")
-	s.log.Info().Msg("⏱️ ================================================================================")
-	s.log.Info().Msg("")
-}
-
 // runTrailingStopLoss checks active positions and updates SL based on market structure.
 // Uses worker pool for controlled parallel processing.
 func (s *Service) runTrailingStopLoss(ctx context.Context) int {
@@ -219,65 +166,45 @@ func (s *Service) runTrailingStopLoss(ctx context.Context) int {
 	return len(updates)
 }
 
-// extractValidPositions filters and converts raw position data to PositionJob structs.
-func (s *Service) extractValidPositions(positions []map[string]interface{}) []models.PositionJob {
+// extractValidPositions filters and converts Position data to PositionJob structs.
+func (s *Service) extractValidPositions(positions []models.Position) []models.PositionJob {
 	var validPositions []models.PositionJob
 
 	for _, pos := range positions {
-		positionID, _ := pos["id"].(string)
-		pair, _ := pos["pair"].(string)
-		side, _ := pos["side"].(string)
-		quantity, _ := pos["quantity"].(float64)
-		avgPrice, _ := pos["avg_price"].(float64)
-
-		var activePos float64
-		switch v := pos["active_pos"].(type) {
-		case float64:
-			activePos = v
-		case int:
-			activePos = float64(v)
-		case string:
-			if f, err := strconv.ParseFloat(v, 64); err == nil {
-				activePos = f
-			}
-		}
-
-		if activePos == 0 {
+		if pos.ActivePos == 0 {
 			continue
 		}
 
+		side := pos.Side
 		if side == "" {
-			if activePos > 0 {
+			if pos.ActivePos > 0 {
 				side = "long"
 			} else {
 				side = "short"
 			}
 		}
 
-		if positionID == "" || pair == "" || avgPrice == 0 {
+		if pos.ID == "" || pos.Pair == "" || pos.AvgPrice == 0 {
 			continue
 		}
 
-		currentTP, _ := pos["take_profit_trigger"].(float64)
-		currentSL, _ := pos["stop_loss_trigger"].(float64)
-
 		// Use activePos as quantity if quantity is 0 (activePos is the actual position size)
-		positionQty := quantity
+		positionQty := pos.Quantity
 		if positionQty == 0 {
-			positionQty = activePos
+			positionQty = pos.ActivePos
 			if positionQty < 0 {
-				positionQty = -positionQty // Make positive for short positions
+				positionQty = -positionQty
 			}
 		}
 
 		validPositions = append(validPositions, models.PositionJob{
-			PositionID: positionID,
-			Pair:       pair,
+			PositionID: pos.ID,
+			Pair:       pos.Pair,
 			Side:       side,
 			Quantity:   positionQty,
-			AvgPrice:   avgPrice,
-			CurrentTP:  currentTP,
-			CurrentSL:  currentSL,
+			AvgPrice:   pos.AvgPrice,
+			CurrentTP:  pos.TakeProfitTrigger,
+			CurrentSL:  pos.StopLossTrigger,
 		})
 	}
 
@@ -728,4 +655,58 @@ func (s *Service) printTrailingSLSummary(updates []models.TrailingSLUpdate) {
 
 	s.log.Info().Msg("╚════════════════╩════════╩════════════╩══════════════╩══════════════╩═══════════╩══════════════╩══════════════════╝")
 	s.log.Info().Msgf("Total positions updated: %d", len(updates))
+}
+
+// Run runs the order manager service continuously.
+func (s *Service) Run(ctx context.Context) error {
+	if !s.cfg.Enabled {
+		s.log.Info().Msg("Order Manager disabled (exiting)")
+		return nil
+	}
+
+	interval := time.Duration(s.cfg.IntervalMinutes) * time.Minute
+
+	s.log.Info().
+		Int("interval_minutes", s.cfg.IntervalMinutes).
+		Int("cancel_after_minutes", s.cfg.CancelAfterMinutes).
+		Int("max_pages", s.cfg.MaxPages).
+		Int("page_size", s.cfg.PageSize).
+		Bool("trailing_sl_enabled", s.cfg.TrailingSL.Enabled).
+		Msg("🚀 Order Manager (Service D) initialized")
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	// run once immediately
+	s.RunCycle(ctx)
+
+	for {
+		select {
+		case <-ctx.Done():
+			s.log.Info().Msg("🛑 Service stopped")
+			return ctx.Err()
+		case <-ticker.C:
+			s.RunCycle(ctx)
+		}
+	}
+}
+
+// logCycleComplete logs the final cycle completion with total time prominently.
+func (s *Service) logCycleComplete(cycleID int64, cycleTime time.Duration, cancelled, trailed int) {
+	s.log.Info().Msg("")
+	s.log.Info().Msg("⏱️ ================================================================================")
+	s.log.Info().
+		Int64("cycle_id", cycleID).
+		Int("orders_cancelled", cancelled).
+		Int("positions_trailed", trailed).
+		Str("total_time", cycleTime.String()).
+		Float64("total_seconds", cycleTime.Seconds()).
+		Msg("✅ CYCLE COMPLETE")
+	s.log.Info().Msg("⏱️ ================================================================================")
+	s.log.Info().Msg("")
+}
+
+// Close closes all connections.
+func (s *Service) Close() error {
+	return s.redis.Close()
 }

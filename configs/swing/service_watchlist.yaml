@@ -259,7 +259,7 @@ strategy:
         # Max age of the CHOCH break candle from the current candle
         # If the HVN breakout occurred more than this many candles ago, it's considered stale
         # Example: 20 candles on 5m timeframe = 1 hour 40 minutes
-        max_age_candles: 10
+        max_age_candles: 20
         enabled: true  # Disabled by default, enable to use VP-based CHOCH
         # Number of price levels for VP calculation (higher = more granular)
         num_levels: 500

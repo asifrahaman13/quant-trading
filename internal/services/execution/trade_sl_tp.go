@@ -1,9 +1,11 @@
 package execution
 
 import (
+	"context"
 	"fmt"
 	"math"
 
+	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
 )
 
@@ -76,4 +78,158 @@ func computeRiskMetrics(entry, sl, tp float64) (slDistance, tpDistance, slDistan
 		riskReward = tpDistance / slDistance
 	}
 	return
+}
+
+// calculatePositionSize calculates position size based on account equity and risk management.
+// This implements professional risk management: position size is determined by max risk per trade.
+//
+// Formula:
+//   - Risk Amount = Account Equity × Max Risk Per Trade %
+//   - Position Size (in base currency) = Risk Amount / (SL Distance % × Entry Price)
+//   - Position Size (in USDT) = Position Size × Entry Price
+//
+// Example with 1% max risk:
+//   - Account Equity: $10,000
+//   - Max Risk: 1% = $100
+//   - Entry: $50,000, SL: $49,000 (2% SL distance)
+//   - Position Size = $100 / (0.02 × $50,000) = $100 / $1,000 = 0.1 BTC
+//   - Position Value = 0.1 × $50,000 = $5,000 USDT
+func (s *Service) calculatePositionSize(ctx context.Context, entry, slDistance float64, log *logger.Logger) (float64, error) {
+	// Get account equity from cross margin details
+	accountDetails, err := s.api.GetCrossMarginDetails(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get account details: %w", err)
+	}
+
+	// Extract base account equity from the struct
+	baseEquity := 0.0
+	if accountDetails != nil {
+		baseEquity = accountDetails.TotalAccountEquity
+	}
+
+	if baseEquity <= 0 {
+		return 0, fmt.Errorf("invalid account equity: %.2f", baseEquity)
+	}
+
+	// Calculate unrealized PnL from open positions using live ticker prices
+	// This matches how the frontend calculates total equity
+	unrealizedPnL := 0.0
+	positions, err := s.api.GetOpenPositions(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to fetch open positions for PnL calculation, using base equity only")
+	} else if len(positions) > 0 {
+		// Fetch live ticker prices for accurate PnL calculation
+		tickerPrices, tickerErr := s.api.GetAllTickers(ctx)
+		if tickerErr != nil {
+			log.Warn().Err(tickerErr).Msg("Failed to fetch ticker prices, using mark_price from positions")
+		}
+
+		for _, pos := range positions {
+			if pos.ActivePos == 0 {
+				continue
+			}
+
+			// Get symbol from pair (e.g., "B-ETHFI_USDT" -> "ETHFIUSDT")
+			symbol := s.api.ConvertPairToSymbol(pos.Pair)
+
+			// Get current price: prefer ticker price, fallback to mark_price
+			currentPrice := 0.0
+			if tickerPrices != nil {
+				if price, ok := tickerPrices[symbol]; ok && price > 0 {
+					currentPrice = price
+				}
+			}
+			if currentPrice == 0 {
+				currentPrice = pos.MarkPrice
+			}
+
+			if pos.AvgPrice > 0 && currentPrice > 0 {
+				size := math.Abs(pos.ActivePos)
+				var pnl float64
+				if pos.ActivePos > 0 {
+					pnl = (currentPrice - pos.AvgPrice) * size
+				} else {
+					pnl = (pos.AvgPrice - currentPrice) * size
+				}
+				unrealizedPnL += pnl
+
+				log.Debug().
+					Str("symbol", symbol).
+					Float64("active_pos", pos.ActivePos).
+					Float64("entry_price", pos.AvgPrice).
+					Float64("current_price", currentPrice).
+					Float64("pnl", pnl).
+					Msg("Position PnL calculated")
+			}
+		}
+	}
+
+	// Total account equity = base equity + unrealized PnL
+	accountEquity := baseEquity + unrealizedPnL
+
+	log.Info().
+		Float64("base_equity", baseEquity).
+		Float64("unrealized_pnl", unrealizedPnL).
+		Float64("total_equity", accountEquity).
+		Msg("📊 Account equity calculated with unrealized PnL")
+
+	// Get max risk percentage (default 1%)
+	maxRiskPct := s.config.MaxRiskPerTradePct
+	if maxRiskPct <= 0 {
+		maxRiskPct = 1.0
+	}
+
+	// Calculate SL distance as percentage of entry price
+	slDistancePct := (slDistance / entry) * 100.0
+
+	// Position sizing formula:
+	// - If SL distance <= maxRiskPct: Use full account equity
+	// - If SL distance > maxRiskPct: Scale down proportionally
+	//
+	// Formula: Position Size (USDT) = Account Equity × min(1, maxRiskPct / slDistancePct)
+	//
+	// Examples (with maxRiskPct = 1%):
+	// - SL 0.5% → scaleFactor = min(1, 1/0.5) = min(1, 2) = 1 → 100% of equity
+	// - SL 1.0% → scaleFactor = min(1, 1/1.0) = min(1, 1) = 1 → 100% of equity
+	// - SL 2.0% → scaleFactor = min(1, 1/2.0) = min(1, 0.5) = 0.5 → 50% of equity
+	// - SL 5.0% → scaleFactor = min(1, 1/5.0) = min(1, 0.2) = 0.2 → 20% of equity
+
+	scaleFactor := 1.0
+	if slDistancePct > maxRiskPct {
+		scaleFactor = maxRiskPct / slDistancePct
+	}
+
+	// Position size in USDT (before margin cap)
+	positionSizeUSDT := accountEquity * scaleFactor
+
+	// Cap position size to configured percentage of equity to leave room for fees and margin
+	// This prevents "Insufficient funds" errors
+	maxPositionPct := s.config.MaxPositionPct
+	if maxPositionPct <= 0 {
+		maxPositionPct = 0.95 // Default to 95%
+	}
+	maxPositionUSDT := accountEquity * maxPositionPct
+	if positionSizeUSDT > maxPositionUSDT {
+		log.Debug().
+			Float64("original_position_usdt", positionSizeUSDT).
+			Float64("max_position_usdt", maxPositionUSDT).
+			Float64("max_position_pct", maxPositionPct*100).
+			Msg("Position size capped to max position %")
+		positionSizeUSDT = maxPositionUSDT
+	}
+
+	// Convert to base currency (e.g., BTC, ETH)
+	positionSizeBase := positionSizeUSDT / entry
+
+	log.Info().
+		Float64("account_equity", accountEquity).
+		Float64("max_risk_pct", maxRiskPct).
+		Float64("sl_distance_pct", slDistancePct).
+		Float64("scale_factor", scaleFactor).
+		Float64("position_size_usdt", positionSizeUSDT).
+		Float64("position_size_base", positionSizeBase).
+		Float64("entry_price", entry).
+		Msg("💰 Position size calculated (risk-based)")
+
+	return positionSizeBase, nil
 }
