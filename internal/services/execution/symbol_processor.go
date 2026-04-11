@@ -21,8 +21,9 @@ func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs ma
 		return
 	}
 
-	// VP visualization is now calculated during LTF CHOCH detection flow
-	// using the actual LTF BOS data (not HTF BOS from watchlist)
+	// Always publish VP visualization from watchlist BOS for all symbols
+	// This ensures frontend can display VP even when no trade is executed
+	s.publishVPVisualizationFromWatchlistBOS(ctx, symbol, watchlistData, log)
 
 	if s.hasOpenPosition(symbol, openPairs) {
 		log.Debug().Msg("Already have open position for this symbol, skipping")
@@ -58,88 +59,102 @@ func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs ma
 	log.Debug().Msg("No valid entry patterns found in watchlist")
 }
 
-// calculateAndPublishVPFromLTFBOS calculates Volume Profile using LTF BOS data from CHOCH detection.
-// This is the correct approach: VP is built from the latest LTF BOS to the current candle.
-// IMPORTANT: The bosLevels have indices relative to sliced candles (from POI start), but timestamps are absolute.
-func (s *Service) calculateAndPublishVPFromLTFBOS(ctx context.Context, symbol string, direction string, bosLevels []models.BOSLevel, candles models.CandleSlice, log *logger.Logger) {
-	if !s.config.VPSLEnabled || len(bosLevels) == 0 || len(candles) < 20 {
+func (s *Service) hasOpenPosition(symbol string, openPairs map[string]struct{}) bool {
+	pair := s.api.ConvertSymbolToPair(symbol)
+	_, ok := openPairs[pair]
+	return ok
+}
+
+// publishVPVisualizationFromWatchlistBOS calculates and publishes VP from watchlist BOS for visualization.
+// This runs for all symbols regardless of whether a trade is executed.
+func (s *Service) publishVPVisualizationFromWatchlistBOS(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	if !s.config.VPSLEnabled {
 		return
 	}
 
-	// Get the latest LTF BOS
-	lastBOS := bosLevels[len(bosLevels)-1]
+	// Get BOS range from watchlist
+	bosHigh, bosLow, bosTimestamp := s.getBOSRangeFromWatchlist(watchlistData, watchlistData.Direction)
+	if bosTimestamp == 0 {
+		log.Debug().Msg("No BOS timestamp in watchlist, skipping VP visualization")
+		return
+	}
 
-	log.Debug().
-		Float64("last_bos_price", lastBOS.Price).
-		Int64("last_bos_timestamp", lastBOS.Timestamp).
-		Int("last_bos_index", lastBOS.Index).
-		Int("total_candles", len(candles)).
-		Int64("first_candle_time", candles[0].Timestamp.Unix()).
-		Int64("last_candle_time", candles[len(candles)-1].Timestamp.Unix()).
-		Msg("VP from LTF BOS: searching for start candle")
+	// Fetch LTF candles - need enough to cover from BOS to now
+	candlesToFetch := 500
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch, true)
+	if err != nil {
+		log.Debug().Err(err).Msg("Failed to fetch candles for VP visualization")
+		return
+	}
+	if len(candles) < 20 {
+		return
+	}
 
-	// Find the candle index for the last BOS by timestamp
+	// Find start candle by BOS timestamp
 	startIdx := -1
 	for i := range candles {
-		if candles[i].Timestamp.Unix() == lastBOS.Timestamp {
+		if candles[i].Timestamp.Unix() == bosTimestamp {
 			startIdx = i
-			log.Debug().Int("found_at_idx", i).Int64("candle_time", candles[i].Timestamp.Unix()).Msg("VP from LTF BOS: found by exact timestamp")
 			break
 		}
 	}
 
-	// If we couldn't find the exact timestamp, find the candle that contains the BOS time
+	// If not found by exact timestamp, try time range
 	if startIdx == -1 {
 		timeframeDuration := s.parseTimeframeDuration(s.config.LTFTimeframe)
 		for i := range candles {
 			candleTime := candles[i].Timestamp.Unix()
-			// Check if BOS timestamp falls within this candle's time range
-			// (candle time to candle time + timeframe duration)
 			candleEndTime := candleTime + int64(timeframeDuration.Seconds())
-			if lastBOS.Timestamp >= candleTime && lastBOS.Timestamp < candleEndTime {
+			if bosTimestamp >= candleTime && bosTimestamp < candleEndTime {
 				startIdx = i
-				log.Debug().Int("found_at_idx", i).Int64("candle_time", candleTime).Msg("VP from LTF BOS: found by time range")
 				break
 			}
 		}
 	}
 
-	// If still not found, find by price (last resort)
+	// If still not found, BOS is outside our candle range - fetch more
 	if startIdx == -1 {
-		bosPrice := lastBOS.Price
-		for i := 0; i < len(candles); i++ {
-			if candles[i].High >= bosPrice && candles[i].Low <= bosPrice {
+		candlesToFetch = 1500
+		candles, err = s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch, true)
+		if err != nil || len(candles) < 20 {
+			return
+		}
+
+		// Try again with more candles
+		for i := range candles {
+			if candles[i].Timestamp.Unix() == bosTimestamp {
 				startIdx = i
-				log.Debug().Int("found_at_idx", i).Float64("candle_high", candles[i].High).Float64("candle_low", candles[i].Low).Msg("VP from LTF BOS: found by price")
 				break
+			}
+		}
+		if startIdx == -1 {
+			timeframeDuration := s.parseTimeframeDuration(s.config.LTFTimeframe)
+			for i := range candles {
+				candleTime := candles[i].Timestamp.Unix()
+				candleEndTime := candleTime + int64(timeframeDuration.Seconds())
+				if bosTimestamp >= candleTime && bosTimestamp < candleEndTime {
+					startIdx = i
+					break
+				}
 			}
 		}
 	}
 
 	if startIdx == -1 {
-		log.Warn().
-			Float64("bos_price", lastBOS.Price).
-			Int64("bos_timestamp", lastBOS.Timestamp).
-			Int("bos_index", lastBOS.Index).
-			Msg("VP from LTF BOS: could not find start candle, BOS may be outside candle range")
+		log.Debug().
+			Int64("bos_timestamp", bosTimestamp).
+			Int64("first_candle", candles[0].Timestamp.Unix()).
+			Int64("last_candle", candles[len(candles)-1].Timestamp.Unix()).
+			Msg("BOS timestamp outside candle range for VP visualization")
 		return
 	}
 
 	endIdx := len(candles) - 1
 	if endIdx <= startIdx {
-		log.Debug().Int("start", startIdx).Int("end", endIdx).Msg("Invalid candle range for VP from LTF BOS")
 		return
 	}
 
-	log.Debug().
-		Int("start_idx", startIdx).
-		Int("end_idx", endIdx).
-		Int("vp_candles", endIdx-startIdx+1).
-		Int64("start_time", candles[startIdx].Timestamp.Unix()).
-		Int64("end_time", candles[endIdx].Timestamp.Unix()).
-		Msg("VP from LTF BOS: candle range determined")
-
-	// Calculate Volume Profile from last BOS to current candle
+	// Calculate Volume Profile
 	vpCandles := candles[startIdx : endIdx+1]
 	vpConfig := core.VolumeProfileConfig{
 		NumLevels:       s.config.VPSLNumLevels,
@@ -149,23 +164,10 @@ func (s *Service) calculateAndPublishVPFromLTFBOS(ctx context.Context, symbol st
 
 	vp := core.CalculateVolumeProfile(vpCandles, vpConfig)
 	if vp == nil {
-		log.Debug().Msg("Failed to calculate VP from LTF BOS")
 		return
 	}
 
-	// Get BOS high/low from all BOS levels
-	bosHigh := lastBOS.Price
-	bosLow := lastBOS.Price
-	for _, bos := range bosLevels {
-		if bos.Price > bosHigh {
-			bosHigh = bos.Price
-		}
-		if bos.Price < bosLow {
-			bosLow = bos.Price
-		}
-	}
-
-	// Build VP data for Redis storage
+	// Build VP data for Redis
 	vpData := &models.ExecutionVolumeProfileData{
 		Symbol:      symbol,
 		Timeframe:   s.config.LTFTimeframe,
@@ -179,7 +181,7 @@ func (s *Service) calculateAndPublishVPFromLTFBOS(ctx context.Context, symbol st
 		VAH:         vp.VAH,
 		VAL:         vp.VAL,
 		TotalVolume: vp.TotalVolume,
-		Direction:   direction,
+		Direction:   watchlistData.Direction,
 		Timestamp:   time.Now().Format(time.RFC3339),
 	}
 
@@ -196,7 +198,7 @@ func (s *Service) calculateAndPublishVPFromLTFBOS(ctx context.Context, symbol st
 		}
 	}
 
-	// Convert price levels for histogram display
+	// Convert price levels for histogram
 	vpData.PriceLevels = make([]models.WatchlistVPPriceLevel, len(vp.PriceLevels))
 	for i, level := range vp.PriceLevels {
 		vpData.PriceLevels[i] = models.WatchlistVPPriceLevel{
@@ -208,22 +210,7 @@ func (s *Service) calculateAndPublishVPFromLTFBOS(ctx context.Context, symbol st
 		}
 	}
 
-	// Save to Redis
 	s.saveExecutionVPToRedis(ctx, symbol, vpData, log)
-
-	log.Debug().
-		Int("hvns", len(vp.HVNs)).
-		Int("price_levels", len(vp.PriceLevels)).
-		Float64("poc", vp.POC).
-		Float64("last_bos_price", lastBOS.Price).
-		Int64("last_bos_time", lastBOS.Timestamp).
-		Msg("📊 VP calculated from LTF BOS and published for visualization")
-}
-
-func (s *Service) hasOpenPosition(symbol string, openPairs map[string]struct{}) bool {
-	pair := s.api.ConvertSymbolToPair(symbol)
-	_, ok := openPairs[pair]
-	return ok
 }
 
 func (s *Service) loadWatchlist(ctx context.Context, symbol string, log *logger.Logger) (*models.WatchlistCacheData, bool) {
@@ -273,9 +260,6 @@ func (s *Service) tryFVGEntry(ctx context.Context, symbol string, watchlistData 
 
 	fvg := watchlistData.FVGs[0]
 	if fvg.EntryType == models.EntryTypeDirect {
-		// For direct entry, also detect LTF BOS and publish VP for visualization
-		s.detectAndPublishLTFVPForDirectEntry(ctx, symbol, watchlistData, log)
-
 		confirmation := &models.ConfirmationResult{
 			Type:      models.ConfirmationTypeWatchlistFVG,
 			CandleIdx: fvg.FVGCandleIdx,
@@ -303,9 +287,6 @@ func (s *Service) tryOrderBlockEntry(ctx context.Context, symbol string, watchli
 
 	ob := watchlistData.OrderBlocks[0]
 	if ob.EntryType == models.EntryTypeDirect {
-		// For direct entry, also detect LTF BOS and publish VP for visualization
-		s.detectAndPublishLTFVPForDirectEntry(ctx, symbol, watchlistData, log)
-
 		confirmation := &models.ConfirmationResult{
 			Type:      models.ConfirmationTypeWatchlistOB,
 			CandleIdx: ob.CandleIdx,
@@ -348,10 +329,6 @@ func (s *Service) tryVolumeProfileEntry(ctx context.Context, symbol string, watc
 			}
 		}
 
-		// For direct entry, also detect LTF BOS and publish VP for visualization
-		// Use the VP break candle time as the starting point for LTF analysis
-		s.detectAndPublishLTFVPForDirectEntry(ctx, symbol, watchlistData, log)
-
 		confirmation := &models.ConfirmationResult{
 			Type:      models.ConfirmationTypeWatchlistVP,
 			CandleIdx: vp.BreakCandleIdx,
@@ -376,82 +353,6 @@ func (s *Service) tryVolumeProfileEntry(ctx context.Context, symbol string, watc
 	}
 
 	return false
-}
-
-// detectAndPublishLTFVPForDirectEntry detects LTF BOS and publishes VP for visualization
-// for direct entry patterns (Volume Profile, FVG, Order Block, etc.)
-func (s *Service) detectAndPublishLTFVPForDirectEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
-	if !s.config.VPSLEnabled {
-		return
-	}
-
-	// Get the start timestamp from various sources
-	var startTimestamp int64
-
-	// 1. Try Volume Profile break candle time
-	if watchlistData.VolumeProfile != nil && watchlistData.VolumeProfile.BreakCandleTime > 0 {
-		startTimestamp = watchlistData.VolumeProfile.BreakCandleTime
-	}
-
-	// 2. Try FVG timestamp
-	if startTimestamp == 0 && len(watchlistData.FVGs) > 0 && watchlistData.FVGs[0].Timestamp != "" {
-		fvgTimestamp, err := time.Parse(time.RFC3339, watchlistData.FVGs[0].Timestamp)
-		if err == nil {
-			startTimestamp = fvgTimestamp.Unix()
-		}
-	}
-
-	// 3. Try Order Block timestamp
-	if startTimestamp == 0 && len(watchlistData.OrderBlocks) > 0 && watchlistData.OrderBlocks[0].Timestamp != "" {
-		obTimestamp, err := time.Parse(time.RFC3339, watchlistData.OrderBlocks[0].Timestamp)
-		if err == nil {
-			startTimestamp = obTimestamp.Unix()
-		}
-	}
-
-	// 4. Fallback to CHOCH POI zone start
-	if startTimestamp == 0 && watchlistData.CHOCH != nil && watchlistData.CHOCH.POIZone != nil {
-		poiStartTimestamp, err := time.Parse(time.RFC3339, watchlistData.CHOCH.POIZone.StartTimestamp)
-		if err == nil {
-			startTimestamp = poiStartTimestamp.Unix()
-		}
-	}
-
-	if startTimestamp == 0 {
-		log.Debug().Msg("No start timestamp for LTF VP detection, skipping")
-		return
-	}
-
-	// Calculate how many candles we need
-	timeframeDuration := s.parseTimeframeDuration(s.config.LTFTimeframe)
-	timeSinceStart := time.Since(time.Unix(startTimestamp, 0))
-	candlesNeeded := int(timeSinceStart/timeframeDuration) + 10
-
-	candlesToFetch := s.getLTFCandlesCount()
-	if candlesNeeded > candlesToFetch {
-		candlesToFetch = candlesNeeded
-	}
-	if candlesToFetch > 1000 {
-		candlesToFetch = 1000
-	}
-
-	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch, true)
-	if err != nil {
-		log.Debug().Err(err).Msg("Failed to fetch LTF candles for VP visualization")
-		return
-	}
-	if len(candles) < 20 {
-		return
-	}
-
-	// Detect LTF CHOCH to get BOS levels
-	htfDirection := watchlistData.Direction
-	chochResult := s.detectLTFCHOCHFromTimestamp(candles, htfDirection, startTimestamp, symbol, log)
-
-	// Publish VP for visualization using LTF BOS data
-	if len(chochResult.BOSLevels) > 0 {
-		s.calculateAndPublishVPFromLTFBOS(ctx, symbol, htfDirection, chochResult.BOSLevels, candles, log)
-	}
 }
 
 // processVolumeProfileLTFConfirmationFlow handles LTF confirmation for Volume Profile entries.
@@ -500,10 +401,8 @@ func (s *Service) processVolumeProfileLTFConfirmationFlow(ctx context.Context, s
 	chochResult := s.detectLTFCHOCHFromTimestamp(candles, htfDirection, poiStartTimestamp.Unix(), symbol, log)
 	s.saveLTFCHOCHToRedis(ctx, symbol, htfDirection, chochResult, candles, log)
 
-	// Always calculate and publish VP for visualization using LTF BOS data
-	if len(chochResult.BOSLevels) > 0 {
-		s.calculateAndPublishVPFromLTFBOS(ctx, symbol, htfDirection, chochResult.BOSLevels, candles, log)
-	}
+	// VP for visualization is now saved by calculateVolumeProfileSL in executeCHOCHTrade
+	// which uses the watchlist BOS timestamp (not LTF BOS)
 
 	if !chochResult.HasCHOCH {
 		log.Debug().
@@ -663,11 +562,8 @@ func (s *Service) processLTFConfirmationFlow(ctx context.Context, symbol string,
 	chochResult := s.detectLTFCHOCHFromTimestamp(candles, htfDirection, poiStartTimestamp.Unix(), symbol, log)
 	s.saveLTFCHOCHToRedis(ctx, symbol, htfDirection, chochResult, candles, log)
 
-	// Always calculate and publish VP for visualization using LTF BOS data
-	// This runs regardless of whether CHOCH is detected, so frontend can see the VP
-	if len(chochResult.BOSLevels) > 0 {
-		s.calculateAndPublishVPFromLTFBOS(ctx, symbol, watchlistData.Direction, chochResult.BOSLevels, candles, log)
-	}
+	// VP for visualization is now saved by calculateVolumeProfileSL in executeCHOCHTrade
+	// which uses the watchlist BOS timestamp (not LTF BOS)
 
 	if !chochResult.HasCHOCH {
 		log.Debug().

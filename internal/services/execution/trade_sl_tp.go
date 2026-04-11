@@ -154,42 +154,14 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 	}
 
 	vp := core.CalculateVolumeProfile(vpCandles, vpConfig)
-	if vp == nil || len(vp.HVNs) == 0 {
-		result.Message = "No HVNs found in Volume Profile"
+	if vp == nil {
+		result.Message = "Failed to calculate Volume Profile"
 		log.Debug().Msg(result.Message)
 		return result
 	}
 
-	// Determine which price to match against HVNs
-	// For shorts: match the entry zone high (where SL would be above)
-	// For longs: match the entry zone low (where SL would be below)
-	entryZonePrice := input.EntryZoneHigh
-	if isLong {
-		entryZonePrice = input.EntryZoneLow
-	}
-
-	// Calculate VP-based SL
-	vpSLResult := core.CalculateVPBasedSL(entryZonePrice, input.Direction, s.config.VPSLBufferPct, vp)
-
-	if !vpSLResult.Valid {
-		result.Message = "No valid VP-based SL found (no HVN or VAH/VAL)"
-		log.Warn().Msg(result.Message)
-		return result
-	}
-
-	log.Info().
-		Float64("entry_zone_price", entryZonePrice).
-		Float64("vp_sl", vpSLResult.CalculatedSL).
-		Str("sl_source", vpSLResult.SLSource).
-		Int("entry_hvn_idx", vpSLResult.EntryHVNIdx).
-		Int("sl_hvn_idx", vpSLResult.SLHVNIdx).
-		Int("total_hvns", len(vp.HVNs)).
-		Float64("poc", vp.POC).
-		Float64("vah", vp.VAH).
-		Float64("val", vp.VAL).
-		Msg("📊 VP-based SL calculated")
-
-	// Build VP data for Redis storage
+	// Build VP data for Redis storage (always, even if SL is invalid)
+	// This ensures visualization shows the correct VP range
 	vpData := &models.ExecutionVolumeProfileData{
 		Symbol:        input.Symbol,
 		Timeframe:     s.config.LTFTimeframe,
@@ -206,10 +178,6 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 		EntryPrice:    input.EntryPrice,
 		EntryZoneHigh: input.EntryZoneHigh,
 		EntryZoneLow:  input.EntryZoneLow,
-		EntryHVNIdx:   vpSLResult.EntryHVNIdx,
-		SLHVNIdx:      vpSLResult.SLHVNIdx,
-		CalculatedSL:  vpSLResult.CalculatedSL,
-		SLSource:      vpSLResult.SLSource,
 		Direction:     input.Direction,
 		PatternType:   input.PatternType,
 		Timestamp:     time.Now().Format(time.RFC3339),
@@ -240,8 +208,53 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 		}
 	}
 
-	result.SL = vpSLResult.CalculatedSL
+	// Always include VP data in result for visualization (even if SL is invalid)
 	result.VPData = vpData
+
+	// Save VP data to Redis for visualization (even if SL calculation fails)
+	s.saveExecutionVPToRedis(context.Background(), input.Symbol, vpData, log)
+
+	if len(vp.HVNs) == 0 {
+		result.Message = "No HVNs found in Volume Profile"
+		log.Debug().Msg(result.Message)
+		return result
+	}
+
+	// Use the actual entry price to find the nearest HVN for SL placement
+	// This ensures SL is placed just beyond the closest HVN to the entry
+	entryZonePrice := input.EntryPrice
+
+	// Calculate VP-based SL
+	vpSLResult := core.CalculateVPBasedSL(entryZonePrice, input.Direction, s.config.VPSLBufferPct, vp)
+
+	if !vpSLResult.Valid {
+		result.Message = "No valid VP-based SL found (no HVN or VAH/VAL)"
+		log.Warn().Msg(result.Message)
+		return result
+	}
+
+	// Update VP data with SL calculation results
+	vpData.EntryHVNIdx = vpSLResult.EntryHVNIdx
+	vpData.SLHVNIdx = vpSLResult.SLHVNIdx
+	vpData.CalculatedSL = vpSLResult.CalculatedSL
+	vpData.SLSource = vpSLResult.SLSource
+
+	// Save updated VP data with SL info
+	s.saveExecutionVPToRedis(context.Background(), input.Symbol, vpData, log)
+
+	log.Info().
+		Float64("entry_price", input.EntryPrice).
+		Float64("vp_sl", vpSLResult.CalculatedSL).
+		Str("sl_source", vpSLResult.SLSource).
+		Int("entry_hvn_idx", vpSLResult.EntryHVNIdx).
+		Int("sl_hvn_idx", vpSLResult.SLHVNIdx).
+		Int("total_hvns", len(vp.HVNs)).
+		Float64("poc", vp.POC).
+		Float64("vah", vp.VAH).
+		Float64("val", vp.VAL).
+		Msg("📊 VP-based SL calculated")
+
+	result.SL = vpSLResult.CalculatedSL
 	result.Valid = true
 	return result
 }
