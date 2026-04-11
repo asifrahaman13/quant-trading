@@ -254,7 +254,7 @@ strategy:
       # when price breaks above/below the most recent HVN
       volume_profile:
         name: volume_profile
-        priority: 6
+        priority: 3
         aggressive_entry: true
         # Max age of the CHOCH break candle from the current candle
         # If the HVN breakout occurred more than this many candles ago, it's considered stale
@@ -275,14 +275,14 @@ strategy:
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
         name: structure_break
-        priority: 4
+        priority: 5
         aggressive_entry: false
         max_age_candles: 300
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
         name: liquidity_sweep
-        priority: 3
+        priority: 4
         aggressive_entry: true
         max_age_candles: 100
 
@@ -312,7 +312,7 @@ strategy:
       # Order Block (OB) - does NOT require CHOCH confirmation
       order_block:
         name: order_block
-        priority: 5
+        priority: 6
         aggressive_entry: true
         max_age_candles: 5
         # Max candles AFTER the latest LTF BOS that an OB is allowed to form

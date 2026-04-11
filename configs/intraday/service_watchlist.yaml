@@ -239,7 +239,7 @@ strategy:
       # Volume Profile CHOCH - Detects CHOCH based on HVN breakout
       volume_profile:
         name: volume_profile
-        priority: 6
+        priority: 3
         aggressive_entry: false
         max_age_candles: 48
         enabled: false
@@ -252,7 +252,7 @@ strategy:
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
         name: structure_break
-        priority: 4
+        priority: 5
         aggressive_entry: false
         # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
         # 48 candles × 5 min = 240 min = 4 hours
@@ -261,7 +261,7 @@ strategy:
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
         name: liquidity_sweep
-        priority: 3
+        priority: 4
         aggressive_entry: false
         # Max age of pattern in candles (used for both detection and aggressive entry)
         # 48 candles × 5 min = 240 min = 4 hours
@@ -293,7 +293,7 @@ strategy:
       # Order Block (OB) - does NOT require CHOCH confirmation
       order_block:
         name: order_block
-        priority: 5
+        priority: 6
         aggressive_entry: true
         # Absolute age limit from current candle. Keep this high and rely on
         # `max_age_after_last_bos_candles` when using BOS+zone-touch gating.
