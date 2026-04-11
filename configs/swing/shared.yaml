@@ -475,7 +475,7 @@ exchanges:
         - TAOUSDT
         - PYTHUSDT
         - BBUSDT
-        - HOTUSDT
+        # - HOTUSDT
         - NOTUSDT
         - IOUSDT
         - PHAUSDT

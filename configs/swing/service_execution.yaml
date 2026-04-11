@@ -153,7 +153,7 @@ strategy:
     # Prevents stop hunting by giving some breathing room.
     #
     # 0.001 = 0.1% buffer
-    sl_buffer_percent: 0.001
+    sl_buffer_percent: 0.002
     
     # USE_WATCHLIST_TP
     # If true, uses the take profit level from the watchlist entry (liquidity targets).
