@@ -221,9 +221,40 @@ risk_management:
   
   # TP Settings
   min_risk_reward_ratio: 3.0
-  max_tp_distance_pct: 15.0
-  allow_no_liquidity_target: true
-  default_tp_risk_reward_multiple: 3.0
+  max_tp_multiplier: 5.5      # Max TP = 5.5× SL distance
+  max_tp_raw_pct: 5.5         # Max TP = 5.5% (whichever is higher)
+```
+
+---
+
+## Max TP Capping
+
+Take profit is capped to prevent unrealistic targets:
+
+```
+Max TP Distance = max(max_tp_multiplier × SL distance, max_tp_raw_pct % of entry)
+```
+
+### Example
+
+```
+Entry: $100
+SL: $99 (1% SL distance = $1)
+
+Max TP from multiplier: 5.5 × $1 = $5.50
+Max TP from raw %: 5.5% × $100 = $5.50
+Max TP distance = max($5.50, $5.50) = $5.50
+
+If liquidity target is at $110 (10% away):
+→ TP will be capped to $105.50
+```
+
+### Configuration
+
+```yaml
+risk_management:
+  max_tp_multiplier: 5.5    # Max TP as multiple of SL distance
+  max_tp_raw_pct: 5.5       # Max TP as raw percentage
 ```
 
 ---

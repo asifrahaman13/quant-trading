@@ -44,15 +44,15 @@ TRADING_PROFILE=swing
 ```yaml
 # Direction Service
 analysis_timeframe: "5m"
-direction_ttl: 3600              # 1 hour
+direction_ttl: 120               # 2× interval (2 min)
 analysis_interval_seconds: 60    # Every minute
 
-# Watchlist Service  
+# Watchlist Service
 choch_timeframe: "1m"
 choch_max_age_candles: 30        # 30 minutes
 fvg_max_age_candles: 30          # 30 minutes
-watchlist_ttl_seconds: 1800      # 30 minutes
-execution_interval_seconds: 30   # Every 30 seconds
+watchlist_ttl_seconds: 120       # 2× execution interval (2 min)
+execution_interval_seconds: 60   # Every minute
 
 # Execution Service
 ltf_timeframe: "1m"
@@ -86,15 +86,15 @@ ltf_timeframe: "1m"
 ```yaml
 # Direction Service
 analysis_timeframe: "30m"
-direction_ttl: 14400             # 4 hours
+direction_ttl: 600               # 2× interval (10 min)
 analysis_interval_seconds: 300   # Every 5 minutes
 
 # Watchlist Service
 choch_timeframe: "5m"
 choch_max_age_candles: 48        # 4 hours
 fvg_max_age_candles: 48          # 4 hours
-watchlist_ttl_seconds: 14400     # 4 hours
-execution_interval_seconds: 120  # Every 2 minutes
+watchlist_ttl_seconds: 60        # 2× execution interval (1 min)
+execution_interval_seconds: 30   # Every 30 seconds
 
 # Execution Service
 ltf_timeframe: "5m"
@@ -128,15 +128,15 @@ ltf_timeframe: "5m"
 ```yaml
 # Direction Service
 analysis_timeframe: "4h"
-direction_ttl: 28800             # 8 hours
+direction_ttl: 1200              # 2× interval (20 min)
 analysis_interval_seconds: 600   # Every 10 minutes
 
 # Watchlist Service
 choch_timeframe: "15m"
 choch_max_age_candles: 64        # 16 hours
 fvg_max_age_candles: 64          # 16 hours
-watchlist_ttl_seconds: 57600     # 16 hours
-execution_interval_seconds: 300  # Every 5 minutes
+watchlist_ttl_seconds: 360       # 2× execution interval (6 min)
+execution_interval_seconds: 180  # Every 3 minutes
 
 # Execution Service
 ltf_timeframe: "15m"

@@ -30,10 +30,10 @@ redis:
   # LIQUIDATION TTL
   # -------------------------------------------------------------------------
   # Time-to-live for liquidation zone data in Redis (in seconds).
-  # Should be at least 2× the analysis timeframe.
+  # Set to 2× the analysis_interval_seconds.
   #
-  # 4h timeframe = 14400s, so 2× = 28800s = 8 hours
-  liquidation_ttl: 28800
+  # Swing: 1200s = 2 × 600s interval
+  liquidation_ttl: 1200
   
   # ANALYSIS_INTERVAL_SECONDS
   # How often to run liquidation zone analysis.

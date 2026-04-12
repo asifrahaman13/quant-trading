@@ -426,13 +426,11 @@ strategy:
     # Time-to-live for watchlist entries in Redis.
     # After this time, the setup expires and is removed.
     #
-    # Should be long enough for the setup to play out.
-    # Calculation: candles × timeframe_seconds
-    # 
-    # Intraday: 14400s (4 hours) - typical day trading session
-    # Swing: 57600s (16 hours) - setups may take hours to trigger
-    # Scalping: 1800s (30 minutes)
-    watchlist_ttl_seconds: 14400
+    # Set to 2× the execution watcher_interval_seconds to ensure
+    # the execution service has time to process the setup.
+    #
+    # Intraday: 60s (1 min) = 2 × 30s watcher interval
+    watchlist_ttl_seconds: 60
 
     # =========================================================================
     # LIQUIDITY INVALIDATION SETTINGS

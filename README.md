@@ -2,7 +2,7 @@
 
 A Go-based **quantitative trading engine** for cryptocurrency futures, featuring multi-timeframe analysis, CHOCH confirmation, BOS chain detection, and dynamic trade management. Supports multiple exchanges with a modular architecture.
 
-## 🚀 Strategy Overview
+## Strategy Overview
 
 **Higher Timeframe Analysis → Mid Timeframe Pattern Detection → Lower Timeframe Execution**
 
@@ -171,20 +171,20 @@ Access the web interface at `http://localhost:3000`:
 
 ## Key Features
 
-### ✅ Multi-Timeframe Analysis
+### Multi-Timeframe Analysis
 
 - **HTF Context**: Market direction, liquidity zones, swing structure
 - **MTF Pattern Detection**: CHOCH with BOS chain, internal level validation
 - **LTF Execution**: Precise entry confirmation, tight stop losses
 
-### ✅ Advanced CHOCH Detection
+### Advanced CHOCH Detection
 
 - **BOS Chain Building**: Close-based structure breaks (not wick-based)
 - **Internal Level Validation**: 50% retracement requirement
 - **Zone Touch Validation**: CHOCH must touch HTF liquidity zone
 - **Max Age Filter**: Reject stale CHOCH patterns
 
-### ✅ Dynamic Trade Management
+### Dynamic Trade Management
 
 - **CHOCH-Based Exits**: Exit when favorable structure breaks
 - **Tiered Activation**: Different thresholds based on SL distance
@@ -194,7 +194,7 @@ Access the web interface at `http://localhost:3000`:
 - **Partial Profit Taking**: Lock in profits at configurable levels
 - **Max TP Payout**: Close position at maximum profit threshold
 
-### ✅ Real-Time Visualization
+### Real-Time Visualization
 
 - **BOS Levels**: Marked on chart with direction indicators
 - **Internal Levels**: Valid/invalid status with color coding
@@ -245,8 +245,20 @@ risk_management:
   min_risk_reward_ratio: 3.0    # Minimum R:R required
   max_sl_distance_pct: 7.0      # Maximum SL distance
   min_sl_distance_pct: 0.2      # Minimum SL distance
-  max_tp_distance_pct: 20.0     # Maximum TP distance
+  max_tp_multiplier: 5.5        # Max TP = 5.5× SL distance
+  max_tp_raw_pct: 5.5           # Max TP = 5.5% (whichever is higher)
 ```
+
+### Redis TTL Strategy
+
+All services use **TTL = 2× cycle interval** to ensure data freshness:
+
+| Service | Scalping | Intraday | Swing |
+|---------|----------|----------|-------|
+| **Direction** | 120s (2×60s) | 600s (2×300s) | 1200s (2×600s) |
+| **Liquidation** | 120s (2×60s) | 600s (2×300s) | 1200s (2×600s) |
+| **Watchlist** | 120s (2×60s) | 60s (2×30s) | 360s (2×180s) |
+| **Execution VP** | Dynamic (2× watcher interval) | | |
 
 ---
 
@@ -368,4 +380,6 @@ LOG_LEVEL=info
 
 ## License
 
-MIT License - See [LICENSE](LICENSE) for details.
+**PROPRIETARY SOFTWARE** - All Rights Reserved.
+
+This software is the exclusive property of Asif R. Unauthorized copying, distribution, modification, or use of this software is strictly prohibited. See [LICENSE](LICENSE) for details.

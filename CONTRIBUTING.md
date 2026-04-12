@@ -95,7 +95,7 @@ go build -o bin/service_execution ./cmd/service_execution
 
 ## Makefile Commands (Recommended)
 
-**🚀 For faster development, use the included Makefile instead of typing long commands!**
+**For faster development, use the included Makefile instead of typing long commands!**
 
 ### Quick Start Commands
 

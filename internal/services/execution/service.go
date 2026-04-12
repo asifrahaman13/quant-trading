@@ -30,10 +30,11 @@ type ExecutionConfig struct {
 	ExecutionEnabled bool
 
 	// Timeframe settings
-	HTFTimeframe       string // Higher timeframe for liquidation zones (e.g., "4h")
-	WatchlistTimeframe string // Watchlist/POI timeframe (e.g., "5m")
-	LTFTimeframe       string // Entry/execution timeframe (e.g., "1m")
-	LTFCandles         int    // Number of candles to fetch for CHOCH detection
+	HTFTimeframe           string // Higher timeframe for liquidation zones (e.g., "4h")
+	WatchlistTimeframe     string // Watchlist/POI timeframe (e.g., "5m")
+	LTFTimeframe           string // Entry/execution timeframe (e.g., "1m")
+	LTFCandles             int    // Number of candles to fetch for CHOCH detection
+	WatcherIntervalSeconds int    // Watcher interval in seconds (for TTL calculation)
 
 	// CHOCH detection settings
 	CHOCHSwingLookback          int     // Swing lookback for BOS validation
@@ -125,6 +126,7 @@ func NewServiceForExchange(
 		WatchlistTimeframe:          cfg.Strategy.StrategyExecution.CHOCHTimeframe, // From watchlist service config
 		LTFTimeframe:                watcher.LTFTimeframe,
 		LTFCandles:                  watcher.LTFCandles,
+		WatcherIntervalSeconds:      cfg.Redis.WatcherIntervalSeconds,
 		CHOCHSwingLookback:          watcher.CHOCHSwingLookback,
 		CHOCHInternalRetracementPct: watcher.CHOCHInternalRetracementPct,
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
@@ -778,7 +780,13 @@ func (s *Service) saveExecutionVPToRedis(ctx context.Context, symbol string, vpD
 		return
 	}
 
-	if err := s.redis.Set(ctx, key, string(data), 24*time.Hour); err != nil {
+	// TTL = 2× watcher interval (same as watchlist TTL logic)
+	ttl := 2 * time.Duration(s.config.WatcherIntervalSeconds) * time.Second
+	if ttl <= 0 {
+		ttl = 6 * time.Minute // Default fallback
+	}
+
+	if err := s.redis.Set(ctx, key, string(data), ttl); err != nil {
 		log.Error().Err(err).Msg("Failed to save execution VP data to Redis")
 		return
 	}

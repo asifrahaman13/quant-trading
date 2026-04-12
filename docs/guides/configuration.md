@@ -105,7 +105,8 @@ risk_management:
   min_risk_reward_ratio: 3.0                     # Minimum R:R required (TP must be >= 3x SL distance)
   max_sl_distance_pct: 7.0                       # Maximum SL distance (skip trades beyond this)
   min_sl_distance_pct: 0.2                       # Minimum SL distance (skip noise trades)
-  max_tp_distance_pct: 20.0                      # Maximum TP distance (skip if no target within this)
+  max_tp_multiplier: 5.5                         # Max TP = 5.5× SL distance
+  max_tp_raw_pct: 5.5                            # Max TP = 5.5% (whichever is higher)
 ```
 
 ---
@@ -142,7 +143,7 @@ The direction service uses market structure analysis to determine market directi
 redis:
   # Timeframe for direction analysis
   analysis_timeframe: "4h"           # HTF timeframe (4h for swing, 30m for intraday, 5m for scalping)
-  direction_ttl: 28800               # Cache TTL in seconds
+  direction_ttl: 1200                # Cache TTL = 2× analysis_interval_seconds
   analysis_interval_seconds: 600     # How often to run analysis
   max_candles: 186                   # Maximum candles to fetch
   swing_point_lookback: 5            # Lookback for swing point detection
@@ -252,7 +253,8 @@ risk_management:
     
     # TP Settings
     min_risk_reward_ratio: 3.0          # Minimum R:R required
-    max_tp_distance_pct: 20.0           # Maximum TP distance
+    max_tp_multiplier: 5.5              # Max TP = 5.5× SL distance
+    max_tp_raw_pct: 5.5                 # Max TP = 5.5% (whichever is higher)
     allow_no_liquidity_target: true     # Allow default R:R based TP
     default_tp_risk_reward_multiple: 3.0  # Default R:R when no HTF target
 ```
@@ -286,7 +288,7 @@ risk_management:
 | `fvg_entry_level_pct` | `0.60` | FVG entry level (60%) |
 | `order_block_enabled` | `true` | Enable Order Block detection |
 | `order_block_entry_level_pct` | `0.50` | OB entry level (50%) |
-| `watchlist_ttl_seconds` | `57600` | Watchlist entry TTL |
+| `watchlist_ttl_seconds` | `360` | Watchlist entry TTL (2× execution interval) |
 
 ### Execution Service Parameters
 
@@ -308,7 +310,8 @@ risk_management:
 | `min_risk_reward_ratio` | `3.0` | Minimum R:R required |
 | `max_sl_distance_pct` | `7.0` | Maximum SL distance |
 | `min_sl_distance_pct` | `0.2` | Minimum SL distance |
-| `max_tp_distance_pct` | `20.0` | Maximum TP distance |
+| `max_tp_multiplier` | `5.5` | Max TP as multiple of SL |
+| `max_tp_raw_pct` | `5.5` | Max TP as raw percentage |
 | `default_tp_risk_reward_multiple` | `3.0` | Default R:R when no target |
 
 ---

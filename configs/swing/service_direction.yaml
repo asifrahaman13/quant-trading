@@ -27,9 +27,9 @@ redis:
   # Time-to-live for direction data in Redis (in seconds).
   # After this time, direction data expires and must be recalculated.
   #
-  # Should be at least 2× the analysis timeframe to ensure continuity.
-  # 4h timeframe = 14400s, so 2× = 28800s = 8 hours
-  direction_ttl: 28800
+  # Set to 2× the analysis_interval_seconds.
+  # Swing: 1200s = 2 × 600s interval
+  direction_ttl: 1200
   
   # -------------------------------------------------------------------------
   # ANALYSIS INTERVAL

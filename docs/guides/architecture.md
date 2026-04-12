@@ -407,7 +407,8 @@ risk_management:
   min_risk_reward_ratio: 3.0    # TP must be >= 3x SL distance
   max_sl_distance_pct: 7.0      # Skip trades with SL > 7%
   min_sl_distance_pct: 0.2      # Skip noise trades with SL < 0.2%
-  max_tp_distance_pct: 20.0     # Skip if no target within 20%
+  max_tp_multiplier: 5.5        # Max TP = 5.5× SL distance
+  max_tp_raw_pct: 5.5           # Max TP = 5.5% (whichever is higher)
 ```
 
 **Trade Skip Reasons**:

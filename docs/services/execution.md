@@ -240,7 +240,7 @@ Before executing a trade, the service validates:
 
 1. **Risk/Reward Ratio**: Must meet `min_risk_reward_ratio`
 2. **SL Distance**: Must be within `min_sl_distance_pct` and `max_sl_distance_pct`
-3. **TP Distance**: Must be within `max_tp_distance_pct`
+3. **TP Distance**: Capped at `max(max_tp_multiplier × SL, max_tp_raw_pct)`
 4. **Position Limits**: Must not exceed `MAX_OPEN_POSITIONS`
 5. **VP-based SL**: Must find valid HVN for SL placement (no fallback)
 

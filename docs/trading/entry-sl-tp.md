@@ -175,7 +175,8 @@ Take profit is set at **HTF liquidity targets** (swing highs/lows from 4H timefr
 # configs/service_execution.yaml
 risk_management:
   min_risk_reward_ratio: 3.0              # Minimum R:R required
-  max_tp_distance_pct: 20.0               # Maximum TP distance
+  max_tp_multiplier: 5.5                  # Max TP = 5.5× SL distance
+  max_tp_raw_pct: 5.5                     # Max TP = 5.5% (whichever is higher)
   allow_no_liquidity_target: true         # Allow trades without HTF target
   default_tp_risk_reward_multiple: 3.0    # Default R:R when no target found
 ```
@@ -265,7 +266,8 @@ risk_management:
     
     # TP Settings
     min_risk_reward_ratio: 3.0
-    max_tp_distance_pct: 20.0
+    max_tp_multiplier: 5.5
+    max_tp_raw_pct: 5.5
     allow_no_liquidity_target: true
     default_tp_risk_reward_multiple: 3.0
 ```

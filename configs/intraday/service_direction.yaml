@@ -27,9 +27,9 @@ redis:
   # Time-to-live for direction data in Redis (in seconds).
   # After this time, direction data expires and must be recalculated.
   #
-  # Should be at least 2× the analysis timeframe to ensure continuity.
-  # 30m timeframe × 2 = 1 hour, but we use 4 hours for session coverage
-  direction_ttl: 14400
+  # Set to 2× the analysis_interval_seconds.
+  # Intraday: 600s = 2 × 300s interval
+  direction_ttl: 600
   
   # -------------------------------------------------------------------------
   # ANALYSIS INTERVAL
