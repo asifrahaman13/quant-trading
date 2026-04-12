@@ -555,7 +555,7 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 	}
 
 	// Get BOS high/low and timestamp from watchlist for VP range
-	bosHigh, bosLow, bosTimestamp := s.getBOSRangeFromWatchlist(watchlist, direction)
+	bosHigh, bosLow, bosTimestamp := s.getBOSRangeFromWatchlist(watchlist)
 
 	// Determine entry zone for HVN matching based on pattern type
 	entryZoneHigh, entryZoneLow := s.getEntryZoneForVPSL(watchlist, confirmation, direction)
@@ -678,7 +678,7 @@ func (s *Service) executeCHOCHTrade(ctx context.Context, symbol string, watchlis
 }
 
 // getBOSRangeFromWatchlist extracts BOS high/low and timestamp from watchlist data for VP calculation.
-func (s *Service) getBOSRangeFromWatchlist(watchlist *models.WatchlistCacheData, direction string) (bosHigh, bosLow float64, bosTimestamp int64) {
+func (s *Service) getBOSRangeFromWatchlist(watchlist *models.WatchlistCacheData) (bosHigh, bosLow float64, bosTimestamp int64) {
 	if watchlist == nil {
 		return 0, 0, 0
 	}

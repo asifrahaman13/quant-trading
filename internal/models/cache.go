@@ -347,6 +347,7 @@ type WatchlistVolumeRejection struct {
 	PatternPriority int    `json:"pattern_priority"`
 	EntryType       string `json:"entry_type"` // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles   int    `json:"max_age_candles"`
+	TotalCandles    int    `json:"total_candles"` // Total candles analyzed (for age calculation)
 	Timeframe       string `json:"timeframe"`
 }
 
@@ -410,11 +411,12 @@ type WatchlistVolumeProfileData struct {
 	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
 
 	// Range info
-	StartIdx    int     `json:"start_idx"`    // Start candle index (BOS start)
-	EndIdx      int     `json:"end_idx"`      // End candle index (last BOS)
-	StartTime   int64   `json:"start_time"`   // Start timestamp (Unix)
-	EndTime     int64   `json:"end_time"`     // End timestamp (Unix)
-	TotalVolume float64 `json:"total_volume"` // Total volume in the range
+	StartIdx     int     `json:"start_idx"`     // Start candle index (BOS start)
+	EndIdx       int     `json:"end_idx"`       // End candle index (last BOS)
+	StartTime    int64   `json:"start_time"`    // Start timestamp (Unix)
+	EndTime      int64   `json:"end_time"`      // End timestamp (Unix)
+	TotalVolume  float64 `json:"total_volume"`  // Total volume in the range
+	TotalCandles int     `json:"total_candles"` // Total candles analyzed (for age calculation)
 
 	// Pattern metadata
 	PatternName     string `json:"pattern_name"`

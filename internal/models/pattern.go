@@ -108,6 +108,9 @@ type VolumeRejectionResult struct {
 	// Volume stats
 	AverageVolume float64 // Average volume used for comparison
 
+	// Total candles analyzed (for age calculation)
+	TotalCandles int
+
 	// Trade levels
 	EntryPrice float64 // Suggested entry price (confirmation candle close)
 	StopLoss   float64 // Stop loss level (beyond rejection candle wick)

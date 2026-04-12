@@ -73,7 +73,7 @@ func (s *Service) publishVPVisualizationFromWatchlistBOS(ctx context.Context, sy
 	}
 
 	// Get BOS range from watchlist
-	bosHigh, bosLow, bosTimestamp := s.getBOSRangeFromWatchlist(watchlistData, watchlistData.Direction)
+	bosHigh, bosLow, bosTimestamp := s.getBOSRangeFromWatchlist(watchlistData)
 	if bosTimestamp == 0 {
 		log.Debug().Msg("No BOS timestamp in watchlist, skipping VP visualization")
 		return

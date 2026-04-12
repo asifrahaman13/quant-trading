@@ -1385,6 +1385,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				PatternPriority:        vrCfg.Priority,
 				EntryType:              vrCfg.EntryType,
 				MaxAgeCandles:          vrCfg.MaxAgeCandles,
+				TotalCandles:           vrResult.TotalCandles,
 				Timeframe:              s.config.PatternConfig.CHOCHTimeframe,
 			}
 		}
@@ -1409,13 +1410,21 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 		publishedCount++
 
+		// Helper to calculate candle age (candles from end) from CHOCH data
+		calcCHOCHAge := func(choch *models.WatchlistCHOCHData) int {
+			if choch == nil || choch.CandleCount <= 0 || choch.BreakCandleIdx <= 0 {
+				return 0
+			}
+			return choch.CandleCount - 1 - choch.BreakCandleIdx
+		}
+
 		// Add ALL FVGs to the summary (one row per FVG)
 		for _, fvg := range watchlistData.FVGs {
 			brokenLevel := 0.0
-			candleCount := 0
+			candleAge := 0
 			if watchlistData.CHOCH != nil {
 				brokenLevel = watchlistData.CHOCH.SwingPrice
-				candleCount = watchlistData.CHOCH.CandleCount
+				candleAge = calcCHOCHAge(watchlistData.CHOCH)
 			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
@@ -1424,17 +1433,17 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    fvg.GapTop,
 				ZoneType:    models.EntryZoneTypeFVG,
 				BrokenLevel: brokenLevel,
-				CandleCount: candleCount,
+				CandleCount: candleAge,
 			})
 		}
 
 		// Add ALL Order Blocks to the summary (one row per OB)
 		for _, ob := range watchlistData.OrderBlocks {
 			brokenLevel := 0.0
-			candleCount := 0
+			candleAge := 0
 			if watchlistData.CHOCH != nil {
 				brokenLevel = watchlistData.CHOCH.SwingPrice
-				candleCount = watchlistData.CHOCH.CandleCount
+				candleAge = calcCHOCHAge(watchlistData.CHOCH)
 			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
@@ -1443,7 +1452,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    ob.High,
 				ZoneType:    models.EntryZoneTypeOB,
 				BrokenLevel: brokenLevel,
-				CandleCount: candleCount,
+				CandleCount: candleAge,
 			})
 		}
 
@@ -1465,12 +1474,17 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    zoneHigh,
 				ZoneType:    zoneType,
 				BrokenLevel: watchlistData.CHOCH.SwingPrice,
-				CandleCount: watchlistData.CHOCH.CandleCount,
+				CandleCount: calcCHOCHAge(watchlistData.CHOCH),
 			})
 		}
 
 		// Add Volume Rejection to the summary if detected
 		if watchlistData.VolumeRejection != nil {
+			// Calculate age (candles from end) for display
+			vrAge := 0
+			if watchlistData.VolumeRejection.TotalCandles > 0 && watchlistData.VolumeRejection.ConfirmationCandleIdx > 0 {
+				vrAge = watchlistData.VolumeRejection.TotalCandles - 1 - watchlistData.VolumeRejection.ConfirmationCandleIdx
+			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
 				OrderType:   watchlistData.Direction,
@@ -1478,7 +1492,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    watchlistData.VolumeRejection.RejectionHigh,
 				ZoneType:    models.EntryZoneTypeVolumeRejection,
 				BrokenLevel: watchlistData.VolumeRejection.StopLoss,
-				CandleCount: watchlistData.VolumeRejection.ConfirmationCandleIdx - watchlistData.VolumeRejection.RejectionCandleIdx,
+				CandleCount: vrAge,
 			})
 		}
 
@@ -1490,6 +1504,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				zoneLow = watchlistData.VolumeProfile.BrokenHVN.Low
 				zoneHigh = watchlistData.VolumeProfile.BrokenHVN.High
 			}
+			// Calculate age (candles from end) for display
+			candleAge := 0
+			if watchlistData.VolumeProfile.TotalCandles > 0 && watchlistData.VolumeProfile.BreakCandleIdx > 0 {
+				candleAge = watchlistData.VolumeProfile.TotalCandles - 1 - watchlistData.VolumeProfile.BreakCandleIdx
+			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
 				OrderType:   watchlistData.Direction,
@@ -1497,7 +1516,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    zoneHigh,
 				ZoneType:    models.EntryZoneTypeVolumeProfile,
 				BrokenLevel: watchlistData.VolumeProfile.BreakPrice,
-				CandleCount: watchlistData.VolumeProfile.BreakCandleIdx,
+				CandleCount: candleAge,
 			})
 		}
 	}

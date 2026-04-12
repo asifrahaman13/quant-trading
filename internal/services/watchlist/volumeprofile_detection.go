@@ -116,6 +116,7 @@ func detectVolumeProfileCHOCH(
 		EndIdx:          lastBOSIdx,
 		StartTime:       candles[startIdx].Timestamp.Unix(),
 		EndTime:         candles[lastBOSIdx].Timestamp.Unix(),
+		TotalCandles:    len(candles),
 		PatternName:     vpCfg.Name,
 		PatternPriority: vpCfg.Priority,
 		EntryType:       vpCfg.EntryType,
