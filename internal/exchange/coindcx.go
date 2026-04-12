@@ -450,9 +450,12 @@ func (api *CoinDCXAPI) GetTicker(ctx context.Context, symbol string) (*models.Ti
 }
 
 // getTickerOnce performs a single attempt to fetch ticker data.
+// Uses the real-time price API to get current market price (not stale trade data).
 func (api *CoinDCXAPI) getTickerOnce(ctx context.Context, symbol string) (*models.TickerData, error) {
 	pair := api.ConvertSymbolToPair(symbol)
-	url := fmt.Sprintf("%s/exchange/v1/derivatives/futures/data/trades?pair=%s", api.baseURL, pair)
+
+	// Use the real-time prices API which has current market data
+	url := "https://public.coindcx.com/market_data/v3/current_prices/futures/rt"
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
@@ -467,39 +470,29 @@ func (api *CoinDCXAPI) getTickerOnce(ctx context.Context, symbol string) (*model
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("trades API returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("ticker API returned status %d", resp.StatusCode)
 	}
 
-	var trades []map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&trades); err != nil {
-		return nil, fmt.Errorf("failed to parse trades response: %w", err)
-	}
-	if len(trades) == 0 {
-		return nil, fmt.Errorf("empty trades response")
+	var response models.AllTickersResponse
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, fmt.Errorf("failed to parse ticker response: %w", err)
 	}
 
-	latest := trades[len(trades)-1]
-	priceVal, ok := latest["price"]
+	ticker, ok := response.Prices[pair]
 	if !ok {
-		return nil, fmt.Errorf("no price field in latest trade")
+		return nil, fmt.Errorf("ticker not found for pair %s", pair)
 	}
 
-	var price float64
-	switch v := priceVal.(type) {
-	case float64:
-		price = v
-	case string:
-		p, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			return nil, fmt.Errorf("invalid price string %q: %w", v, err)
-		}
-		price = p
-	default:
-		return nil, fmt.Errorf("unexpected price type %T", priceVal)
+	// Use LastPrice (ls field) as the current price
+	// This is the most recent traded price from the real-time feed
+	price := ticker.LastPrice
+	if price <= 0 {
+		// Fallback to mark price if last price is not available
+		price = ticker.MarkPrice
 	}
 
 	if price <= 0 {
-		return nil, fmt.Errorf("invalid price %f", price)
+		return nil, fmt.Errorf("invalid price for %s: last_price=%f, mark_price=%f", pair, ticker.LastPrice, ticker.MarkPrice)
 	}
 
 	return &models.TickerData{LastPrice: price}, nil
