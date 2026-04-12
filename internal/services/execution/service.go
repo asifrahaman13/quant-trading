@@ -1061,6 +1061,17 @@ func (s *Service) runCycle(ctx context.Context) {
 				openPairs[pos.Pair] = struct{}{}
 			}
 		}
+		// Log open positions to help debug duplicate order issues
+		if len(openPairs) > 0 {
+			pairs := make([]string, 0, len(openPairs))
+			for pair := range openPairs {
+				pairs = append(pairs, pair)
+			}
+			s.logger.Info().
+				Int("count", len(openPairs)).
+				Strs("pairs", pairs).
+				Msg("📋 Open positions found - will skip these symbols")
+		}
 	}
 
 	// Process symbols using worker pool for controlled concurrency

@@ -26,7 +26,7 @@ func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs ma
 	s.publishVPVisualizationFromWatchlistBOS(ctx, symbol, watchlistData, log)
 
 	if s.hasOpenPosition(symbol, openPairs) {
-		log.Debug().Msg("Already have open position for this symbol, skipping")
+		log.Info().Str("pair", s.api.ConvertSymbolToPair(symbol)).Msg("⏭️ Skipping: already have open position for this symbol")
 		return
 	}
 
