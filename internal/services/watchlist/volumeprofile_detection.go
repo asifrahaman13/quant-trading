@@ -103,6 +103,20 @@ func detectVolumeProfileCHOCH(
 		}
 	}
 
+	// Enforce max age after BOS: CHOCH break must not be too far from the last BOS
+	if vpResult.HasCHOCH && vpCfg.MaxAgeAfterBOS > 0 {
+		ageAfterBOS := vpResult.BreakCandleIdx - lastBOSIdx
+		if ageAfterBOS > vpCfg.MaxAgeAfterBOS {
+			log.Debug().
+				Int("break_candle_idx", vpResult.BreakCandleIdx).
+				Int("last_bos_idx", lastBOSIdx).
+				Int("age_after_bos", ageAfterBOS).
+				Int("max_age_after_bos", vpCfg.MaxAgeAfterBOS).
+				Msg("Volume Profile: CHOCH too far from last BOS, skipping")
+			vpResult.HasCHOCH = false
+		}
+	}
+
 	// Convert to watchlist data
 	watchlistVP := &models.WatchlistVolumeProfileData{
 		HasCHOCH:        vpResult.HasCHOCH,
