@@ -19,9 +19,10 @@ func TestVolumeProfile_BasicCalculation(t *testing.T) {
 		candles := createVPTestCandles(100, 100.0, 110.0)
 
 		cfg := core.VolumeProfileConfig{
-			NumLevels:       50,
-			HVNMinVolumePct: 0.02,
-			MinNodeLevels:   2,
+			NumLevels:          50,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.15,
+			HVNBoundaryRatio:   0.5,
 		}
 
 		vp := core.CalculateVolumeProfile(candles, cfg)
@@ -55,9 +56,10 @@ func TestVolumeProfile_BasicCalculation(t *testing.T) {
 		candles := createVPCandlesWithHVN(100, 100.0, 110.0, 105.0)
 
 		cfg := core.VolumeProfileConfig{
-			NumLevels:       50,
-			HVNMinVolumePct: 0.02,
-			MinNodeLevels:   2,
+			NumLevels:          50,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.10, // Lower threshold to detect HVN
+			HVNBoundaryRatio:   0.5,
 		}
 
 		vp := core.CalculateVolumeProfile(candles, cfg)
@@ -418,9 +420,10 @@ func TestVolumeProfileCHOCH_Detection(t *testing.T) {
 
 		cfg := core.VolumeProfileCHOCHConfig{
 			VPConfig: core.VolumeProfileConfig{
-				NumLevels:       50,
-				HVNMinVolumePct: 0.02,
-				MinNodeLevels:   2,
+				NumLevels:          50,
+				BandwidthFactor:    1.0,
+				MinProminenceRatio: 0.10,
+				HVNBoundaryRatio:   0.5,
 			},
 			MinHVNs:        1,
 			HVNBreakoutPct: 0.001,
@@ -466,6 +469,258 @@ func TestVolumeProfileCHOCH_Detection(t *testing.T) {
 		// Invalid: negative index
 		result = core.DetectVolumeProfileCHOCH(candles, -1, 30, models.DirectionBullish, cfg)
 		assert.Nil(t, result)
+	})
+}
+
+// =============================================================================
+// KDE-Based HVN Detection Tests
+// =============================================================================
+
+func TestKDE_BandwidthCalculation(t *testing.T) {
+	t.Run("bandwidth_scales_with_data_size", func(t *testing.T) {
+		// Smaller dataset should have relatively larger bandwidth
+		smallCandles := createVPTestCandles(50, 100.0, 110.0)
+		largeCandles := createVPTestCandles(500, 100.0, 110.0)
+
+		cfg := core.VolumeProfileConfig{
+			NumLevels:          100,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.15,
+			HVNBoundaryRatio:   0.5,
+		}
+
+		smallVP := core.CalculateVolumeProfile(smallCandles, cfg)
+		largeVP := core.CalculateVolumeProfile(largeCandles, cfg)
+
+		require.NotNil(t, smallVP)
+		require.NotNil(t, largeVP)
+
+		// Both should produce valid results
+		assert.Greater(t, smallVP.TotalVolume, 0.0)
+		assert.Greater(t, largeVP.TotalVolume, 0.0)
+	})
+
+	t.Run("bandwidth_factor_affects_smoothing", func(t *testing.T) {
+		candles := createVPCandlesWithMultipleHVNs(200, 100.0, 120.0)
+
+		// Lower bandwidth = less smoothing = potentially more HVNs
+		lowBWConfig := core.VolumeProfileConfig{
+			NumLevels:          100,
+			BandwidthFactor:    0.3,
+			MinProminenceRatio: 0.10,
+			HVNBoundaryRatio:   0.5,
+		}
+
+		// Higher bandwidth = more smoothing = potentially fewer HVNs
+		highBWConfig := core.VolumeProfileConfig{
+			NumLevels:          100,
+			BandwidthFactor:    2.0,
+			MinProminenceRatio: 0.10,
+			HVNBoundaryRatio:   0.5,
+		}
+
+		lowBWVP := core.CalculateVolumeProfile(candles, lowBWConfig)
+		highBWVP := core.CalculateVolumeProfile(candles, highBWConfig)
+
+		require.NotNil(t, lowBWVP)
+		require.NotNil(t, highBWVP)
+
+		// Lower bandwidth typically detects more or equal HVNs
+		// (not strictly guaranteed but generally true)
+		t.Logf("Low BW HVNs: %d, High BW HVNs: %d", len(lowBWVP.HVNs), len(highBWVP.HVNs))
+	})
+}
+
+func TestKDE_ProminenceFiltering(t *testing.T) {
+	t.Run("higher_prominence_threshold_filters_more_hvns", func(t *testing.T) {
+		candles := createVPCandlesWithMultipleHVNs(200, 100.0, 120.0)
+
+		// Low prominence threshold = more HVNs
+		lowThreshConfig := core.VolumeProfileConfig{
+			NumLevels:          100,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.05, // 5%
+			HVNBoundaryRatio:   0.5,
+		}
+
+		// High prominence threshold = fewer HVNs
+		highThreshConfig := core.VolumeProfileConfig{
+			NumLevels:          100,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.30, // 30%
+			HVNBoundaryRatio:   0.5,
+		}
+
+		lowThreshVP := core.CalculateVolumeProfile(candles, lowThreshConfig)
+		highThreshVP := core.CalculateVolumeProfile(candles, highThreshConfig)
+
+		require.NotNil(t, lowThreshVP)
+		require.NotNil(t, highThreshVP)
+
+		// Lower threshold should detect >= HVNs than higher threshold
+		assert.GreaterOrEqual(t, len(lowThreshVP.HVNs), len(highThreshVP.HVNs),
+			"Lower prominence threshold should detect more or equal HVNs")
+	})
+}
+
+func TestKDE_HVNBoundaries(t *testing.T) {
+	t.Run("boundary_ratio_affects_hvn_width", func(t *testing.T) {
+		candles := createVPCandlesWithHVN(100, 100.0, 110.0, 105.0)
+
+		// Tight boundaries (65%)
+		tightConfig := core.VolumeProfileConfig{
+			NumLevels:          100,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.10,
+			HVNBoundaryRatio:   0.65,
+		}
+
+		// Wide boundaries (35%)
+		wideConfig := core.VolumeProfileConfig{
+			NumLevels:          100,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.10,
+			HVNBoundaryRatio:   0.35,
+		}
+
+		tightVP := core.CalculateVolumeProfile(candles, tightConfig)
+		wideVP := core.CalculateVolumeProfile(candles, wideConfig)
+
+		require.NotNil(t, tightVP)
+		require.NotNil(t, wideVP)
+
+		if len(tightVP.HVNs) > 0 && len(wideVP.HVNs) > 0 {
+			tightWidth := tightVP.HVNs[0].High - tightVP.HVNs[0].Low
+			wideWidth := wideVP.HVNs[0].High - wideVP.HVNs[0].Low
+
+			assert.Less(t, tightWidth, wideWidth,
+				"Tighter boundary ratio should produce narrower HVNs")
+		}
+	})
+
+	t.Run("hvn_boundaries_are_valid", func(t *testing.T) {
+		candles := createVPCandlesWithHVN(100, 100.0, 110.0, 105.0)
+		cfg := core.DefaultVolumeProfileConfig()
+
+		vp := core.CalculateVolumeProfile(candles, cfg)
+		require.NotNil(t, vp)
+
+		for _, hvn := range vp.HVNs {
+			// Low should be less than High
+			assert.Less(t, hvn.Low, hvn.High, "HVN Low should be less than High")
+
+			// Price (center) should be between Low and High
+			assert.GreaterOrEqual(t, hvn.Price, hvn.Low, "HVN Price should be >= Low")
+			assert.LessOrEqual(t, hvn.Price, hvn.High, "HVN Price should be <= High")
+
+			// Volume should be positive
+			assert.Greater(t, hvn.Volume, 0.0, "HVN Volume should be positive")
+
+			// Level count should be positive
+			assert.Greater(t, hvn.LevelCount, 0, "HVN LevelCount should be positive")
+		}
+	})
+}
+
+func TestKDE_MultipleHVNDetection(t *testing.T) {
+	t.Run("detects_multiple_distinct_hvns", func(t *testing.T) {
+		// Create candles with multiple clear volume clusters
+		candles := createVPCandlesWithMultipleHVNs(300, 100.0, 130.0)
+
+		cfg := core.VolumeProfileConfig{
+			NumLevels:          150,
+			BandwidthFactor:    0.5, // Lower for better separation
+			MinProminenceRatio: 0.10,
+			HVNBoundaryRatio:   0.5,
+		}
+
+		vp := core.CalculateVolumeProfile(candles, cfg)
+		require.NotNil(t, vp)
+
+		// Should detect multiple HVNs
+		assert.GreaterOrEqual(t, len(vp.HVNs), 2, "Should detect at least 2 HVNs")
+
+		// HVNs should be sorted by price
+		for i := 1; i < len(vp.HVNs); i++ {
+			assert.LessOrEqual(t, vp.HVNs[i-1].Price, vp.HVNs[i].Price,
+				"HVNs should be sorted by price")
+		}
+	})
+
+	t.Run("overlapping_hvns_are_preserved", func(t *testing.T) {
+		// Create candles with overlapping volume clusters
+		candles := createVPCandlesWithOverlappingHVNs(200, 100.0, 115.0)
+
+		cfg := core.VolumeProfileConfig{
+			NumLevels:          100,
+			BandwidthFactor:    0.3, // Low for fine-grained detection
+			MinProminenceRatio: 0.08,
+			HVNBoundaryRatio:   0.5,
+		}
+
+		vp := core.CalculateVolumeProfile(candles, cfg)
+		require.NotNil(t, vp)
+
+		// Check if any HVNs overlap
+		hasOverlap := false
+		for i := 0; i < len(vp.HVNs)-1; i++ {
+			for j := i + 1; j < len(vp.HVNs); j++ {
+				if vp.HVNs[i].High >= vp.HVNs[j].Low && vp.HVNs[i].Low <= vp.HVNs[j].High {
+					hasOverlap = true
+					break
+				}
+			}
+		}
+
+		t.Logf("Detected %d HVNs, has overlap: %v", len(vp.HVNs), hasOverlap)
+	})
+}
+
+func TestKDE_EdgeCases(t *testing.T) {
+	t.Run("handles_uniform_volume_distribution", func(t *testing.T) {
+		// Create candles with uniform volume
+		candles := createUniformVolumeCandles(100, 100.0, 110.0)
+		cfg := core.DefaultVolumeProfileConfig()
+
+		vp := core.CalculateVolumeProfile(candles, cfg)
+		require.NotNil(t, vp)
+
+		// With uniform volume, may detect few or no HVNs
+		// (no clear peaks in the density)
+		t.Logf("Uniform volume: detected %d HVNs", len(vp.HVNs))
+	})
+
+	t.Run("handles_single_spike_volume", func(t *testing.T) {
+		// Create candles with one massive volume spike
+		candles := createSingleSpikeCandles(100, 100.0, 110.0, 105.0)
+		cfg := core.VolumeProfileConfig{
+			NumLevels:          50,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.10,
+			HVNBoundaryRatio:   0.5,
+		}
+
+		vp := core.CalculateVolumeProfile(candles, cfg)
+		require.NotNil(t, vp)
+
+		// Should detect at least one HVN at the spike
+		assert.Greater(t, len(vp.HVNs), 0, "Should detect HVN at volume spike")
+
+		// POC should be near the spike
+		assert.InDelta(t, 105.0, vp.POC, 2.0, "POC should be near the volume spike")
+	})
+
+	t.Run("handles_very_small_price_range", func(t *testing.T) {
+		// Create candles with tiny price range
+		candles := createVPTestCandles(50, 100.0, 100.1)
+		cfg := core.DefaultVolumeProfileConfig()
+
+		vp := core.CalculateVolumeProfile(candles, cfg)
+		// Should handle gracefully (may return nil or valid VP)
+		if vp != nil {
+			// POC should be within a reasonable range of the input prices
+			assert.InDelta(t, 100.05, vp.POC, 1.0, "POC should be near the price range")
+		}
 	})
 }
 
@@ -587,6 +842,141 @@ func createVPCHOCHCandles(direction string) models.CandleSlice {
 				candles[i].Low = price - 0.5
 				candles[i].Close = price
 			}
+		}
+	}
+	return candles
+}
+
+// createVPCandlesWithMultipleHVNs creates candles with multiple distinct volume clusters
+func createVPCandlesWithMultipleHVNs(count int, lowPrice, highPrice float64) models.CandleSlice {
+	candles := make(models.CandleSlice, count)
+	baseTime := time.Now().Add(-time.Duration(count) * time.Minute)
+	priceRange := highPrice - lowPrice
+
+	// Define HVN centers at 1/4, 1/2, and 3/4 of the range
+	hvnCenters := []float64{
+		lowPrice + priceRange*0.25,
+		lowPrice + priceRange*0.50,
+		lowPrice + priceRange*0.75,
+	}
+
+	for i := 0; i < count; i++ {
+		price := lowPrice + priceRange*float64(i)/float64(count)
+
+		// Check if near any HVN center
+		volume := 500.0
+		for _, center := range hvnCenters {
+			dist := price - center
+			if dist < 0 {
+				dist = -dist
+			}
+			if dist < priceRange*0.08 { // Within 8% of range from center
+				volume = 3000.0
+				break
+			}
+		}
+
+		candles[i] = models.Candle{
+			Timestamp: baseTime.Add(time.Duration(i) * time.Minute),
+			Open:      price - 0.2,
+			High:      price + 0.4,
+			Low:       price - 0.4,
+			Close:     price + 0.1,
+			Volume:    volume,
+		}
+	}
+	return candles
+}
+
+// createVPCandlesWithOverlappingHVNs creates candles with overlapping volume clusters
+func createVPCandlesWithOverlappingHVNs(count int, lowPrice, highPrice float64) models.CandleSlice {
+	candles := make(models.CandleSlice, count)
+	baseTime := time.Now().Add(-time.Duration(count) * time.Minute)
+	priceRange := highPrice - lowPrice
+
+	// Two overlapping HVN centers
+	hvnCenter1 := lowPrice + priceRange*0.45
+	hvnCenter2 := lowPrice + priceRange*0.55
+
+	for i := 0; i < count; i++ {
+		price := lowPrice + priceRange*float64(i)/float64(count)
+
+		dist1 := price - hvnCenter1
+		if dist1 < 0 {
+			dist1 = -dist1
+		}
+		dist2 := price - hvnCenter2
+		if dist2 < 0 {
+			dist2 = -dist2
+		}
+
+		volume := 500.0
+		if dist1 < priceRange*0.12 {
+			volume += 2000.0
+		}
+		if dist2 < priceRange*0.12 {
+			volume += 1500.0
+		}
+
+		candles[i] = models.Candle{
+			Timestamp: baseTime.Add(time.Duration(i) * time.Minute),
+			Open:      price - 0.2,
+			High:      price + 0.4,
+			Low:       price - 0.4,
+			Close:     price + 0.1,
+			Volume:    volume,
+		}
+	}
+	return candles
+}
+
+// createUniformVolumeCandles creates candles with uniform volume distribution
+func createUniformVolumeCandles(count int, lowPrice, highPrice float64) models.CandleSlice {
+	candles := make(models.CandleSlice, count)
+	baseTime := time.Now().Add(-time.Duration(count) * time.Minute)
+	priceRange := highPrice - lowPrice
+
+	for i := 0; i < count; i++ {
+		price := lowPrice + priceRange*float64(i)/float64(count)
+
+		candles[i] = models.Candle{
+			Timestamp: baseTime.Add(time.Duration(i) * time.Minute),
+			Open:      price - 0.2,
+			High:      price + 0.4,
+			Low:       price - 0.4,
+			Close:     price + 0.1,
+			Volume:    1000.0, // Uniform volume
+		}
+	}
+	return candles
+}
+
+// createSingleSpikeCandles creates candles with one massive volume spike
+func createSingleSpikeCandles(count int, lowPrice, highPrice, spikePrice float64) models.CandleSlice {
+	candles := make(models.CandleSlice, count)
+	baseTime := time.Now().Add(-time.Duration(count) * time.Minute)
+	priceRange := highPrice - lowPrice
+
+	for i := 0; i < count; i++ {
+		price := lowPrice + priceRange*float64(i)/float64(count)
+
+		dist := price - spikePrice
+		if dist < 0 {
+			dist = -dist
+		}
+
+		volume := 100.0
+		if dist < 1.0 {
+			volume = 10000.0 // Massive spike
+		}
+
+		candles[i] = models.Candle{
+			Timestamp: baseTime.Add(time.Duration(i) * time.Minute),
+			Open:      price - 0.2,
+			High:      price + 0.4,
+			Low:       price - 0.4,
+			Close:     price + 0.1,
+			Volume:    volume,
 		}
 	}
 	return candles

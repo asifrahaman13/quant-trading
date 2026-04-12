@@ -244,11 +244,13 @@ strategy:
         entry_type: entry_on_choch
         max_age_candles: 30
         enabled: false
-        num_levels: 50
-        hvn_min_volume_pct: 0.02
-        min_node_levels: 3
+        num_levels: 500
         min_hvns: 1
         hvn_breakout_pct: 0.001
+        # KDE-based HVN detection parameters
+        bandwidth_factor: 1.0
+        min_prominence_ratio: 0.15
+        hvn_boundary_ratio: 0.5
       
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:

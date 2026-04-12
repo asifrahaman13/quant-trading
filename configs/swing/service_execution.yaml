@@ -51,7 +51,7 @@ strategy:
     # If true, actually places trades when conditions are met.
     # If false, runs analysis but doesn't execute (dry run mode).
     # Useful for testing without risking capital.
-    execution_enabled: true
+    execution_enabled: false
     
     # MAX_WORKERS
     # Number of parallel workers for processing watchlist entries.
@@ -175,18 +175,8 @@ strategy:
     
     # VP_SL_NUM_LEVELS
     # Number of price levels to divide the VP range into.
-    # More levels = finer granularity but slower calculation.
+    # More levels = finer granularity for KDE smoothing.
     vp_sl_num_levels: 500
-    
-    # VP_SL_HVN_MIN_VOLUME_PCT
-    # Minimum volume percentage for a level to be considered high volume.
-    # 0.02 = 2% of total volume
-    vp_sl_hvn_min_volume_pct: 0.02
-    
-    # VP_SL_MIN_NODE_LEVELS
-    # Minimum consecutive high-volume levels to form an HVN cluster.
-    # Lower = more HVNs detected, higher = fewer but stronger HVNs.
-    vp_sl_min_node_levels: 2
     
     # VP_SL_BUFFER_PCT
     # Buffer beyond HVN boundary for SL placement.

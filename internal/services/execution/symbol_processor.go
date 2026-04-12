@@ -157,9 +157,10 @@ func (s *Service) publishVPVisualizationFromWatchlistBOS(ctx context.Context, sy
 	// Calculate Volume Profile
 	vpCandles := candles[startIdx : endIdx+1]
 	vpConfig := core.VolumeProfileConfig{
-		NumLevels:       s.config.VPSLNumLevels,
-		HVNMinVolumePct: s.config.VPSLHVNMinVolumePct,
-		MinNodeLevels:   s.config.VPSLMinNodeLevels,
+		NumLevels:          s.config.VPSLNumLevels,
+		BandwidthFactor:    0.3,  // Smaller bandwidth for tighter HVN detection
+		MinProminenceRatio: 0.10, // Lower prominence threshold to detect more peaks
+		HVNBoundaryRatio:   0.65, // Tighter boundaries (65% of peak density)
 	}
 
 	vp := core.CalculateVolumeProfile(vpCandles, vpConfig)

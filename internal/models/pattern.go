@@ -162,11 +162,14 @@ type VolumeProfilePatternEntry struct {
 	Enabled        bool   // Enable/disable volume profile CHOCH detection
 
 	// Volume Profile specific settings
-	NumLevels       int     // Number of price levels for VP calculation (default: 50)
-	HVNMinVolumePct float64 // Minimum volume % for HVN detection (default: 0.02 = 2%)
-	MinNodeLevels   int     // Minimum consecutive levels to form a node (default: 3)
-	MinHVNs         int     // Minimum HVNs required for CHOCH (default: 1)
-	HVNBreakoutPct  float64 // % above/below HVN to confirm breakout (default: 0.001 = 0.1%)
+	NumLevels      int     // Number of price levels for VP calculation (default: 500)
+	MinHVNs        int     // Minimum HVNs required for CHOCH (default: 1)
+	HVNBreakoutPct float64 // % above/below HVN to confirm breakout (default: 0.001 = 0.1%)
+
+	// KDE-based HVN detection parameters
+	BandwidthFactor    float64 `yaml:"bandwidth_factor"`     // Multiplier for computed bandwidth (default: 1.0)
+	MinProminenceRatio float64 `yaml:"min_prominence_ratio"` // Min peak prominence relative to max (default: 0.15)
+	HVNBoundaryRatio   float64 `yaml:"hvn_boundary_ratio"`   // Density ratio for HVN boundaries (default: 0.5)
 }
 
 // PatternConfig holds configuration for pattern detection.

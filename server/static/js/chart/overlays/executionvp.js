@@ -247,8 +247,9 @@ class ExecutionVPOverlay extends BaseOverlay {
         // Draw background
         this._drawBackground(leftX, topY, bottomY, timeRangeWidth);
 
-        // Draw bars
-        this._drawBars(priceLevels, leftX, timeRangeWidth, tickSize);
+        // Draw bars with HVN coloring when toggle is active
+        const showHVNColors = this.state.isOverlayActive('hvnZones');
+        this._drawBars(priceLevels, leftX, timeRangeWidth, tickSize, vp.hvns, vp.entry_hvn_idx, vp.sl_hvn_idx, showHVNColors);
 
         // Draw level lines (POC, VAH, VAL) on canvas
         this._drawLevelLines(vp, leftX, rightX, canvasHeight);
@@ -268,12 +269,49 @@ class ExecutionVPOverlay extends BaseOverlay {
         this._ctx.setLineDash([]);
     }
 
-    _drawBars(priceLevels, leftX, timeRangeWidth, tickSize) {
+    _drawBars(priceLevels, leftX, timeRangeWidth, tickSize, hvns = [], entryHVNIdx = -1, slHVNIdx = -1, showHVNColors = false) {
         const maxVolume = Math.max(...priceLevels.map(l => l.volume || l.volume_pct || 0));
         if (maxVolume <= 0) return;
 
         const histogramMaxWidth = Math.min(timeRangeWidth * 0.9, 200);
 
+        // Color palette for different HVNs (excluding entry/SL which have special colors)
+        const hvnColors = [
+            'rgba(251, 146, 60, 0.9)',   // Orange
+            'rgba(168, 85, 247, 0.9)',   // Purple
+            'rgba(34, 211, 238, 0.9)',   // Cyan
+            'rgba(251, 191, 36, 0.9)',   // Amber
+            'rgba(236, 72, 153, 0.9)',   // Pink
+            'rgba(74, 222, 128, 0.9)',   // Green (light)
+            'rgba(96, 165, 250, 0.9)',   // Blue
+            'rgba(248, 113, 113, 0.9)',  // Red (light)
+        ];
+
+        // Helper to get color for a specific HVN index
+        const getColorForHVN = (hvnIdx) => {
+            if (hvnIdx === entryHVNIdx) {
+                return 'rgba(34, 197, 94, 0.9)'; // Green for Entry HVN
+            } else if (hvnIdx === slHVNIdx) {
+                return 'rgba(239, 68, 68, 0.9)'; // Red for SL HVN
+            } else {
+                return hvnColors[hvnIdx % hvnColors.length];
+            }
+        };
+
+        // Helper to get ALL HVNs containing this price
+        const getMatchingHVNs = (price) => {
+            if (!showHVNColors || !hvns?.length) return [];
+            const matches = [];
+            for (let i = 0; i < hvns.length; i++) {
+                const hvn = hvns[i];
+                if (price >= hvn.low && price <= hvn.high) {
+                    matches.push(i);
+                }
+            }
+            return matches;
+        };
+
+        let levelIndex = 0;
         priceLevels.forEach(level => {
             const y = this.candleSeries.priceToCoordinate(level.price);
             if (y === null) return;
@@ -282,33 +320,53 @@ class ExecutionVPOverlay extends BaseOverlay {
             const normalizedPct = volume / maxVolume;
             const barWidth = Math.max(2, normalizedPct * histogramMaxWidth);
 
-            let barColor, strokeColor;
-            if (level.is_poc) {
-                barColor = 'rgba(245, 158, 11, 0.8)';
-                strokeColor = '#f59e0b';
-            } else if (level.in_va) {
-                barColor = 'rgba(249, 115, 22, 0.6)';
-                strokeColor = '#f97316';
-            } else {
-                barColor = 'rgba(148, 163, 184, 0.4)';
-                strokeColor = '#94a3b8';
-            }
-
             const yNext = this.candleSeries.priceToCoordinate(level.price - tickSize);
             let barHeight = 4;
             if (yNext !== null) {
                 barHeight = Math.max(2, Math.abs(yNext - y) * 0.9);
             }
 
-            this._ctx.fillStyle = barColor;
-            this._ctx.fillRect(leftX, y - barHeight / 2, barWidth, barHeight);
+            // Get all HVNs this price belongs to
+            const matchingHVNs = getMatchingHVNs(level.price);
+
+            if (matchingHVNs.length > 0) {
+                if (matchingHVNs.length === 1) {
+                    // Single HVN - draw full bar with that color
+                    const color = getColorForHVN(matchingHVNs[0]);
+                    this._ctx.fillStyle = color;
+                    this._ctx.fillRect(leftX, y - barHeight / 2, barWidth, barHeight);
+                } else {
+                    // Multiple overlapping HVNs - alternate colors based on level index
+                    // This creates a striped effect across the overlapping region
+                    const colorIdx = levelIndex % matchingHVNs.length;
+                    const hvnIdx = matchingHVNs[colorIdx];
+                    const color = getColorForHVN(hvnIdx);
+                    
+                    this._ctx.fillStyle = color;
+                    this._ctx.fillRect(leftX, y - barHeight / 2, barWidth, barHeight);
+                }
+            } else {
+                // No HVN - use default colors
+                let barColor;
+                if (level.is_poc) {
+                    barColor = 'rgba(245, 158, 11, 0.8)';
+                } else if (level.in_va) {
+                    barColor = 'rgba(249, 115, 22, 0.6)';
+                } else {
+                    barColor = 'rgba(148, 163, 184, 0.4)';
+                }
+                this._ctx.fillStyle = barColor;
+                this._ctx.fillRect(leftX, y - barHeight / 2, barWidth, barHeight);
+            }
 
             if (level.is_poc) {
-                this._ctx.strokeStyle = strokeColor;
+                this._ctx.strokeStyle = '#f59e0b';
                 this._ctx.lineWidth = 2;
                 this._ctx.setLineDash([]);
                 this._ctx.strokeRect(leftX, y - barHeight / 2, barWidth, barHeight);
             }
+            
+            levelIndex++;
         });
     }
 
@@ -344,6 +402,69 @@ class ExecutionVPOverlay extends BaseOverlay {
         drawLine(vp.val, 'E-VAL', '#f97316', [4, 4]);
         drawLine(vp.calculated_sl, 'SL', '#ef4444', []);
         drawLine(vp.entry_price, 'Entry', '#22c55e', []);
+    }
+
+    _drawHVNZonesOnCanvas(vp, leftX, timeRangeWidth) {
+        if (!vp.hvns?.length) return;
+
+        vp.hvns.forEach((hvn, idx) => {
+            const hvnHighY = this.candleSeries.priceToCoordinate(hvn.high);
+            const hvnLowY = this.candleSeries.priceToCoordinate(hvn.low);
+            if (hvnHighY === null || hvnLowY === null) return;
+
+            const hvnTop = Math.min(hvnHighY, hvnLowY);
+            const hvnBottom = Math.max(hvnHighY, hvnLowY);
+            const hvnHeight = Math.abs(hvnBottom - hvnTop);
+
+            const isEntryHVN = idx === vp.entry_hvn_idx;
+            const isSLHVN = idx === vp.sl_hvn_idx;
+
+            // Choose color based on HVN type
+            let fillColor, borderColor;
+            if (isEntryHVN) {
+                fillColor = 'rgba(34, 197, 94, 0.2)';
+                borderColor = '#22c55e';
+            } else if (isSLHVN) {
+                fillColor = 'rgba(239, 68, 68, 0.2)';
+                borderColor = '#ef4444';
+            } else {
+                fillColor = 'rgba(251, 146, 60, 0.15)';
+                borderColor = '#fb923c';
+            }
+
+            // Draw HVN zone fill
+            this._ctx.fillStyle = fillColor;
+            this._ctx.fillRect(leftX, hvnTop, timeRangeWidth, hvnHeight);
+
+            // Draw HVN zone border
+            this._ctx.strokeStyle = borderColor;
+            this._ctx.lineWidth = isEntryHVN || isSLHVN ? 2 : 1;
+            this._ctx.setLineDash([3, 3]);
+            this._ctx.strokeRect(leftX, hvnTop, timeRangeWidth, hvnHeight);
+            this._ctx.setLineDash([]);
+
+            // Draw HVN label
+            const hvnCenterY = (hvnTop + hvnBottom) / 2;
+            let hvnLabel;
+            if (isEntryHVN) {
+                hvnLabel = 'Entry HVN';
+            } else if (isSLHVN) {
+                hvnLabel = 'SL HVN';
+            } else {
+                hvnLabel = `HVN${idx + 1}`;
+            }
+
+            this._ctx.font = 'bold 9px Inter, sans-serif';
+            const hvnLabelWidth = this._ctx.measureText(hvnLabel).width + 6;
+
+            this._ctx.fillStyle = 'rgba(17, 24, 39, 0.9)';
+            this._ctx.fillRect(leftX + timeRangeWidth - hvnLabelWidth - 4, hvnCenterY - 7, hvnLabelWidth, 14);
+
+            this._ctx.fillStyle = borderColor;
+            this._ctx.textAlign = 'right';
+            this._ctx.textBaseline = 'middle';
+            this._ctx.fillText(hvnLabel, leftX + timeRangeWidth - 7, hvnCenterY);
+        });
     }
 
     _drawDirectionLabel(vp, leftX, topY, bottomY) {

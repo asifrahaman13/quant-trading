@@ -274,11 +274,14 @@ type VolumeProfilePatternConfig struct {
 	Enabled        bool `yaml:"enabled"` // Enable/disable volume profile CHOCH detection
 
 	// Volume Profile specific settings
-	NumLevels       int     `yaml:"num_levels"`         // Number of price levels for VP calculation (default: 50)
-	HVNMinVolumePct float64 `yaml:"hvn_min_volume_pct"` // Minimum volume % for HVN detection (default: 0.02 = 2%)
-	MinNodeLevels   int     `yaml:"min_node_levels"`    // Minimum consecutive levels to form a node (default: 3)
-	MinHVNs         int     `yaml:"min_hvns"`           // Minimum HVNs required for CHOCH (default: 1)
-	HVNBreakoutPct  float64 `yaml:"hvn_breakout_pct"`   // % above/below HVN to confirm breakout (default: 0.001 = 0.1%)
+	NumLevels      int     `yaml:"num_levels"`       // Number of price levels for VP calculation (default: 500)
+	MinHVNs        int     `yaml:"min_hvns"`         // Minimum HVNs required for CHOCH (default: 1)
+	HVNBreakoutPct float64 `yaml:"hvn_breakout_pct"` // % above/below HVN to confirm breakout (default: 0.001 = 0.1%)
+
+	// KDE-based HVN detection parameters
+	BandwidthFactor    float64 `yaml:"bandwidth_factor"`     // Multiplier for computed bandwidth (default: 1.0)
+	MinProminenceRatio float64 `yaml:"min_prominence_ratio"` // Min peak prominence relative to max (default: 0.15)
+	HVNBoundaryRatio   float64 `yaml:"hvn_boundary_ratio"`   // Density ratio for HVN boundaries (default: 0.5)
 }
 
 // RiskManagementConfig holds risk management parameters.
@@ -300,11 +303,9 @@ type RiskManagementConfig struct {
 	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer applied to SL at execution (widen stop)
 
 	// Volume Profile based SL (required for all entries)
-	VPSLEnabled         bool    `yaml:"vp_sl_enabled"`            // Enable VP-based SL (required)
-	VPSLNumLevels       int     `yaml:"vp_sl_num_levels"`         // Number of price levels for VP calculation (default: 50)
-	VPSLHVNMinVolumePct float64 `yaml:"vp_sl_hvn_min_volume_pct"` // Min volume % for HVN detection (default: 0.02 = 2%)
-	VPSLMinNodeLevels   int     `yaml:"vp_sl_min_node_levels"`    // Min consecutive levels to form HVN (default: 2)
-	VPSLBufferPct       float64 `yaml:"vp_sl_buffer_pct"`         // Buffer beyond HVN boundary (default: 0.001 = 0.1%)
+	VPSLEnabled   bool    `yaml:"vp_sl_enabled"`    // Enable VP-based SL (required)
+	VPSLNumLevels int     `yaml:"vp_sl_num_levels"` // Number of price levels for VP calculation (default: 500)
+	VPSLBufferPct float64 `yaml:"vp_sl_buffer_pct"` // Buffer beyond HVN boundary (default: 0.001 = 0.1%)
 }
 
 // StrategyConfig holds strategy parameters.
@@ -534,11 +535,9 @@ type WatcherConfig struct {
 	UseWatchlistTP  bool    `yaml:"use_watchlist_tp"`
 
 	// Volume Profile based SL (required for all entries)
-	VPSLEnabled         bool    `yaml:"vp_sl_enabled"`            // Enable VP-based SL (required)
-	VPSLNumLevels       int     `yaml:"vp_sl_num_levels"`         // Number of price levels for VP calculation (default: 50)
-	VPSLHVNMinVolumePct float64 `yaml:"vp_sl_hvn_min_volume_pct"` // Min volume % for HVN detection (default: 0.02 = 2%)
-	VPSLMinNodeLevels   int     `yaml:"vp_sl_min_node_levels"`    // Min consecutive levels to form HVN (default: 2)
-	VPSLBufferPct       float64 `yaml:"vp_sl_buffer_pct"`         // Buffer beyond HVN boundary (default: 0.001 = 0.1%)
+	VPSLEnabled   bool    `yaml:"vp_sl_enabled"`    // Enable VP-based SL (required)
+	VPSLNumLevels int     `yaml:"vp_sl_num_levels"` // Number of price levels for VP calculation (default: 500)
+	VPSLBufferPct float64 `yaml:"vp_sl_buffer_pct"` // Buffer beyond HVN boundary (default: 0.001 = 0.1%)
 }
 
 // MultiExchangeConfig holds configuration for multiple exchanges.

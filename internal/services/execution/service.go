@@ -52,11 +52,9 @@ type ExecutionConfig struct {
 	UseWatchlistTP  bool
 
 	// Volume Profile based SL (required for all entries)
-	VPSLEnabled         bool    // Enable VP-based SL
-	VPSLNumLevels       int     // Number of price levels for VP calculation
-	VPSLHVNMinVolumePct float64 // Min volume % for HVN detection
-	VPSLMinNodeLevels   int     // Min consecutive levels to form HVN
-	VPSLBufferPct       float64 // Buffer beyond HVN boundary
+	VPSLEnabled   bool    // Enable VP-based SL
+	VPSLNumLevels int     // Number of price levels for VP calculation
+	VPSLBufferPct float64 // Buffer beyond HVN boundary
 
 	// Risk management
 	Leverage           int
@@ -137,11 +135,9 @@ func NewServiceForExchange(
 		SLBufferPercent:             watcher.SLBufferPercent,
 		UseWatchlistTP:              watcher.UseWatchlistTP,
 		// Volume Profile SL settings (required for all entries)
-		VPSLEnabled:         watcher.VPSLEnabled,
-		VPSLNumLevels:       watcher.VPSLNumLevels,
-		VPSLHVNMinVolumePct: watcher.VPSLHVNMinVolumePct,
-		VPSLMinNodeLevels:   watcher.VPSLMinNodeLevels,
-		VPSLBufferPct:       watcher.VPSLBufferPct,
+		VPSLEnabled:   watcher.VPSLEnabled,
+		VPSLNumLevels: watcher.VPSLNumLevels,
+		VPSLBufferPct: watcher.VPSLBufferPct,
 		// Risk management
 		Leverage:           cfg.RiskManagement.Leverage,
 		MaxRiskPerTradePct: cfg.RiskManagement.MaxRiskPerTradePct,
@@ -157,13 +153,7 @@ func NewServiceForExchange(
 
 	// Apply VP SL defaults if not set
 	if execCfg.VPSLNumLevels <= 0 {
-		execCfg.VPSLNumLevels = 50
-	}
-	if execCfg.VPSLHVNMinVolumePct <= 0 {
-		execCfg.VPSLHVNMinVolumePct = 0.02
-	}
-	if execCfg.VPSLMinNodeLevels <= 0 {
-		execCfg.VPSLMinNodeLevels = 2
+		execCfg.VPSLNumLevels = 500
 	}
 	if execCfg.VPSLBufferPct <= 0 {
 		execCfg.VPSLBufferPct = 0.001

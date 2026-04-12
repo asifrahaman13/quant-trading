@@ -1,0 +1,425 @@
+# KDE-Based Volume Profile and HVN Detection
+
+## Overview
+
+This document describes the Kernel Density Estimation (KDE) approach for calculating Volume Profile and detecting High Volume Nodes (HVNs). KDE provides a smoother, more statistically robust method compared to simple histogram binning.
+
+## Motivation: Why We Switched to KDE
+
+### The Problem with Threshold-Based HVN Detection
+
+The original HVN detection algorithm used a simple threshold approach:
+1. Calculate average volume per price level
+2. Mark levels with volume > 1.3x average as "high volume"
+3. Group consecutive high-volume levels into HVNs
+
+This approach had several critical issues in production:
+
+1. **Arbitrary threshold**: The 1.3x multiplier was chosen empirically and didn't adapt to different market conditions
+2. **Noise sensitivity**: Small volume spikes could create false HVNs
+3. **Boundary instability**: HVN boundaries shifted significantly with minor data changes
+4. **No statistical foundation**: The algorithm had no principled way to determine significance
+
+### Real-World Impact
+
+In live trading, these issues manifested as:
+- **Inconsistent SL placement**: Stop losses based on HVN boundaries varied unpredictably
+- **Missed significant zones**: Important volume clusters were sometimes split into multiple small HVNs
+- **False positives**: Noise created spurious HVNs that didn't represent true support/resistance
+
+### Why KDE Solves These Problems
+
+KDE addresses each issue:
+
+| Problem | KDE Solution |
+|---------|--------------|
+| Arbitrary threshold | Prominence-based filtering with statistical foundation |
+| Noise sensitivity | Gaussian smoothing naturally filters noise |
+| Boundary instability | Half-maximum width provides consistent boundaries |
+| No statistical foundation | Based on non-parametric density estimation theory |
+
+## Why KDE?
+
+### Problems with Simple Histogram Approach
+
+1. **Bin boundary sensitivity**: Results change based on where bin edges fall
+2. **Discontinuities**: Sharp edges between bins create artificial boundaries
+3. **No smoothing**: Noise in data directly affects output
+4. **Fixed resolution**: Cannot adapt to varying data density
+
+### KDE Advantages
+
+1. **Smooth density estimation**: Continuous probability density function
+2. **Adaptive**: Bandwidth can adapt to local data density
+3. **Statistically principled**: Based on non-parametric density estimation theory
+4. **Better peak detection**: Smooth curves enable robust local maxima finding
+
+## Mathematical Foundation
+
+### Kernel Density Estimation
+
+Given n data points x₁, x₂, ..., xₙ (price levels with associated volumes), the KDE estimate at price p is:
+
+```
+f̂(p) = (1/n) × Σᵢ K((p - xᵢ) / h) × wᵢ
+```
+
+Where:
+- `K` is the kernel function
+- `h` is the bandwidth (smoothing parameter)
+- `wᵢ` is the weight (volume) at price xᵢ
+- `n` is the number of data points
+
+### Gaussian Kernel
+
+We use the Gaussian (normal) kernel:
+
+```
+K(u) = (1/√(2π)) × exp(-u²/2)
+```
+
+This gives smooth, bell-shaped contributions from each data point.
+
+### Volume-Weighted KDE
+
+For volume profile, each price level contributes proportionally to its volume:
+
+```
+f̂(p) = Σᵢ vᵢ × K((p - pᵢ) / h) / Σᵢ vᵢ
+```
+
+Where:
+- `pᵢ` is the price at level i
+- `vᵢ` is the volume at level i
+
+## Bandwidth Selection
+
+The bandwidth `h` controls the smoothness of the estimate:
+- **Too small**: Noisy, overfitting to individual data points
+- **Too large**: Over-smoothed, loses important features
+
+### Silverman's Rule of Thumb
+
+For Gaussian kernels with normally distributed data:
+
+```
+h = 0.9 × min(σ, IQR/1.34) × n^(-1/5)
+```
+
+Where:
+- `σ` is the standard deviation of prices
+- `IQR` is the interquartile range
+- `n` is the number of data points
+
+### Scott's Rule
+
+Alternative bandwidth selection:
+
+```
+h = 1.06 × σ × n^(-1/5)
+```
+
+### Adaptive Bandwidth
+
+For varying density regions, use local bandwidth:
+
+```
+hᵢ = h × (f̂(xᵢ) / g)^(-α)
+```
+
+Where:
+- `g` is the geometric mean of pilot density estimates
+- `α` is the sensitivity parameter (typically 0.5)
+
+## HVN Detection Algorithm
+
+### Step 1: Compute KDE
+
+1. Collect all (price, volume) pairs from candles
+2. Calculate bandwidth using Silverman's rule
+3. Evaluate KDE at evenly spaced price points
+
+```
+for each evaluation point p:
+    density[p] = 0
+    for each candle c:
+        for price in [c.low, c.high]:
+            weight = c.volume × (tick_size / candle_range)
+            density[p] += weight × gaussian((p - price) / bandwidth)
+    density[p] /= total_volume
+```
+
+### Step 2: Find Local Maxima (Peaks)
+
+A point is a local maximum if:
+
+```
+density[i] > density[i-1] AND density[i] > density[i+1]
+```
+
+With prominence filtering:
+
+```
+prominence[i] = density[i] - max(left_min, right_min)
+```
+
+Where `left_min` and `right_min` are the minimum values between the peak and adjacent higher peaks.
+
+### Step 3: Filter Significant Peaks
+
+Keep peaks where:
+
+```
+prominence[i] >= threshold × max(all_prominences)
+```
+
+Typical threshold: 0.1 to 0.3
+
+### Step 4: Determine HVN Boundaries
+
+For each peak at price `p_peak`:
+
+1. Find left boundary: Walk left until density drops below `density[p_peak] × boundary_ratio`
+2. Find right boundary: Walk right until density drops below `density[p_peak] × boundary_ratio`
+
+Typical `boundary_ratio`: 0.5 (half-maximum width)
+
+```
+left_bound = p_peak
+while density[left_bound] > density[p_peak] × 0.5:
+    left_bound -= tick_size
+
+right_bound = p_peak
+while density[right_bound] > density[p_peak] × 0.5:
+    right_bound += tick_size
+```
+
+## Value Area Calculation
+
+### Standard Value Area (70%)
+
+1. Start at POC (global maximum of KDE)
+2. Alternately add price levels above/below with higher density
+3. Stop when cumulative volume reaches 70%
+
+```
+included_volume = volume_at_poc
+vah = poc
+val = poc
+
+while included_volume < 0.70 × total_volume:
+    density_above = density[vah + tick]
+    density_below = density[val - tick]
+    
+    if density_above >= density_below:
+        vah += tick
+        included_volume += volume_at[vah]
+    else:
+        val -= tick
+        included_volume += volume_at[val]
+```
+
+## Algorithm Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `num_levels` | 500 | Number of price levels for VP calculation |
+| `bandwidth_factor` | 1.0 | Multiplier for computed bandwidth |
+| `min_prominence_ratio` | 0.15 | Minimum peak prominence (relative) |
+| `hvn_boundary_ratio` | 0.5 | Density ratio for HVN boundaries |
+
+## Configuration Guide
+
+### Tuning for Different Market Conditions
+
+#### High Volatility Markets
+```yaml
+bandwidth_factor: 0.7      # Tighter smoothing to capture rapid changes
+min_prominence_ratio: 0.20 # Higher threshold to filter noise
+hvn_boundary_ratio: 0.6    # Tighter boundaries
+```
+
+#### Low Volatility / Ranging Markets
+```yaml
+bandwidth_factor: 1.2      # More smoothing for cleaner zones
+min_prominence_ratio: 0.10 # Lower threshold to detect subtle clusters
+hvn_boundary_ratio: 0.4    # Wider boundaries for broader zones
+```
+
+#### Execution Service (SL Calculation)
+The execution service uses tighter parameters for precise SL placement:
+```yaml
+bandwidth_factor: 0.3      # Minimal smoothing for precise boundaries
+min_prominence_ratio: 0.10 # Detect more HVNs for SL options
+hvn_boundary_ratio: 0.65   # Tight boundaries for accurate SL
+```
+
+### Parameter Effects
+
+**bandwidth_factor**:
+- Lower values (0.3-0.7): Less smoothing, more sensitive to local volume spikes
+- Higher values (1.0-1.5): More smoothing, broader HVN detection
+
+**min_prominence_ratio**:
+- Lower values (0.05-0.10): Detects more HVNs including minor clusters
+- Higher values (0.20-0.30): Only detects the most significant HVNs
+
+**hvn_boundary_ratio**:
+- Lower values (0.3-0.4): Wider HVN boundaries
+- Higher values (0.6-0.7): Tighter, more precise boundaries
+
+## Implementation Pseudocode
+
+```go
+func CalculateKDEVolumeProfile(candles []Candle, config KDEConfig) *VolumeProfileResult {
+    // Step 1: Collect price-volume data
+    priceVolumes := collectPriceVolumes(candles)
+    
+    // Step 2: Calculate bandwidth
+    bandwidth := calculateBandwidth(priceVolumes, config.BandwidthMethod)
+    bandwidth *= config.BandwidthFactor
+    
+    // Step 3: Determine evaluation range
+    minPrice, maxPrice := findPriceRange(candles)
+    tickSize := (maxPrice - minPrice) / float64(config.NumEvaluationPoints)
+    
+    // Step 4: Evaluate KDE at each point
+    densities := make([]float64, config.NumEvaluationPoints)
+    for i := 0; i < config.NumEvaluationPoints; i++ {
+        price := minPrice + float64(i) * tickSize
+        densities[i] = evaluateKDE(price, priceVolumes, bandwidth)
+    }
+    
+    // Step 5: Find POC (global maximum)
+    pocIdx := findMaxIndex(densities)
+    poc := minPrice + float64(pocIdx) * tickSize
+    
+    // Step 6: Find local maxima with prominence
+    peaks := findPeaksWithProminence(densities, config.MinProminenceRatio)
+    
+    // Step 7: Convert peaks to HVNs with boundaries
+    hvns := []HighVolumeNode{}
+    for _, peak := range peaks {
+        hvn := calculateHVNBoundaries(peak, densities, tickSize, minPrice, config.HVNBoundaryRatio)
+        hvns = append(hvns, hvn)
+    }
+    
+    // Step 8: Calculate Value Area
+    vah, val := calculateValueArea(densities, pocIdx, tickSize, minPrice, config.ValueAreaPct)
+    
+    return &VolumeProfileResult{
+        POC:      poc,
+        VAH:      vah,
+        VAL:      val,
+        HVNs:     hvns,
+        Densities: densities,
+    }
+}
+```
+
+## Gaussian Kernel Implementation
+
+```go
+func gaussianKernel(u float64) float64 {
+    return math.Exp(-0.5 * u * u) / math.Sqrt(2 * math.Pi)
+}
+
+func evaluateKDE(price float64, priceVolumes []PriceVolume, bandwidth float64) float64 {
+    var density float64
+    var totalWeight float64
+    
+    for _, pv := range priceVolumes {
+        u := (price - pv.Price) / bandwidth
+        weight := pv.Volume * gaussianKernel(u)
+        density += weight
+        totalWeight += pv.Volume
+    }
+    
+    if totalWeight > 0 {
+        density /= totalWeight * bandwidth
+    }
+    return density
+}
+```
+
+## Peak Detection with Prominence
+
+```go
+func findPeaksWithProminence(densities []float64, minProminenceRatio float64) []Peak {
+    // Find all local maxima
+    localMaxima := []int{}
+    for i := 1; i < len(densities)-1; i++ {
+        if densities[i] > densities[i-1] && densities[i] > densities[i+1] {
+            localMaxima = append(localMaxima, i)
+        }
+    }
+    
+    // Calculate prominence for each peak
+    peaks := []Peak{}
+    maxProminence := 0.0
+    
+    for _, idx := range localMaxima {
+        prominence := calculateProminence(densities, idx)
+        if prominence > maxProminence {
+            maxProminence = prominence
+        }
+        peaks = append(peaks, Peak{Index: idx, Prominence: prominence})
+    }
+    
+    // Filter by relative prominence
+    threshold := minProminenceRatio * maxProminence
+    filtered := []Peak{}
+    for _, p := range peaks {
+        if p.Prominence >= threshold {
+            filtered = append(filtered, p)
+        }
+    }
+    
+    return filtered
+}
+
+func calculateProminence(densities []float64, peakIdx int) float64 {
+    peakHeight := densities[peakIdx]
+    
+    // Find left base
+    leftMin := peakHeight
+    for i := peakIdx - 1; i >= 0; i-- {
+        if densities[i] < leftMin {
+            leftMin = densities[i]
+        }
+        if densities[i] > peakHeight {
+            break
+        }
+    }
+    
+    // Find right base
+    rightMin := peakHeight
+    for i := peakIdx + 1; i < len(densities); i++ {
+        if densities[i] < rightMin {
+            rightMin = densities[i]
+        }
+        if densities[i] > peakHeight {
+            break
+        }
+    }
+    
+    return peakHeight - math.Max(leftMin, rightMin)
+}
+```
+
+## Comparison: Simple vs KDE
+
+| Aspect | Simple Histogram | KDE |
+|--------|------------------|-----|
+| Smoothness | Discontinuous | Continuous |
+| Bin sensitivity | High | None |
+| Peak detection | Threshold-based | Prominence-based |
+| Computational cost | O(n) | O(n × m) |
+| Parameter tuning | Bin count, threshold | Bandwidth, prominence |
+| Statistical basis | Frequency counting | Density estimation |
+
+## References
+
+1. Silverman, B.W. (1986). "Density Estimation for Statistics and Data Analysis"
+2. Scott, D.W. (1992). "Multivariate Density Estimation: Theory, Practice, and Visualization"
+3. Wand, M.P. & Jones, M.C. (1995). "Kernel Smoothing"

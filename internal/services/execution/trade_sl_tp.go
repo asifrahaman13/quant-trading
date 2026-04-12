@@ -148,9 +148,10 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 	// Calculate Volume Profile
 	vpCandles := candles[startIdx : endIdx+1]
 	vpConfig := core.VolumeProfileConfig{
-		NumLevels:       s.config.VPSLNumLevels,
-		HVNMinVolumePct: s.config.VPSLHVNMinVolumePct,
-		MinNodeLevels:   s.config.VPSLMinNodeLevels,
+		NumLevels:          s.config.VPSLNumLevels,
+		BandwidthFactor:    1.0,
+		MinProminenceRatio: 0.15,
+		HVNBoundaryRatio:   0.5,
 	}
 
 	vp := core.CalculateVolumeProfile(vpCandles, vpConfig)

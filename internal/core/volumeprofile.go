@@ -22,17 +22,21 @@ const (
 
 // VolumeProfileConfig holds configuration for Volume Profile calculation.
 type VolumeProfileConfig struct {
-	NumLevels       int     // Number of price levels to divide the range into (default: 50)
-	HVNMinVolumePct float64 // Minimum volume percentage for HVN detection (default: 0.02 = 2%)
-	MinNodeLevels   int     // Minimum consecutive levels to form a node (default: 3)
+	NumLevels int // Number of price levels to divide the range into (default: 500)
+
+	// KDE-based HVN detection parameters
+	BandwidthFactor    float64 // Multiplier for computed bandwidth (default: 1.0)
+	MinProminenceRatio float64 // Minimum peak prominence relative to max (default: 0.15)
+	HVNBoundaryRatio   float64 // Density ratio for HVN boundaries (default: 0.5 = half-maximum)
 }
 
 // DefaultVolumeProfileConfig returns default configuration.
 func DefaultVolumeProfileConfig() VolumeProfileConfig {
 	return VolumeProfileConfig{
-		NumLevels:       50,
-		HVNMinVolumePct: 0.02,
-		MinNodeLevels:   3,
+		NumLevels:          500, // High resolution for smooth KDE
+		BandwidthFactor:    1.0,
+		MinProminenceRatio: 0.15,
+		HVNBoundaryRatio:   0.5,
 	}
 }
 
@@ -238,65 +242,262 @@ func calculateVPValueArea(levels []VPPriceLevel, poc float64, targetPct float64,
 	return levels[highIdx].Price, levels[lowIdx].Price
 }
 
-// findVPHVNs finds High Volume Nodes - clusters of significant volume.
+// findVPHVNs finds High Volume Nodes using KDE (Kernel Density Estimation).
+// KDE provides smoother, more statistically robust peak detection compared to simple thresholding.
 // HVNs are areas where a lot of trading activity occurred, acting as support/resistance.
 func findVPHVNs(levels []VPPriceLevel, totalVolume float64, cfg VolumeProfileConfig) []HighVolumeNode {
 	if len(levels) == 0 {
 		return nil
 	}
 
-	// Calculate average volume per level
-	avgVolume := totalVolume / float64(len(levels))
-
-	// HVN threshold: levels with volume significantly above average
-	// Use 1.3x average as threshold (more sensitive to find more clusters)
-	threshold := avgVolume * 1.3
-
-	var hvns []HighVolumeNode
-	var currentNode *HighVolumeNode
-	consecutiveHigh := 0
-
-	minNodeLevels := cfg.MinNodeLevels
-	if minNodeLevels <= 0 {
-		minNodeLevels = 2 // Reduced from 3 to find more HVNs
-	}
-
+	// Extract volumes for KDE
+	volumes := make([]float64, len(levels))
 	for i, level := range levels {
-		isHigh := level.Volume >= threshold
+		volumes[i] = level.Volume
+	}
 
-		if isHigh {
-			consecutiveHigh++
-			if currentNode == nil {
-				currentNode = &HighVolumeNode{
-					Low:    level.Price,
-					High:   level.Price,
-					Volume: level.Volume,
-				}
-			} else {
-				currentNode.High = level.Price
-				currentNode.Volume += level.Volume
-			}
+	// Normalize volumes to [0, 1] range for stable bandwidth calculation
+	var maxVol float64
+	for _, v := range volumes {
+		if v > maxVol {
+			maxVol = v
 		}
+	}
+	if maxVol <= 0 {
+		return nil
+	}
 
-		// End of HVN or end of levels
-		if (!isHigh || i == len(levels)-1) && currentNode != nil {
-			if consecutiveHigh >= minNodeLevels {
-				currentNode.Price = (currentNode.Low + currentNode.High) / 2
-				currentNode.VolumePct = currentNode.Volume / totalVolume
-				currentNode.LevelCount = consecutiveHigh
-				hvns = append(hvns, *currentNode)
-			}
-			currentNode = nil
-			consecutiveHigh = 0
+	normalizedVolumes := make([]float64, len(volumes))
+	for i, v := range volumes {
+		normalizedVolumes[i] = v / maxVol
+	}
+
+	// Calculate bandwidth in index space using Silverman's rule on normalized data
+	// The bandwidth represents how many neighboring levels to consider
+	bandwidth := calculateSilvermanBandwidth(normalizedVolumes, cfg.BandwidthFactor)
+	// Scale bandwidth to be in index units (typically 5-50 levels)
+	bandwidth = bandwidth * float64(len(levels))
+	if bandwidth < 3 {
+		bandwidth = 3 // Minimum 3 levels
+	}
+	if bandwidth > float64(len(levels))/3 {
+		bandwidth = float64(len(levels)) / 3 // Max 1/3 of total levels
+	}
+
+	// Apply Gaussian smoothing (KDE) to the volume data
+	smoothedVolumes := applyGaussianKDE(volumes, bandwidth)
+
+	// Find peaks with prominence
+	peaks := findPeaksWithProminence(smoothedVolumes, cfg.MinProminenceRatio)
+
+	// Convert peaks to HVNs with boundaries
+	hvns := make([]HighVolumeNode, 0, len(peaks))
+	for _, peak := range peaks {
+		hvn := calculateHVNFromPeak(peak, smoothedVolumes, levels, totalVolume, cfg.HVNBoundaryRatio)
+		if hvn != nil {
+			hvns = append(hvns, *hvn)
 		}
 	}
 
-	// Sort by price (low to high) for easier selection of "most recent" based on price action
+	// Sort by price (low to high)
 	sort.Slice(hvns, func(i, j int) bool {
 		return hvns[i].Price < hvns[j].Price
 	})
 
 	return hvns
+}
+
+// Peak represents a local maximum in the density curve.
+type Peak struct {
+	Index      int     // Index in the density array
+	Value      float64 // Density value at the peak
+	Prominence float64 // How much the peak stands out
+}
+
+// calculateSilvermanBandwidth computes optimal bandwidth using Silverman's rule of thumb.
+// h = 0.9 × min(σ, IQR/1.34) × n^(-1/5)
+func calculateSilvermanBandwidth(data []float64, factor float64) float64 {
+	n := len(data)
+	if n < 2 {
+		return 1.0
+	}
+
+	// Calculate standard deviation
+	var sum, sumSq float64
+	for _, v := range data {
+		sum += v
+		sumSq += v * v
+	}
+	mean := sum / float64(n)
+	variance := (sumSq / float64(n)) - (mean * mean)
+	if variance < 0 {
+		variance = 0
+	}
+	stdDev := math.Sqrt(variance)
+
+	// Calculate IQR (Interquartile Range)
+	sorted := make([]float64, n)
+	copy(sorted, data)
+	sort.Float64s(sorted)
+
+	q1Idx := n / 4
+	q3Idx := 3 * n / 4
+	iqr := sorted[q3Idx] - sorted[q1Idx]
+
+	// Silverman's rule
+	spread := math.Min(stdDev, iqr/1.34)
+	if spread <= 0 {
+		spread = stdDev
+	}
+	if spread <= 0 {
+		spread = 1.0
+	}
+
+	bandwidth := 0.9 * spread * math.Pow(float64(n), -0.2)
+	return bandwidth * factor
+}
+
+// gaussianKernel computes the Gaussian kernel value.
+// K(u) = (1/√(2π)) × exp(-u²/2)
+func gaussianKernel(u float64) float64 {
+	return math.Exp(-0.5*u*u) / math.Sqrt(2*math.Pi)
+}
+
+// applyGaussianKDE applies Gaussian kernel density estimation to smooth the volume data.
+func applyGaussianKDE(volumes []float64, bandwidth float64) []float64 {
+	n := len(volumes)
+	smoothed := make([]float64, n)
+
+	for i := 0; i < n; i++ {
+		var density float64
+		for j := 0; j < n; j++ {
+			// Distance in index space, scaled by bandwidth
+			u := float64(i-j) / bandwidth
+			density += volumes[j] * gaussianKernel(u)
+		}
+		smoothed[i] = density
+	}
+
+	return smoothed
+}
+
+// findPeaksWithProminence finds local maxima and filters by prominence.
+func findPeaksWithProminence(densities []float64, minProminenceRatio float64) []Peak {
+	n := len(densities)
+	if n < 3 {
+		return nil
+	}
+
+	// Find all local maxima
+	var localMaxima []int
+	for i := 1; i < n-1; i++ {
+		if densities[i] > densities[i-1] && densities[i] > densities[i+1] {
+			localMaxima = append(localMaxima, i)
+		}
+	}
+
+	if len(localMaxima) == 0 {
+		return nil
+	}
+
+	// Calculate prominence for each peak
+	peaks := make([]Peak, 0, len(localMaxima))
+	var maxProminence float64
+
+	for _, idx := range localMaxima {
+		prominence := calculateProminence(densities, idx)
+		if prominence > maxProminence {
+			maxProminence = prominence
+		}
+		peaks = append(peaks, Peak{
+			Index:      idx,
+			Value:      densities[idx],
+			Prominence: prominence,
+		})
+	}
+
+	// Filter by relative prominence
+	if maxProminence <= 0 {
+		return peaks
+	}
+
+	threshold := minProminenceRatio * maxProminence
+	filtered := make([]Peak, 0, len(peaks))
+	for _, p := range peaks {
+		if p.Prominence >= threshold {
+			filtered = append(filtered, p)
+		}
+	}
+
+	return filtered
+}
+
+// calculateProminence calculates how much a peak stands out from surrounding valleys.
+func calculateProminence(densities []float64, peakIdx int) float64 {
+	peakHeight := densities[peakIdx]
+	n := len(densities)
+
+	// Find left base - walk left until we find a higher peak or reach the edge
+	leftMin := peakHeight
+	for i := peakIdx - 1; i >= 0; i-- {
+		if densities[i] < leftMin {
+			leftMin = densities[i]
+		}
+		if densities[i] > peakHeight {
+			break
+		}
+	}
+
+	// Find right base - walk right until we find a higher peak or reach the edge
+	rightMin := peakHeight
+	for i := peakIdx + 1; i < n; i++ {
+		if densities[i] < rightMin {
+			rightMin = densities[i]
+		}
+		if densities[i] > peakHeight {
+			break
+		}
+	}
+
+	// Prominence is height above the higher of the two bases
+	return peakHeight - math.Max(leftMin, rightMin)
+}
+
+// calculateHVNFromPeak converts a peak to an HVN with proper boundaries.
+func calculateHVNFromPeak(peak Peak, smoothedVolumes []float64, levels []VPPriceLevel, totalVolume float64, boundaryRatio float64) *HighVolumeNode {
+	if peak.Index < 0 || peak.Index >= len(levels) {
+		return nil
+	}
+
+	peakDensity := smoothedVolumes[peak.Index]
+	threshold := peakDensity * boundaryRatio
+
+	// Find left boundary (walk left until density drops below threshold)
+	leftIdx := peak.Index
+	for leftIdx > 0 && smoothedVolumes[leftIdx-1] >= threshold {
+		leftIdx--
+	}
+
+	// Find right boundary (walk right until density drops below threshold)
+	rightIdx := peak.Index
+	for rightIdx < len(smoothedVolumes)-1 && smoothedVolumes[rightIdx+1] >= threshold {
+		rightIdx++
+	}
+
+	// Calculate total volume in this HVN
+	var hvnVolume float64
+	for i := leftIdx; i <= rightIdx; i++ {
+		hvnVolume += levels[i].Volume
+	}
+
+	return &HighVolumeNode{
+		Price:      levels[peak.Index].Price,
+		Low:        levels[leftIdx].Price,
+		High:       levels[rightIdx].Price,
+		Volume:     hvnVolume,
+		VolumePct:  hvnVolume / totalVolume,
+		LevelCount: rightIdx - leftIdx + 1,
+	}
 }
 
 // VolumeProfileCHOCHConfig holds configuration for VP-based CHOCH detection.

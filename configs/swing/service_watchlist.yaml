@@ -259,28 +259,34 @@ strategy:
         # Max age of the CHOCH break candle from the current candle
         # If the HVN breakout occurred more than this many candles ago, it's considered stale
         # Example: 20 candles on 5m timeframe = 1 hour 40 minutes
-        max_age_candles: 200
+        max_age_candles: 300
         # Max candles AFTER the latest BOS the CHOCH break can occur
         # If the CHOCH break happens too long after the last BOS, it's considered stale
         max_age_after_bos: 50
         enabled:  true  # Disabled by default, enable to use VP-based CHOCH
         # Number of price levels for VP calculation (higher = more granular)
         num_levels: 500
-        # Minimum volume percentage for HVN detection (0.02 = 2% of total volume)
-        hvn_min_volume_pct: 0.015
-        # Minimum consecutive levels to form a node (2 = more sensitive, 3 = stricter)
-        min_node_levels: 2
         # Minimum HVNs required for CHOCH detection
         min_hvns: 1
         # Percentage above/below HVN to confirm breakout (0.001 = 0.1%)
         hvn_breakout_pct: 0.001
+        
+        # KDE-based HVN detection parameters
+        # Bandwidth multiplier for KDE smoothing (1.0 = auto-calculated, higher = smoother)
+        bandwidth_factor: 1.0
+        # Minimum peak prominence relative to max prominence (0.15 = 15%)
+        # Lower values detect more HVNs including smaller clusters
+        # Higher values only detect the most significant HVNs
+        min_prominence_ratio: 0.15
+        # Density ratio for HVN boundaries (0.5 = half-maximum width)
+        hvn_boundary_ratio: 0.5
       
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
         name: structure_break
         priority: 3
         entry_type: entry_on_choch
-        max_age_candles: 200
+        max_age_candles: 500
         # Max candles AFTER the latest BOS the CHOCH break can occur
         max_age_after_bos: 50
       
@@ -289,9 +295,9 @@ strategy:
         name: liquidity_sweep
         priority: 4
         entry_type: direct_entry
-        max_age_candles: 50
+        max_age_candles: 300
         # Max candles AFTER the latest BOS the CHOCH break can occur
-        max_age_after_bos: 50
+        max_age_after_bos: 500
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
       # Execution can treat this as an independent watchlist trigger.
@@ -299,7 +305,7 @@ strategy:
         name: fvg
         priority: 2
         entry_type: direct_entry
-        max_age_candles: 5
+        max_age_candles: 500
         # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
         # and still be considered relevant for watchlist entries.
         # The FVG must not be formed too long after the last BOS. Otherwise, it is likely stale , RR is reduced and is not a good entry.

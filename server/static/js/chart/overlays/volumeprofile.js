@@ -211,12 +211,8 @@ class VolumeProfileOverlay extends BaseOverlay {
         if (topY === null || bottomY === null) return;
 
         this._drawBackground(leftX, topY, bottomY, timeRangeWidth, colors);
-        this._drawBars(priceLevels, leftX, timeRangeWidth, tickSize, colors);
+        this._drawBars(priceLevels, leftX, timeRangeWidth, tickSize, colors, vpData.hvns, this.showHVNZones);
         this._drawLevelLines(vpData, leftX, rightX, canvasHeight);
-
-        if (this.showHVNZones) {
-            this._drawHVNZones(vpData, leftX, rightX, timeRangeWidth, canvasHeight);
-        }
 
         this._drawDirectionLabel(vpData, leftX, topY, bottomY);
     }
@@ -232,12 +228,38 @@ class VolumeProfileOverlay extends BaseOverlay {
         this._ctx.setLineDash([]);
     }
 
-    _drawBars(priceLevels, leftX, timeRangeWidth, tickSize, colors) {
+    _drawBars(priceLevels, leftX, timeRangeWidth, tickSize, colors, hvns = [], showHVNColors = false) {
         const maxVolPct = Math.max(...priceLevels.map(l => l.volume_pct));
         if (maxVolPct <= 0) return;
 
         const histogramMaxWidth = Math.min(timeRangeWidth * 0.9, 200);
 
+        // Color palette for different HVNs
+        const hvnColors = [
+            'rgba(251, 146, 60, 0.9)',   // Orange
+            'rgba(168, 85, 247, 0.9)',   // Purple
+            'rgba(34, 211, 238, 0.9)',   // Cyan
+            'rgba(251, 191, 36, 0.9)',   // Amber
+            'rgba(236, 72, 153, 0.9)',   // Pink
+            'rgba(74, 222, 128, 0.9)',   // Green
+            'rgba(96, 165, 250, 0.9)',   // Blue
+            'rgba(248, 113, 113, 0.9)',  // Red
+        ];
+
+        // Helper to get ALL HVNs containing this price
+        const getMatchingHVNs = (price) => {
+            if (!showHVNColors || !hvns?.length) return [];
+            const matches = [];
+            for (let i = 0; i < hvns.length; i++) {
+                const hvn = hvns[i];
+                if (price >= hvn.low && price <= hvn.high) {
+                    matches.push(i);
+                }
+            }
+            return matches;
+        };
+
+        let levelIndex = 0;
         priceLevels.forEach(level => {
             const y = this.candleSeries.priceToCoordinate(level.price);
             if (y === null) return;
@@ -245,19 +267,41 @@ class VolumeProfileOverlay extends BaseOverlay {
             const normalizedPct = level.volume_pct / maxVolPct;
             const barWidth = Math.max(2, normalizedPct * histogramMaxWidth);
 
-            let barColor;
-            if (level.is_poc) barColor = colors.poc;
-            else if (level.in_va) barColor = colors.va;
-            else barColor = colors.outside;
-
             const yNext = this.candleSeries.priceToCoordinate(level.price - tickSize);
             let barHeight = 4;
             if (yNext !== null) {
                 barHeight = Math.max(2, Math.abs(yNext - y) * 0.9);
             }
 
-            this._ctx.fillStyle = barColor;
-            this._ctx.fillRect(leftX, y - barHeight / 2, barWidth, barHeight);
+            // Get all HVNs this price belongs to
+            const matchingHVNs = getMatchingHVNs(level.price);
+
+            if (matchingHVNs.length > 0) {
+                if (matchingHVNs.length === 1) {
+                    // Single HVN - draw full bar with that color
+                    const color = hvnColors[matchingHVNs[0] % hvnColors.length];
+                    this._ctx.fillStyle = color;
+                    this._ctx.fillRect(leftX, y - barHeight / 2, barWidth, barHeight);
+                } else {
+                    // Multiple overlapping HVNs - alternate colors based on level index
+                    const colorIdx = levelIndex % matchingHVNs.length;
+                    const color = hvnColors[matchingHVNs[colorIdx] % hvnColors.length];
+                    this._ctx.fillStyle = color;
+                    this._ctx.fillRect(leftX, y - barHeight / 2, barWidth, barHeight);
+                }
+            } else {
+                // No HVN - use default colors
+                let barColor;
+                if (level.is_poc) {
+                    barColor = colors.poc;
+                } else if (level.in_va) {
+                    barColor = colors.va;
+                } else {
+                    barColor = colors.outside;
+                }
+                this._ctx.fillStyle = barColor;
+                this._ctx.fillRect(leftX, y - barHeight / 2, barWidth, barHeight);
+            }
 
             if (level.is_poc) {
                 this._ctx.strokeStyle = '#facc15';
@@ -265,6 +309,8 @@ class VolumeProfileOverlay extends BaseOverlay {
                 this._ctx.setLineDash([]);
                 this._ctx.strokeRect(leftX, y - barHeight / 2, barWidth, barHeight);
             }
+            
+            levelIndex++;
         });
     }
 

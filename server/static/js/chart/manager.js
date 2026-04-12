@@ -651,12 +651,16 @@ class ChartManager {
         const stateKey = typeMap[type] || type;
         const value = this.state.toggleOverlay(stateKey);
 
-        // HVN Zones toggle only needs to redraw the volume profile, not reload chart
+        // HVN Zones toggle - redraw both volume profiles without reloading chart
         if (type === 'volumeprofile') {
             if (this._overlays.volumeProfile) {
                 this._overlays.volumeProfile._drawHistogram(
                     this.state.data.watchlistData?.volume_profile
                 );
+            }
+            // Also redraw execution VP if it's active
+            if (this._overlays.executionVP && this.state.isOverlayActive('executionVP')) {
+                this._overlays.executionVP._drawHistogram(this.state.data.executionVPData);
             }
             return;
         }

@@ -47,9 +47,10 @@ func detectVolumeProfileCHOCH(
 	// Build VP config from pattern config
 	coreCfg := core.VolumeProfileCHOCHConfig{
 		VPConfig: core.VolumeProfileConfig{
-			NumLevels:       vpCfg.NumLevels,
-			HVNMinVolumePct: vpCfg.HVNMinVolumePct,
-			MinNodeLevels:   vpCfg.MinNodeLevels,
+			NumLevels:          vpCfg.NumLevels,
+			BandwidthFactor:    vpCfg.BandwidthFactor,
+			MinProminenceRatio: vpCfg.MinProminenceRatio,
+			HVNBoundaryRatio:   vpCfg.HVNBoundaryRatio,
 		},
 		MinHVNs:        vpCfg.MinHVNs,
 		HVNBreakoutPct: vpCfg.HVNBreakoutPct,
@@ -57,13 +58,17 @@ func detectVolumeProfileCHOCH(
 
 	// Apply defaults if not set
 	if coreCfg.VPConfig.NumLevels <= 0 {
-		coreCfg.VPConfig.NumLevels = 50
+		coreCfg.VPConfig.NumLevels = 500
 	}
-	if coreCfg.VPConfig.HVNMinVolumePct <= 0 {
-		coreCfg.VPConfig.HVNMinVolumePct = 0.02
+	// KDE defaults
+	if coreCfg.VPConfig.BandwidthFactor <= 0 {
+		coreCfg.VPConfig.BandwidthFactor = 1.0
 	}
-	if coreCfg.VPConfig.MinNodeLevels <= 0 {
-		coreCfg.VPConfig.MinNodeLevels = 3
+	if coreCfg.VPConfig.MinProminenceRatio <= 0 {
+		coreCfg.VPConfig.MinProminenceRatio = 0.15
+	}
+	if coreCfg.VPConfig.HVNBoundaryRatio <= 0 {
+		coreCfg.VPConfig.HVNBoundaryRatio = 0.5
 	}
 	if coreCfg.MinHVNs <= 0 {
 		coreCfg.MinHVNs = 1

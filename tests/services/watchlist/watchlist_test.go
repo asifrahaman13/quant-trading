@@ -178,9 +178,10 @@ func TestWatchlistPatternDetection_VolumeProfile(t *testing.T) {
 		candles := builder.CreateVolumeProfileCandles(100, 100.0)
 
 		vpCfg := core.VolumeProfileConfig{
-			NumLevels:       100,
-			HVNMinVolumePct: 0.015, // 1.5%
-			MinNodeLevels:   3,
+			NumLevels:          100,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.15,
+			HVNBoundaryRatio:   0.5,
 		}
 
 		vp := core.CalculateVolumeProfile(candles, vpCfg)
@@ -196,9 +197,10 @@ func TestWatchlistPatternDetection_VolumeProfile(t *testing.T) {
 		candles := builder.CreateVolumeProfileCandles(100, 100.0)
 
 		vpCfg := core.VolumeProfileConfig{
-			NumLevels:       100,
-			HVNMinVolumePct: 0.012, // Lower threshold to detect more HVNs
-			MinNodeLevels:   2,
+			NumLevels:          100,
+			BandwidthFactor:    1.0,
+			MinProminenceRatio: 0.10, // Lower threshold to detect more HVNs
+			HVNBoundaryRatio:   0.5,
 		}
 
 		vp := core.CalculateVolumeProfile(candles, vpCfg)
