@@ -158,9 +158,9 @@ func (s *Service) publishVPVisualizationFromWatchlistBOS(ctx context.Context, sy
 	vpCandles := candles[startIdx : endIdx+1]
 	vpConfig := core.VolumeProfileConfig{
 		NumLevels:          s.config.VPSLNumLevels,
-		BandwidthFactor:    0.3,  // Smaller bandwidth for tighter HVN detection
-		MinProminenceRatio: 0.10, // Lower prominence threshold to detect more peaks
-		HVNBoundaryRatio:   0.65, // Tighter boundaries (65% of peak density)
+		BandwidthFactor:    0.15, // Very tight smoothing for fine-grained HVN detection
+		MinProminenceRatio: 0.05, // Low threshold to detect more peaks
+		HVNBoundaryRatio:   0.5,  // Standard half-maximum width
 	}
 
 	vp := core.CalculateVolumeProfile(vpCandles, vpConfig)
@@ -261,19 +261,28 @@ func (s *Service) tryFVGEntry(ctx context.Context, symbol string, watchlistData 
 
 	fvg := watchlistData.FVGs[0]
 	if fvg.EntryType == models.EntryTypeDirect {
+		// For direct entry (market order), get the current market price
+		ticker, err := s.api.GetTicker(ctx, symbol)
+		if err != nil {
+			log.Debug().Err(err).Msg("Failed to get ticker for FVG direct entry")
+			return false
+		}
+		currentPrice := ticker.GetLastPrice()
+
 		confirmation := &models.ConfirmationResult{
 			Type:      models.ConfirmationTypeWatchlistFVG,
 			CandleIdx: fvg.FVGCandleIdx,
 			StopLoss:  fvg.StopLoss,
 		}
 		log.Info().
-			Float64("entry", fvg.EntryPrice).
+			Float64("entry", currentPrice).
+			Float64("fvg_midpoint", fvg.EntryPrice).
 			Float64("sl", fvg.StopLoss).
 			Float64("gap_top", fvg.GapTop).
 			Float64("gap_bottom", fvg.GapBottom).
 			Str("entry_type", fvg.EntryType).
 			Msg("🎯 Direct entry on FVG")
-		s.executeCHOCHTrade(ctx, symbol, watchlistData, fvg.EntryPrice, confirmation, watchlistData.Direction, log)
+		s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, watchlistData.Direction, log)
 		return true
 	}
 
@@ -288,19 +297,28 @@ func (s *Service) tryOrderBlockEntry(ctx context.Context, symbol string, watchli
 
 	ob := watchlistData.OrderBlocks[0]
 	if ob.EntryType == models.EntryTypeDirect {
+		// For direct entry (market order), get the current market price
+		ticker, err := s.api.GetTicker(ctx, symbol)
+		if err != nil {
+			log.Debug().Err(err).Msg("Failed to get ticker for OB direct entry")
+			return false
+		}
+		currentPrice := ticker.GetLastPrice()
+
 		confirmation := &models.ConfirmationResult{
 			Type:      models.ConfirmationTypeWatchlistOB,
 			CandleIdx: ob.CandleIdx,
 			StopLoss:  ob.StopLoss,
 		}
 		log.Info().
-			Float64("entry", ob.EntryPrice).
+			Float64("entry", currentPrice).
+			Float64("ob_midpoint", ob.EntryPrice).
 			Float64("sl", ob.StopLoss).
 			Float64("ob_high", ob.High).
 			Float64("ob_low", ob.Low).
 			Str("entry_type", ob.EntryType).
 			Msg("🎯 Direct entry on Order Block")
-		s.executeCHOCHTrade(ctx, symbol, watchlistData, ob.EntryPrice, confirmation, watchlistData.Direction, log)
+		s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, watchlistData.Direction, log)
 		return true
 	}
 
@@ -315,8 +333,14 @@ func (s *Service) tryVolumeProfileEntry(ctx context.Context, symbol string, watc
 
 	vp := watchlistData.VolumeProfile
 	if vp.EntryType == models.EntryTypeDirect {
-		// Direct entry on Volume Profile broken HVN zone
-		entryPrice := vp.BreakPrice
+		// For direct entry (market order), get the current market price
+		ticker, err := s.api.GetTicker(ctx, symbol)
+		if err != nil {
+			log.Debug().Err(err).Msg("Failed to get ticker for VP direct entry")
+			return false
+		}
+		currentPrice := ticker.GetLastPrice()
+
 		stopLoss := vp.VAH // For shorts, SL above VAH
 		if watchlistData.Direction == models.TradeSideLong || watchlistData.Direction == models.DirectionBullish {
 			stopLoss = vp.VAL // For longs, SL below VAL
@@ -336,14 +360,15 @@ func (s *Service) tryVolumeProfileEntry(ctx context.Context, symbol string, watc
 			StopLoss:  stopLoss,
 		}
 		log.Info().
-			Float64("entry", entryPrice).
+			Float64("entry", currentPrice).
+			Float64("vp_break_price", vp.BreakPrice).
 			Float64("sl", stopLoss).
 			Float64("poc", vp.POC).
 			Float64("vah", vp.VAH).
 			Float64("val", vp.VAL).
 			Str("entry_type", vp.EntryType).
 			Msg("🎯 Direct entry on Volume Profile CHOCH")
-		s.executeCHOCHTrade(ctx, symbol, watchlistData, entryPrice, confirmation, watchlistData.Direction, log)
+		s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, watchlistData.Direction, log)
 		return true
 	}
 

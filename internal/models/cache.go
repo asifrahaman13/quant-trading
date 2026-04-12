@@ -293,6 +293,7 @@ type WatchlistFVGData struct {
 	PatternPriority int    `json:"pattern_priority"`
 	EntryType       string `json:"entry_type"` // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles   int    `json:"max_age_candles"`
+	TotalCandles    int    `json:"total_candles"` // Total candles analyzed (for age calculation)
 }
 
 // WatchlistOrderBlockData represents an Order Block entry zone.
@@ -313,6 +314,7 @@ type WatchlistOrderBlockData struct {
 	PatternPriority int    `json:"pattern_priority"`
 	EntryType       string `json:"entry_type"` // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles   int    `json:"max_age_candles"`
+	TotalCandles    int    `json:"total_candles"` // Total candles analyzed (for age calculation)
 }
 
 // WatchlistVolumeRejection represents a volume rejection pattern detected.

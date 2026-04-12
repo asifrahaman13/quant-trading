@@ -51,7 +51,7 @@ strategy:
     # If true, actually places trades when conditions are met.
     # If false, runs analysis but doesn't execute (dry run mode).
     # Useful for testing without risking capital.
-    execution_enabled: false
+    execution_enabled: true 
     
     # MAX_WORKERS
     # Number of parallel workers for processing watchlist entries.

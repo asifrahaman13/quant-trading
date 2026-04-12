@@ -23,6 +23,7 @@ func DetectCHOCH(candles models.CandleSlice, htfDirection string, cfg models.Pat
 		SwingType:      "",
 		BreakPrice:     0,
 		BreakCandleIdx: -1,
+		CandleCount:    len(candles),
 	}
 
 	if len(candles) < 5 {
@@ -103,6 +104,7 @@ func detectBullishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
 		BreakCandleIdx: -1,
+		CandleCount:    len(candles),
 	}
 
 	// Step 1: Find the HIGHEST point from startIdx to the end - this IS B1
@@ -349,6 +351,7 @@ func detectBearishCHOCH(candles models.CandleSlice, startIdx, currentCandleIdx, 
 		NewStructure:   models.DirectionRanged,
 		SwingIndex:     -1,
 		BreakCandleIdx: -1,
+		CandleCount:    len(candles),
 	}
 
 	// Step 1: Find the LOWEST point from startIdx to the end - this IS B1

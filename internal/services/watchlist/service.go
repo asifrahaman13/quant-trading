@@ -1231,6 +1231,12 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			}
 		}
 
+		// Get total candle count from rawBOS if available
+		totalCandles := 0
+		if rawBOS != nil {
+			totalCandles = rawBOS.CandleCount
+		}
+
 		// Collect all FVGs and Order Blocks from trades
 		for _, trade := range trades {
 			pattern := trade.Pattern
@@ -1244,7 +1250,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				fvgData := models.WatchlistFVGData{
 					GapTop:          pattern.StructureHigh,
 					GapBottom:       pattern.StructureLow,
-					FVGCandleIdx:    0, // Not tracked in PatternResult
+					FVGCandleIdx:    pattern.PatternCandleIdx,
 					FVGType:         string(pattern.Direction),
 					EntryPrice:      pattern.EntryPrice,
 					StopLoss:        pattern.PatternSLPrice,
@@ -1253,6 +1259,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					PatternPriority: fvgCfg.Priority,
 					EntryType:       fvgCfg.EntryType,
 					MaxAgeCandles:   fvgCfg.MaxAgeCandles,
+					TotalCandles:    totalCandles,
 				}
 				// Add timestamp from pattern candle for dynamic LTF candle calculation
 				if pattern.PatternCandle != nil {
@@ -1265,7 +1272,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				obData := models.WatchlistOrderBlockData{
 					High:            pattern.StructureHigh,
 					Low:             pattern.StructureLow,
-					CandleIdx:       0, // Not tracked in PatternResult
+					CandleIdx:       pattern.PatternCandleIdx,
 					OBType:          string(pattern.Direction),
 					EntryPrice:      pattern.EntryPrice,
 					StopLoss:        pattern.PatternSLPrice,
@@ -1273,6 +1280,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 					PatternPriority: obCfg.Priority,
 					EntryType:       obCfg.EntryType,
 					MaxAgeCandles:   obCfg.MaxAgeCandles,
+					TotalCandles:    totalCandles,
 				}
 				if pattern.PatternCandle != nil {
 					obData.Open = pattern.PatternCandle.Open
@@ -1429,9 +1437,15 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		for _, fvg := range watchlistData.FVGs {
 			brokenLevel := 0.0
 			candleAge := 0
+			// Calculate FVG age from its own candle index
+			if fvg.TotalCandles > 0 && fvg.FVGCandleIdx > 0 {
+				candleAge = fvg.TotalCandles - 1 - fvg.FVGCandleIdx
+			} else if watchlistData.CHOCH != nil {
+				// Fallback to CHOCH age if FVG doesn't have its own
+				candleAge = calcCHOCHAge(watchlistData.CHOCH)
+			}
 			if watchlistData.CHOCH != nil {
 				brokenLevel = watchlistData.CHOCH.SwingPrice
-				candleAge = calcCHOCHAge(watchlistData.CHOCH)
 			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
@@ -1448,9 +1462,15 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		for _, ob := range watchlistData.OrderBlocks {
 			brokenLevel := 0.0
 			candleAge := 0
+			// Calculate OB age from its own candle index
+			if ob.TotalCandles > 0 && ob.CandleIdx > 0 {
+				candleAge = ob.TotalCandles - 1 - ob.CandleIdx
+			} else if watchlistData.CHOCH != nil {
+				// Fallback to CHOCH age if OB doesn't have its own
+				candleAge = calcCHOCHAge(watchlistData.CHOCH)
+			}
 			if watchlistData.CHOCH != nil {
 				brokenLevel = watchlistData.CHOCH.SwingPrice
-				candleAge = calcCHOCHAge(watchlistData.CHOCH)
 			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,

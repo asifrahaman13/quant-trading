@@ -32,6 +32,7 @@ func DetectLiquiditySweepCHOCH(candles models.CandleSlice, htfDirection string, 
 		BreakPrice:     0,
 		BreakCandleIdx: -1,
 		SweepCandleIdx: -1,
+		CandleCount:    len(candles),
 	}
 
 	if len(candles) < 10 {
@@ -96,6 +97,7 @@ func detectBearishLiquiditySweep(candles models.CandleSlice, startIdx, currentCa
 		SwingIndex:     -1,
 		BreakCandleIdx: -1,
 		SweepCandleIdx: -1,
+		CandleCount:    len(candles),
 	}
 
 	// Step 1: Find the LOWEST point from startIdx - this IS B1
@@ -331,6 +333,7 @@ func detectBullishLiquiditySweep(candles models.CandleSlice, startIdx, currentCa
 		SwingIndex:     -1,
 		BreakCandleIdx: -1,
 		SweepCandleIdx: -1,
+		CandleCount:    len(candles),
 	}
 
 	// Step 1: Find the HIGHEST point from startIdx - this IS B1
