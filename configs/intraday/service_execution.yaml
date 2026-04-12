@@ -226,15 +226,15 @@ risk_management:
   # Maximum TP as a multiple of SL distance.
   # TP will be capped at max(max_tp_multiplier × SL, max_tp_raw_pct % of entry)
   #
-  # 3.3 = TP cannot exceed 3.3× the SL distance
-  max_tp_multiplier: 3.3
+  # 5.5 = TP cannot exceed 5.5× the SL distance
+  max_tp_multiplier: 5.5
 
   # MAX_TP_RAW_PCT
   # Maximum TP as a raw percentage of entry price.
   # TP will be capped at max(max_tp_multiplier × SL, max_tp_raw_pct % of entry)
   #
-  # 3.3 = TP cannot exceed 3.3% from entry
-  max_tp_raw_pct: 3.3
+  # 5.5 = TP cannot exceed 5.5% from entry
+  max_tp_raw_pct: 5.5
 
   # TRADING_FEE_PERCENT
   # Expected trading fee percentage (maker + taker combined).

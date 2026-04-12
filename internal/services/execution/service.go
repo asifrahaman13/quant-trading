@@ -169,10 +169,10 @@ func NewServiceForExchange(
 
 	// Apply max TP defaults if not set
 	if execCfg.MaxTPMultiplier <= 0 {
-		execCfg.MaxTPMultiplier = 3.3 // Default: 3.3x SL distance
+		execCfg.MaxTPMultiplier = 5.5 // Default: 5.5x SL distance
 	}
 	if execCfg.MaxTPRawPct <= 0 {
-		execCfg.MaxTPRawPct = 3.3 // Default: 3.3%
+		execCfg.MaxTPRawPct = 5.5 // Default: 5.5%
 	}
 
 	// Create position limit checker using shared config
