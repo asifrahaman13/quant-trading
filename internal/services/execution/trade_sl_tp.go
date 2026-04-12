@@ -269,6 +269,12 @@ func (s *Service) selectTakeProfit(entry float64, slDistance float64, direction 
 		return 0, ""
 	}
 
+	// Calculate max TP distance based on config:
+	// Max TP = max(MaxTPMultiplier × SL distance, MaxTPRawPct % of entry)
+	maxTPFromMultiplier := s.config.MaxTPMultiplier * slDistance
+	maxTPFromRawPct := entry * (s.config.MaxTPRawPct / 100.0)
+	maxTPDistance := math.Max(maxTPFromMultiplier, maxTPFromRawPct)
+
 	if direction == models.TradeSideShort || direction == models.DirectionBearish {
 		for _, target := range watchlist.LiquidityTargets.BuySideLiquidity {
 			if target.Price >= entry {
@@ -277,6 +283,11 @@ func (s *Service) selectTakeProfit(entry float64, slDistance float64, direction 
 			tpDistance := entry - target.Price
 			rr := tpDistance / slDistance
 			if rr >= minRR {
+				// Cap TP distance if it exceeds max
+				if tpDistance > maxTPDistance {
+					cappedTP := entry - maxTPDistance
+					return cappedTP, fmt.Sprintf("liquidity_%s_capped", target.Type)
+				}
 				return target.Price, fmt.Sprintf("liquidity_%s", target.Type)
 			}
 		}
@@ -290,6 +301,11 @@ func (s *Service) selectTakeProfit(entry float64, slDistance float64, direction 
 		tpDistance := target.Price - entry
 		rr := tpDistance / slDistance
 		if rr >= minRR {
+			// Cap TP distance if it exceeds max
+			if tpDistance > maxTPDistance {
+				cappedTP := entry + maxTPDistance
+				return cappedTP, fmt.Sprintf("liquidity_%s_capped", target.Type)
+			}
 			return target.Price, fmt.Sprintf("liquidity_%s", target.Type)
 		}
 	}

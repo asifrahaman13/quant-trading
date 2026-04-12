@@ -293,7 +293,9 @@ type RiskManagementConfig struct {
 	// TP calculation using liquidity targets
 	MinRiskRewardRatio float64 `yaml:"min_risk_reward_ratio"` // Minimum R:R to take trade
 	MinSLDistancePct   float64 `yaml:"min_sl_distance_pct"`   // Min SL distance (skip if too tight)
-	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit)
+	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit) - DEPRECATED, use MaxTPMultiplier
+	MaxTPMultiplier    float64 `yaml:"max_tp_multiplier"`     // Max TP as multiple of SL distance (e.g., 3.3 = 3.3x SL)
+	MaxTPRawPct        float64 `yaml:"max_tp_raw_pct"`        // Max TP as raw percentage (e.g., 3.3 = 3.3%)
 	TradingFeePercent  float64 `yaml:"trading_fee_percent"`   // Trading fee for net profit calc
 	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer applied to SL at execution (widen stop)
 

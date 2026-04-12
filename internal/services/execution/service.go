@@ -63,7 +63,9 @@ type ExecutionConfig struct {
 	MaxPositionPct     float64 // Max position size as % of equity (e.g., 0.95 = 95%)
 	MinRiskRewardRatio float64
 	MinSLDistancePct   float64
-	MaxTPDistancePct   float64
+	MaxTPDistancePct   float64 // DEPRECATED: use MaxTPMultiplier
+	MaxTPMultiplier    float64 // Max TP as multiple of SL distance (e.g., 3.3 = 3.3x SL)
+	MaxTPRawPct        float64 // Max TP as raw percentage (e.g., 3.3 = 3.3%)
 	TradingFeePercent  float64
 
 	// Worker pool configuration
@@ -145,6 +147,8 @@ func NewServiceForExchange(
 		MinRiskRewardRatio: cfg.RiskManagement.MinRiskRewardRatio,
 		MinSLDistancePct:   cfg.RiskManagement.MinSLDistancePct,
 		MaxTPDistancePct:   cfg.RiskManagement.MaxTPDistancePct,
+		MaxTPMultiplier:    cfg.RiskManagement.MaxTPMultiplier,
+		MaxTPRawPct:        cfg.RiskManagement.MaxTPRawPct,
 		TradingFeePercent:  cfg.RiskManagement.TradingFeePercent,
 		MaxWorkers:         watcher.MaxWorkers,
 	}
@@ -161,6 +165,14 @@ func NewServiceForExchange(
 	}
 	if execCfg.VPSLBufferPct <= 0 {
 		execCfg.VPSLBufferPct = 0.001
+	}
+
+	// Apply max TP defaults if not set
+	if execCfg.MaxTPMultiplier <= 0 {
+		execCfg.MaxTPMultiplier = 3.3 // Default: 3.3x SL distance
+	}
+	if execCfg.MaxTPRawPct <= 0 {
+		execCfg.MaxTPRawPct = 3.3 // Default: 3.3%
 	}
 
 	// Create position limit checker using shared config

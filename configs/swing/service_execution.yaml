@@ -246,7 +246,7 @@ risk_management:
   # 0.02 = 0.02% minimum (very tight, essentially no minimum)
   min_sl_distance_pct: 0.02
   
-  # MAX_TP_DISTANCE_PCT
+  # MAX_TP_DISTANCE_PCT (DEPRECATED - use max_tp_multiplier and max_tp_raw_pct)
   # Maximum take profit distance as percentage of entry price.
   # Caps the TP to prevent unrealistic targets.
   #
@@ -254,6 +254,20 @@ risk_management:
   # Intraday: 8%
   # Scalping: 3%
   max_tp_distance_pct: 15.0
+  
+  # MAX_TP_MULTIPLIER
+  # Maximum TP as a multiple of SL distance.
+  # TP will be capped at max(max_tp_multiplier × SL, max_tp_raw_pct % of entry)
+  #
+  # 3.3 = TP cannot exceed 3.3× the SL distance
+  max_tp_multiplier: 3.3
+  
+  # MAX_TP_RAW_PCT
+  # Maximum TP as a raw percentage of entry price.
+  # TP will be capped at max(max_tp_multiplier × SL, max_tp_raw_pct % of entry)
+  #
+  # 3.3 = TP cannot exceed 3.3% from entry
+  max_tp_raw_pct: 3.3
   
   # TRADING_FEE_PERCENT
   # Expected trading fee percentage (maker + taker combined).
