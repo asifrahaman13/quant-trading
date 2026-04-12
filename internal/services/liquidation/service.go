@@ -841,7 +841,7 @@ func (s *Service) printLiquidationZonesTable(results []models.LiquidationResult)
 		// Calculate distance percentage
 		var distPct float64
 		if result.CurrentPrice > 0 {
-			if zone.ZoneType == "resistance" || strings.Contains(zone.ZoneType, "resistance") {
+			if zone.ZoneType == models.ZoneTypeResistance || strings.Contains(zone.ZoneType, models.ZoneTypeResistance) {
 				distPct = ((zone.Low - result.CurrentPrice) / result.CurrentPrice) * 100
 			} else {
 				distPct = ((result.CurrentPrice - zone.High) / result.CurrentPrice) * 100
@@ -851,10 +851,10 @@ func (s *Service) printLiquidationZonesTable(results []models.LiquidationResult)
 		// Zone type short form with count
 		zoneTypeShort := zone.ZoneType
 		if len(zoneTypeShort) > 10 {
-			if strings.Contains(zoneTypeShort, "resistance") {
-				zoneTypeShort = "resistance"
-			} else if strings.Contains(zoneTypeShort, "support") {
-				zoneTypeShort = "support"
+			if strings.Contains(zoneTypeShort, models.ZoneTypeResistance) {
+				zoneTypeShort = models.ZoneTypeResistance
+			} else if strings.Contains(zoneTypeShort, models.ZoneTypeSupport) {
+				zoneTypeShort = models.ZoneTypeSupport
 			}
 		}
 		if zoneCount > 1 {

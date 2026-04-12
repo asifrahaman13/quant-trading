@@ -259,8 +259,8 @@ strategy:
         # Max age of the CHOCH break candle from the current candle
         # If the HVN breakout occurred more than this many candles ago, it's considered stale
         # Example: 20 candles on 5m timeframe = 1 hour 40 minutes
-        max_age_candles: 300
-        enabled: true  # Disabled by default, enable to use VP-based CHOCH
+        max_age_candles: 400
+        enabled:  false # Disabled by default, enable to use VP-based CHOCH
         # Number of price levels for VP calculation (higher = more granular)
         num_levels: 500
         # Minimum volume percentage for HVN detection (0.02 = 2% of total volume)
@@ -277,7 +277,7 @@ strategy:
         name: structure_break
         priority: 5
         entry_type: entry_on_choch
-        max_age_candles: 300
+        max_age_candles: 400
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
@@ -292,7 +292,7 @@ strategy:
         name: fvg
         priority: 2
         entry_type: direct_entry
-        max_age_candles: 30
+        max_age_candles: 10
         # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
         # and still be considered relevant for watchlist entries.
         # The FVG must not be formed too long after the last BOS. Otherwise, it is likely stale , RR is reduced and is not a good entry.

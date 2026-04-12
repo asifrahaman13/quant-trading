@@ -649,7 +649,7 @@ func (api *CoinDCXAPI) ExitPosition(ctx context.Context, positionID string) erro
 func (api *CoinDCXAPI) PartialClosePosition(ctx context.Context, positionID, symbol, side string, quantity float64) error {
 	// Determine opposite side for closing
 	closeSide := "sell"
-	if strings.ToLower(side) == "short" {
+	if strings.ToLower(side) == models.TradeSideShort {
 		closeSide = "buy"
 	}
 

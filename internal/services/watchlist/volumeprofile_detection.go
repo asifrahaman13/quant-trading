@@ -86,6 +86,13 @@ func detectVolumeProfileCHOCH(
 	// Enforce max age: CHOCH break candle must be within max_age_candles from the end
 	if vpResult.HasCHOCH && vpCfg.MaxAgeCandles > 0 {
 		candlesFromEnd := len(candles) - 1 - vpResult.BreakCandleIdx
+		log.Debug().
+			Int("break_candle_idx", vpResult.BreakCandleIdx).
+			Int("candles_len", len(candles)).
+			Int("candles_from_end", candlesFromEnd).
+			Int("max_age_candles", vpCfg.MaxAgeCandles).
+			Bool("is_too_old", candlesFromEnd > vpCfg.MaxAgeCandles).
+			Msg("Volume Profile: checking max age")
 		if candlesFromEnd > vpCfg.MaxAgeCandles {
 			log.Debug().
 				Int("break_candle_idx", vpResult.BreakCandleIdx).

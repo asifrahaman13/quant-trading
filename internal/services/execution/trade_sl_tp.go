@@ -73,7 +73,7 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 	}
 
 	// Find the candle range for VP calculation
-	isLong := input.Direction == "long" || input.Direction == models.TradeSideLong || input.Direction == models.DirectionBullish
+	isLong := input.Direction == models.TradeSideLong || input.Direction == models.DirectionBullish
 
 	startIdx := -1
 

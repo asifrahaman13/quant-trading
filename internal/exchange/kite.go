@@ -1211,7 +1211,7 @@ func lookupLot(k *KiteAPI, symbol string) int {
 
 func (k *KiteAPI) PartialClosePosition(ctx context.Context, _, symbol, side string, quantity float64) error {
 	op := "sell"
-	if strings.EqualFold(side, "sell") || strings.EqualFold(side, "short") {
+	if strings.EqualFold(side, "sell") || strings.EqualFold(side, models.TradeSideShort) {
 		op = "buy"
 	}
 	_, err := k.PlaceOrder(ctx, symbol, 0, op, "market", quantity, 0, 0, 1)
@@ -1260,9 +1260,9 @@ func (k *KiteAPI) GetOpenPositions(ctx context.Context) ([]models.Position, erro
 		if qty == 0 {
 			continue
 		}
-		side := "long"
+		side := models.TradeSideLong
 		if qty < 0 {
-			side = "short"
+			side = models.TradeSideShort
 		}
 		avg := 0.0
 		if v, ok := p["average_price"].(float64); ok {

@@ -178,9 +178,9 @@ func (s *Service) extractValidPositions(positions []models.Position) []models.Po
 		side := pos.Side
 		if side == "" {
 			if pos.ActivePos > 0 {
-				side = "long"
+				side = models.TradeSideLong
 			} else {
-				side = "short"
+				side = models.TradeSideShort
 			}
 		}
 

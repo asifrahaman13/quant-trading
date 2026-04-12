@@ -713,7 +713,7 @@ func (s *Service) getBOSRangeFromWatchlist(watchlist *models.WatchlistCacheData,
 
 // getEntryZoneForVPSL determines the entry zone price to match against HVNs.
 func (s *Service) getEntryZoneForVPSL(watchlist *models.WatchlistCacheData, confirmation *models.ConfirmationResult, direction string) (entryZoneHigh, entryZoneLow float64) {
-	isLong := direction == "long" || direction == models.TradeSideLong || direction == models.DirectionBullish
+	isLong := direction == models.TradeSideLong || direction == models.DirectionBullish
 
 	// Based on confirmation type, determine the zone to match
 	switch confirmation.Type {
