@@ -817,7 +817,7 @@ func (api *GrowwAPI) ExitPosition(ctx context.Context, positionID string) error 
 func (api *GrowwAPI) PartialClosePosition(ctx context.Context, positionID, symbol, side string, quantity float64) error {
 	// Place opposite order
 	oppositeSide := "sell"
-	if strings.ToLower(side) == "sell" || strings.ToLower(side) == "short" {
+	if strings.ToLower(side) == "sell" || strings.ToLower(side) == models.TradeSideShort {
 		oppositeSide = "buy"
 	}
 

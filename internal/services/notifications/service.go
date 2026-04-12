@@ -210,7 +210,7 @@ func (s *Service) formatTradeMessage(trade models.TradeNotification) string {
 	var sb strings.Builder
 
 	// Header with emoji based on side
-	if strings.ToLower(trade.Side) == "long" {
+	if strings.ToLower(trade.Side) == models.TradeSideLong {
 		sb.WriteString("🟢 <b>LONG TRADE EXECUTED</b>\n")
 	} else {
 		sb.WriteString("🔴 <b>SHORT TRADE EXECUTED</b>\n")

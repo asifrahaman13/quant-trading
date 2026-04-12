@@ -16,15 +16,3 @@ type tradePlan struct {
 	TpSource      string
 	EntryZoneType string
 }
-
-type tpCandidate struct {
-	Price float64
-	Type  string
-}
-
-func (c tpCandidate) label() string {
-	if c.Type == "" {
-		return "liquidity"
-	}
-	return "liquidity_" + c.Type
-}

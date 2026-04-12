@@ -238,6 +238,9 @@ type PatternConfig struct {
 	// the pattern is allowed to form and still be considered relevant.
 	// This is used by BOS-based OB/FVG detection (watchlist).
 	MaxAgeAfterLastBOSCandles int `yaml:"max_age_after_last_bos_candles"`
+	// MaxAgeAfterBOS limits how many candles AFTER the latest BOS the CHOCH break can occur.
+	// If the CHOCH break happens too long after the last BOS, it's considered stale.
+	MaxAgeAfterBOS int `yaml:"max_age_after_bos"`
 }
 
 // VolumeRejectionPatternConfig holds configuration for volume rejection pattern.
@@ -246,6 +249,9 @@ type VolumeRejectionPatternConfig struct {
 	Priority      int    `yaml:"priority"`        // Lower number = higher priority
 	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
+	// MaxAgeAfterBOS limits how many candles AFTER the latest BOS the CHOCH break can occur.
+	// If the CHOCH break happens too long after the last BOS, it's considered stale.
+	MaxAgeAfterBOS int `yaml:"max_age_after_bos"`
 
 	// Volume Rejection specific settings
 	RejectionVolumeMult    float64 `yaml:"rejection_volume_mult"`     // Volume multiplier for rejection candle (2.0 = 2x avg)
@@ -262,7 +268,10 @@ type VolumeProfilePatternConfig struct {
 	Priority      int    `yaml:"priority"`        // Lower number = higher priority
 	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
-	Enabled       bool   `yaml:"enabled"`         // Enable/disable volume profile CHOCH detection
+	// MaxAgeAfterBOS limits how many candles AFTER the latest BOS the CHOCH break can occur.
+	// If the CHOCH break happens too long after the last BOS, it's considered stale.
+	MaxAgeAfterBOS int  `yaml:"max_age_after_bos"`
+	Enabled        bool `yaml:"enabled"` // Enable/disable volume profile CHOCH detection
 
 	// Volume Profile specific settings
 	NumLevels       int     `yaml:"num_levels"`         // Number of price levels for VP calculation (default: 50)
@@ -287,6 +296,13 @@ type RiskManagementConfig struct {
 	MaxTPDistancePct   float64 `yaml:"max_tp_distance_pct"`   // Max TP distance (0 = no limit)
 	TradingFeePercent  float64 `yaml:"trading_fee_percent"`   // Trading fee for net profit calc
 	SLBufferPercent    float64 `yaml:"sl_buffer_percent"`     // Buffer applied to SL at execution (widen stop)
+
+	// Volume Profile based SL (required for all entries)
+	VPSLEnabled         bool    `yaml:"vp_sl_enabled"`            // Enable VP-based SL (required)
+	VPSLNumLevels       int     `yaml:"vp_sl_num_levels"`         // Number of price levels for VP calculation (default: 50)
+	VPSLHVNMinVolumePct float64 `yaml:"vp_sl_hvn_min_volume_pct"` // Min volume % for HVN detection (default: 0.02 = 2%)
+	VPSLMinNodeLevels   int     `yaml:"vp_sl_min_node_levels"`    // Min consecutive levels to form HVN (default: 2)
+	VPSLBufferPct       float64 `yaml:"vp_sl_buffer_pct"`         // Buffer beyond HVN boundary (default: 0.001 = 0.1%)
 }
 
 // StrategyConfig holds strategy parameters.
@@ -514,6 +530,13 @@ type WatcherConfig struct {
 	// Stop Loss & Take Profit
 	SLBufferPercent float64 `yaml:"sl_buffer_percent"` // Buffer applied to SL at execution (widen stop)
 	UseWatchlistTP  bool    `yaml:"use_watchlist_tp"`
+
+	// Volume Profile based SL (required for all entries)
+	VPSLEnabled         bool    `yaml:"vp_sl_enabled"`            // Enable VP-based SL (required)
+	VPSLNumLevels       int     `yaml:"vp_sl_num_levels"`         // Number of price levels for VP calculation (default: 50)
+	VPSLHVNMinVolumePct float64 `yaml:"vp_sl_hvn_min_volume_pct"` // Min volume % for HVN detection (default: 0.02 = 2%)
+	VPSLMinNodeLevels   int     `yaml:"vp_sl_min_node_levels"`    // Min consecutive levels to form HVN (default: 2)
+	VPSLBufferPct       float64 `yaml:"vp_sl_buffer_pct"`         // Buffer beyond HVN boundary (default: 0.001 = 0.1%)
 }
 
 // MultiExchangeConfig holds configuration for multiple exchanges.

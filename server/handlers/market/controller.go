@@ -378,6 +378,55 @@ func (c *Controller) Execution(w http.ResponseWriter, r *http.Request) {
 	handlers.OK(w, result)
 }
 
+// ExecutionVP fetches execution Volume Profile data for a symbol from Redis.
+// @Summary Get execution Volume Profile data
+// @Description Fetches Volume Profile data used for SL calculation during trade execution
+// @Tags Chart
+// @Accept json
+// @Produce json
+// @Param symbol path string true "Trading symbol"
+// @Param exchange query string false "Exchange name" default(coindcx)
+// @Success 200 {object} models.ExecutionVolumeProfileData
+// @Router /chart/execution-vp/{symbol} [get]
+func (c *Controller) ExecutionVP(w http.ResponseWriter, r *http.Request) {
+	// Extract symbol from path (Gin sets it as a path param)
+	path := r.URL.Path
+	parts := strings.Split(path, "/")
+	symbol := ""
+	for i, part := range parts {
+		if part == "execution-vp" && i+1 < len(parts) {
+			symbol = parts[i+1]
+			break
+		}
+	}
+
+	if symbol == "" {
+		handlers.Error(w, http.StatusBadRequest, "symbol is required")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	key := c.redis.BuildKey(c.exchangeName, models.RedisNSExecutionVP, symbol)
+	data, err := c.redis.Get(ctx, key)
+	if err != nil || data == "" {
+		handlers.OK(w, map[string]interface{}{
+			"symbol":  symbol,
+			"message": "No execution VP data found",
+		})
+		return
+	}
+
+	var result models.ExecutionVolumeProfileData
+	if err := json.Unmarshal([]byte(data), &result); err != nil {
+		handlers.Error(w, http.StatusInternalServerError, "Failed to parse execution VP data")
+		return
+	}
+
+	handlers.OK(w, result)
+}
+
 // OrderManagerBOS calculates and returns the BOS chain for order manager CHOCH exit visualization.
 // @Summary Get Order Manager BOS chain
 // @Description Calculates BOS chain for order manager CHOCH exit visualization

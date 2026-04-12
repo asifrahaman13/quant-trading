@@ -86,12 +86,33 @@ func detectVolumeProfileCHOCH(
 	// Enforce max age: CHOCH break candle must be within max_age_candles from the end
 	if vpResult.HasCHOCH && vpCfg.MaxAgeCandles > 0 {
 		candlesFromEnd := len(candles) - 1 - vpResult.BreakCandleIdx
+		log.Debug().
+			Int("break_candle_idx", vpResult.BreakCandleIdx).
+			Int("candles_len", len(candles)).
+			Int("candles_from_end", candlesFromEnd).
+			Int("max_age_candles", vpCfg.MaxAgeCandles).
+			Bool("is_too_old", candlesFromEnd > vpCfg.MaxAgeCandles).
+			Msg("Volume Profile: checking max age")
 		if candlesFromEnd > vpCfg.MaxAgeCandles {
 			log.Debug().
 				Int("break_candle_idx", vpResult.BreakCandleIdx).
 				Int("candles_from_end", candlesFromEnd).
 				Int("max_age_candles", vpCfg.MaxAgeCandles).
 				Msg("Volume Profile: CHOCH too old, skipping")
+			vpResult.HasCHOCH = false
+		}
+	}
+
+	// Enforce max age after BOS: CHOCH break must not be too far from the last BOS
+	if vpResult.HasCHOCH && vpCfg.MaxAgeAfterBOS > 0 {
+		ageAfterBOS := vpResult.BreakCandleIdx - lastBOSIdx
+		if ageAfterBOS > vpCfg.MaxAgeAfterBOS {
+			log.Debug().
+				Int("break_candle_idx", vpResult.BreakCandleIdx).
+				Int("last_bos_idx", lastBOSIdx).
+				Int("age_after_bos", ageAfterBOS).
+				Int("max_age_after_bos", vpCfg.MaxAgeAfterBOS).
+				Msg("Volume Profile: CHOCH too far from last BOS, skipping")
 			vpResult.HasCHOCH = false
 		}
 	}
@@ -109,6 +130,7 @@ func detectVolumeProfileCHOCH(
 		EndIdx:          lastBOSIdx,
 		StartTime:       candles[startIdx].Timestamp.Unix(),
 		EndTime:         candles[lastBOSIdx].Timestamp.Unix(),
+		TotalCandles:    len(candles),
 		PatternName:     vpCfg.Name,
 		PatternPriority: vpCfg.Priority,
 		EntryType:       vpCfg.EntryType,
@@ -145,6 +167,29 @@ func detectVolumeProfileCHOCH(
 			VolumePct:  vpResult.HVNBroken.VolumePct,
 			LevelCount: vpResult.HVNBroken.LevelCount,
 		}
+
+		// Create POI Zone from the broken HVN (like CHOCH POI zone)
+		// This is the entry zone for LTF confirmation
+		poiLow := vpResult.HVNBroken.Low
+		poiHigh := vpResult.HVNBroken.High
+
+		// Get the break candle timestamp for the POI zone start
+		var startTimestamp string
+		if vpResult.BreakCandleIdx >= 0 && vpResult.BreakCandleIdx < len(candles) {
+			startTimestamp = candles[vpResult.BreakCandleIdx].Timestamp.Format("2006-01-02T15:04:05Z07:00")
+		}
+
+		watchlistVP.POIZone = &models.WatchlistPOIZoneData{
+			Low:            poiLow,
+			High:           poiHigh,
+			StartTimestamp: startTimestamp,
+		}
+
+		log.Debug().
+			Float64("poi_low", poiLow).
+			Float64("poi_high", poiHigh).
+			Str("start_timestamp", startTimestamp).
+			Msg("Volume Profile: POI zone created from broken HVN")
 	}
 
 	// Convert price levels for histogram display

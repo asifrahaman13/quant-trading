@@ -108,6 +108,9 @@ type VolumeRejectionResult struct {
 	// Volume stats
 	AverageVolume float64 // Average volume used for comparison
 
+	// Total candles analyzed (for age calculation)
+	TotalCandles int
+
 	// Trade levels
 	EntryPrice float64 // Suggested entry price (confirmation candle close)
 	StopLoss   float64 // Stop loss level (beyond rejection candle wick)
@@ -125,18 +128,20 @@ type PatternConfigs struct {
 
 // PatternConfigEntry holds configuration for a single pattern type.
 type PatternConfigEntry struct {
-	Name          string // Display name for the pattern
-	Priority      int    // Lower number = higher priority
-	EntryType     string // "direct_entry" or "entry_on_choch"
-	MaxAgeCandles int    // Max age of pattern for entry validity
+	Name           string // Display name for the pattern
+	Priority       int    // Lower number = higher priority
+	EntryType      string // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles  int    // Max age of pattern for entry validity
+	MaxAgeAfterBOS int    // Max candles after latest BOS for CHOCH break
 }
 
 // VolumeRejectionPatternEntry holds configuration for volume rejection pattern.
 type VolumeRejectionPatternEntry struct {
-	Name          string // Display name for the pattern
-	Priority      int    // Lower number = higher priority
-	EntryType     string // "direct_entry" or "entry_on_choch"
-	MaxAgeCandles int    // Max age of pattern for entry validity
+	Name           string // Display name for the pattern
+	Priority       int    // Lower number = higher priority
+	EntryType      string // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles  int    // Max age of pattern for entry validity
+	MaxAgeAfterBOS int    // Max candles after latest BOS for CHOCH break
 
 	// Volume Rejection specific settings
 	RejectionVolumeMult    float64 // Volume multiplier for rejection candle (2.0 = 2x avg)
@@ -149,11 +154,12 @@ type VolumeRejectionPatternEntry struct {
 
 // VolumeProfilePatternEntry holds configuration for volume profile CHOCH pattern.
 type VolumeProfilePatternEntry struct {
-	Name          string // Display name for the pattern
-	Priority      int    // Lower number = higher priority
-	EntryType     string // "direct_entry" or "entry_on_choch"
-	MaxAgeCandles int    // Max age of pattern for entry validity
-	Enabled       bool   // Enable/disable volume profile CHOCH detection
+	Name           string // Display name for the pattern
+	Priority       int    // Lower number = higher priority
+	EntryType      string // "direct_entry" or "entry_on_choch"
+	MaxAgeCandles  int    // Max age of pattern for entry validity
+	MaxAgeAfterBOS int    // Max candles after latest BOS for CHOCH break
+	Enabled        bool   // Enable/disable volume profile CHOCH detection
 
 	// Volume Profile specific settings
 	NumLevels       int     // Number of price levels for VP calculation (default: 50)
@@ -185,6 +191,9 @@ type PatternConfig struct {
 	// ============================================
 	// CHOCH Structure Break: Max candles from present candle to breaking candle (legacy fallback)
 	CHOCHMaxAgeCandles int
+	// CHOCH: Max candles AFTER the latest BOS the CHOCH break can occur
+	// If the CHOCH break happens too long after the last BOS, it's considered stale.
+	CHOCHMaxAgeAfterBOS int
 	// FVG: Max candles AFTER the CHOCH breaking candle (FVG before breaking candle is fine)
 	FVGMaxAgeAfterCHOCHCandles int
 	// FVG: Max candles from CURRENT candle (absolute limit)

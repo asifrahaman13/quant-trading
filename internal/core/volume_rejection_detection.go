@@ -187,6 +187,9 @@ func DetectVolumeRejection(candles models.CandleSlice, htfDirection string, cfg 
 				result.StopLoss = rejCandle.Low
 			}
 
+			// Total candles for age calculation
+			result.TotalCandles = len(candles)
+
 			return result
 		}
 	}
@@ -372,6 +375,9 @@ func DetectVolumeRejectionInZone(candles models.CandleSlice, htfDirection string
 				// Long trade: SL below rejection low
 				result.StopLoss = rejCandle.Low
 			}
+
+			// Total candles for age calculation
+			result.TotalCandles = len(candles)
 
 			return result
 		}

@@ -170,34 +170,39 @@ func NewServiceForExchange(
 		},
 		Patterns: models.PatternConfigs{
 			StructureBreak: models.PatternConfigEntry{
-				Name:          strategyCfg.Patterns.StructureBreak.Name,
-				Priority:      strategyCfg.Patterns.StructureBreak.Priority,
-				EntryType:     strategyCfg.Patterns.StructureBreak.EntryType,
-				MaxAgeCandles: strategyCfg.Patterns.StructureBreak.MaxAgeCandles,
+				Name:           strategyCfg.Patterns.StructureBreak.Name,
+				Priority:       strategyCfg.Patterns.StructureBreak.Priority,
+				EntryType:      strategyCfg.Patterns.StructureBreak.EntryType,
+				MaxAgeCandles:  strategyCfg.Patterns.StructureBreak.MaxAgeCandles,
+				MaxAgeAfterBOS: strategyCfg.Patterns.StructureBreak.MaxAgeAfterBOS,
 			},
 			LiquiditySweep: models.PatternConfigEntry{
-				Name:          strategyCfg.Patterns.LiquiditySweep.Name,
-				Priority:      strategyCfg.Patterns.LiquiditySweep.Priority,
-				EntryType:     strategyCfg.Patterns.LiquiditySweep.EntryType,
-				MaxAgeCandles: strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
+				Name:           strategyCfg.Patterns.LiquiditySweep.Name,
+				Priority:       strategyCfg.Patterns.LiquiditySweep.Priority,
+				EntryType:      strategyCfg.Patterns.LiquiditySweep.EntryType,
+				MaxAgeCandles:  strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
+				MaxAgeAfterBOS: strategyCfg.Patterns.LiquiditySweep.MaxAgeAfterBOS,
 			},
 			FVG: models.PatternConfigEntry{
-				Name:          strategyCfg.Patterns.FVG.Name,
-				Priority:      strategyCfg.Patterns.FVG.Priority,
-				EntryType:     strategyCfg.Patterns.FVG.EntryType,
-				MaxAgeCandles: strategyCfg.Patterns.FVG.MaxAgeCandles,
+				Name:           strategyCfg.Patterns.FVG.Name,
+				Priority:       strategyCfg.Patterns.FVG.Priority,
+				EntryType:      strategyCfg.Patterns.FVG.EntryType,
+				MaxAgeCandles:  strategyCfg.Patterns.FVG.MaxAgeCandles,
+				MaxAgeAfterBOS: strategyCfg.Patterns.FVG.MaxAgeAfterBOS,
 			},
 			OrderBlock: models.PatternConfigEntry{
-				Name:          strategyCfg.Patterns.OrderBlock.Name,
-				Priority:      strategyCfg.Patterns.OrderBlock.Priority,
-				EntryType:     strategyCfg.Patterns.OrderBlock.EntryType,
-				MaxAgeCandles: strategyCfg.Patterns.OrderBlock.MaxAgeCandles,
+				Name:           strategyCfg.Patterns.OrderBlock.Name,
+				Priority:       strategyCfg.Patterns.OrderBlock.Priority,
+				EntryType:      strategyCfg.Patterns.OrderBlock.EntryType,
+				MaxAgeCandles:  strategyCfg.Patterns.OrderBlock.MaxAgeCandles,
+				MaxAgeAfterBOS: strategyCfg.Patterns.OrderBlock.MaxAgeAfterBOS,
 			},
 			VolumeRejection: models.VolumeRejectionPatternEntry{
 				Name:                   strategyCfg.Patterns.VolumeRejection.Name,
 				Priority:               strategyCfg.Patterns.VolumeRejection.Priority,
 				EntryType:              strategyCfg.Patterns.VolumeRejection.EntryType,
 				MaxAgeCandles:          strategyCfg.Patterns.VolumeRejection.MaxAgeCandles,
+				MaxAgeAfterBOS:         strategyCfg.Patterns.VolumeRejection.MaxAgeAfterBOS,
 				RejectionVolumeMult:    strategyCfg.Patterns.VolumeRejection.RejectionVolumeMult,
 				RejectionMinWickPct:    strategyCfg.Patterns.VolumeRejection.RejectionMinWickPct,
 				ConfirmationVolumeMult: strategyCfg.Patterns.VolumeRejection.ConfirmationVolumeMult,
@@ -210,6 +215,7 @@ func NewServiceForExchange(
 				Priority:        strategyCfg.Patterns.VolumeProfile.Priority,
 				EntryType:       strategyCfg.Patterns.VolumeProfile.EntryType,
 				MaxAgeCandles:   strategyCfg.Patterns.VolumeProfile.MaxAgeCandles,
+				MaxAgeAfterBOS:  strategyCfg.Patterns.VolumeProfile.MaxAgeAfterBOS,
 				Enabled:         strategyCfg.Patterns.VolumeProfile.Enabled,
 				NumLevels:       strategyCfg.Patterns.VolumeProfile.NumLevels,
 				HVNMinVolumePct: strategyCfg.Patterns.VolumeProfile.HVNMinVolumePct,
@@ -824,18 +830,61 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	var volumeProfileResult *models.WatchlistVolumeProfileData
 	vpCfg := pcfg.Patterns.VolumeProfile
 	if vpCfg.Enabled && len(rawBOSResult.BOSLevels) >= 2 && len(zones) > 0 {
-		// Validate: last BOS must penetrate into the HTF liquidity zone
+		// Validate: last BOS candle must penetrate into ANY of the HTF liquidity zones
+		// For bearish: check if the HIGH of the BOS candle penetrates the zone
+		// For bullish: check if the LOW of the BOS candle penetrates the zone
 		lastBOS := rawBOSResult.BOSLevels[len(rawBOSResult.BOSLevels)-1]
-		zone := zones[0]
-		lastBOSPenetrates := lastBOS.BOSPrice >= zone.Low && lastBOS.BOSPrice <= zone.High
+		lastBOSPenetrates := false
+		var penetratedZone models.LiquidationZoneCacheData
+
+		// Get the actual BOS candle to check high/low
+		var bosCandleHigh, bosCandleLow float64
+		if lastBOS.Index >= 0 && lastBOS.Index < len(closedCandlesForBOS) {
+			bosCandle := closedCandlesForBOS[lastBOS.Index]
+			bosCandleHigh = bosCandle.High
+			bosCandleLow = bosCandle.Low
+		} else {
+			// Fallback to BOSPrice if index is out of range
+			bosCandleHigh = lastBOS.BOSPrice
+			bosCandleLow = lastBOS.BOSPrice
+		}
+
+		for _, zone := range zones {
+			// For bearish (resistance zones): check if candle HIGH penetrates the zone
+			// For bullish (support zones): check if candle LOW penetrates the zone
+			if zone.Type == models.ZoneTypeResistance {
+				// Bearish setup: HIGH must be in zone
+				if bosCandleHigh >= zone.Low && bosCandleHigh <= zone.High {
+					lastBOSPenetrates = true
+					penetratedZone = zone
+					break
+				}
+			} else {
+				// Bullish setup: LOW must be in zone
+				if bosCandleLow >= zone.Low && bosCandleLow <= zone.High {
+					lastBOSPenetrates = true
+					penetratedZone = zone
+					break
+				}
+			}
+		}
 
 		if !lastBOSPenetrates {
 			log.Debug().
-				Float64("last_bos_price", lastBOS.BOSPrice).
-				Float64("zone_low", zone.Low).
-				Float64("zone_high", zone.High).
-				Msg("Volume Profile: last BOS does not penetrate HTF zone, skipping")
+				Float64("last_bos_close", lastBOS.BOSPrice).
+				Float64("last_bos_high", bosCandleHigh).
+				Float64("last_bos_low", bosCandleLow).
+				Int("zones_checked", len(zones)).
+				Msg("Volume Profile: last BOS candle does not penetrate any HTF zone, skipping")
 		} else {
+			log.Debug().
+				Float64("last_bos_close", lastBOS.BOSPrice).
+				Float64("last_bos_high", bosCandleHigh).
+				Float64("last_bos_low", bosCandleLow).
+				Float64("zone_low", penetratedZone.Low).
+				Float64("zone_high", penetratedZone.High).
+				Str("zone_type", penetratedZone.Type).
+				Msg("Volume Profile: last BOS candle penetrates HTF zone")
 			// Determine VP direction based on market structure
 			vpDirection := models.DirectionBullish
 			if marketStructure == models.DirectionBearish {
@@ -859,9 +908,9 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 						zoneType := zone.Type
 						if zoneType == "" {
 							if marketStructure == models.DirectionBearish {
-								zoneType = "resistance"
+								zoneType = models.ZoneTypeResistance
 							} else {
-								zoneType = "support"
+								zoneType = models.ZoneTypeSupport
 							}
 						}
 
@@ -1095,7 +1144,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	var bulkItems []models.BulkSetItem
 	ttl := time.Duration(s.config.WatchlistTTLSeconds) * time.Second
 	if ttl == 0 {
-		ttl = 4 * time.Hour // Default fallback
+		ttl = 1 * time.Hour // Default fallback
 	}
 
 	publishedCount := 0
@@ -1342,6 +1391,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				PatternPriority:        vrCfg.Priority,
 				EntryType:              vrCfg.EntryType,
 				MaxAgeCandles:          vrCfg.MaxAgeCandles,
+				TotalCandles:           vrResult.TotalCandles,
 				Timeframe:              s.config.PatternConfig.CHOCHTimeframe,
 			}
 		}
@@ -1366,13 +1416,21 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 		publishedCount++
 
+		// Helper to calculate candle age (candles from end) from CHOCH data
+		calcCHOCHAge := func(choch *models.WatchlistCHOCHData) int {
+			if choch == nil || choch.CandleCount <= 0 || choch.BreakCandleIdx <= 0 {
+				return 0
+			}
+			return choch.CandleCount - 1 - choch.BreakCandleIdx
+		}
+
 		// Add ALL FVGs to the summary (one row per FVG)
 		for _, fvg := range watchlistData.FVGs {
 			brokenLevel := 0.0
-			candleCount := 0
+			candleAge := 0
 			if watchlistData.CHOCH != nil {
 				brokenLevel = watchlistData.CHOCH.SwingPrice
-				candleCount = watchlistData.CHOCH.CandleCount
+				candleAge = calcCHOCHAge(watchlistData.CHOCH)
 			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
@@ -1381,17 +1439,17 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    fvg.GapTop,
 				ZoneType:    models.EntryZoneTypeFVG,
 				BrokenLevel: brokenLevel,
-				CandleCount: candleCount,
+				CandleCount: candleAge,
 			})
 		}
 
 		// Add ALL Order Blocks to the summary (one row per OB)
 		for _, ob := range watchlistData.OrderBlocks {
 			brokenLevel := 0.0
-			candleCount := 0
+			candleAge := 0
 			if watchlistData.CHOCH != nil {
 				brokenLevel = watchlistData.CHOCH.SwingPrice
-				candleCount = watchlistData.CHOCH.CandleCount
+				candleAge = calcCHOCHAge(watchlistData.CHOCH)
 			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
@@ -1400,7 +1458,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    ob.High,
 				ZoneType:    models.EntryZoneTypeOB,
 				BrokenLevel: brokenLevel,
-				CandleCount: candleCount,
+				CandleCount: candleAge,
 			})
 		}
 
@@ -1422,12 +1480,17 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    zoneHigh,
 				ZoneType:    zoneType,
 				BrokenLevel: watchlistData.CHOCH.SwingPrice,
-				CandleCount: watchlistData.CHOCH.CandleCount,
+				CandleCount: calcCHOCHAge(watchlistData.CHOCH),
 			})
 		}
 
 		// Add Volume Rejection to the summary if detected
 		if watchlistData.VolumeRejection != nil {
+			// Calculate age (candles from end) for display
+			vrAge := 0
+			if watchlistData.VolumeRejection.TotalCandles > 0 && watchlistData.VolumeRejection.ConfirmationCandleIdx > 0 {
+				vrAge = watchlistData.VolumeRejection.TotalCandles - 1 - watchlistData.VolumeRejection.ConfirmationCandleIdx
+			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
 				OrderType:   watchlistData.Direction,
@@ -1435,7 +1498,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    watchlistData.VolumeRejection.RejectionHigh,
 				ZoneType:    models.EntryZoneTypeVolumeRejection,
 				BrokenLevel: watchlistData.VolumeRejection.StopLoss,
-				CandleCount: watchlistData.VolumeRejection.ConfirmationCandleIdx - watchlistData.VolumeRejection.RejectionCandleIdx,
+				CandleCount: vrAge,
 			})
 		}
 
@@ -1447,6 +1510,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				zoneLow = watchlistData.VolumeProfile.BrokenHVN.Low
 				zoneHigh = watchlistData.VolumeProfile.BrokenHVN.High
 			}
+			// Calculate age (candles from end) for display
+			candleAge := 0
+			if watchlistData.VolumeProfile.TotalCandles > 0 && watchlistData.VolumeProfile.BreakCandleIdx > 0 {
+				candleAge = watchlistData.VolumeProfile.TotalCandles - 1 - watchlistData.VolumeProfile.BreakCandleIdx
+			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
 				OrderType:   watchlistData.Direction,
@@ -1454,7 +1522,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneHigh:    zoneHigh,
 				ZoneType:    models.EntryZoneTypeVolumeProfile,
 				BrokenLevel: watchlistData.VolumeProfile.BreakPrice,
-				CandleCount: watchlistData.VolumeProfile.BreakCandleIdx,
+				CandleCount: candleAge,
 			})
 		}
 	}

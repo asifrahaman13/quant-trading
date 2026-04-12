@@ -7,6 +7,7 @@ const (
 	RedisNSLiquidation     = "liquidation"
 	RedisNSWatchlist       = "watchlist"
 	RedisNSExecution       = "execution"
+	RedisNSExecutionVP     = "execution_vp"
 	RedisNSTrade           = "trade"
 	RedisNSWatcherCooldown = "watcher_cooldown"
 )

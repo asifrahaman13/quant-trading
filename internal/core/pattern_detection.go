@@ -60,6 +60,22 @@ func DetectCHOCHPattern(
 		return nil
 	}
 
+	// Validate max age after BOS: CHOCH break must not be too far from the last BOS
+	if cfg.CHOCHMaxAgeAfterBOS > 0 && len(chochResult.BOSLevels) > 0 {
+		lastBOS := chochResult.BOSLevels[len(chochResult.BOSLevels)-1]
+		ageAfterBOS := chochResult.BreakCandleIdx - lastBOS.Index
+		if ageAfterBOS > cfg.CHOCHMaxAgeAfterBOS {
+			debug(cfg, "CHOCH REJECTED: break candle too far from last BOS", map[string]any{
+				"break_candle_idx":  chochResult.BreakCandleIdx,
+				"last_bos_idx":      lastBOS.Index,
+				"age_after_bos":     ageAfterBOS,
+				"max_age_after_bos": cfg.CHOCHMaxAgeAfterBOS,
+				"algorithm":         chochResult.Algorithm,
+			})
+			return nil
+		}
+	}
+
 	// CRITICAL: Only trade WITH the HTF bias, never against it
 	// If HTF is bullish, we want bullish CHOCH (entry for long)
 	// If HTF is bearish, we want bearish CHOCH (entry for short)

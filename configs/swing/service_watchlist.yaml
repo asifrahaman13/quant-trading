@@ -254,13 +254,16 @@ strategy:
       # when price breaks above/below the most recent HVN
       volume_profile:
         name: volume_profile
-        priority: 3
-        entry_type: direct_entry
+        priority: 5
+        entry_type: entry_on_choch
         # Max age of the CHOCH break candle from the current candle
         # If the HVN breakout occurred more than this many candles ago, it's considered stale
         # Example: 20 candles on 5m timeframe = 1 hour 40 minutes
-        max_age_candles: 20
-        enabled: true  # Disabled by default, enable to use VP-based CHOCH
+        max_age_candles: 200
+        # Max candles AFTER the latest BOS the CHOCH break can occur
+        # If the CHOCH break happens too long after the last BOS, it's considered stale
+        max_age_after_bos: 50
+        enabled:  true  # Disabled by default, enable to use VP-based CHOCH
         # Number of price levels for VP calculation (higher = more granular)
         num_levels: 500
         # Minimum volume percentage for HVN detection (0.02 = 2% of total volume)
@@ -275,9 +278,11 @@ strategy:
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
         name: structure_break
-        priority: 5
+        priority: 3
         entry_type: entry_on_choch
-        max_age_candles: 300
+        max_age_candles: 200
+        # Max candles AFTER the latest BOS the CHOCH break can occur
+        max_age_after_bos: 50
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
@@ -285,6 +290,8 @@ strategy:
         priority: 4
         entry_type: direct_entry
         max_age_candles: 20
+        # Max candles AFTER the latest BOS the CHOCH break can occur
+        max_age_after_bos: 50
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
       # Execution can treat this as an independent watchlist trigger.
@@ -296,7 +303,7 @@ strategy:
         # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
         # and still be considered relevant for watchlist entries.
         # The FVG must not be formed too long after the last BOS. Otherwise, it is likely stale , RR is reduced and is not a good entry.
-        max_age_after_last_bos_candles: 50
+        max_age_after_last_bos_candles: 100
         # Conviction filter: impulse candle (C2) must have volume >= avgVolume * this multiplier
         impulse_volume_mult: 1.3
         # Candles used to compute avgVolume for the impulse candle volume check
