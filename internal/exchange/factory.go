@@ -3,11 +3,13 @@ package exchange
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/asifr/quant-trading/internal/config"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
+	"github.com/asifr/quant-trading/internal/models"
 )
 
 // ExchangeInstance represents a configured exchange with its API and metadata.
@@ -73,19 +75,33 @@ func NewExchangeAPI(exchangeName, baseURL, apiKey, apiSecret string, log *logger
 
 // NewExchangeAPIWithConfig creates a single exchange API instance with custom HTTP settings.
 // trackedSymbols: for Kite, pass configured futures tradingsymbols; nil is fine for coindcx/groww.
+// Trading mode is read from TRADING_MODE env var: "dev" uses INR margin, "prod" (default) uses USDT margin.
 func NewExchangeAPIWithConfig(exchangeName, baseURL, apiKey, apiSecret string, log *logger.Logger, useFutures bool, httpCfg HTTPClientConfig, trackedSymbols []string) (interfaces.ExchangeAPI, error) {
+	// Read trading mode from environment
+	tradingMode := TradingModeProd // default to prod
+	modeEnv := os.Getenv("TRADING_MODE")
+	if strings.ToLower(modeEnv) == "dev" {
+		tradingMode = TradingModeDev
+	}
+
+	log.Info().
+		Str("exchange", exchangeName).
+		Str("TRADING_MODE_env", modeEnv).
+		Str("resolved_mode", string(tradingMode)).
+		Msg("Creating exchange API")
+
 	switch strings.ToLower(exchangeName) {
 	case "coindcx":
-		api := NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
+		api := NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg, tradingMode)
 		return NewCoinDCXAPIAdapter(api), nil
 
-	case "groww":
+	case models.ExchangeGroww:
 		// For Groww, apiKey is the TOTP API Key (JWT with role auth-totp)
 		// and apiSecret is the TOTP secret for generating 6-digit codes
 		api := NewGrowwAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg)
 		return NewGrowwAPIAdapter(api), nil
 
-	case "zerodha", "kite":
+	case models.ExchangeZerodha, models.ExchangeKite:
 		// apiSecret holds ZERODHA_ACCESS_TOKEN (session token), not the app secret.
 		api := NewKiteAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, httpCfg, trackedSymbols)
 		return NewKiteAPIAdapter(api), nil

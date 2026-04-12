@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -21,15 +22,26 @@ import (
 // This ensures CoinDCXAPI implements the ExchangeAPI interface.
 var _ interfaces.ExchangeAPI = (*CoinDCXAPIAdapter)(nil)
 
+// TradingMode represents the trading environment mode.
+type TradingMode string
+
+const (
+	// TradingModeProd uses USDT margin for production trading.
+	TradingModeProd TradingMode = "prod"
+	// TradingModeDev uses INR margin for development/testing.
+	TradingModeDev TradingMode = "dev"
+)
+
 // CoinDCXAPI is the CoinDCX API client.
 type CoinDCXAPI struct {
-	apiKey     string
-	apiSecret  string
-	baseURL    string
-	logger     *logger.Logger
-	useFutures bool
-	client     *http.Client
-	marketInfo *marketDetailsCache
+	apiKey         string
+	apiSecret      string
+	baseURL        string
+	logger         *logger.Logger
+	useFutures     bool
+	client         *http.Client
+	marketInfo     *marketDetailsCache
+	marginCurrency string // "USDT" for prod, "INR" for dev
 }
 
 // HTTPClientConfig holds HTTP client configuration.
@@ -53,12 +65,18 @@ func DefaultHTTPClientConfig() HTTPClientConfig {
 }
 
 // NewCoinDCXAPI creates a new CoinDCX API client with default HTTP settings.
+// Uses USDT margin by default (production mode).
 func NewCoinDCXAPI(apiKey, apiSecret, baseURL string, log *logger.Logger, useFutures bool) *CoinDCXAPI {
-	return NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, DefaultHTTPClientConfig())
+	return NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, DefaultHTTPClientConfig(), TradingModeProd)
+}
+
+// NewCoinDCXAPIWithMode creates a new CoinDCX API client with specified trading mode.
+func NewCoinDCXAPIWithMode(apiKey, apiSecret, baseURL string, log *logger.Logger, useFutures bool, mode TradingMode) *CoinDCXAPI {
+	return NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL, log, useFutures, DefaultHTTPClientConfig(), mode)
 }
 
 // NewCoinDCXAPIWithConfig creates a new CoinDCX API client with custom HTTP settings.
-func NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL string, log *logger.Logger, useFutures bool, httpCfg HTTPClientConfig) *CoinDCXAPI {
+func NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL string, log *logger.Logger, useFutures bool, httpCfg HTTPClientConfig, mode TradingMode) *CoinDCXAPI {
 	transport := &http.Transport{
 		MaxIdleConns:        httpCfg.MaxIdleConns,
 		MaxIdleConnsPerHost: httpCfg.MaxIdleConnsPerHost,
@@ -67,12 +85,24 @@ func NewCoinDCXAPIWithConfig(apiKey, apiSecret, baseURL string, log *logger.Logg
 		DisableCompression:  false,
 	}
 
+	// Determine margin currency based on mode
+	marginCurrency := "USDT"
+	if mode == TradingModeDev {
+		marginCurrency = "INR"
+	}
+
+	log.Info().
+		Str("mode", string(mode)).
+		Str("margin_currency", marginCurrency).
+		Msg("CoinDCX API initialized")
+
 	return &CoinDCXAPI{
-		apiKey:     apiKey,
-		apiSecret:  apiSecret,
-		baseURL:    strings.TrimSuffix(baseURL, "/"),
-		logger:     log,
-		useFutures: useFutures,
+		apiKey:         apiKey,
+		apiSecret:      apiSecret,
+		baseURL:        strings.TrimSuffix(baseURL, "/"),
+		logger:         log,
+		useFutures:     useFutures,
+		marginCurrency: marginCurrency,
 		client: &http.Client{
 			Timeout:   time.Duration(httpCfg.RequestTimeoutSecs) * time.Second,
 			Transport: transport,
@@ -555,7 +585,7 @@ func (api *CoinDCXAPI) getFuturesOrdersOnce(ctx context.Context, status, side st
 		"side":                       strings.ToLower(side),
 		"page":                       strconv.Itoa(page),
 		"size":                       strconv.Itoa(size),
-		"margin_currency_short_name": []string{"USDT"},
+		"margin_currency_short_name": []string{api.marginCurrency},
 	}
 	if status != "" {
 		body["status"] = status
@@ -727,9 +757,37 @@ func (api *CoinDCXAPI) PlaceOrder(
 			pInc := md.Instrument.PriceIncrement
 			if pInc > 0 {
 				dec := decimalsFromIncrement(pInc)
+				oldPrice := price
+				oldSL := stopLoss
+				oldTP := takeProfit
 				price = roundToDecimals(price, dec)
 				stopLoss = roundToDecimals(stopLoss, dec)
 				takeProfit = roundToDecimals(takeProfit, dec)
+				api.logger.Info().
+					Str("symbol", symbol).
+					Float64("price_increment", pInc).
+					Int("decimals", dec).
+					Float64("original_sl", oldSL).
+					Float64("rounded_sl", stopLoss).
+					Float64("original_tp", oldTP).
+					Float64("rounded_tp", takeProfit).
+					Float64("original_price", oldPrice).
+					Float64("rounded_price", price).
+					Msg("Applied price precision rounding")
+
+				// Warn if SL changed significantly (more than 0.5% difference)
+				if oldSL > 0 {
+					slChangePct := math.Abs(stopLoss-oldSL) / oldSL * 100
+					if slChangePct > 0.5 {
+						api.logger.Warn().
+							Str("symbol", symbol).
+							Float64("original_sl", oldSL).
+							Float64("rounded_sl", stopLoss).
+							Float64("sl_change_pct", slChangePct).
+							Int("decimals", dec).
+							Msg("⚠️ WARNING: SL changed significantly due to price precision rounding!")
+					}
+				}
 			}
 		} else {
 			api.logger.Warn().
@@ -779,7 +837,7 @@ func (api *CoinDCXAPI) placeOrderOnce(
 	}
 
 	if leverage == 1 {
-		orderObj["margin_currency_short_name"] = "USDT"
+		orderObj["margin_currency_short_name"] = api.marginCurrency
 	}
 
 	if apiOrderType == "limit_order" {
@@ -864,7 +922,7 @@ func (api *CoinDCXAPI) GetOpenPositions(ctx context.Context) ([]models.Position,
 // getOpenPositionsOnce performs a single attempt to fetch open positions.
 func (api *CoinDCXAPI) getOpenPositionsOnce(ctx context.Context) ([]models.Position, error) {
 	body := map[string]interface{}{
-		"margin_currency_short_name": []string{"USDT"},
+		"margin_currency_short_name": []string{api.marginCurrency},
 	}
 
 	resp, _, err := api.doAuthedJSON(ctx, "POST", "/exchange/v1/derivatives/futures/positions", body)
@@ -1058,26 +1116,128 @@ func (api *CoinDCXAPI) GetCrossMarginDetails(ctx context.Context) (*models.Cross
 }
 
 // getCrossMarginDetailsOnce performs a single attempt to fetch cross margin details.
+// Uses the /wallets endpoint to get accurate balance per margin currency since
+// cross_margin_details doesn't properly filter by margin_currency_short_name.
+// When using INR margin, converts balance to USDT equivalent for position sizing.
 func (api *CoinDCXAPI) getCrossMarginDetailsOnce(ctx context.Context) (*models.CrossMarginDetails, error) {
 	body := map[string]interface{}{
 		"timestamp": time.Now().UnixMilli(),
 	}
 
-	resp, _, err := api.doAuthedJSON(ctx, "GET", "/exchange/v1/derivatives/futures/positions/cross_margin_details", body)
+	resp, _, err := api.doAuthedJSON(ctx, "GET", "/exchange/v1/derivatives/futures/wallets", body)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("cross margin details status %d", resp.StatusCode)
+		return nil, fmt.Errorf("futures wallets status %d", resp.StatusCode)
 	}
 
-	var details models.CrossMarginDetails
-	if err := json.NewDecoder(resp.Body).Decode(&details); err != nil {
-		return nil, fmt.Errorf("parse cross margin details response: %w", err)
+	var wallets []struct {
+		ID               string `json:"id"`
+		Currency         string `json:"currency_short_name"`
+		Balance          string `json:"balance"`
+		LockedBalance    string `json:"locked_balance"`
+		CrossOrderMargin string `json:"cross_order_margin"`
+		CrossUserMargin  string `json:"cross_user_margin"`
 	}
-	return &details, nil
+	if err := json.NewDecoder(resp.Body).Decode(&wallets); err != nil {
+		return nil, fmt.Errorf("parse futures wallets response: %w", err)
+	}
+
+	// Find the wallet matching our configured margin currency
+	var balance float64
+	var lockedBalance float64
+	for _, w := range wallets {
+		if strings.EqualFold(w.Currency, api.marginCurrency) {
+			balance, _ = strconv.ParseFloat(w.Balance, 64)
+			lockedBalance, _ = strconv.ParseFloat(w.LockedBalance, 64)
+			break
+		}
+	}
+
+	availableBalance := balance - lockedBalance
+
+	// If using INR margin, convert to USDT equivalent for position sizing
+	// since all trading pairs are priced in USDT
+	conversionRate := 1.0
+	if strings.EqualFold(api.marginCurrency, "INR") {
+		rate, err := api.getUSDTINRRate(ctx)
+		if err != nil {
+			api.logger.Warn().Err(err).Msg("Failed to fetch USDT/INR rate, using default 85.0")
+			rate = 85.0 // fallback rate
+		}
+		conversionRate = rate
+
+		api.logger.Debug().
+			Str("margin_currency", api.marginCurrency).
+			Float64("inr_balance", balance).
+			Float64("inr_locked", lockedBalance).
+			Float64("inr_available", availableBalance).
+			Float64("usdt_inr_rate", rate).
+			Float64("usdt_equivalent", availableBalance/rate).
+			Msg("Converting INR balance to USDT equivalent")
+
+		// Convert to USDT equivalent
+		balance = balance / conversionRate
+		lockedBalance = lockedBalance / conversionRate
+		availableBalance = availableBalance / conversionRate
+	}
+
+	api.logger.Debug().
+		Str("margin_currency", api.marginCurrency).
+		Float64("total_balance", balance).
+		Float64("locked_balance", lockedBalance).
+		Float64("available_balance", availableBalance).
+		Msg("Futures wallet balance fetched (USDT equivalent)")
+
+	return &models.CrossMarginDetails{
+		TotalWalletBalance:    balance,
+		AvailableBalanceCross: availableBalance,
+		TotalInitialMargin:    lockedBalance,
+		TotalAccountEquity:    balance,
+	}, nil
+}
+
+// getUSDTINRRate fetches the current USDT/INR exchange rate from CoinDCX spot market.
+func (api *CoinDCXAPI) getUSDTINRRate(ctx context.Context) (float64, error) {
+	url := "https://api.coindcx.com/exchange/ticker"
+
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return 0, fmt.Errorf("create request: %w", err)
+	}
+
+	resp, err := api.client.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("ticker API status %d", resp.StatusCode)
+	}
+
+	var tickers []struct {
+		Market    string `json:"market"`
+		LastPrice string `json:"last_price"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tickers); err != nil {
+		return 0, fmt.Errorf("parse ticker response: %w", err)
+	}
+
+	for _, t := range tickers {
+		if t.Market == "USDTINR" {
+			rate, err := strconv.ParseFloat(t.LastPrice, 64)
+			if err != nil {
+				return 0, fmt.Errorf("parse USDT/INR rate: %w", err)
+			}
+			return rate, nil
+		}
+	}
+
+	return 0, fmt.Errorf("USDTINR market not found")
 }
 
 // GetFuturesWallets retrieves futures wallet balances.
@@ -1089,10 +1249,10 @@ func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]models.FuturesW
 	if details == nil {
 		return nil, nil
 	}
-	// Return USDT wallet derived from cross margin details
+	// Return wallet derived from cross margin details using configured margin currency
 	return []models.FuturesWallet{
 		{
-			Currency:         "USDT",
+			Currency:         api.marginCurrency,
 			Balance:          details.TotalWalletBalance,
 			AvailableBalance: details.AvailableBalanceCross,
 			LockedBalance:    details.TotalInitialMargin,
@@ -1101,7 +1261,8 @@ func (api *CoinDCXAPI) GetFuturesWallets(ctx context.Context) ([]models.FuturesW
 	}, nil
 }
 
-// GetAvailableBalance returns the available USDT balance for trading in cross margin mode.
+// GetAvailableBalance returns the available balance for trading in cross margin mode.
+// Returns balance in the configured margin currency (USDT for prod, INR for dev).
 func (api *CoinDCXAPI) GetAvailableBalance(ctx context.Context) (float64, error) {
 	details, err := api.GetCrossMarginDetails(ctx)
 	if err != nil {
@@ -1125,8 +1286,8 @@ func (api *CoinDCXAPI) GetInstrumentData(ctx context.Context, symbol string) (*m
 // getInstrumentDataOnce performs a single attempt to fetch instrument data.
 func (api *CoinDCXAPI) getInstrumentDataOnce(ctx context.Context, symbol string) (*models.InstrumentDataWrapper, error) {
 	pair := api.ConvertSymbolToPair(symbol)
-	url := fmt.Sprintf("%s/exchange/v1/derivatives/futures/data/instrument?pair=%s&margin_currency_short_name=USDT",
-		api.baseURL, pair)
+	url := fmt.Sprintf("%s/exchange/v1/derivatives/futures/data/instrument?pair=%s&margin_currency_short_name=%s",
+		api.baseURL, pair, api.marginCurrency)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

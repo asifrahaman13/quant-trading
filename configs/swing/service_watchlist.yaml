@@ -289,7 +289,7 @@ strategy:
         name: liquidity_sweep
         priority: 4
         entry_type: direct_entry
-        max_age_candles: 20
+        max_age_candles: 50
         # Max candles AFTER the latest BOS the CHOCH break can occur
         max_age_after_bos: 50
 
@@ -299,7 +299,7 @@ strategy:
         name: fvg
         priority: 2
         entry_type: direct_entry
-        max_age_candles: 10
+        max_age_candles: 5
         # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
         # and still be considered relevant for watchlist entries.
         # The FVG must not be formed too long after the last BOS. Otherwise, it is likely stale , RR is reduced and is not a good entry.

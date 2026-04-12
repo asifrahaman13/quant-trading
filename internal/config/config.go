@@ -548,7 +548,7 @@ type MultiExchangeConfig struct {
 
 // ExchangeInstanceConfig holds configuration for a single exchange instance.
 type ExchangeInstanceConfig struct {
-	Name       string   `yaml:"name"`        // Exchange identifier: "coindcx", "binance", "bybit", etc.
+	Name       string   `yaml:"name"`        // Exchange identifier: see models.Exchange* constants
 	Enabled    bool     `yaml:"enabled"`     // Whether this exchange is active
 	BaseURL    string   `yaml:"base_url"`    // API base URL
 	UseFutures bool     `yaml:"use_futures"` // Whether to use futures API
@@ -910,9 +910,10 @@ func (c *Config) validate() error {
 }
 
 // LoadMultiExchangeCredentials loads credentials for multiple exchanges from environment variables.
+// Supported exchanges are defined in models.Exchange* constants.
 // Environment variable naming convention:
-//   - {EXCHANGE}_API_KEY (e.g., COINDCX_API_KEY, BINANCE_API_KEY, BYBIT_API_KEY)
-//   - {EXCHANGE}_API_SECRET (e.g., COINDCX_API_SECRET, BINANCE_API_SECRET, BYBIT_API_SECRET)
+//   - {EXCHANGE}_API_KEY (e.g., COINDCX_API_KEY)
+//   - {EXCHANGE}_API_SECRET (e.g., COINDCX_API_SECRET)
 //
 // Special case for Groww (TOTP-based authentication):
 //   - GROW_TOTP_API_KEY: JWT with role "auth-totp" (permanent)
@@ -944,13 +945,13 @@ func LoadMultiExchangeCredentials(envPath string, exchangeNames []string) (*Mult
 		var apiKey, apiSecret string
 
 		// Special handling for Groww (TOTP-based authentication)
-		if strings.EqualFold(name, "groww") {
+		if strings.EqualFold(name, models.ExchangeGroww) {
 			apiKey = os.Getenv("GROW_TOTP_API_KEY")
 			apiSecret = os.Getenv("GROW_TOTP_SECRET")
 			if apiKey == "" || apiSecret == "" {
 				return nil, fmt.Errorf("GROW_TOTP_API_KEY and GROW_TOTP_SECRET must be set for exchange %s", name)
 			}
-		} else if strings.EqualFold(name, "zerodha") || strings.EqualFold(name, "kite") {
+		} else if strings.EqualFold(name, models.ExchangeZerodha) || strings.EqualFold(name, models.ExchangeKite) {
 			apiKey = os.Getenv("ZERODHA_API_KEY")
 			if apiKey == "" {
 				return nil, fmt.Errorf("ZERODHA_API_KEY must be set for exchange %s", name)

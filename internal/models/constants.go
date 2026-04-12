@@ -160,3 +160,11 @@ const (
 	ChartTypeExecution   = "execution"
 	ChartTypeLiquidation = "liquidation"
 )
+
+// Exchange name constants
+const (
+	ExchangeCoinDCX = "coindcx"
+	ExchangeGroww   = "groww"
+	ExchangeZerodha = "zerodha"
+	ExchangeKite    = "kite" // Alias for Zerodha
+)
