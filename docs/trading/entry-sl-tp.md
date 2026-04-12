@@ -2,213 +2,147 @@
 
 ## Overview
 
-The system uses **limit orders** for precise entry at optimal price levels, with **structural stop losses** placed at valid swing points and **take profits** at HTF liquidity targets. This ensures:
+The system uses **market orders** for immediate entry with **Volume Profile-based stop losses** placed at High Volume Node (HVN) boundaries and **take profits** at HTF liquidity targets. This ensures:
 
-1. **Optimal Entry**: Enter at discount (longs) or premium (shorts) within institutional zones
-2. **Structural Protection**: SL is behind a meaningful swing point
-3. **Tight Risk**: Uses the nearest valid swing, not distant extreme swings
-4. **No Fallbacks**: If no valid entry/SL exists, the pattern is rejected
+1. **Optimal Entry**: Enter based on LTF CHOCH confirmation or direct entry patterns
+2. **Institutional Protection**: SL is behind HVN boundaries where real volume accumulated
+3. **Tight Risk**: Uses the nearest HVN, not arbitrary pattern edges
+4. **No Fallbacks**: If no valid HVN is found, the trade is rejected
 
 ---
 
-## Entry Price Calculation
+## Entry Types
 
-### Entry Price Rules by Entry Type
+The system supports two entry types based on pattern configuration:
 
-| Entry Type | Direction | Entry Formula | Order Type |
-|------------|-----------|---------------|------------|
-| **FVG** | Long | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Buy |
-| **FVG** | Short | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Sell |
-| **Order Block** | Long | OB.Low + (OB.High - OB.Low) × EntryLevelPct | Limit Buy |
-| **Order Block** | Short | OB.Low + (OB.High - OB.Low) × EntryLevelPct | Limit Sell |
-| **Aggressive FVG** | Long | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Buy |
-| **Aggressive FVG** | Short | GapBottom + (GapTop - GapBottom) × EntryLevelPct | Limit Sell |
+| Entry Type | Description | Patterns |
+|------------|-------------|----------|
+| `direct_entry` | Enter immediately without LTF confirmation | FVG, Volume Rejection, Liquidity Sweep |
+| `entry_on_choch` | Wait for LTF CHOCH confirmation | Structure Break, Volume Profile |
 
-**Key Principle**: Entry price must be within the optimal zone:
-- **Long trades**: Entry must be ≤ Zone High (buying at discount)
-- **Short trades**: Entry must be ≥ Zone Low (selling at premium)
+### Entry Price Calculation
 
-### FVG Entry Price Algorithm
-
-```go
-// Calculate entry price at configured percentage into the FVG gap
-// Default: 60% mitigation (configurable via fvg_entry_level_pct)
-func calculateFVGEntryPrice(fvg FVGZone, entryLevelPct float64) float64 {
-    gapSize := fvg.GapTop - fvg.GapBottom
-    return fvg.GapBottom + (gapSize * entryLevelPct)
-}
-
-// Example: 60% into FVG
-// GapBottom: 100.00, GapTop: 100.10
-// Entry = 100.00 + (0.10 × 0.60) = 100.06
-```
-
-### Order Block Entry Price Algorithm
-
-```go
-// Calculate entry price at configured percentage into the Order Block body
-// Default: 50% mitigation (configurable via orderblock_entry_level_pct)
-func calculateOBEntryPrice(ob OrderBlock, entryLevelPct float64) float64 {
-    obRange := ob.High - ob.Low
-    return ob.Low + (obRange * entryLevelPct)
-}
-
-// Example: 50% into Order Block
-// OB.Low: 99.90, OB.High: 100.00
-// Entry = 99.90 + (0.10 × 0.50) = 99.95
-```
-
-### Entry Price Validation
-
-Before placing any limit order, the entry price must pass validation:
-
-```go
-// Validate entry price is within optimal zone
-func validateEntryPrice(direction string, entryPrice, zoneLow, zoneHigh float64) bool {
-    switch direction {
-    case "long":
-        // Long: Entry must be at or below zone high (buying at discount)
-        if entryPrice > zoneHigh {
-            return false  // REJECT - Entry above zone, not in discount area
-        }
-    case "short":
-        // Short: Entry must be at or above zone low (selling at premium)
-        if entryPrice < zoneLow {
-            return false  // REJECT - Entry below zone, not in premium area
-        }
-    }
-    return true
-}
-```
-
-| Direction | Validation Rule | Rationale |
-|-----------|-----------------|-----------|
-| **Long (Bullish)** | Entry price ≤ Zone High | Buy at discount - within or below the zone |
-| **Short (Bearish)** | Entry price ≥ Zone Low | Sell at premium - within or above the zone |
+| Entry Type | Direction | Entry Method |
+|------------|-----------|--------------|
+| **Direct Entry** | Long/Short | Market order at current price |
+| **CHOCH Entry** | Long/Short | Market order on LTF CHOCH confirmation |
 
 ---
 
 ## Stop Loss Placement
 
-All entry types follow the same principle: **SL at the latest valid swing point before the pattern**.
+### Volume Profile-Based SL (Primary)
 
-### Stop Loss Rules by Entry Type
+All entry types use **Volume Profile-based Stop Loss** calculated from the latest watchlist BOS:
 
-| Entry Type | Direction | SL Location | Validation |
-|------------|-----------|-------------|------------|
-| **FVG** | Long | Latest swing LOW before FVG candle | Must be < entry price |
-| **FVG** | Short | Latest swing HIGH before FVG candle | Must be > entry price |
-| **Order Block** | Long | Latest swing LOW before OB candle | Must be < entry price |
-| **Order Block** | Short | Latest swing HIGH before OB candle | Must be > entry price |
+1. **Build Volume Profile** from latest BOS timestamp to current candle
+2. **Identify High Volume Nodes (HVNs)** - areas with concentrated volume
+3. **Find the HVN** above (for shorts) or below (for longs) the entry price
+4. **Set SL** at the HVN boundary + buffer
 
-**Key Principle**: The swing point must be on the correct side of the entry price:
-- **Long trades**: SL swing must be **BELOW** entry (protecting downside)
-- **Short trades**: SL swing must be **ABOVE** entry (protecting upside)
+### SL Rules by Direction
 
-### Stop Loss Algorithm
+| Direction | SL Location | Formula |
+|-----------|-------------|---------|
+| **Long** | Below nearest HVN | `HVN.Low × (1 - buffer)` |
+| **Short** | Above nearest HVN | `HVN.High × (1 + buffer)` |
 
-```go
-// For Long (Bullish) trades:
-// Find latest swing LOW that is BELOW entry price
-func findLatestValidSwingLowForSL(candles, beforeIdx, lookback, entryPrice) (SwingPoint, bool) {
-    for i := beforeIdx; i >= lookback; i-- {
-        if IsSwingLow(candles, i, lookback) {
-            swingPrice := candles[i].Low
-            // Validate: swing low must be BELOW entry price
-            if swingPrice < entryPrice {
-                return SwingPoint{Index: i, Price: swingPrice}, true
-            }
-        }
-    }
-    return SwingPoint{}, false  // No valid swing found - reject pattern
-}
+### SL Source Priority
 
-// For Short (Bearish) trades:
-// Find latest swing HIGH that is ABOVE entry price
-func findLatestValidSwingHighForSL(candles, beforeIdx, lookback, entryPrice) (SwingPoint, bool) {
-    for i := beforeIdx; i >= lookback; i-- {
-        if IsSwingHigh(candles, i, lookback) {
-            swingPrice := candles[i].High
-            // Validate: swing high must be ABOVE entry price
-            if swingPrice > entryPrice {
-                return SwingPoint{Index: i, Price: swingPrice}, true
-            }
-        }
-    }
-    return SwingPoint{}, false  // No valid swing found - reject pattern
-}
-```
+| Source | Description |
+|--------|-------------|
+| `hvn_above` | SL set above the nearest HVN (for shorts) |
+| `hvn_below` | SL set below the nearest HVN (for longs) |
+| `vah` | SL set at Value Area High (fallback for shorts) |
+| `val` | SL set at Value Area Low (fallback for longs) |
 
 ### Stop Loss Buffer
 
-A configurable buffer is applied to the swing price to prevent stop hunting:
+Two buffers are applied:
 
 ```yaml
 # configs/service_execution.yaml
-sl_buffer_percent: 0.002  # 0.2% buffer
+risk_management:
+  vp_sl_buffer_pct: 0.001    # 0.1% buffer beyond HVN boundary
+  sl_buffer_percent: 0.002   # 0.2% general SL buffer
 ```
 
 **Final SL Calculation:**
-- **Long**: `SL = SwingLow × (1 - sl_buffer_percent)`
-- **Short**: `SL = SwingHigh × (1 + sl_buffer_percent)`
+- **Long**: `SL = HVN.Low × (1 - vp_sl_buffer_pct) × (1 - sl_buffer_percent)`
+- **Short**: `SL = HVN.High × (1 + vp_sl_buffer_pct) × (1 + sl_buffer_percent)`
 
 ---
 
 ## Visual Examples
 
-### FVG Entry - Long Trade
+### Short Trade - VP-Based SL
 
 ```
-                                    Entry Price (60% into FVG)
-                                         │
-    ┌─────────────────────────────────────┼─────────────────────┐
-    │                                     │                     │
-    │         [FVG Zone]                  ●                     │
-    │                                     │                     │
-    └─────────────────────────────────────┼─────────────────────┘
-                                          │
-                                          │
-              [Swing Low] ← SL placed here (must be BELOW entry)
-                   │
-                   ▼
-              SL = SwingLow × (1 - buffer)
+Price
+  │
+  │  ┌─────────────────┐
+  │  │   HVN 3         │ ← SL placed here (above entry)
+  │  │   (High Volume) │   SL = HVN3.High + buffer
+  │  └─────────────────┘
+  │          ↑
+  │          │
+  │  ┌───────────────────┐
+  │  │   Entry Price     │ ← Short entry on CHOCH
+  │  └───────────────────┘
+  │
+  │  ┌─────────────────┐
+  │  │   HVN 2         │
+  │  │   (High Volume) │
+  │  └─────────────────┘
+  │
+  │  ┌─────────────────┐
+  │  │   HVN 1         │ ← TP target (buy-side liquidity)
+  │  │   (High Volume) │
+  │  └─────────────────┘
+  │
+  ▼
 ```
 
-### Order Block Entry - Short Trade
+### Long Trade - VP-Based SL
 
 ```
-              SL = SwingHigh × (1 + buffer)
-                   ▲
-                   │
-              [Swing High] ← SL placed here (must be ABOVE entry)
-                                          │
-                                          │
-    ┌─────────────────────────────────────┼─────────────────────┐
-    │                                     │                     │
-    │         [Order Block]               ●                     │
-    │                                     │                     │
-    └─────────────────────────────────────┼─────────────────────┘
-                                          │
-                                    Entry Price (50% into OB)
+Price
+  │
+  │  ┌─────────────────┐
+  │  │   HVN 3         │ ← TP target (sell-side liquidity)
+  │  │   (High Volume) │
+  │  └─────────────────┘
+  │
+  │  ┌─────────────────┐
+  │  │   HVN 2         │
+  │  │   (High Volume) │
+  │  └─────────────────┘
+  │
+  │  ┌───────────────────┐
+  │  │   Entry Price     │ ← Long entry on CHOCH
+  │  └───────────────────┘
+  │          │
+  │          ↓
+  │  ┌─────────────────┐
+  │  │   HVN 1         │ ← SL placed here (below entry)
+  │  │   (High Volume) │   SL = HVN1.Low - buffer
+  │  └─────────────────┘
+  │
+  ▼
 ```
 
 ---
 
-## Pattern Rejection
+## Trade Rejection
 
-If no valid swing point is found, the pattern is **rejected** (no fallbacks):
+If no valid HVN is found for SL placement, the trade is **rejected** (no fallbacks):
 
 ```go
-// FVG Entry
-slPrice := slCalculator.Calculate(fvg, direction, entryPrice, buffer)
-if slPrice == 0 {
-    continue  // Reject FVG - no valid swing for SL
-}
-
-// Order Block Entry
-swing, found := findLatestValidSwingLowForSL(candles, ob.StartIdx-1, lookback, entryPrice)
-if !found {
-    continue  // Reject Order Block - no valid swing for SL
+// VP-based SL calculation
+vpSLResult := calculateVolumeProfileSL(input)
+if vpSLResult.StopLoss == 0 {
+    log.Warn().Msg("No valid HVN found for SL - rejecting trade")
+    return  // Trade rejected
 }
 ```
 
@@ -262,33 +196,78 @@ if riskReward < minRiskRewardRatio {
 
 ---
 
+## Position Sizing
+
+Position size is calculated based on risk management rules:
+
+```
+1. Calculate SL distance percentage
+2. If SL distance > max_risk_pct:
+   - Scale down position to limit max loss to max_risk_pct
+3. Apply max_position_pct cap
+4. Calculate final quantity
+```
+
+### Formula
+
+```
+Scale Factor = min(1, MAX_RISK_PCT / SL_DISTANCE_PCT)
+Position Size = Account Equity × Scale Factor × max_position_pct
+```
+
+### Example
+
+```
+Account: $1,000
+Max Risk: 1%
+SL Distance: 2%
+
+Scale Factor = min(1, 1/2) = 0.5
+Position Size = $1,000 × 0.5 = $500
+
+If stopped out: $500 × 2% = $10 loss (exactly 1% of equity)
+```
+
+---
+
 ## Configuration Summary
 
 ```yaml
 # configs/service_execution.yaml
 strategy:
-  strategy_execution:
+  watcher:
     # Entry Settings
-    fvg_entry_level_pct: 0.60           # 60% into FVG gap
-    orderblock_entry_level_pct: 0.50    # 50% into Order Block body
+    order_type: "market"
+    leverage: 10
     
-    # Stop Loss Settings
-    sl_type: "behind_candle"            # Use pattern-specific SL
-    sl_buffer_percent: 0.002            # 0.2% buffer beyond swing
-    
-    # Swing Detection for SL
-    choch_swing_lookback: 5             # Candles on each side for swing detection
+    # LTF CHOCH Settings
+    ltf_timeframe: "5m"
+    ltf_candles: 100
+    choch_swing_lookback: 3
+    choch_internal_retracement_pct: 0.5
 
 risk_management:
-    # SL Distance Limits
-    max_sl_distance_pct: 7.0            # Skip trades with SL > 7%
-    min_sl_distance_pct: 0.2            # Skip noise trades with SL < 0.2%
+    # VP-based SL Settings
+    vp_sl_enabled: true
+    vp_sl_num_levels: 500
+    vp_sl_hvn_min_volume_pct: 0.015
+    vp_sl_min_node_levels: 2
+    vp_sl_buffer_pct: 0.001
+    
+    # General SL Settings
+    sl_buffer_percent: 0.002
+    max_sl_distance_pct: 7.0
+    min_sl_distance_pct: 0.2
+    
+    # Position Sizing
+    max_risk_pct: 1.0
+    max_position_pct: 0.95
     
     # TP Settings
-    min_risk_reward_ratio: 3.0          # Minimum R:R required
-    max_tp_distance_pct: 20.0           # Maximum TP distance
-    allow_no_liquidity_target: true     # Allow default R:R based TP
-    default_tp_risk_reward_multiple: 3.0  # Default R:R when no HTF target
+    min_risk_reward_ratio: 3.0
+    max_tp_distance_pct: 20.0
+    allow_no_liquidity_target: true
+    default_tp_risk_reward_multiple: 3.0
 ```
 
 ---
@@ -297,30 +276,40 @@ risk_management:
 
 ```
 1. Pattern Detection
-   └── CHOCH confirmed → FVG/OB detected → Entry calculated
+   └── Watchlist publishes pattern → Execution receives signal
 
-2. Validation
-   ├── Entry price within optimal zone (premium/discount)
-   ├── Valid swing point found for SL
+2. Entry Confirmation
+   ├── Direct Entry: Enter immediately
+   └── CHOCH Entry: Wait for LTF CHOCH confirmation
+
+3. VP-Based SL Calculation
+   ├── Build Volume Profile from latest BOS
+   ├── Find HVN above/below entry
+   └── Set SL at HVN boundary + buffer
+
+4. Validation
+   ├── Valid HVN found for SL
    ├── Liquidity target found for TP
-   └── R:R meets minimum threshold
+   ├── R:R meets minimum threshold
+   └── Position size within limits
 
-3. Order Placement
-   ├── Limit order at entry price
-   ├── SL order behind swing point
+5. Order Execution
+   ├── Market order at current price
+   ├── SL order at VP-based level
    └── TP order at liquidity target
 
-4. Order Management
-   ├── Monitor for fill
+6. Position Management
    ├── Trailing SL (if enabled)
-   └── Partial TP (if configured)
+   ├── Partial TP (if configured)
+   └── CHOCH exit monitoring
 ```
 
 ---
 
 ## Related Documentation
 
-- [Overview](./overview.md)
+- [Volume Profile SL Algorithm](../algorithms/volume-profile-sl.md)
 - [Risk Management](./risk-management.md)
-- [Configuration](./configuration.md)
-- [CHOCH Algorithm](./choch-algorithm.md)
+- [Execution Service](../services/execution.md)
+- [Order Manager](../services/order-manager.md)
+- [CHOCH Algorithm](../algorithms/choch.md)

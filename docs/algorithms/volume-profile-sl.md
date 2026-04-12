@@ -2,12 +2,12 @@
 
 ## Overview
 
-This document describes the Volume Profile-based Stop Loss system that replaces zone-based SL with institutional volume-aware SL placement. Instead of placing SL at pattern zone edges, we identify the High Volume Node (HVN) that contains the entry zone and place SL beyond that HVN.
+This document describes the Volume Profile-based Stop Loss system that replaces zone-based SL with institutional volume-aware SL placement. Instead of placing SL at pattern zone edges, we identify the High Volume Node (HVN) closest to the entry and place SL beyond that HVN.
 
 ## Rationale
 
-- **Zone-based SL** (current): Places SL at pattern boundaries (FVG edge, OB edge, etc.)
-- **Volume Profile SL** (proposed): Places SL beyond the HVN where institutional volume accumulated
+- **Zone-based SL** (legacy): Places SL at pattern boundaries (FVG edge, OB edge, etc.)
+- **Volume Profile SL** (current): Places SL beyond the HVN where institutional volume accumulated
 
 Volume Profile SL is superior because:
 1. HVNs represent areas of significant institutional activity
@@ -19,14 +19,15 @@ Volume Profile SL is superior because:
 ### Step 1: Build Volume Profile
 
 For each entry signal, build a Volume Profile from:
-- **Start**: The highest point of the latest BOS (from watchlist data)
+- **Start**: The latest BOS timestamp from watchlist data
 - **End**: The current/latest candle
-- **Timeframe**: Execution timeframe (LTFTimeframe, e.g., "1m")
+- **Timeframe**: Execution timeframe (LTFTimeframe, e.g., "5m")
+- **Granularity**: 500 price levels (configurable via `vp_sl_num_levels`)
 
 ```
 Volume Profile Range:
 ┌─────────────────────────────────────┐
-│  Latest BOS High ────────────────── │ ← Start
+│  Latest Watchlist BOS ───────────── │ ← Start (from BOS chain)
 │         │                           │
 │         │  [Volume Profile Built]   │
 │         │                           │
@@ -35,37 +36,32 @@ Volume Profile Range:
 └─────────────────────────────────────┘
 ```
 
-### Step 2: Find HVN Containing Entry Zone
+### Step 2: Find HVN for SL Placement
 
-For each pattern type, identify which HVN contains the entry zone:
+The algorithm finds the appropriate HVN based on trade direction:
 
-| Pattern | Zone to Match | Match Logic |
-|---------|---------------|-------------|
-| **FVG** | `GapTop` | Find HVN where `HVN.Low <= GapTop <= HVN.High` |
-| **Order Block** | `OB.High` (long) / `OB.Low` (short) | Find HVN containing the OB edge |
-| **Volume Rejection** | `RejectionCandle.High/Low` | Find HVN containing rejection wick |
-| **CHOCH** | `SwingPoint` | Find HVN containing the protected swing |
-| **Volume Profile** | `BrokenHVN` | Already has HVN, use next HVN beyond |
+**For Short Entries:**
+1. Find HVN above entry price
+2. If no HVN above, use the highest HVN
+3. SL = HVN.High + buffer
+
+**For Long Entries:**
+1. Find HVN below entry price
+2. If no HVN below, use the lowest HVN
+3. SL = HVN.Low - buffer
 
 ### Step 3: Calculate Stop Loss
 
-Once the containing HVN is identified:
-
 | Direction | Stop Loss Placement |
 |-----------|---------------------|
-| **Long** | `ContainingHVN.Low - buffer` (below the HVN) |
-| **Short** | `ContainingHVN.High + buffer` (above the HVN) |
+| **Long** | `HVN.Low - buffer` (below the HVN) |
+| **Short** | `HVN.High + buffer` (above the HVN) |
 
-If no HVN contains the entry zone, fall back to the nearest HVN:
-- **Long**: Use the HVN with highest price below entry
-- **Short**: Use the HVN with lowest price above entry
+**Buffer**: Configurable via `vp_sl_buffer_pct` (default: 0.1%)
 
-### Step 4: Fallback Logic
+### Step 4: No Fallback
 
-If no suitable HVN is found:
-1. Use VAL (Value Area Low) for longs
-2. Use VAH (Value Area High) for shorts
-3. If still no valid level, fall back to original zone-based SL
+If no suitable HVN is found, the trade is **rejected**. There is no fallback to zone-based SL. This ensures all trades have proper volume-based invalidation levels.
 
 ## Visual Example (Short Entry)
 
@@ -73,18 +69,18 @@ If no suitable HVN is found:
 Price
   │
   │  ┌─────────────────┐
-  │  │   HVN 3         │ ← SL placed here (above HVN containing entry)
-  │  │   (High Volume) │
+  │  │   HVN 3         │ ← SL placed here (above entry)
+  │  │   (High Volume) │   SL = HVN3.High + buffer
   │  └─────────────────┘
   │          ↑
-  │          │ SL = HVN3.High + buffer
   │          │
+  │  ┌───────────────────┐
+  │  │   Entry Price     │ ← Short entry
+  │  └───────────────────┘
+  │
   │  ┌─────────────────┐
-  │  │   HVN 2         │ ← Entry zone (FVG/OB) is within this HVN
+  │  │   HVN 2         │
   │  │   (High Volume) │
-  │  │   ┌───────────┐ │
-  │  │   │  FVG Zone │ │ ← Entry
-  │  │   └───────────┘ │
   │  └─────────────────┘
   │
   │  ┌─────────────────┐
@@ -106,18 +102,18 @@ Price
   │  └─────────────────┘
   │
   │  ┌─────────────────┐
-  │  │   HVN 2         │ ← Entry zone (FVG/OB) is within this HVN
+  │  │   HVN 2         │
   │  │   (High Volume) │
-  │  │   ┌───────────┐ │
-  │  │   │  FVG Zone │ │ ← Entry
-  │  │   └───────────┘ │
   │  └─────────────────┘
+  │
+  │  ┌───────────────────┐
+  │  │   Entry Price     │ ← Long entry
+  │  └───────────────────┘
   │          │
-  │          │ SL = HVN2.Low - buffer
   │          ↓
   │  ┌─────────────────┐
-  │  │   HVN 1         │ ← SL placed here (below HVN containing entry)
-  │  │   (High Volume) │
+  │  │   HVN 1         │ ← SL placed here (below entry)
+  │  │   (High Volume) │   SL = HVN1.Low - buffer
   │  └─────────────────┘
   │
   ▼
@@ -130,122 +126,201 @@ Price
 │                     EXECUTION SERVICE                            │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
-│  1. Receive entry signal (FVG/OB/VR/CHOCH)                      │
+│  1. Receive entry signal (FVG/OB/VR/CHOCH/VP)                   │
 │                    │                                             │
 │                    ▼                                             │
-│  2. Get watchlist data (includes latest BOS)                    │
+│  2. Get watchlist data (includes BOS chain with timestamps)     │
 │                    │                                             │
 │                    ▼                                             │
-│  3. Fetch LTF candles (from BOS high to current)                │
+│  3. Get latest BOS timestamp from watchlist                     │
 │                    │                                             │
 │                    ▼                                             │
-│  4. Build Volume Profile                                         │
+│  4. Fetch LTF candles (from BOS timestamp to current)           │
+│                    │                                             │
+│                    ▼                                             │
+│  5. Build Volume Profile (500 levels)                           │
 │     - Calculate HVNs, POC, VAH, VAL                             │
 │                    │                                             │
 │                    ▼                                             │
-│  5. Find HVN containing entry zone                              │
+│  6. Find HVN above/below entry price                            │
 │                    │                                             │
 │                    ▼                                             │
-│  6. Calculate SL based on HVN boundary                          │
+│  7. Calculate SL based on HVN boundary + buffer                 │
 │                    │                                             │
 │                    ▼                                             │
-│  7. Save Volume Profile to Redis (for frontend display)         │
+│  8. Save Volume Profile to Redis (for frontend display)         │
 │     Key: execution_vp:{symbol}                                  │
 │                    │                                             │
 │                    ▼                                             │
-│  8. Execute trade with VP-based SL                              │
+│  9. Execute trade with VP-based SL                              │
 │                                                                  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 ## Redis Data Structure
 
-### New Key: `execution_vp:{symbol}`
+### Key: `quant_go:coindcx:execution_vp:{SYMBOL}`
 
 ```json
 {
-  "symbol": "BTCUSDT",
-  "timeframe": "1m",
-  "start_idx": 0,
-  "end_idx": 150,
-  "start_time": "2024-04-11T10:00:00Z",
-  "end_time": "2024-04-11T12:30:00Z",
-  "poc": 65432.50,
-  "vah": 65890.00,
-  "val": 64980.00,
+  "symbol": "PENGUUSDT",
+  "timeframe": "5m",
+  "direction": "short",
+  "entry_price": 0.006935,
+  "stop_loss": 0.007012,
+  "sl_source": "hvn_above",
+  "start_idx": 396,
+  "end_idx": 499,
+  "start_time": "2026-04-12T01:15:00+05:30",
+  "end_time": "2026-04-12T09:50:00+05:30",
+  "bos_high": 0.007336,
+  "bos_low": 0.006046,
+  "poc": 0.006971,
+  "vah": 0.007132,
+  "val": 0.006601,
   "hvns": [
     {
-      "price": 65200.00,
-      "low": 65100.00,
-      "high": 65300.00,
-      "volume": 1250000,
-      "volume_pct": 0.15,
-      "level_count": 4
+      "price": 0.006649,
+      "low": 0.006622,
+      "high": 0.006676,
+      "volume": 600914303.57,
+      "volume_pct": 0.1719,
+      "level_count": 36
     },
     {
-      "price": 65600.00,
-      "low": 65500.00,
-      "high": 65700.00,
-      "volume": 980000,
-      "volume_pct": 0.12,
-      "level_count": 3
+      "price": 0.006977,
+      "low": 0.006951,
+      "high": 0.007004,
+      "volume": 594121512.41,
+      "volume_pct": 0.1699,
+      "level_count": 35
+    },
+    {
+      "price": 0.007129,
+      "low": 0.007109,
+      "high": 0.007149,
+      "volume": 321123525.09,
+      "volume_pct": 0.0918,
+      "level_count": 27
     }
   ],
-  "price_levels": [...],
-  "total_volume": 8500000,
-  "bos_high": 65890.00,
-  "entry_hvn_idx": 1,
-  "sl_hvn_idx": 0,
-  "calculated_sl": 65100.00,
-  "original_sl": 65250.00,
-  "sl_source": "hvn_boundary",
-  "timestamp": "2024-04-11T12:30:00Z"
+  "price_levels": [
+    {
+      "price": 0.006601,
+      "volume": 3696004.09,
+      "volume_pct": 0.000287
+    }
+  ],
+  "updated_at": "2026-04-12T09:50:00+05:30"
 }
 ```
 
+### Key Fields
+
+| Field | Description |
+|-------|-------------|
+| `sl_source` | How SL was determined: `hvn_above`, `hvn_below`, `vah`, `val` |
+| `poc` | Point of Control (highest volume price level) |
+| `vah` | Value Area High (70% of volume above this) |
+| `val` | Value Area Low (70% of volume below this) |
+| `hvns` | High Volume Nodes (clusters of high volume) |
+| `bos_high/bos_low` | BOS range used for VP calculation |
+
 ## Frontend Display
 
-The frontend will display this execution Volume Profile on the chart:
-1. Horizontal histogram showing volume at each price level
-2. HVNs highlighted with distinct color
-3. POC line (highest volume level)
-4. VAH/VAL lines (value area boundaries)
-5. Entry HVN highlighted
-6. SL HVN highlighted with SL line
+The frontend displays the execution Volume Profile on the chart:
+
+1. **Horizontal histogram** showing volume at each price level
+2. **HVNs highlighted** with distinct color (blue)
+3. **POC line** (highest volume level) in yellow
+4. **VAH/VAL lines** (value area boundaries)
+5. **SL level** highlighted
+
+### Toggle Button
+
+- **Button**: "VP SL" in the chart controls
+- **URL**: `http://localhost:3000/chart?symbol=PENGUUSDT`
 
 ## Configuration
 
-New config fields in `service_execution.yaml`:
+Config fields in `service_execution.yaml`:
 
 ```yaml
-execution:
+risk_management:
   # Volume Profile SL settings
   vp_sl_enabled: true              # Enable VP-based SL (default: true)
-  vp_sl_num_levels: 50             # Number of price levels for VP calculation
-  vp_sl_hvn_min_volume_pct: 0.02   # Min volume % for HVN detection (2%)
+  vp_sl_num_levels: 500            # Number of price levels for VP calculation
+  vp_sl_hvn_min_volume_pct: 0.015  # Min volume % for HVN detection (1.5%)
   vp_sl_min_node_levels: 2         # Min consecutive levels to form HVN
   vp_sl_buffer_pct: 0.001          # Buffer beyond HVN boundary (0.1%)
-  vp_sl_fallback_to_zone: true     # Fall back to zone SL if no HVN found
+  
+  # General SL buffer (applied after VP SL calculation)
+  sl_buffer_percent: 0.002         # 0.2% buffer on all SLs
 ```
 
 ## Implementation Files
 
-| File | Changes |
+| File | Purpose |
 |------|---------|
-| `internal/services/execution/service.go` | Add VP calculation before trade execution |
-| `internal/services/execution/trade_sl_tp.go` | New `calculateVolumeProfileSL()` function |
-| `internal/core/volumeprofile.go` | Add `FindHVNContainingPrice()` helper |
-| `internal/models/cache.go` | Add `ExecutionVolumeProfileData` struct |
-| `internal/config/config.go` | Add VP SL config fields |
-| `server/static/js/chart/overlays/executionvp.js` | New overlay for execution VP display |
+| `internal/services/execution/trade_sl_tp.go` | `calculateVolumeProfileSL()` function |
+| `internal/services/execution/service.go` | `getBOSRangeFromWatchlist()` helper |
+| `internal/core/volumeprofile.go` | `CalculateVPBasedSL()`, `FindHVNAbovePrice()`, `FindHVNBelowPrice()` |
+| `internal/models/cache.go` | `ExecutionVolumeProfileData` struct |
+| `internal/config/config.go` | VP SL config fields |
+| `server/static/js/chart/overlays/executionvp.js` | Frontend overlay for VP display |
+
+## HVN Selection Logic
+
+### For Short Trades
+
+```go
+// 1. Try to find HVN above entry price
+hvn := FindHVNAbovePrice(hvns, entryPrice)
+if hvn != nil {
+    sl = hvn.High * (1 + bufferPct)
+    return sl, "hvn_above"
+}
+
+// 2. If no HVN above, use the highest HVN
+highestHVN := findHighestHVN(hvns)
+if highestHVN != nil {
+    sl = highestHVN.High * (1 + bufferPct)
+    return sl, "hvn_above"
+}
+
+// 3. Fallback to VAH
+sl = vah * (1 + bufferPct)
+return sl, "vah"
+```
+
+### For Long Trades
+
+```go
+// 1. Try to find HVN below entry price
+hvn := FindHVNBelowPrice(hvns, entryPrice)
+if hvn != nil {
+    sl = hvn.Low * (1 - bufferPct)
+    return sl, "hvn_below"
+}
+
+// 2. If no HVN below, use the lowest HVN
+lowestHVN := findLowestHVN(hvns)
+if lowestHVN != nil {
+    sl = lowestHVN.Low * (1 - bufferPct)
+    return sl, "hvn_below"
+}
+
+// 3. Fallback to VAL
+sl = val * (1 - bufferPct)
+return sl, "val"
+```
 
 ## Edge Cases
 
-1. **No HVNs found**: Fall back to VAL/VAH, then to zone-based SL
-2. **Entry zone spans multiple HVNs**: Use the HVN with highest volume
-3. **Entry zone outside all HVNs**: Use nearest HVN in the correct direction
-4. **Insufficient candles for VP**: Fall back to zone-based SL
-5. **BOS data missing**: Cannot build VP, fall back to zone-based SL
+1. **No HVNs found**: Trade is rejected (no fallback to zone-based SL)
+2. **Entry price outside all HVNs**: Use the closest HVN in the correct direction
+3. **Insufficient candles for VP**: Trade is rejected
+4. **BOS data missing**: Trade is rejected
 
 ## Comparison: Before vs After
 
@@ -256,3 +331,11 @@ execution:
 | Adaptability | Fixed to pattern | Adapts to market structure |
 | Invalidation | Pattern broken | Volume support/resistance broken |
 | Risk | May be too tight | Based on actual S/R |
+| Fallback | N/A | No fallback - trade rejected |
+
+## Related Documentation
+
+- [Volume Profile Algorithm](./volume-profile.md)
+- [Execution Service](../services/execution.md)
+- [Risk Management](../trading/risk-management.md)
+- [Redis Data Samples](../guides/redis-data-samples.md)

@@ -1,6 +1,6 @@
 # Watchlist Service
 
-The Watchlist Service monitors symbols for trading opportunities by detecting patterns (CHOCH, FVGs, Order Blocks) and publishing them to Redis for the Execution Service.
+The Watchlist Service monitors symbols for trading opportunities by detecting patterns (CHOCH, FVGs, Order Blocks, Volume Rejection, Volume Profile) and publishing them to Redis for the Execution Service.
 
 ## Overview
 
@@ -9,6 +9,18 @@ The Watchlist Service acts as the pattern detection layer in the trading pipelin
 1. **Subscribes** to direction and liquidation data from Redis
 2. **Analyzes** price action for patterns on multiple timeframes
 3. **Publishes** valid trading setups to Redis for execution
+
+## Pattern Types
+
+The service detects multiple pattern types, each with configurable priority:
+
+| Pattern | Priority | Entry Type | Description |
+|---------|----------|------------|-------------|
+| Volume Rejection | 1 | `direct_entry` | High volume rejection at key levels |
+| FVG | 2 | `direct_entry` | Fair Value Gaps (imbalances) |
+| Structure Break | 3 | `entry_on_choch` | Standard CHOCH via structure break |
+| Liquidity Sweep | 4 | `direct_entry` | Price sweeps liquidity then reverses |
+| Volume Profile | 5 | `entry_on_choch` | CHOCH based on HVN breakout |
 
 ## Configuration
 
@@ -26,30 +38,87 @@ strategy:
   strategy_execution:
     # CHOCH Detection
     choch_enabled: true
-    choch_timeframe: "5m"           # Timeframe for CHOCH detection
-    # choch_analysis_candles is calculated dynamically based on zone origin
-    # Formula: htf_candles_ago × htf_hours × 60 / choch_minutes
+    choch_timeframe: "5m"
     choch_swing_lookback: 10
-    choch_max_age_candles: 200      # Max age of CHOCH break (0 = use all fetched candles)
     
-    # CHOCH Algorithm 1: Structure Break (fallback)
+    # CHOCH Algorithm 1: Structure Break
     # Detects break of external level between same-type swings
     
     # CHOCH Algorithm 2: Liquidity Sweep (priority - checked first)
     choch_exhaustion_enabled: true
-    choch_liquidity_sweep_min_wick_pct: 0.40  # Minimum wick % (40%)
+    choch_liquidity_sweep_min_wick_pct: 0.40
     
-    # FVG Detection
-    fvg_enabled: true
-    fvg_entry_level_pct: 0.60
-    fvg_min_gap_atr_pct: 0.70
-    
-    # Order Block Detection
-    order_block_enabled: true
-    order_block_entry_level_pct: 0.50
-    order_block_atr_period: 14
-    order_block_atr_multiplier: 1.5
+    # Pattern configurations
+    patterns:
+      # Volume Rejection - highest priority
+      volume_rejection:
+        name: volume_rejection
+        priority: 1
+        entry_type: direct_entry
+        max_age_candles: 20
+        rejection_volume_mult: 2.0
+        rejection_min_wick_pct: 0.30
+        confirmation_volume_mult: 1.5
+        confirmation_min_body_pct: 0.65
+        confirmation_lookback: 20
+        volume_avg_period: 20
+      
+      # Fair Value Gap
+      fvg:
+        name: fvg
+        priority: 2
+        entry_type: direct_entry
+        max_age_candles: 10
+        max_age_after_last_bos_candles: 100
+        impulse_volume_mult: 1.3
+        volume_avg_period: 20
+        max_wick_pct: 0.35
+        entry_level_pct: 0.60
+        min_gap_atr_pct: 0.10
+      
+      # Structure Break CHOCH
+      structure_break:
+        name: structure_break
+        priority: 3
+        entry_type: entry_on_choch
+        max_age_candles: 400
+        max_age_after_bos: 100  # NEW: Max candles after BOS for CHOCH break
+      
+      # Liquidity Sweep
+      liquidity_sweep:
+        name: liquidity_sweep
+        priority: 4
+        entry_type: direct_entry
+        max_age_candles: 20
+        max_age_after_bos: 50
+      
+      # Volume Profile CHOCH
+      volume_profile:
+        name: volume_profile
+        priority: 5
+        entry_type: entry_on_choch
+        max_age_candles: 400
+        max_age_after_bos: 100
+        enabled: true
+        num_levels: 500
+        hvn_min_volume_pct: 0.015
+        min_node_levels: 2
+        min_hvns: 1
+        hvn_breakout_pct: 0.001
 ```
+
+## Age Validation Settings
+
+### `max_age_candles`
+Maximum age of the pattern from the current candle. If the pattern occurred more than this many candles ago, it's considered stale.
+
+### `max_age_after_bos` (NEW in v1.5.0)
+Maximum candles AFTER the latest BOS the CHOCH break can occur. This ensures the CHOCH break happens within a reasonable time after the last BOS, preventing stale patterns with degraded risk/reward ratios.
+
+**Example:** If `max_age_after_bos: 100` and the last BOS was at candle index 1800, the CHOCH break must occur before candle index 1900.
+
+### `max_age_after_last_bos_candles`
+For FVG and Order Block patterns, limits how many candles AFTER the latest BOS the pattern can form.
 
 ## CHOCH Detection
 
@@ -92,27 +161,6 @@ Bullish CHOCH (in bullish HTF):
 4. If candle CLOSES above external high → CHOCH confirmed
 ```
 
-### Why External Levels?
-
-The external level is the swing point that actually caused the move to the extreme - it's the level institutions are protecting. Internal swing points are just noise.
-
-```text
-Example (Bearish CHOCH):
-
-    Prev SH              Extreme SH
-      /\                    /\
-     /  \                  /  \
-    /    \    ____________/    \
-   /      \__/                  \_____ Break CLOSE below
-              ↑
-        EXTERNAL LOW
-        (lowest between the two SHs)
-```
-
-### Break Confirmation
-
-**Important**: Break must be with candle CLOSE, not just wick. A wick touching the level is not a valid break.
-
 ### Algorithm 2: Liquidity Sweep (Priority)
 
 The primary CHOCH detection algorithm based on liquidity sweeps:
@@ -135,6 +183,43 @@ Bullish Liquidity Sweep: Mirror logic
 
 **Note**: Algorithm 2 is checked FIRST. If it finds a valid CHOCH, Algorithm 1 is skipped.
 
+## Volume Profile CHOCH Detection
+
+Detects CHOCH based on High Volume Node (HVN) breakout:
+
+1. **Build Volume Profile** from BOS structure (start to last BOS)
+2. **Identify HVN clusters** - areas with concentrated volume
+3. **Detect CHOCH** when price breaks above/below the most recent HVN
+
+### Configuration
+
+```yaml
+volume_profile:
+  num_levels: 500           # Price levels for VP calculation
+  hvn_min_volume_pct: 0.015 # Min volume % for HVN (1.5%)
+  min_node_levels: 2        # Min consecutive levels for a node
+  min_hvns: 1               # Min HVNs required
+  hvn_breakout_pct: 0.001   # Breakout confirmation (0.1%)
+```
+
+## Volume Rejection Detection
+
+Detects high-volume rejection patterns at key levels:
+
+1. **Rejection Candle**: High volume (2x+ average) with significant wick (30%+)
+2. **Confirmation Candle**: Follow-through candle with strong body (65%+)
+
+### Configuration
+
+```yaml
+volume_rejection:
+  rejection_volume_mult: 2.0      # 2x average volume
+  rejection_min_wick_pct: 0.30    # 30% wick
+  confirmation_volume_mult: 1.5   # 1.5x average volume
+  confirmation_min_body_pct: 0.65 # 65% body
+  confirmation_lookback: 20       # Max candles to find confirmation
+```
+
 ## Pattern Detection
 
 ### Fair Value Gaps (FVG)
@@ -155,30 +240,69 @@ Identifies institutional order flow zones:
 
 ## Redis Data Structure
 
-Published watchlist entries:
+Published watchlist entries include all detected patterns:
 
 ```json
 {
-  "symbol": "BTCUSDT",
-  "direction": "long",
-  "pattern_type": "choch",
-  "entry_zone": {
-    "high": 65000,
-    "low": 64800
+  "symbol": "PENGUUSDT",
+  "direction": "short",
+  "market_structure": "bearish",
+  "zone": {
+    "low": 0.007342,
+    "high": 0.007441,
+    "type": "resistance",
+    "zone_idx": 1
   },
-  "invalidation": 64500,
-  "target": 66000,
-  "timeframe": "5m",
-  "created_at": 1709424000000
+  "choch": {
+    "has_choch": true,
+    "break_price": 0.0394,
+    "swing_price": 0.04254,
+    "poi_zone": { ... },
+    "bos_levels": [ ... ],
+    "internal_levels": [ ... ],
+    "pattern_name": "structure_break",
+    "entry_type": "entry_on_choch",
+    "max_age_candles": 400
+  },
+  "volume_profile": {
+    "has_choch": true,
+    "poc": 0.006694,
+    "vah": 0.006808,
+    "val": 0.006317,
+    "hvns": [ ... ],
+    "broken_hvn": { ... }
+  },
+  "volume_rejection": {
+    "direction": "bearish",
+    "rejection_candle_idx": 1850,
+    "confirmation_candle_idx": 1855,
+    "entry_price": 0.006820,
+    "stop_loss": 0.007012
+  },
+  "fvgs": [ ... ],
+  "order_blocks": [ ... ],
+  "timestamp": "2026-04-12T09:35:36+05:30",
+  "expires_at": "2026-04-13T01:35:36+05:30"
 }
 ```
+
+## Candle Age Display
+
+The watchlist summary table displays the **age** of each pattern (candles from end), not the raw candle index. This makes it easy to identify fresh patterns at a glance.
+
+| Pattern Type | Age Calculation |
+|--------------|-----------------|
+| CHOCH (Structure Break, Liquidity Sweep) | `CandleCount - 1 - BreakCandleIdx` |
+| Volume Profile | `TotalCandles - 1 - BreakCandleIdx` |
+| Volume Rejection | `TotalCandles - 1 - ConfirmationCandleIdx` |
+| FVG, Order Block | Uses CHOCH age if available |
 
 ## Running the Service
 
 ```bash
 make watchlist
 # or
-go run ./cmd/service_watchlist --config ./configs/service_watchlist.yaml
+go run ./cmd/service_watchlist --config ./configs/swing/service_watchlist.yaml
 ```
 
 ## Integration
@@ -187,3 +311,11 @@ The Watchlist Service integrates with:
 - **Direction Service**: Receives market bias
 - **Liquidation Service**: Receives liquidation zones for targets
 - **Execution Service**: Publishes setups for trade execution
+
+## Related Documentation
+
+- [CHOCH Algorithm](../algorithms/choch.md)
+- [Volume Profile Algorithm](../algorithms/volume-profile.md)
+- [Volume Rejection Algorithm](../algorithms/volume-rejection.md)
+- [FVG Algorithm](../algorithms/fvg.md)
+- [Redis Data Samples](./redis-data-samples.md)

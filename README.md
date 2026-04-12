@@ -359,8 +359,8 @@ LOG_LEVEL=info
 ## Documentation
 
 - **[Contributing Guide](CONTRIBUTING.md)**: Development setup and guidelines
-- **[Multi-Exchange Architecture](docs/multi-exchange.md)**: Adding new exchanges
-- **[Algorithm Documentation](docs/algorithm.md)**: Implementation details
+- **[Multi-Exchange Architecture](docs/guides/multi-exchange.md)**: Adding new exchanges
+- **[Algorithm Documentation](docs/algorithms/)**: Implementation details
 - **[Trading Profiles](docs/guides/trading-profiles.md)**: Profile configurations
 - **[API Documentation](http://localhost:3000/docs)**: Swagger UI (when server running)
 

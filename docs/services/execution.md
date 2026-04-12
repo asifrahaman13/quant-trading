@@ -1,6 +1,6 @@
 # Execution Service (LTF Timeframe)
 
-**Purpose**: Execute precise entries using LTF CHOCH detection after HTF CHOCH confirmation.
+**Purpose**: Execute precise entries using LTF CHOCH detection after HTF CHOCH confirmation, with Volume Profile-based Stop Loss calculation.
 
 ---
 
@@ -20,8 +20,20 @@ HTF Watchlist CHOCH (Bullish)
     → Execution starts from CHOCH break candle
     → Build BEARISH BOS chain on LTF (lower lows)
     → Detect BULLISH CHOCH on LTF (break above internal high)
+    → Calculate VP-based SL
     → Enter LONG
 ```
+
+---
+
+## Entry Types
+
+The Execution Service supports different entry types based on watchlist pattern:
+
+| Entry Type | Description | Patterns |
+|------------|-------------|----------|
+| `direct_entry` | Enter immediately without LTF confirmation | FVG, Volume Rejection, Liquidity Sweep |
+| `entry_on_choch` | Wait for LTF CHOCH confirmation | Structure Break, Volume Profile |
 
 ---
 
@@ -48,67 +60,86 @@ The Execution Service uses the same **Structure Break algorithm** as the Watchli
    - Structure check: Later internal breaking earlier invalidates the earlier
 8. Find the LAST VALID internal level
 9. Detect CHOCH when candle CLOSES beyond the valid internal level
-10. Enter trade on CHOCH confirmation
-```
-
-### Internal Level Validation
-
-Not all internal levels are valid for CHOCH detection:
-
-```text
-1. Retracement Validation (50% Rule):
-   - For bearish CHOCH: Internal LOW must retrace 50% down into the range
-   - For bullish CHOCH: Internal HIGH must retrace 50% up into the range
-   - Invalid internals are marked gray on the chart
-
-2. Structure Invalidation:
-   - If I7 < I6 (for bearish CHOCH): I6 and B6 become invalid
-   - If I7 > I6 (for bullish CHOCH): I6 and B6 become invalid
-   - The later internal (I7) remains valid as the new structure
-
-3. CHOCH Detection:
-   - Only the LAST VALID internal level can trigger CHOCH
-   - Invalid internal levels are ignored
-```
-
-### BOS Chain Building
-
-```text
-For Bullish HTF (looking for Bullish CHOCH on LTF):
-- B1 = Highest point (the HIGH)
-- Find candles that CLOSE below B1's HIGH → B2
-- Extend B2 while making lower lows
-- Validate B2 is a valid swing low (lookback = 3)
-- Continue building chain: B2 → B3 → ...
-- Internal HIGH = highest point between last two BOS
-- Validate internal levels (retracement + structure checks)
-- CHOCH = candle CLOSES above VALID internal HIGH
-
-For Bearish HTF (looking for Bearish CHOCH on LTF):
-- B1 = Lowest point (the LOW)
-- Find candles that CLOSE above B1's LOW → B2
-- Extend B2 while making higher highs
-- Validate B2 is a valid swing high (lookback = 3)
-- Continue building chain: B2 → B3 → ...
-- Internal LOW = lowest point between last two BOS
-- Validate internal levels (retracement + structure checks)
-- CHOCH = candle CLOSES below VALID internal LOW
+10. Calculate VP-based SL
+11. Enter trade on CHOCH confirmation
 ```
 
 ---
 
 ## Stop Loss Calculation
 
-Stop Loss is placed at the **protected swing** - the extreme of the last BOS candle:
+### Volume Profile-Based SL (Primary)
+
+The Execution Service calculates Stop Loss using Volume Profile analysis:
+
+1. **Build Volume Profile** from the latest watchlist BOS to current candle
+2. **Identify High Volume Nodes (HVNs)** - areas with concentrated volume
+3. **Find the HVN** that contains or is closest to the entry zone
+4. **Set SL** above/below the HVN boundary
 
 ```text
-For Long Entry (Bullish CHOCH):
-- SL = Low of the last BOS candle (the swing low that was broken)
-- SL with buffer = SL × (1 - sl_buffer_percent)
+For Short Entry:
+- Find HVN above entry price
+- SL = HVN High + buffer (0.1%)
 
-For Short Entry (Bearish CHOCH):
-- SL = High of the last BOS candle (the swing high that was broken)
-- SL with buffer = SL × (1 + sl_buffer_percent)
+For Long Entry:
+- Find HVN below entry price
+- SL = HVN Low - buffer (0.1%)
+```
+
+### SL Source Priority
+
+| Source | Description |
+|--------|-------------|
+| `hvn_above` | SL set above the nearest HVN (for shorts) |
+| `hvn_below` | SL set below the nearest HVN (for longs) |
+| `vah` | SL set at Value Area High (fallback for shorts) |
+| `val` | SL set at Value Area Low (fallback for longs) |
+
+### Configuration
+
+```yaml
+risk_management:
+  # VP-based SL settings
+  vp_sl_enabled: true
+  vp_sl_num_levels: 500        # Price levels for VP calculation
+  vp_sl_hvn_min_volume_pct: 0.015  # Min volume % for HVN
+  vp_sl_min_node_levels: 2     # Min consecutive levels for node
+  vp_sl_buffer_pct: 0.001      # Buffer above/below HVN (0.1%)
+  
+  # General SL buffer
+  sl_buffer_percent: 0.002     # 0.2% buffer on all SLs
+```
+
+### VP SL Data Published to Redis
+
+The execution service publishes VP data for frontend visualization:
+
+**Key:** `quant_go:coindcx:execution_vp:{SYMBOL}`
+
+```json
+{
+  "symbol": "PENGUUSDT",
+  "direction": "short",
+  "entry_price": 0.006935,
+  "stop_loss": 0.007012,
+  "sl_source": "hvn_above",
+  "poc": 0.006971,
+  "vah": 0.007132,
+  "val": 0.006601,
+  "hvns": [
+    {
+      "price": 0.006649,
+      "low": 0.006622,
+      "high": 0.006676,
+      "volume": 600914303.57,
+      "volume_pct": 0.1719,
+      "level_count": 36
+    }
+  ],
+  "start_time": "2026-04-12T01:15:00+05:30",
+  "end_time": "2026-04-12T09:50:00+05:30"
+}
 ```
 
 ---
@@ -124,6 +155,28 @@ Take Profit uses a priority system:
 2. **Default R:R Multiple** (fallback):
    - TP = Entry ± (SL distance × `default_tp_risk_reward_multiple`)
    - Default multiple: 3.0
+
+---
+
+## Position Sizing
+
+Position size is calculated based on risk management rules:
+
+```text
+1. Calculate SL distance percentage
+2. If SL distance > max_risk_pct:
+   - Scale down position to limit max loss to max_risk_pct
+3. Apply max_position_pct cap
+4. Calculate final quantity
+```
+
+### Configuration
+
+```yaml
+risk_management:
+  max_risk_pct: 1.0           # Max 1% risk per trade
+  max_position_pct: 0.95      # Max 95% of account per position
+```
 
 ---
 
@@ -151,9 +204,16 @@ strategy:
     leverage: 10
     
     # SL/TP
-    sl_buffer_percent: 0.1
+    sl_buffer_percent: 0.002             # 0.2% buffer
     use_watchlist_tp: true
     default_tp_risk_reward_multiple: 3.0
+    
+    # VP-based SL
+    vp_sl_enabled: true
+    vp_sl_num_levels: 500
+    vp_sl_hvn_min_volume_pct: 0.015
+    vp_sl_min_node_levels: 2
+    vp_sl_buffer_pct: 0.001
 ```
 
 ### Environment Variables
@@ -182,6 +242,7 @@ Before executing a trade, the service validates:
 2. **SL Distance**: Must be within `min_sl_distance_pct` and `max_sl_distance_pct`
 3. **TP Distance**: Must be within `max_tp_distance_pct`
 4. **Position Limits**: Must not exceed `MAX_OPEN_POSITIONS`
+5. **VP-based SL**: Must find valid HVN for SL placement (no fallback)
 
 ### Trade Cooldown
 
@@ -198,7 +259,7 @@ trade_cooldown_minutes: 5
 
 The Execution Service publishes CHOCH data to Redis for frontend visualization:
 
-### Key: `execution:{symbol}`
+### Key: `quant_go:coindcx:execution:{SYMBOL}`
 
 ```json
 {
@@ -212,14 +273,6 @@ The Execution Service publishes CHOCH data to Redis for frontend visualization:
       "price": 65000,
       "bos_price": 64800,
       "timestamp": 1710000000,
-      "is_valid": true,
-      "invalidated_by": -1
-    },
-    {
-      "index": 52,
-      "price": 64800,
-      "bos_price": 64500,
-      "timestamp": 1710003600,
       "is_valid": true,
       "invalidated_by": -1
     }
@@ -240,41 +293,29 @@ The Execution Service publishes CHOCH data to Redis for frontend visualization:
   "protected_swing": 64500,
   "choch_break_price": 64950,
   "choch_break_idx": 58,
-  "updated_at": "2024-03-14T12:00:00Z"
+  "updated_at": "2026-04-12T12:00:00Z"
 }
 ```
 
-### Validity Fields
+### Trade Data: `quant_go:coindcx:trade:{PAIR}`
 
-| Field | Description |
-|-------|-------------|
-| `is_valid` | Whether this BOS/internal level is valid for CHOCH detection |
-| `retracement_pct` | Actual retracement percentage achieved (0.0 to 1.0) |
-| `invalid_reason` | `"no_retracement"` or `"structure_broken"` or `""` |
-| `invalidated_by` | Candle index that invalidated this level (-1 if valid) |
-
----
-
-## Order Execution
-
-### Market Order
-
-```go
-// Convert direction to side
-side := "buy"
-if direction == "short" || direction == "bearish" {
-    side = "sell"
+```json
+{
+  "pair": "B-PENGU_USDT",
+  "symbol": "PENGUUSDT",
+  "exchange": "coindcx",
+  "order_id": "04fc2aae-a25c-4c9a-a8a8-6e0f29bd6baf",
+  "side": "short",
+  "direction": "short",
+  "entry": 0.0069356,
+  "quantity": 14067.487163235503,
+  "original_sl": 0.007012025019999999,
+  "original_tp": 0.005711,
+  "original_sl_distance_pct": 1.1019236980217835,
+  "entry_zone_type": "ltf_choch",
+  "confirmation_type": "watchlist_fvg",
+  "created_at": "2026-04-12T01:47:46.854037567Z"
 }
-
-// For market orders, price is 0
-orderResp, err := s.api.PlaceOrder(ctx, symbol, 0, side, orderType, quantity, sl, tp, leverage)
-```
-
-### Limit Order
-
-```go
-// For limit orders, use entry price
-orderResp, err := s.api.PlaceOrder(ctx, symbol, entry, side, orderType, quantity, sl, tp, leverage)
 ```
 
 ---
@@ -284,12 +325,17 @@ orderResp, err := s.api.PlaceOrder(ctx, symbol, entry, side, orderType, quantity
 The Execution Service data can be visualized on the chart page:
 
 - **URL**: `http://localhost:3000/chart?symbol=BTCUSDT`
-- **Button**: "Execution" toggle
-- **Displays**:
-  - BOS levels (B1, B2, B3, ...) - valid in amber, invalid in gray
-  - Internal levels (I1, I2, ...) - valid in pink, invalid in gray
-  - CHOCH entry point
-  - Protected swing (SL level)
+- **Buttons**: 
+  - "Execution" toggle - Shows LTF CHOCH data
+  - "VP SL" toggle - Shows Volume Profile used for SL calculation
+
+### Displays
+
+- BOS levels (B1, B2, B3, ...) - valid in amber, invalid in gray
+- Internal levels (I1, I2, ...) - valid in pink, invalid in gray
+- CHOCH entry point
+- Protected swing (SL level)
+- Volume Profile histogram with HVNs highlighted
 
 ### Color Coding
 
@@ -297,8 +343,8 @@ The Execution Service data can be visualized on the chart page:
 |---------|-------|---------|
 | BOS | Amber (#f59e0b) | Gray (#6b7280) |
 | Internal | Pink (#ec4899) | Gray (#6b7280) |
-
-Invalid levels show an asterisk (*) suffix or retracement percentage (e.g., `I2(35%)`).
+| HVN | Blue (#3b82f6) | - |
+| POC | Yellow (#eab308) | - |
 
 ---
 
@@ -306,6 +352,8 @@ Invalid levels show an asterisk (*) suffix or retracement percentage (e.g., `I2(
 
 - [CHOCH Algorithm](../algorithms/choch.md)
 - [BOS Algorithm](../algorithms/bos.md)
+- [Volume Profile SL Algorithm](../algorithms/volume-profile-sl.md)
 - [Watchlist Service](./watchlist.md)
 - [Entry, SL, TP](../trading/entry-sl-tp.md)
 - [Risk Management](../trading/risk-management.md)
+- [Redis Data Samples](../guides/redis-data-samples.md)
