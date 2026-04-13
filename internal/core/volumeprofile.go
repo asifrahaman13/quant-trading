@@ -275,13 +275,13 @@ func findVPHVNs(levels []VPPriceLevel, totalVolume float64, cfg VolumeProfileCon
 	// Calculate bandwidth in index space using Silverman's rule on normalized data
 	// The bandwidth represents how many neighboring levels to consider
 	bandwidth := calculateSilvermanBandwidth(normalizedVolumes, cfg.BandwidthFactor)
-	// Scale bandwidth to be in index units - use smaller scaling for finer detection
-	bandwidth = bandwidth * float64(len(levels)) * 0.3 // Reduced scaling factor
+	// Scale bandwidth to be in index units - minimal scaling for fine-grained detection
+	bandwidth = bandwidth * float64(len(levels)) * 0.1 // Very reduced scaling factor
 	if bandwidth < 2 {
 		bandwidth = 2 // Minimum 2 levels
 	}
-	if bandwidth > float64(len(levels))/5 {
-		bandwidth = float64(len(levels)) / 5 // Max 1/5 of total levels (was 1/3)
+	if bandwidth > float64(len(levels))/10 {
+		bandwidth = float64(len(levels)) / 10 // Max 1/10 of total levels
 	}
 
 	// Apply Gaussian smoothing (KDE) to the volume data
