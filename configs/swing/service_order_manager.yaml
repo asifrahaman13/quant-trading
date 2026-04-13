@@ -109,32 +109,32 @@ order_manager:
       - max_sl_distance_pct: 0.5
         activation_sl_multiple: 2.0   # Activate after 2× SL profit
         min_profit_pct: 2.0           # AND minimum 1% price move
-        max_tp_payout: 2.5            # Close at 4% profit max
+        max_tp_payout: 5.5            # Close at 4% profit max
 
       # Tier 2: Tight SL (0.5% - 0.8%)
       - max_sl_distance_pct: 0.8
         activation_sl_multiple: 1.6   # Activate after 1.6× SL profit
         min_profit_pct: 2.0           # AND minimum 1% price move
-        max_tp_payout: 2.0
+        max_tp_payout: 5.5
       
       # Tier 3: Normal SL (0.8% - 1.0%)
       - max_sl_distance_pct: 1.0
         activation_sl_multiple: 1.5   # Activate after 1.5× SL profit
         min_profit_pct: 2.5           # AND minimum 1.5% price move
-        max_tp_payout: 3.0
+        max_tp_payout: 5.5
       
       # Tier 4: Wide SL (1.0% - 1.5%)
       - max_sl_distance_pct: 1.5
         activation_sl_multiple: 1.5   # Activate after 1.2× SL profit
         min_profit_pct: 1.5           # AND minimum 1.5% price move
-        max_tp_payout: 3.0
+        max_tp_payout: 5.5
       
       # Tier 5: Very wide SL (> 1.5%) - catch-all tier
       # Wide SLs can activate earlier since the move is already significant.
       - max_sl_distance_pct: 100.0
         activation_sl_multiple: 1.0   # Activate after 1× SL profit
         min_profit_pct: 2.0           # AND minimum 2% price move
-        max_tp_payout: 3.0
+        max_tp_payout: 5.5
 
     # =========================================================================
     # PARTIAL PROFIT TAKING
