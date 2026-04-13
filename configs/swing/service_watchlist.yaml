@@ -259,7 +259,7 @@ strategy:
         # Max age of the CHOCH break candle from the current candle
         # If the HVN breakout occurred more than this many candles ago, it's considered stale
         # Example: 20 candles on 5m timeframe = 1 hour 40 minutes
-        max_age_candles: 250
+        max_age_candles: 200
         # Max candles AFTER the latest BOS the CHOCH break can occur
         # If the CHOCH break happens too long after the last BOS, it's considered stale
         max_age_after_bos: 100
@@ -286,7 +286,7 @@ strategy:
         name: structure_break
         priority: 3
         entry_type: entry_on_choch
-        max_age_candles: 250
+        max_age_candles: 200
         # Max candles AFTER the latest BOS the CHOCH break can occur
         max_age_after_bos: 50
       
@@ -294,10 +294,10 @@ strategy:
       liquidity_sweep:
         name: liquidity_sweep
         priority: 4
-        entry_type: direct_entry
+        entry_type: entry_on_choch
         max_age_candles: 200
         # Max candles AFTER the latest BOS the CHOCH break can occur
-        max_age_after_bos: 500
+        max_age_after_bos: 200
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
       # Execution can treat this as an independent watchlist trigger.

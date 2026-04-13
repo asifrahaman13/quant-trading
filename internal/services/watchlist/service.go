@@ -122,7 +122,17 @@ func NewServiceForExchange(
 		OrderBlockRequireLiquidationZoneTouch: strategyCfg.OrderBlockRequireLiquidationZoneTouch,
 		CHOCHPOIZoneFibLevel:                  strategyCfg.CHOCHPOIZoneFibLevel,
 		CHOCHMaxAgeCandles:                    strategyCfg.CHOCHMaxAgeCandles,
-		FVGMaxAgeAfterCHOCHCandles:            strategyCfg.FVGMaxAgeAfterCHOCHCandles,
+		// Use the max_age_after_bos from per-pattern configs
+		// Take the maximum of structure_break and liquidity_sweep since we don't know which will be used
+		CHOCHMaxAgeAfterBOS: func() int {
+			sb := strategyCfg.Patterns.StructureBreak.MaxAgeAfterBOS
+			ls := strategyCfg.Patterns.LiquiditySweep.MaxAgeAfterBOS
+			if sb > ls {
+				return sb
+			}
+			return ls
+		}(),
+		FVGMaxAgeAfterCHOCHCandles: strategyCfg.FVGMaxAgeAfterCHOCHCandles,
 		// Prefer per-pattern max_age_candles for BOS-based FVG detection.
 		// Fallback to legacy strategy.execution.fvg_max_age_candles if not set.
 		FVGMaxAgeCandles: func() int {
