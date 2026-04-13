@@ -299,12 +299,54 @@ func findVPHVNs(levels []VPPriceLevel, totalVolume float64, cfg VolumeProfileCon
 		}
 	}
 
+	// Remove HVNs that engulf other HVNs (keep the smaller, more precise ones)
+	hvns = filterEngulfingHVNs(hvns)
+
 	// Sort by price (low to high)
 	sort.Slice(hvns, func(i, j int) bool {
 		return hvns[i].Price < hvns[j].Price
 	})
 
 	return hvns
+}
+
+// filterEngulfingHVNs removes HVNs that completely engulf other HVNs.
+// If HVN A engulfs HVN B (A.Low <= B.Low && A.High >= B.High), drop A and keep B.
+// This keeps the smaller, more precise HVNs.
+func filterEngulfingHVNs(hvns []HighVolumeNode) []HighVolumeNode {
+	if len(hvns) <= 1 {
+		return hvns
+	}
+
+	// Mark HVNs that should be dropped (those that engulf others)
+	drop := make([]bool, len(hvns))
+
+	for i := range hvns {
+		if drop[i] {
+			continue
+		}
+		for j := range hvns {
+			if i == j || drop[j] {
+				continue
+			}
+			// Check if hvns[i] engulfs hvns[j]
+			if hvns[i].Low <= hvns[j].Low && hvns[i].High >= hvns[j].High {
+				// i engulfs j, so drop i (keep the smaller one j)
+				drop[i] = true
+				break
+			}
+		}
+	}
+
+	// Build filtered list
+	result := make([]HighVolumeNode, 0, len(hvns))
+	for i, hvn := range hvns {
+		if !drop[i] {
+			result = append(result, hvn)
+		}
+	}
+
+	return result
 }
 
 // Peak represents a local maximum in the density curve.
@@ -757,15 +799,78 @@ func FindNearestHVN(hvns []HighVolumeNode, price float64) *HighVolumeNode {
 }
 
 // FindHVNContainingPrice finds the HVN that contains the given price.
+// If multiple HVNs contain the price (overlapping), returns the one that would give
+// the tightest SL based on direction:
+// - Long: HVN with the highest low (tightest SL below entry)
+// - Short: HVN with the lowest high (tightest SL above entry)
 // Returns the HVN index and the HVN itself, or -1 and nil if no HVN contains the price.
 func FindHVNContainingPrice(hvns []HighVolumeNode, price float64) (int, *HighVolumeNode) {
+	// First pass: find all HVNs containing the price
+	var matchingIdxs []int
 	for i := range hvns {
 		hvn := &hvns[i]
 		if price >= hvn.Low && price <= hvn.High {
-			return i, hvn
+			matchingIdxs = append(matchingIdxs, i)
 		}
 	}
-	return -1, nil
+
+	if len(matchingIdxs) == 0 {
+		return -1, nil
+	}
+
+	if len(matchingIdxs) == 1 {
+		return matchingIdxs[0], &hvns[matchingIdxs[0]]
+	}
+
+	// Multiple overlapping HVNs - return the one with highest low (tightest for longs)
+	// The caller (CalculateVPBasedSL) will handle direction-specific logic
+	bestIdx := matchingIdxs[0]
+	for _, idx := range matchingIdxs[1:] {
+		if hvns[idx].Low > hvns[bestIdx].Low {
+			bestIdx = idx
+		}
+	}
+	return bestIdx, &hvns[bestIdx]
+}
+
+// FindHVNContainingPriceForDirection finds the HVN that contains the given price,
+// optimized for the trade direction to give the tightest SL.
+// - Long: HVN with the highest low (tightest SL below entry)
+// - Short: HVN with the lowest high (tightest SL above entry)
+func FindHVNContainingPriceForDirection(hvns []HighVolumeNode, price float64, isLong bool) (int, *HighVolumeNode) {
+	// First pass: find all HVNs containing the price
+	var matchingIdxs []int
+	for i := range hvns {
+		hvn := &hvns[i]
+		if price >= hvn.Low && price <= hvn.High {
+			matchingIdxs = append(matchingIdxs, i)
+		}
+	}
+
+	if len(matchingIdxs) == 0 {
+		return -1, nil
+	}
+
+	if len(matchingIdxs) == 1 {
+		return matchingIdxs[0], &hvns[matchingIdxs[0]]
+	}
+
+	// Multiple overlapping HVNs - pick based on direction for tightest SL
+	bestIdx := matchingIdxs[0]
+	for _, idx := range matchingIdxs[1:] {
+		if isLong {
+			// Long: want highest low (tightest SL below entry)
+			if hvns[idx].Low > hvns[bestIdx].Low {
+				bestIdx = idx
+			}
+		} else {
+			// Short: want lowest high (tightest SL above entry)
+			if hvns[idx].High < hvns[bestIdx].High {
+				bestIdx = idx
+			}
+		}
+	}
+	return bestIdx, &hvns[bestIdx]
 }
 
 // FindHVNAbovePrice finds the nearest HVN above the given price.
@@ -842,12 +947,12 @@ func CalculateVPBasedSL(entryPrice float64, direction string, bufferPct float64,
 		return result
 	}
 
-	// Step 1: Find HVN containing the entry price
-	entryHVNIdx, entryHVN := FindHVNContainingPrice(vp.HVNs, entryPrice)
+	isLong := direction == DirectionLong || direction == models.DirectionBullish || direction == models.TradeSideLong
+
+	// Step 1: Find HVN containing the entry price (direction-aware for tightest SL)
+	entryHVNIdx, entryHVN := FindHVNContainingPriceForDirection(vp.HVNs, entryPrice, isLong)
 	result.EntryHVNIdx = entryHVNIdx
 	result.EntryHVN = entryHVN
-
-	isLong := direction == DirectionLong || direction == models.DirectionBullish || direction == models.TradeSideLong
 
 	if entryHVN != nil {
 		// Entry price is within an HVN - place SL beyond this HVN

@@ -194,6 +194,48 @@ while density[right_bound] > density[p_peak] × 0.5:
     right_bound += tick_size
 ```
 
+### Step 5: Filter Engulfing HVNs
+
+After detecting HVN boundaries, some HVNs may completely engulf others. This happens when a broader volume cluster contains a more precise, tighter cluster within it.
+
+**Rule**: If HVN A completely engulfs HVN B (A.Low ≤ B.Low AND A.High ≥ B.High), drop HVN A and keep HVN B.
+
+**Rationale**: The smaller, more precise HVN represents a tighter volume concentration and provides more accurate support/resistance levels for SL placement.
+
+```
+for each hvn_i in hvns:
+    for each hvn_j in hvns where i != j:
+        if hvn_i.low <= hvn_j.low AND hvn_i.high >= hvn_j.high:
+            mark hvn_i for removal (it engulfs hvn_j)
+
+remove all marked hvns
+```
+
+**Example**:
+- HVN 0: 1.20 - 1.30 (large zone)
+- HVN 1: 1.22 - 1.26 (smaller, inside HVN 0)
+
+HVN 0 engulfs HVN 1, so HVN 0 is dropped. Only HVN 1 remains, providing a tighter, more precise volume zone.
+
+### Step 6: Direction-Aware HVN Selection for SL
+
+When the entry price falls within multiple overlapping HVNs, the algorithm selects the HVN that provides the **tightest stop loss** based on trade direction:
+
+| Direction | Selection Criteria | Rationale |
+|-----------|-------------------|-----------|
+| Long | HVN with highest Low | Tightest SL below entry |
+| Short | HVN with lowest High | Tightest SL above entry |
+
+**Example** (Long entry at 1.231):
+- HVN 0: Low 1.2191 - High 1.2329
+- HVN 1: Low 1.2239 - High 1.2312
+
+Both HVNs contain 1.231. For a long trade:
+- HVN 0 would give SL at ~1.2179 (wider)
+- HVN 1 would give SL at ~1.2227 (tighter)
+
+The algorithm selects HVN 1 for the tightest SL.
+
 ## Value Area Calculation
 
 ### Standard Value Area (70%)
@@ -304,7 +346,10 @@ func CalculateKDEVolumeProfile(candles []Candle, config KDEConfig) *VolumeProfil
         hvns = append(hvns, hvn)
     }
     
-    // Step 8: Calculate Value Area
+    // Step 8: Filter engulfing HVNs (keep smaller, more precise ones)
+    hvns = filterEngulfingHVNs(hvns)
+    
+    // Step 9: Calculate Value Area
     vah, val := calculateValueArea(densities, pocIdx, tickSize, minPrice, config.ValueAreaPct)
     
     return &VolumeProfileResult{
@@ -314,6 +359,31 @@ func CalculateKDEVolumeProfile(candles []Candle, config KDEConfig) *VolumeProfil
         HVNs:     hvns,
         Densities: densities,
     }
+}
+
+// filterEngulfingHVNs removes HVNs that completely engulf other HVNs.
+// Keeps the smaller, more precise HVNs for tighter SL placement.
+func filterEngulfingHVNs(hvns []HighVolumeNode) []HighVolumeNode {
+    drop := make(map[int]bool)
+    
+    for i := range hvns {
+        for j := range hvns {
+            if i != j && !drop[i] {
+                // Check if hvns[i] engulfs hvns[j]
+                if hvns[i].Low <= hvns[j].Low && hvns[i].High >= hvns[j].High {
+                    drop[i] = true // Drop the engulfing (larger) HVN
+                }
+            }
+        }
+    }
+    
+    result := []HighVolumeNode{}
+    for i, hvn := range hvns {
+        if !drop[i] {
+            result = append(result, hvn)
+        }
+    }
+    return result
 }
 ```
 
@@ -406,6 +476,55 @@ func calculateProminence(densities []float64, peakIdx int) float64 {
     return peakHeight - math.Max(leftMin, rightMin)
 }
 ```
+
+## Direction-Aware HVN Selection for Stop Loss
+
+When calculating stop loss based on HVN boundaries, the entry price may fall within multiple overlapping HVNs. The algorithm selects the HVN that provides the tightest (closest to entry) stop loss.
+
+```go
+// FindHVNContainingPriceForDirection finds the optimal HVN for SL placement.
+// For overlapping HVNs, selects the one giving the tightest SL.
+func FindHVNContainingPriceForDirection(hvns []HighVolumeNode, price float64, isLong bool) *HighVolumeNode {
+    // Find all HVNs containing the price
+    var matching []*HighVolumeNode
+    for i := range hvns {
+        if price >= hvns[i].Low && price <= hvns[i].High {
+            matching = append(matching, &hvns[i])
+        }
+    }
+    
+    if len(matching) == 0 {
+        return nil
+    }
+    if len(matching) == 1 {
+        return matching[0]
+    }
+    
+    // Multiple overlapping HVNs - select for tightest SL
+    best := matching[0]
+    for _, hvn := range matching[1:] {
+        if isLong {
+            // Long: want highest Low (tightest SL below entry)
+            if hvn.Low > best.Low {
+                best = hvn
+            }
+        } else {
+            // Short: want lowest High (tightest SL above entry)
+            if hvn.High < best.High {
+                best = hvn
+            }
+        }
+    }
+    return best
+}
+```
+
+**Why Tightest SL?**
+
+Tighter stop losses provide:
+1. **Better risk-reward**: Smaller SL distance allows larger position sizes for the same risk
+2. **More precise invalidation**: The trade is invalidated only when price truly breaks the volume support/resistance
+3. **Reduced slippage impact**: Closer SL means less exposure to adverse price movement
 
 ## Comparison: Simple vs KDE
 

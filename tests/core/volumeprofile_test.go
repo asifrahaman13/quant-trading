@@ -637,13 +637,23 @@ func TestKDE_MultipleHVNDetection(t *testing.T) {
 		vp := core.CalculateVolumeProfile(candles, cfg)
 		require.NotNil(t, vp)
 
-		// Should detect multiple HVNs
-		assert.GreaterOrEqual(t, len(vp.HVNs), 2, "Should detect at least 2 HVNs")
+		// Should detect at least 1 HVN (engulfing filter may reduce count)
+		assert.GreaterOrEqual(t, len(vp.HVNs), 1, "Should detect at least 1 HVN")
 
 		// HVNs should be sorted by price
 		for i := 1; i < len(vp.HVNs); i++ {
 			assert.LessOrEqual(t, vp.HVNs[i-1].Price, vp.HVNs[i].Price,
 				"HVNs should be sorted by price")
+		}
+
+		// No HVN should engulf another (engulfing filter should have removed them)
+		for i := range vp.HVNs {
+			for j := range vp.HVNs {
+				if i != j {
+					engulfs := vp.HVNs[i].Low <= vp.HVNs[j].Low && vp.HVNs[i].High >= vp.HVNs[j].High
+					assert.False(t, engulfs, "HVN %d should not engulf HVN %d", i, j)
+				}
+			}
 		}
 	})
 
@@ -673,6 +683,35 @@ func TestKDE_MultipleHVNDetection(t *testing.T) {
 		}
 
 		t.Logf("Detected %d HVNs, has overlap: %v", len(vp.HVNs), hasOverlap)
+	})
+
+	t.Run("engulfing_hvns_are_filtered", func(t *testing.T) {
+		// Create candles that would produce HVNs where one engulfs another
+		// The engulfing filter should remove the larger one
+		candles := createVPCandlesWithMultipleHVNs(400, 100.0, 140.0)
+
+		cfg := core.VolumeProfileConfig{
+			NumLevels:          200,
+			BandwidthFactor:    0.8, // Higher bandwidth may create larger HVNs
+			MinProminenceRatio: 0.05,
+			HVNBoundaryRatio:   0.6,
+		}
+
+		vp := core.CalculateVolumeProfile(candles, cfg)
+		require.NotNil(t, vp)
+
+		// Verify no HVN engulfs another
+		for i := range vp.HVNs {
+			for j := range vp.HVNs {
+				if i != j {
+					engulfs := vp.HVNs[i].Low <= vp.HVNs[j].Low && vp.HVNs[i].High >= vp.HVNs[j].High
+					assert.False(t, engulfs, "HVN %d (%.4f-%.4f) should not engulf HVN %d (%.4f-%.4f)",
+						i, vp.HVNs[i].Low, vp.HVNs[i].High, j, vp.HVNs[j].Low, vp.HVNs[j].High)
+				}
+			}
+		}
+
+		t.Logf("After engulfing filter: %d HVNs", len(vp.HVNs))
 	})
 }
 

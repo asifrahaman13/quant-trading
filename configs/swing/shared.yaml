@@ -302,7 +302,7 @@ exchanges:
         - SFPUSDT
         - SXTUSDT
         - BICOUSDT
-        - ASRUSDT
+        # - ASRUSDT
         - ONEUSDT
         # - DENTUSDT
         - ALPINEUSDT
