@@ -266,9 +266,9 @@ while included_volume < 0.70 × total_volume:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `num_levels` | 500 | Number of price levels for VP calculation |
-| `bandwidth_factor` | 1.0 | Multiplier for computed bandwidth |
-| `min_prominence_ratio` | 0.15 | Minimum peak prominence (relative) |
-| `hvn_boundary_ratio` | 0.5 | Density ratio for HVN boundaries |
+| `bandwidth_factor` | 0.5 | Multiplier for computed bandwidth (lower = less smoothing, more peaks) |
+| `min_prominence_ratio` | 0.20 | Minimum peak prominence (relative) - higher = fewer, more significant HVNs |
+| `hvn_boundary_ratio` | 0.7 | Density ratio for HVN boundaries - higher = tighter boundaries |
 
 ## Configuration Guide
 
@@ -276,39 +276,39 @@ while included_volume < 0.70 × total_volume:
 
 #### High Volatility Markets
 ```yaml
-bandwidth_factor: 0.7      # Tighter smoothing to capture rapid changes
-min_prominence_ratio: 0.20 # Higher threshold to filter noise
-hvn_boundary_ratio: 0.6    # Tighter boundaries
+bandwidth_factor: 0.3      # Tighter smoothing to capture rapid changes
+min_prominence_ratio: 0.25 # Higher threshold to filter noise
+hvn_boundary_ratio: 0.75   # Tighter boundaries
 ```
 
 #### Low Volatility / Ranging Markets
 ```yaml
-bandwidth_factor: 1.2      # More smoothing for cleaner zones
-min_prominence_ratio: 0.10 # Lower threshold to detect subtle clusters
-hvn_boundary_ratio: 0.4    # Wider boundaries for broader zones
+bandwidth_factor: 0.7      # More smoothing for cleaner zones
+min_prominence_ratio: 0.15 # Lower threshold to detect subtle clusters
+hvn_boundary_ratio: 0.6    # Slightly wider boundaries
 ```
 
 #### Execution Service (SL Calculation)
-The execution service uses tighter parameters for precise SL placement:
+The execution service uses balanced parameters for precise SL placement:
 ```yaml
-bandwidth_factor: 0.3      # Minimal smoothing for precise boundaries
-min_prominence_ratio: 0.10 # Detect more HVNs for SL options
-hvn_boundary_ratio: 0.65   # Tight boundaries for accurate SL
+bandwidth_factor: 0.3      # Moderate smoothing
+min_prominence_ratio: 0.15 # Detect significant HVNs
+hvn_boundary_ratio: 0.7    # Tight boundaries for accurate SL
 ```
 
 ### Parameter Effects
 
 **bandwidth_factor**:
-- Lower values (0.3-0.7): Less smoothing, more sensitive to local volume spikes
-- Higher values (1.0-1.5): More smoothing, broader HVN detection
+- Lower values (0.2-0.5): Less smoothing, more sensitive to local volume spikes, detects more distinct peaks
+- Higher values (0.7-1.5): More smoothing, broader HVN detection, may merge nearby peaks
 
 **min_prominence_ratio**:
-- Lower values (0.05-0.10): Detects more HVNs including minor clusters
-- Higher values (0.20-0.30): Only detects the most significant HVNs
+- Lower values (0.05-0.15): Detects more HVNs including minor clusters
+- Higher values (0.20-0.35): Only detects the most significant HVNs
 
 **hvn_boundary_ratio**:
-- Lower values (0.3-0.4): Wider HVN boundaries
-- Higher values (0.6-0.7): Tighter, more precise boundaries
+- Lower values (0.4-0.5): Wider HVN boundaries, HVNs may cover large price ranges
+- Higher values (0.7-0.8): Tighter, more precise boundaries, HVNs represent core volume clusters
 
 ## Implementation Pseudocode
 

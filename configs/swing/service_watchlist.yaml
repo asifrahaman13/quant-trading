@@ -273,13 +273,13 @@ strategy:
         
         # KDE-based HVN detection parameters
         # Bandwidth multiplier for KDE smoothing (1.0 = auto-calculated, higher = smoother)
-        bandwidth_factor: 1.0
+        bandwidth_factor: 0.5
         # Minimum peak prominence relative to max prominence (0.15 = 15%)
         # Lower values detect more HVNs including smaller clusters
         # Higher values only detect the most significant HVNs
-        min_prominence_ratio: 0.15
-        # Density ratio for HVN boundaries (0.5 = half-maximum width)
-        hvn_boundary_ratio: 0.5
+        min_prominence_ratio: 0.20
+        # Density ratio for HVN boundaries (0.7 = tighter boundaries)
+        hvn_boundary_ratio: 0.7
       
       # Structure Break CHOCH - Standard change of character pattern
       structure_break:
