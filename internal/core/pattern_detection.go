@@ -61,15 +61,28 @@ func DetectCHOCHPattern(
 	}
 
 	// Validate max age after BOS: CHOCH break must not be too far from the last BOS
-	if cfg.CHOCHMaxAgeAfterBOS > 0 && len(chochResult.BOSLevels) > 0 {
+	// Use per-pattern max_age_after_bos based on which algorithm detected the CHOCH
+	maxAgeAfterBOS := 0
+	switch chochResult.Algorithm {
+	case models.CHOCHAlgorithmStructureBreak:
+		maxAgeAfterBOS = cfg.Patterns.StructureBreak.MaxAgeAfterBOS
+	case models.CHOCHAlgorithmLiquiditySweep:
+		maxAgeAfterBOS = cfg.Patterns.LiquiditySweep.MaxAgeAfterBOS
+	}
+	// Fallback to global config if per-pattern not set
+	if maxAgeAfterBOS == 0 {
+		maxAgeAfterBOS = cfg.CHOCHMaxAgeAfterBOS
+	}
+
+	if maxAgeAfterBOS > 0 && len(chochResult.BOSLevels) > 0 {
 		lastBOS := chochResult.BOSLevels[len(chochResult.BOSLevels)-1]
 		ageAfterBOS := chochResult.BreakCandleIdx - lastBOS.Index
-		if ageAfterBOS > cfg.CHOCHMaxAgeAfterBOS {
+		if ageAfterBOS > maxAgeAfterBOS {
 			debug(cfg, "CHOCH REJECTED: break candle too far from last BOS", map[string]any{
 				"break_candle_idx":  chochResult.BreakCandleIdx,
 				"last_bos_idx":      lastBOS.Index,
 				"age_after_bos":     ageAfterBOS,
-				"max_age_after_bos": cfg.CHOCHMaxAgeAfterBOS,
+				"max_age_after_bos": maxAgeAfterBOS,
 				"algorithm":         chochResult.Algorithm,
 			})
 			return nil
