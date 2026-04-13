@@ -160,7 +160,6 @@ func NewServiceForExchange(
 		FVGImpulseVolumeMult:                strategyCfg.Patterns.FVG.ImpulseVolumeMult,
 		FVGVolumeAvgPeriod:                  strategyCfg.Patterns.FVG.VolumeAvgPeriod,
 		FVGMaxWickPct:                       strategyCfg.Patterns.FVG.MaxWickPct,
-		SLBufferPercent:                     strategyCfg.SLBufferPercent,
 		MaxPriceMovementPct:                 strategyCfg.MaxPriceMovementPct,
 		LiquidityInvalidation: models.LiquidityInvalidationConfig{
 			Enabled:                 strategyCfg.LiquidityInvalidationEnabled,

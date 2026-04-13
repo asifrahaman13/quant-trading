@@ -416,14 +416,6 @@ strategy:
     # Should match choch_timeframe for consistency.
     execution_timeframe: "5m"
     
-    # SL_BUFFER_PERCENT
-    # Buffer added to stop loss to prevent premature stops.
-    # Expressed as a decimal (0.001 = 0.1%)
-    #
-    # Stop loss is placed at zone boundary + this buffer
-    # 0.001 = 0.1% buffer beyond the zone
-    sl_buffer_percent: 0.001
-    
     # WATCHLIST_TTL_SECONDS
     # Time-to-live for watchlist entries in Redis.
     # After this time, the setup expires and is removed.

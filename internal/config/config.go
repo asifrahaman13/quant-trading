@@ -495,7 +495,6 @@ type StrategyExecutionConfig struct {
 	MaxPriceMovementPct float64 `yaml:"max_price_movement_pct"`
 
 	ExecutionTimeframe  string                `yaml:"execution_timeframe"`
-	SLBufferPercent     float64               `yaml:"sl_buffer_percent"`     // Unused: SL is not buffered (zone/structural level used as-is)
 	WatchlistTTLSeconds int                   `yaml:"watchlist_ttl_seconds"` // Watchlist entry expiry (choch_max_age_candles × choch_timeframe)
 	APIRateLimiting     APIRateLimitingConfig `yaml:"api_rate_limiting"`
 }

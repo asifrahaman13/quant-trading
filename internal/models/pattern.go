@@ -260,9 +260,6 @@ type PatternConfig struct {
 	// Pattern-specific configurations (entry behavior, priority)
 	Patterns PatternConfigs
 
-	// Risk Management Settings
-	SLBufferPercent float64 // Deprecated/unused: FVG zone SL ignores this; execution does not buffer confirmation.StopLoss
-
 	// Optional debug hook (for detailed Service C logs).
 	// When set, core pattern detection can emit reason-level debug info
 	// (e.g., why a breakout candle was invalidated).

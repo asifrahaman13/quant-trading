@@ -240,8 +240,8 @@ func (p *FVGDetectionPipeline) RunAll(zones []models.FVGZone, direction string, 
 	for idx, fvg := range filtered {
 		entryPrice := p.EntryCalculator.Calculate(fvg, cfg.FVGEntryLevelPct)
 
-		// Calculate SL using entry price to validate swing is on correct side
-		slPrice := p.SLCalculator.Calculate(fvg, direction, entryPrice, cfg.SLBufferPercent)
+		// Calculate SL using entry price to validate swing is on correct side (no buffer at watchlist level)
+		slPrice := p.SLCalculator.Calculate(fvg, direction, entryPrice, 0)
 
 		// Reject FVG if no valid swing point found for SL (no fallbacks)
 		if slPrice == 0 {

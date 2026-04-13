@@ -184,7 +184,6 @@ func TestDetectAllOrderBlockPatternsWithBOS_Valid(t *testing.T) {
 		OrderBlockMaxOppositeInMove: 1,
 		OrderBlockEntryLevelPct:     0.5,
 		OrderBlockMaxAgeCandles:     100,
-		SLBufferPercent:             0.002,
 	}
 
 	results := core.DetectAllOrderBlockPatternsWithBOS(
@@ -282,7 +281,6 @@ func TestDetectAllFVGPatternsWithBOS_Valid(t *testing.T) {
 		FVGMinGapATRPct:  0.1,
 		FVGSwingLookback: 5,
 		FVGMaxAgeCandles: 100,
-		SLBufferPercent:  0.002,
 	}
 
 	results := core.DetectAllFVGPatternsWithBOS(
@@ -582,26 +580,27 @@ func createFVGPatternCandles() models.CandleSlice {
 		candles[i].Timestamp = baseTime.Add(time.Duration(i) * time.Minute)
 		candles[i].Volume = 1000
 
-		if i == 25 {
+		switch i {
+		case 25:
 			// C1
 			candles[i].Open = price
 			candles[i].High = price + 1
 			candles[i].Low = price - 1
 			candles[i].Close = price + 0.5
-		} else if i == 26 {
+		case 26:
 			// C2 - Bullish impulse
 			price += 6
 			candles[i].Open = price - 5
 			candles[i].High = price + 1
 			candles[i].Low = price - 6
 			candles[i].Close = price
-		} else if i == 27 {
+		case 27:
 			// C3 - Gap candle
 			candles[i].Open = price
 			candles[i].High = price + 2
 			candles[i].Low = price - 0.5
 			candles[i].Close = price + 1
-		} else {
+		default:
 			candles[i].Open = price
 			candles[i].High = price + 1
 			candles[i].Low = price - 1

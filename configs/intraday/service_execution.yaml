@@ -153,8 +153,12 @@ strategy:
     # Prevents stop hunting by giving some breathing room.
     #
     # 0.001 = 0.1% buffer
-    sl_buffer_percent: 0.001
-    
+    sl_buffer_percent: 0.002
+
+    # VP SL buffer - buffer beyond HVN boundary for VP-based SL
+    # 0.002 = 0.2% buffer
+    vp_sl_buffer_pct: 0.002
+
     # USE_WATCHLIST_TP
     # If true, uses the take profit level from the watchlist entry (liquidity targets).
     # Trades without liquidity targets will be skipped.

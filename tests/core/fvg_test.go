@@ -169,7 +169,6 @@ func TestFVGDetectionPipeline_DirectionFilter(t *testing.T) {
 	candles := createBullishFVGCandles()
 	cfg := models.PatternConfig{
 		FVGEntryLevelPct: 0.5,
-		SLBufferPercent:  0.002,
 	}
 
 	// Create pipeline for bullish direction
@@ -576,7 +575,6 @@ func BenchmarkFVGPipeline(b *testing.B) {
 	candles := createFVGTestCandlesN(500)
 	cfg := models.PatternConfig{
 		FVGEntryLevelPct: 0.5,
-		SLBufferPercent:  0.002,
 	}
 
 	zones := []models.FVGZone{
