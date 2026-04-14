@@ -304,6 +304,96 @@ func (s *Service) processDirectWatchlistEntry(ctx context.Context, symbol string
 	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)
 }
 
+// processPriceReachedWatchlistEntry waits until the current price reaches the watchlist POI zone,
+// then enters immediately (market order) without LTF confirmation.
+func (s *Service) processPriceReachedWatchlistEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
+	if watchlistData.CHOCH == nil || watchlistData.CHOCH.POIZone == nil {
+		return
+	}
+
+	chochData := watchlistData.CHOCH
+	htfDirection := watchlistData.Direction
+	poi := chochData.POIZone
+
+	// Parse the CHOCH break timestamp (EndTimestamp = when the CHOCH break happened)
+	breakTimestamp, err := time.Parse(time.RFC3339, poi.EndTimestamp)
+	if err != nil {
+		log.Error().Err(err).Str("timestamp", poi.EndTimestamp).Msg("Failed to parse CHOCH break timestamp")
+		return
+	}
+
+	// Calculate how many HTF candles ago the CHOCH happened
+	watchlistTimeframe := watchlistData.Timeframe
+	if watchlistTimeframe == "" {
+		watchlistTimeframe = s.config.WatchlistTimeframe
+	}
+	htfTimeframeDuration := s.parseTimeframeDuration(watchlistTimeframe)
+	if htfTimeframeDuration == 0 {
+		log.Error().Str("timeframe", watchlistTimeframe).Msg("Invalid watchlist timeframe")
+		return
+	}
+
+	timeSinceBreak := time.Since(breakTimestamp)
+	candlesAgo := int(timeSinceBreak / htfTimeframeDuration)
+
+	// Check if CHOCH is too old - use max_age_candles from pattern config
+	maxAge := chochData.MaxAgeCandles
+	if maxAge <= 0 {
+		maxAge = 5
+	}
+	if candlesAgo > maxAge {
+		log.Debug().
+			Int("candles_ago", candlesAgo).
+			Int("max_age", maxAge).
+			Time("break_time", breakTimestamp).
+			Str("pattern", chochData.PatternName).
+			Msg("⏭️ Watchlist CHOCH too old, skipping price_reached entry")
+		return
+	}
+
+	// Get current price and gate on POI zone
+	ticker, err := s.api.GetTicker(ctx, symbol)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to fetch ticker price")
+		return
+	}
+	currentPrice := ticker.GetLastPrice()
+
+	inPOI := currentPrice >= poi.Low && currentPrice <= poi.High
+	if !inPOI {
+		log.Debug().
+			Float64("current_price", currentPrice).
+			Float64("poi_low", poi.Low).
+			Float64("poi_high", poi.High).
+			Msg("price_reached: price not in POI zone yet")
+		return
+	}
+
+	log.Info().
+		Int("candles_ago", candlesAgo).
+		Int("max_age", maxAge).
+		Float64("current_price", currentPrice).
+		Float64("poi_low", poi.Low).
+		Float64("poi_high", poi.High).
+		Str("direction", htfDirection).
+		Str("pattern", chochData.PatternName).
+		Msg("🎯 price_reached: price entered POI zone, executing trade")
+
+	// Determine trade direction and stop loss seed from watchlist data
+	tradeSide := models.TradeSideShort
+	if htfDirection == models.DirectionBullish || htfDirection == models.TradeSideLong {
+		tradeSide = models.TradeSideLong
+	}
+	stopLoss := chochData.SwingPrice
+
+	confirmation := &models.ConfirmationResult{
+		Type:     models.ConfirmationTypeWatchlistDirect,
+		StopLoss: stopLoss,
+	}
+
+	s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, tradeSide, log)
+}
+
 // processVolumeRejectionEntry handles immediate entry based on volume rejection pattern.
 // This is the highest priority entry type - enters immediately when detected.
 func (s *Service) processVolumeRejectionEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {

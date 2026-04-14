@@ -134,8 +134,8 @@ class ScreenshotCapture {
             });
         }
 
-        if (data.choch?.poi_zone) {
-            const poi = data.choch.poi_zone;
+        const poi = data.choch?.poi_zone || data.volume_profile?.poi_zone;
+        if (poi) {
             this._addZone(poi.low, poi.high, 'rgba(147, 51, 234, 0.8)', 'rgba(147, 51, 234, 0.15)', firstTime, lastTime);
         }
 

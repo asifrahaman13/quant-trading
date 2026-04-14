@@ -891,7 +891,14 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 				vpDirection = models.DirectionBearish
 			}
 			// Use closedCandlesForBOS to match the indices from rawBOSResult
-			volumeProfileResult = detectVolumeProfileCHOCH(closedCandlesForBOS, rawBOSResult.BOSLevels, vpDirection, vpCfg, log)
+			volumeProfileResult = detectVolumeProfileCHOCH(
+				closedCandlesForBOS,
+				rawBOSResult.BOSLevels,
+				vpDirection,
+				vpCfg,
+				s.config.PatternConfig.CHOCHPOIZoneFibLevel,
+				log,
+			)
 			if volumeProfileResult != nil {
 				volumeProfileResult.Timeframe = s.config.PatternConfig.CHOCHTimeframe
 				log.Info().

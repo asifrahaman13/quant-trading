@@ -385,7 +385,7 @@ All services use a consistent key pattern:
 | `order_blocks` | Order Blocks detected |
 | `poi_zone` | Point of Interest zone for LTF confirmation |
 | `pattern_name` | Pattern type: `structure_break`, `liquidity_sweep`, `volume_profile`, `fvg`, etc. |
-| `entry_type` | `direct_entry` or `entry_on_choch` |
+| `entry_type` | `direct_entry`, `price_reached`, or `entry_on_choch` |
 | `max_age_candles` | Maximum age of pattern for validity |
 | `total_candles` | Total candles analyzed (for age calculation) |
 

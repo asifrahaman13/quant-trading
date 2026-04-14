@@ -4,6 +4,7 @@ import (
 	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
+	"time"
 )
 
 // detectVolumeProfileCHOCH detects Volume Profile based CHOCH.
@@ -14,6 +15,7 @@ func detectVolumeProfileCHOCH(
 	bosLevels []models.BOSLevel,
 	direction string,
 	vpCfg models.VolumeProfilePatternEntry,
+	poiFibLevel float64,
 	log *logger.Logger,
 ) *models.WatchlistVolumeProfileData {
 	if !vpCfg.Enabled || len(candles) < 10 || len(bosLevels) < 2 {
@@ -173,28 +175,43 @@ func detectVolumeProfileCHOCH(
 			LevelCount: vpResult.HVNBroken.LevelCount,
 		}
 
-		// Create POI Zone from the broken HVN (like CHOCH POI zone)
-		// This is the entry zone for LTF confirmation
-		poiLow := vpResult.HVNBroken.Low
-		poiHigh := vpResult.HVNBroken.High
+		// Create CHOCH-style POI Zone (fib retracement) so execution + frontend handle it
+		// exactly like other patterns that publish poi_zone (structure_break/liquidity_sweep).
+		poiLow, poiHigh, poiStartIdx, poiEndIdx := core.CalculateFibPOIZoneFromLastBOS(
+			candles,
+			lastBOSIdx,
+			direction,
+			poiFibLevel,
+		)
 
-		// Get the break candle timestamp for the POI zone start
-		var startTimestamp string
-		if vpResult.BreakCandleIdx >= 0 && vpResult.BreakCandleIdx < len(candles) {
-			startTimestamp = candles[vpResult.BreakCandleIdx].Timestamp.Format("2006-01-02T15:04:05Z07:00")
+		var startTimestamp, endTimestamp string
+		if poiStartIdx >= 0 && poiStartIdx < len(candles) {
+			startTimestamp = candles[poiStartIdx].Timestamp.Format(time.RFC3339)
+		}
+		if poiEndIdx >= 0 && poiEndIdx < len(candles) {
+			endTimestamp = candles[poiEndIdx].Timestamp.Format(time.RFC3339)
 		}
 
-		watchlistVP.POIZone = &models.WatchlistPOIZoneData{
-			Low:            poiLow,
-			High:           poiHigh,
-			StartTimestamp: startTimestamp,
-		}
+		if poiLow > 0 && poiHigh > 0 && poiStartIdx >= 0 && poiEndIdx >= 0 {
+			watchlistVP.POIZone = &models.WatchlistPOIZoneData{
+				Low:            poiLow,
+				High:           poiHigh,
+				StartIdx:       poiStartIdx,
+				EndIdx:         poiEndIdx,
+				StartTimestamp: startTimestamp,
+				EndTimestamp:   endTimestamp,
+				Algorithm:      string(models.PatternVolumeProfile),
+			}
 
-		log.Debug().
-			Float64("poi_low", poiLow).
-			Float64("poi_high", poiHigh).
-			Str("start_timestamp", startTimestamp).
-			Msg("Volume Profile: POI zone created from broken HVN")
+			log.Debug().
+				Float64("poi_low", poiLow).
+				Float64("poi_high", poiHigh).
+				Int("poi_start_idx", poiStartIdx).
+				Int("poi_end_idx", poiEndIdx).
+				Str("start_timestamp", startTimestamp).
+				Str("end_timestamp", endTimestamp).
+				Msg("Volume Profile: CHOCH-style POI zone created (fib)")
+		}
 	}
 
 	// Convert price levels for histogram display

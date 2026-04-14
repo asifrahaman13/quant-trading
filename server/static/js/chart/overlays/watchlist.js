@@ -94,14 +94,17 @@ class POIOverlay extends BaseOverlay {
 
     draw() {
         const watchData = this.state.data.watchlistData;
-        if (!watchData?.choch?.poi_zone) return [];
+        const poi = watchData?.choch?.poi_zone || watchData?.volume_profile?.poi_zone;
+        if (!poi) return [];
 
-        const poi = watchData.choch.poi_zone;
         const colors = ChartConfig.colors;
 
         this.createZoneSeries(poi.low, poi.high, colors.poi, colors.poiFill, 2);
 
-        const algoLabel = poi.algorithm === 'structure_break' ? 'SB' : 'LS';
+        let algoLabel = 'POI';
+        if (poi.algorithm === 'structure_break') algoLabel = 'SB';
+        else if (poi.algorithm === 'liquidity_sweep') algoLabel = 'LS';
+        else if (poi.algorithm === 'volume_profile') algoLabel = 'VP';
         
         this.addPriceLine({
             price: poi.high,

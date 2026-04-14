@@ -22,6 +22,11 @@ The service detects multiple pattern types, each with configurable priority:
 | Liquidity Sweep | 4 | `direct_entry` | Price sweeps liquidity then reverses |
 | Volume Profile | 5 | `entry_on_choch` | CHOCH based on HVN breakout |
 
+Supported entry types:
+- `direct_entry`: enter immediately (market order), no POI gating, no LTF CHOCH confirmation
+- `price_reached`: wait until current price enters the watchlist POI zone, then enter immediately (market order), no LTF CHOCH confirmation
+- `entry_on_choch`: wait for LTF CHOCH confirmation (entry after LTF CHOCH + BOS-overlaps-POI gating)
+
 ## Configuration
 
 ```yaml

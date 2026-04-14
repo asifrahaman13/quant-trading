@@ -73,6 +73,10 @@ const (
 	// No confirmation required - used for high-conviction setups.
 	EntryTypeDirect = "direct_entry"
 
+	// EntryTypePriceReached means wait until the current price reaches the watchlist POI zone,
+	// then enter immediately (market order) without LTF CHOCH confirmation.
+	EntryTypePriceReached = "price_reached"
+
 	// EntryTypeOnCHOCH means wait for CHOCH confirmation in execution timeframe.
 	// The execution service will monitor for CHOCH and enter when confirmed.
 	EntryTypeOnCHOCH = "entry_on_choch"
