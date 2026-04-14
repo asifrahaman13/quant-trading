@@ -216,9 +216,7 @@ func (s *Service) calculateVolumeProfileSL(ctx context.Context, input VPSLInput,
 	s.saveExecutionVPToRedis(context.Background(), input.Symbol, vpData, log)
 
 	if len(vp.HVNs) == 0 {
-		result.Message = "No HVNs found in Volume Profile"
-		log.Debug().Msg(result.Message)
-		return result
+		log.Debug().Msg("No HVNs found in Volume Profile - will attempt VAH/VAL fallback")
 	}
 
 	// Use the actual entry price to find the nearest HVN for SL placement

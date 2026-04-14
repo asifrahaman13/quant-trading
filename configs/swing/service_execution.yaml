@@ -180,7 +180,7 @@ strategy:
     
     # VP_SL_BUFFER_PCT
     # Buffer beyond HVN boundary for SL placement.
-    # 0.001 = 0.1% beyond the HVN edge
+    # 0.002 = 0.2% beyond the HVN edge
     vp_sl_buffer_pct: 0.002
 
 # =============================================================================

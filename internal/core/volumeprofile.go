@@ -943,9 +943,12 @@ func CalculateVPBasedSL(entryPrice float64, direction string, bufferPct float64,
 		Valid:        false,
 	}
 
-	if vp == nil || len(vp.HVNs) == 0 {
+	if vp == nil {
 		return result
 	}
+
+	// When no HVNs found (uniform volume distribution), skip HVN logic and
+	// fall through to VAH/VAL fallback below.
 
 	isLong := direction == DirectionLong || direction == models.DirectionBullish || direction == models.TradeSideLong
 

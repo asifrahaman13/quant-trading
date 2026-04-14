@@ -156,7 +156,7 @@ func NewServiceForExchange(
 		execCfg.VPSLNumLevels = 500
 	}
 	if execCfg.VPSLBufferPct <= 0 {
-		execCfg.VPSLBufferPct = 0.001
+		execCfg.VPSLBufferPct = 0.002 // 0.2% beyond HVN boundary
 	}
 
 	// Apply max TP defaults if not set

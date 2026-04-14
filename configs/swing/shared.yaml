@@ -187,7 +187,7 @@ exchanges:
         - AKTUSDT
         - HIGHUSDT
         # - XTZUSDT
-        - THEUSDT
+        # - THEUSDT
         - HOLOUSDT
         - 1000FLOKIUSDT
         - CHILLGUYUSDT
