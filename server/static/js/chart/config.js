@@ -34,6 +34,9 @@ const ChartConfig = {
         sweep: '#a855f7',
         rejection: '#ef4444',
         confirmation: '#22c55e',
+        // HTF watchlist.zone when showing a VR signal (Zones overlay may be off)
+        watchlistHtfZone: 'rgba(168, 85, 247, 0.8)',
+        watchlistHtfZoneFill: 'rgba(168, 85, 247, 0.12)',
         
         volumeProfile: {
             poc: 'rgba(250, 204, 21, 0.9)',

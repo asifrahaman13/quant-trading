@@ -250,19 +250,27 @@ func (s *Service) tryVolumeRejection(ctx context.Context, symbol string, watchli
 		s.processVolumeRejectionEntry(ctx, symbol, watchlistData, log)
 		return true
 	case models.EntryTypePriceReached:
-		// Gate entry until price reaches the rejection candle zone, then execute immediately.
+		// Gate until price reaches fib-refined POI from last BOS (same as watchlist CHOCH/VP); fallback to rejection range.
 		ticker, err := s.api.GetTicker(ctx, symbol)
 		if err != nil {
 			log.Debug().Err(err).Msg("Failed to get ticker for volume rejection price_reached")
 			return true
 		}
 		currentPrice := ticker.GetLastPrice()
-		inZone := currentPrice >= vr.RejectionLow && currentPrice <= vr.RejectionHigh
+		zoneLow, zoneHigh := vr.RejectionLow, vr.RejectionHigh
+		if zoneLow > zoneHigh {
+			zoneLow, zoneHigh = zoneHigh, zoneLow
+		}
+		if vr.POIZone != nil && vr.POIZone.Low > 0 && vr.POIZone.High > vr.POIZone.Low {
+			zoneLow, zoneHigh = vr.POIZone.Low, vr.POIZone.High
+		}
+		inZone := currentPrice >= zoneLow && currentPrice <= zoneHigh
 		if !inZone {
 			log.Debug().
 				Float64("current_price", currentPrice).
-				Float64("zone_low", vr.RejectionLow).
-				Float64("zone_high", vr.RejectionHigh).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Bool("using_fib_poi", vr.POIZone != nil).
 				Msg("Volume rejection price_reached: price not in zone yet")
 			return true
 		}
@@ -419,11 +427,13 @@ func (s *Service) tryOrderBlockEntry(ctx context.Context, symbol string, watchli
 }
 
 func (s *Service) tryVolumeProfileEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
-	if watchlistData.VolumeProfile == nil || !watchlistData.VolumeProfile.HasCHOCH {
+	if watchlistData.VolumeProfile == nil {
 		return false
 	}
 
 	vp := watchlistData.VolumeProfile
+
+	// price_reached only needs the fib POI zone (watchlist publishes it even when HasCHOCH is false).
 	if vp.EntryType == models.EntryTypePriceReached {
 		// Wait until price reaches the watchlist POI zone, then enter immediately (market order).
 		if vp.POIZone == nil {
@@ -476,6 +486,10 @@ func (s *Service) tryVolumeProfileEntry(ctx context.Context, symbol string, watc
 
 		s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, watchlistData.Direction, log)
 		return true
+	}
+
+	if !vp.HasCHOCH {
+		return false
 	}
 
 	if vp.EntryType == models.EntryTypeDirect {

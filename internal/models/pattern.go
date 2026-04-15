@@ -114,6 +114,9 @@ type VolumeRejectionResult struct {
 	// Trade levels
 	EntryPrice float64 // Suggested entry price (confirmation candle close)
 	StopLoss   float64 // Stop loss level (beyond rejection candle wick)
+
+	// Refined fib POI from last BOS (choch_poi_zone_fib_level), same math as CHOCH/VP — not full rejection range.
+	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
 }
 
 // PatternConfigs holds configuration for different pattern types.

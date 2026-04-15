@@ -974,6 +974,16 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		}
 	}
 
+	if volumeRejectionResult != nil {
+		attachVolumeRejectionFibPOIZone(
+			volumeRejectionResult,
+			closedCandlesForBOS,
+			rawBOSResult.BOSLevels,
+			pcfg.CHOCHPOIZoneFibLevel,
+			log,
+		)
+	}
+
 	// Return collected trades, raw BOS result, volume rejection, and volume profile
 	log.Debug().
 		Str("market_structure", marketStructure).
@@ -1408,6 +1418,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				MaxAgeCandles:          vrCfg.MaxAgeCandles,
 				TotalCandles:           vrResult.TotalCandles,
 				Timeframe:              s.config.PatternConfig.CHOCHTimeframe,
+				POIZone:                vrResult.POIZone,
 			}
 		}
 
@@ -1518,11 +1529,16 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			if watchlistData.VolumeRejection.TotalCandles > 0 && watchlistData.VolumeRejection.ConfirmationCandleIdx > 0 {
 				vrAge = watchlistData.VolumeRejection.TotalCandles - 1 - watchlistData.VolumeRejection.ConfirmationCandleIdx
 			}
+			vrZoneLow := watchlistData.VolumeRejection.RejectionLow
+			vrZoneHigh := watchlistData.VolumeRejection.RejectionHigh
+			if pz := watchlistData.VolumeRejection.POIZone; pz != nil && pz.Low > 0 && pz.High > pz.Low {
+				vrZoneLow, vrZoneHigh = pz.Low, pz.High
+			}
 			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
 				Symbol:      symbol,
 				OrderType:   watchlistData.Direction,
-				ZoneLow:     watchlistData.VolumeRejection.RejectionLow,
-				ZoneHigh:    watchlistData.VolumeRejection.RejectionHigh,
+				ZoneLow:     vrZoneLow,
+				ZoneHigh:    vrZoneHigh,
 				ZoneType:    models.EntryZoneTypeVolumeRejection,
 				BrokenLevel: watchlistData.VolumeRejection.StopLoss,
 				CandleCount: vrAge,

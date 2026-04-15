@@ -86,8 +86,13 @@ class BaseOverlay {
         });
 
         const data = this.createZoneData(high);
-        if (data.length > 1) {
-            series.setData(data);
+        if (data.length > 0) {
+            let seriesData = data;
+            // Baseline band may not render with a single point when the time range is non-empty.
+            if (seriesData.length === 1 && this.lastTime > this.firstTime) {
+                seriesData = [...seriesData, { time: this.lastTime, value: seriesData[0].value }];
+            }
+            series.setData(seriesData);
         }
         return series;
     }
@@ -103,7 +108,7 @@ class BaseOverlay {
         if (data.length > 0 && data[data.length - 1].time < this.lastTime) {
             data.push({ time: this.lastTime, value });
         }
-        
+
         return data;
     }
 }

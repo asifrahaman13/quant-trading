@@ -446,6 +446,10 @@ class ChartManager {
             algoBadge.style.display = 'inline-block';
             algoBadge.textContent = 'Volume Rejection';
             algoBadge.className = 'info-badge volume-rejection';
+        } else if (watchData.volume_profile?.poi_zone?.algorithm) {
+            algoBadge.style.display = 'inline-block';
+            algoBadge.textContent = 'Volume Profile (POI)';
+            algoBadge.className = 'info-badge volume-profile';
         } else if (watchData.choch?.poi_zone?.algorithm) {
             const algo = watchData.choch.poi_zone.algorithm;
             algoBadge.style.display = 'inline-block';

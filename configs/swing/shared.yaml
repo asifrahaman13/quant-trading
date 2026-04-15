@@ -532,7 +532,7 @@ exchanges:
         - BDXNUSDT
         - BIRBUSDT
         - BREVUSDT
-        - C98USDT
+        # - C98USDT
         - CARVUSDT
         - CELOUSDT
         - DEEPUSDT
