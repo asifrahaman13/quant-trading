@@ -1166,8 +1166,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 
 	publishedCount := 0
 
-	// Iterate over ALL symbols with BOS data (not just those with trades)
-	// This ensures BOS/internal levels are published for visualization even without CHOCH
+	// Only symbols with at least one table-row signal are written to Redis (same as the log table).
 	for symbol, rawBOS := range symbolBOSResults {
 		trades := symbolTrades[symbol]
 		zoneData := activeSymbolsData[symbol]
@@ -1425,6 +1424,10 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		// Add Volume Profile data if detected
 		if vpResult, ok := symbolVolumeProfiles[symbol]; ok && vpResult != nil {
 			watchlistData.VolumeProfile = vpResult
+		}
+
+		if !watchlistData.HasWatchlistTableSignal() {
+			continue
 		}
 
 		// Prepare bulk write item

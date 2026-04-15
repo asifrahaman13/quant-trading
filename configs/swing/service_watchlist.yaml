@@ -287,7 +287,7 @@ strategy:
         max_age_candles: 200
         # Max candles AFTER the latest BOS the CHOCH break can occur
         # If the CHOCH break happens too long after the last BOS, it's considered stale
-        max_age_after_bos: 100
+        max_age_after_bos: 200
         enabled:  true  # Disabled by default, enable to use VP-based CHOCH
         # Number of price levels for VP calculation (higher = more granular)
         num_levels: 500

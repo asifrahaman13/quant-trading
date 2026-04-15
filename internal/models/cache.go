@@ -227,6 +227,29 @@ type WatchlistCacheData struct {
 	Timeframe        string                      `json:"timeframe"`  // HTF timeframe used for analysis
 }
 
+// HasWatchlistTableSignal is true when the watchlist log table would print at least one row for
+// this symbol: FVG, OB, validated CHOCH (HasCHOCH), volume rejection, or VP with HVN CHOCH
+// (VolumeProfile.HasCHOCH). It is false for raw BOS-only payloads and for VP that only has a
+// fib POI zone without a confirmed VP CHOCH — those must not be written to Redis or scanned by execution.
+func (d *WatchlistCacheData) HasWatchlistTableSignal() bool {
+	if d == nil {
+		return false
+	}
+	if len(d.FVGs) > 0 || len(d.OrderBlocks) > 0 {
+		return true
+	}
+	if d.CHOCH != nil && d.CHOCH.HasCHOCH {
+		return true
+	}
+	if d.VolumeRejection != nil {
+		return true
+	}
+	if d.VolumeProfile != nil && d.VolumeProfile.HasCHOCH {
+		return true
+	}
+	return false
+}
+
 // WatchlistZoneData represents the HTF liquidation zone.
 type WatchlistZoneData struct {
 	Low     float64 `json:"low"`

@@ -21,7 +21,12 @@ func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs ma
 		return
 	}
 
-	// Always publish VP visualization from watchlist BOS for all symbols
+	if !watchlistData.HasWatchlistTableSignal() {
+		log.Debug().Msg("Skipping: no watchlist table signal for this key")
+		return
+	}
+
+	// Always publish VP visualization from watchlist BOS for eligible symbols
 	// This ensures frontend can display VP even when no trade is executed
 	s.publishVPVisualizationFromWatchlistBOS(ctx, symbol, watchlistData, log)
 
