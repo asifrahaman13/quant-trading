@@ -245,13 +245,41 @@ func (s *Service) tryVolumeRejection(ctx context.Context, symbol string, watchli
 	}
 
 	vr := watchlistData.VolumeRejection
-	if vr.EntryType != models.EntryTypeDirect {
-		log.Debug().Str("entry_type", vr.EntryType).Msg("Volume rejection requires CHOCH confirmation, skipping direct entry")
+	switch vr.EntryType {
+	case models.EntryTypeDirect:
+		s.processVolumeRejectionEntry(ctx, symbol, watchlistData, log)
+		return true
+	case models.EntryTypePriceReached:
+		// Gate until price reaches fib-refined POI from last BOS (same as watchlist CHOCH/VP); fallback to rejection range.
+		ticker, err := s.api.GetTicker(ctx, symbol)
+		if err != nil {
+			log.Debug().Err(err).Msg("Failed to get ticker for volume rejection price_reached")
+			return true
+		}
+		currentPrice := ticker.GetLastPrice()
+		zoneLow, zoneHigh := vr.RejectionLow, vr.RejectionHigh
+		if zoneLow > zoneHigh {
+			zoneLow, zoneHigh = zoneHigh, zoneLow
+		}
+		if vr.POIZone != nil && vr.POIZone.Low > 0 && vr.POIZone.High > vr.POIZone.Low {
+			zoneLow, zoneHigh = vr.POIZone.Low, vr.POIZone.High
+		}
+		inZone := currentPrice >= zoneLow && currentPrice <= zoneHigh
+		if !inZone {
+			log.Debug().
+				Float64("current_price", currentPrice).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Bool("using_fib_poi", vr.POIZone != nil).
+				Msg("Volume rejection price_reached: price not in zone yet")
+			return true
+		}
+		s.processVolumeRejectionEntry(ctx, symbol, watchlistData, log)
+		return true
+	default:
+		log.Debug().Str("entry_type", vr.EntryType).Msg("Volume rejection: unsupported entry_type for this pattern")
 		return false
 	}
-
-	s.processVolumeRejectionEntry(ctx, symbol, watchlistData, log)
-	return true
 }
 
 func (s *Service) tryFVGEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
@@ -260,6 +288,42 @@ func (s *Service) tryFVGEntry(ctx context.Context, symbol string, watchlistData 
 	}
 
 	fvg := watchlistData.FVGs[0]
+	if fvg.EntryType == models.EntryTypePriceReached {
+		// Wait until price reaches the FVG zone (gap boundaries), then execute immediately.
+		ticker, err := s.api.GetTicker(ctx, symbol)
+		if err != nil {
+			log.Debug().Err(err).Msg("Failed to get ticker for FVG price_reached")
+			return true
+		}
+		currentPrice := ticker.GetLastPrice()
+		zoneLow := fvg.GapBottom
+		zoneHigh := fvg.GapTop
+		if zoneLow > zoneHigh {
+			zoneLow, zoneHigh = zoneHigh, zoneLow
+		}
+		if currentPrice < zoneLow || currentPrice > zoneHigh {
+			log.Debug().
+				Float64("current_price", currentPrice).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Msg("FVG price_reached: price not in zone yet")
+			return true
+		}
+
+		confirmation := &models.ConfirmationResult{
+			Type:      models.ConfirmationTypeWatchlistFVG,
+			CandleIdx: fvg.FVGCandleIdx,
+			StopLoss:  fvg.StopLoss,
+		}
+		log.Info().
+			Float64("entry", currentPrice).
+			Float64("gap_top", fvg.GapTop).
+			Float64("gap_bottom", fvg.GapBottom).
+			Str("entry_type", fvg.EntryType).
+			Msg("🎯 FVG price_reached: price entered zone, executing trade")
+		s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, watchlistData.Direction, log)
+		return true
+	}
 	if fvg.EntryType == models.EntryTypeDirect {
 		// For direct entry (market order), get the current market price
 		ticker, err := s.api.GetTicker(ctx, symbol)
@@ -296,6 +360,42 @@ func (s *Service) tryOrderBlockEntry(ctx context.Context, symbol string, watchli
 	}
 
 	ob := watchlistData.OrderBlocks[0]
+	if ob.EntryType == models.EntryTypePriceReached {
+		// Wait until price reaches the OB zone, then execute immediately.
+		ticker, err := s.api.GetTicker(ctx, symbol)
+		if err != nil {
+			log.Debug().Err(err).Msg("Failed to get ticker for OB price_reached")
+			return true
+		}
+		currentPrice := ticker.GetLastPrice()
+		zoneLow := ob.Low
+		zoneHigh := ob.High
+		if zoneLow > zoneHigh {
+			zoneLow, zoneHigh = zoneHigh, zoneLow
+		}
+		if currentPrice < zoneLow || currentPrice > zoneHigh {
+			log.Debug().
+				Float64("current_price", currentPrice).
+				Float64("zone_low", zoneLow).
+				Float64("zone_high", zoneHigh).
+				Msg("OB price_reached: price not in zone yet")
+			return true
+		}
+
+		confirmation := &models.ConfirmationResult{
+			Type:      models.ConfirmationTypeWatchlistOB,
+			CandleIdx: ob.CandleIdx,
+			StopLoss:  ob.StopLoss,
+		}
+		log.Info().
+			Float64("entry", currentPrice).
+			Float64("ob_high", ob.High).
+			Float64("ob_low", ob.Low).
+			Str("entry_type", ob.EntryType).
+			Msg("🎯 OB price_reached: price entered zone, executing trade")
+		s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, watchlistData.Direction, log)
+		return true
+	}
 	if ob.EntryType == models.EntryTypeDirect {
 		// For direct entry (market order), get the current market price
 		ticker, err := s.api.GetTicker(ctx, symbol)
@@ -327,11 +427,71 @@ func (s *Service) tryOrderBlockEntry(ctx context.Context, symbol string, watchli
 }
 
 func (s *Service) tryVolumeProfileEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
-	if watchlistData.VolumeProfile == nil || !watchlistData.VolumeProfile.HasCHOCH {
+	if watchlistData.VolumeProfile == nil {
 		return false
 	}
 
 	vp := watchlistData.VolumeProfile
+
+	// price_reached only needs the fib POI zone (watchlist publishes it even when HasCHOCH is false).
+	if vp.EntryType == models.EntryTypePriceReached {
+		// Wait until price reaches the watchlist POI zone, then enter immediately (market order).
+		if vp.POIZone == nil {
+			log.Debug().Msg("VP price_reached entry requested but POI zone is missing, skipping")
+			return false
+		}
+
+		ticker, err := s.api.GetTicker(ctx, symbol)
+		if err != nil {
+			log.Debug().Err(err).Msg("Failed to get ticker for VP price_reached entry")
+			return true
+		}
+		currentPrice := ticker.GetLastPrice()
+
+		inPOI := currentPrice >= vp.POIZone.Low && currentPrice <= vp.POIZone.High
+		if !inPOI {
+			log.Debug().
+				Float64("current_price", currentPrice).
+				Float64("poi_low", vp.POIZone.Low).
+				Float64("poi_high", vp.POIZone.High).
+				Msg("VP price_reached: price not in POI zone yet")
+			return true
+		}
+
+		// Use the same SL seed as direct VP entry (VP-based SL will be used by executeCHOCHTrade anyway).
+		stopLoss := vp.VAH // For shorts, SL above VAH
+		if watchlistData.Direction == models.TradeSideLong || watchlistData.Direction == models.DirectionBullish {
+			stopLoss = vp.VAL // For longs, SL below VAL
+		}
+		if vp.BrokenHVN != nil {
+			if watchlistData.Direction == models.TradeSideShort || watchlistData.Direction == models.DirectionBearish {
+				stopLoss = vp.BrokenHVN.High
+			} else {
+				stopLoss = vp.BrokenHVN.Low
+			}
+		}
+
+		confirmation := &models.ConfirmationResult{
+			Type:      models.ConfirmationTypeWatchlistVP,
+			CandleIdx: vp.BreakCandleIdx,
+			StopLoss:  stopLoss,
+		}
+
+		log.Info().
+			Float64("entry", currentPrice).
+			Float64("poi_low", vp.POIZone.Low).
+			Float64("poi_high", vp.POIZone.High).
+			Str("entry_type", vp.EntryType).
+			Msg("🎯 VP price_reached: price entered POI zone, executing trade")
+
+		s.executeCHOCHTrade(ctx, symbol, watchlistData, currentPrice, confirmation, watchlistData.Direction, log)
+		return true
+	}
+
+	if !vp.HasCHOCH {
+		return false
+	}
+
 	if vp.EntryType == models.EntryTypeDirect {
 		// For direct entry (market order), get the current market price
 		ticker, err := s.api.GetTicker(ctx, symbol)
@@ -536,6 +696,11 @@ func (s *Service) tryCHOCHEntry(ctx context.Context, symbol string, watchlistDat
 	if choch.EntryType == models.EntryTypeDirect {
 		// Direct entry on CHOCH POI zone
 		s.processDirectWatchlistEntry(ctx, symbol, watchlistData, log)
+		return true
+	}
+	if choch.EntryType == models.EntryTypePriceReached {
+		// Wait until price reaches the watchlist POI zone, then enter immediately (market order).
+		s.processPriceReachedWatchlistEntry(ctx, symbol, watchlistData, log)
 		return true
 	}
 

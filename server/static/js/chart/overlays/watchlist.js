@@ -94,17 +94,32 @@ class POIOverlay extends BaseOverlay {
 
     draw() {
         const watchData = this.state.data.watchlistData;
-        if (!watchData?.choch?.poi_zone) return [];
+        // Fib-refined POI: VP / CHOCH / volume rejection (VR uses same last-BOS fib as backend).
+        const poi = watchData?.volume_profile?.poi_zone ??
+            watchData?.choch?.poi_zone ??
+            watchData?.volume_rejection?.poi_zone;
+        if (!poi || poi.low == null || poi.high == null) return [];
+        let low = Number(poi.low);
+        let high = Number(poi.high);
+        if (!Number.isFinite(low) || !Number.isFinite(high)) return [];
+        if (low > high) {
+            const t = low;
+            low = high;
+            high = t;
+        }
 
-        const poi = watchData.choch.poi_zone;
         const colors = ChartConfig.colors;
 
-        this.createZoneSeries(poi.low, poi.high, colors.poi, colors.poiFill, 2);
+        this.createZoneSeries(low, high, colors.poi, colors.poiFill, 2);
 
-        const algoLabel = poi.algorithm === 'structure_break' ? 'SB' : 'LS';
+        let algoLabel = 'POI';
+        if (poi.algorithm === 'structure_break') algoLabel = 'SB';
+        else if (poi.algorithm === 'liquidity_sweep') algoLabel = 'LS';
+        else if (poi.algorithm === 'volume_profile') algoLabel = 'VP';
+        else if (poi.algorithm === 'volume_rejection') algoLabel = 'VR';
         
         this.addPriceLine({
-            price: poi.high,
+            price: high,
             color: 'rgba(147, 51, 234, 0.9)',
             lineWidth: 1,
             lineStyle: LightweightCharts.LineStyle.Dashed,
@@ -113,7 +128,7 @@ class POIOverlay extends BaseOverlay {
         });
 
         this.addPriceLine({
-            price: poi.low,
+            price: low,
             color: 'rgba(147, 51, 234, 0.9)',
             lineWidth: 1,
             lineStyle: LightweightCharts.LineStyle.Dashed,
@@ -142,6 +157,18 @@ class VolumeRejectionOverlay extends BaseOverlay {
         const vr = watchData.volume_rejection;
         const isShort = vr.direction === 'bearish' || watchData.direction === 'short';
         const colors = ChartConfig.colors;
+        let count = 0;
+
+        // HTF liquidation zone from watchlist (same as summary table context) — visible without Zones overlay
+        const hz = watchData.zone;
+        if (hz && hz.low > 0 && hz.high > 0 && hz.low !== hz.high) {
+            const lo = Math.min(hz.low, hz.high);
+            const hi = Math.max(hz.low, hz.high);
+            this.createZoneSeries(lo, hi, colors.watchlistHtfZone, colors.watchlistHtfZoneFill, 1);
+            count++;
+        }
+
+        // Entry refinement is the fib POI (POIOverlay), not the full rejection candle range.
 
         if (vr.rejection_candle_time && vr.rejection_candle_time > 0) {
             const rejTime = vr.rejection_candle_time;
@@ -167,6 +194,15 @@ class VolumeRejectionOverlay extends BaseOverlay {
                     });
                 }
             }
+        } else if (vr.stop_loss > 0) {
+            this.addPriceLine({
+                price: vr.stop_loss,
+                color: colors.rejection,
+                lineWidth: 2,
+                lineStyle: LightweightCharts.LineStyle.Dotted,
+                axisLabelVisible: true,
+                title: 'VR-SL',
+            });
         }
 
         if (vr.confirmation_candle_time && vr.confirmation_candle_time > 0) {
@@ -192,9 +228,18 @@ class VolumeRejectionOverlay extends BaseOverlay {
                     });
                 }
             }
+        } else if (vr.entry_price > 0) {
+            this.addPriceLine({
+                price: vr.entry_price,
+                color: colors.confirmation,
+                lineWidth: 2,
+                lineStyle: LightweightCharts.LineStyle.Dashed,
+                axisLabelVisible: true,
+                title: 'VR-Entry',
+            });
         }
 
-        return [{ type: 'volumeRejection', count: 1 }];
+        return [{ type: 'volumeRejection', count: Math.max(1, count) }];
     }
 }
 

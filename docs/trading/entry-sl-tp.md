@@ -18,6 +18,7 @@ The system supports two entry types based on pattern configuration:
 | Entry Type | Description | Patterns |
 |------------|-------------|----------|
 | `direct_entry` | Enter immediately without LTF confirmation | FVG, Volume Rejection, Liquidity Sweep |
+| `price_reached` | Wait until current price enters watchlist POI zone, then enter immediately (no LTF confirmation) | CHOCH patterns + Volume Profile (when configured) |
 | `entry_on_choch` | Wait for LTF CHOCH confirmation | Structure Break, Volume Profile |
 
 ### Entry Price Calculation

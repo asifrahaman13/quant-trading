@@ -232,7 +232,7 @@ type OrderBlockPatternConfig struct {
 type PatternConfig struct {
 	Name          string `yaml:"name"`            // Display name for the pattern
 	Priority      int    `yaml:"priority"`        // Lower number = higher priority
-	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	EntryType     string `yaml:"entry_type"`      // "direct_entry", "price_reached", or "entry_on_choch"
 	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
 	// MaxAgeAfterLastBOSCandles limits how many candles AFTER the latest LTF BOS
 	// the pattern is allowed to form and still be considered relevant.
@@ -247,7 +247,7 @@ type PatternConfig struct {
 type VolumeRejectionPatternConfig struct {
 	Name          string `yaml:"name"`            // Display name for the pattern
 	Priority      int    `yaml:"priority"`        // Lower number = higher priority
-	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	EntryType     string `yaml:"entry_type"`      // "direct_entry", "price_reached", or "entry_on_choch"
 	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
 	// MaxAgeAfterBOS limits how many candles AFTER the latest BOS the CHOCH break can occur.
 	// If the CHOCH break happens too long after the last BOS, it's considered stale.
@@ -266,7 +266,7 @@ type VolumeRejectionPatternConfig struct {
 type VolumeProfilePatternConfig struct {
 	Name          string `yaml:"name"`            // Display name for the pattern
 	Priority      int    `yaml:"priority"`        // Lower number = higher priority
-	EntryType     string `yaml:"entry_type"`      // "direct_entry" or "entry_on_choch"
+	EntryType     string `yaml:"entry_type"`      // "direct_entry", "price_reached", or "entry_on_choch"
 	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
 	// MaxAgeAfterBOS limits how many candles AFTER the latest BOS the CHOCH break can occur.
 	// If the CHOCH break happens too long after the last BOS, it's considered stale.

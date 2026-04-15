@@ -351,6 +351,9 @@ type WatchlistVolumeRejection struct {
 	MaxAgeCandles   int    `json:"max_age_candles"`
 	TotalCandles    int    `json:"total_candles"` // Total candles analyzed (for age calculation)
 	Timeframe       string `json:"timeframe"`
+
+	// Fib-refined POI from last BOS (choch_poi_zone_fib_level), same as CHOCH/VP — not full rejection range.
+	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
 }
 
 // LTFCHOCHCacheData represents execution timeframe CHOCH data stored in cache.

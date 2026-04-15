@@ -134,9 +134,17 @@ class ScreenshotCapture {
             });
         }
 
-        if (data.choch?.poi_zone) {
-            const poi = data.choch.poi_zone;
+        const poi = data.volume_profile?.poi_zone ??
+            data.choch?.poi_zone ??
+            data.volume_rejection?.poi_zone;
+        if (poi) {
             this._addZone(poi.low, poi.high, 'rgba(147, 51, 234, 0.8)', 'rgba(147, 51, 234, 0.15)', firstTime, lastTime);
+        }
+
+        if (data.zone?.low > 0 && data.zone?.high > 0 && data.zone.low !== data.zone.high) {
+            const zl = Math.min(data.zone.low, data.zone.high);
+            const zh = Math.max(data.zone.low, data.zone.high);
+            this._addZone(zl, zh, 'rgba(168, 85, 247, 0.8)', 'rgba(168, 85, 247, 0.12)', firstTime, lastTime);
         }
 
         if (data.choch?.bos_levels) {

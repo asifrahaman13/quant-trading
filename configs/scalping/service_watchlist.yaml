@@ -183,7 +183,7 @@ strategy:
     # - 0.382 = POI zone covers only the shallow 38.2% retracement
     #
     # Higher values = deeper retracement required = more conservative entries
-    choch_poi_zone_fib_level: 0.5
+    choch_poi_zone_fib_level: 0.618
     
     # CHOCH_EXHAUSTION_ENABLED
     # If true, enables the Liquidity Sweep CHOCH detection algorithm.
@@ -212,7 +212,27 @@ strategy:
     # Each pattern can have:
     # - name: Display name for the pattern
     # - priority: Lower number = higher priority (used for sorting/selection)
-    # - entry_type: "direct_entry" (enter immediately) or "entry_on_choch" (wait for LTF CHOCH)
+    # - entry_type: how Execution should trigger the entry
+    #
+    #   Supported entry types:
+    #
+    #   1) direct_entry
+    #      - Execution places a MARKET order immediately when the setup is selected
+    #      - Does NOT wait for LTF confirmation
+    #      - Entry price = current ticker price (market)
+    #
+    #   2) price_reached
+    #      - Execution waits until current price ENTERS the watchlist POI zone
+    #        (poi_zone.low <= price <= poi_zone.high)
+    #      - Once price is inside POI, Execution places a MARKET order immediately
+    #      - Does NOT wait for LTF CHOCH confirmation
+    #      - Requires the pattern to publish a POI zone (CHOCH/Volume Profile)
+    #
+    #   3) entry_on_choch
+    #      - Execution waits for LTF CHOCH confirmation starting from the POI start timestamp
+    #      - Entry happens only after LTF CHOCH is detected AND the last LTF BOS overlaps the POI zone
+    #      - Entry price = current ticker price at execution time (market)
+    #
     # - max_age_candles: Maximum age of pattern in watchlist timeframe candles for entry validity
     # -------------------------------------------------------------------------
     
@@ -222,7 +242,9 @@ strategy:
       volume_rejection:
         name: volume_rejection
         priority: 1
-        entry_type: direct_entry
+        # ENTRY TYPE: direct_entry
+        # Enter immediately (market order) when detected. No POI gating, no LTF confirmation.
+        entry_type: price_reached
         max_age_candles: 5
         # Volume multiplier for rejection candle (2.0 = 2x average volume)
         rejection_volume_mult: 2.0
@@ -241,7 +263,10 @@ strategy:
       volume_profile:
         name: volume_profile
         priority: 3
-        entry_type: entry_on_choch
+        # ENTRY TYPE OPTIONS:
+        # - entry_on_choch: wait for LTF CHOCH confirmation (default)
+        # - price_reached: enter immediately once current price enters volume_profile.poi_zone
+        entry_type: price_reached
         max_age_candles: 30
         enabled: false
         num_levels: 500
@@ -256,7 +281,11 @@ strategy:
       structure_break:
         name: structure_break
         priority: 5
-        entry_type: direct_entry
+        # ENTRY TYPE OPTIONS:
+        # - direct_entry: enter immediately after watchlist CHOCH (aggressive)
+        # - price_reached: wait until current price enters choch.poi_zone, then enter immediately
+        # - entry_on_choch: wait for LTF CHOCH confirmation
+        entry_type: price_reached
         # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
         max_age_candles: 5
@@ -265,7 +294,11 @@ strategy:
       liquidity_sweep:
         name: liquidity_sweep
         priority: 4
-        entry_type: direct_entry
+        # ENTRY TYPE OPTIONS:
+        # - direct_entry: enter immediately after watchlist CHOCH (aggressive)
+        # - price_reached: wait until current price enters choch.poi_zone, then enter immediately
+        # - entry_on_choch: wait for LTF CHOCH confirmation
+        entry_type: price_reached
         # Max age of pattern in candles (used for both detection and aggressive entry)
         # 30 candles × 1 min = 30 min
         max_age_candles: 5
@@ -274,7 +307,9 @@ strategy:
       fvg:
         name: fvg
         priority: 2
-        entry_type: direct_entry
+        # ENTRY TYPE: direct_entry
+        # Enter immediately (market order) when selected. No LTF confirmation.
+        entry_type: price_reached
         # Absolute age limit from current candle. Keep this high and rely on
         # `max_age_after_last_bos_candles` when using BOS+zone-touch gating.
         max_age_candles: 2000
@@ -297,7 +332,9 @@ strategy:
       order_block:
         name: order_block
         priority: 6
-        entry_type: direct_entry
+        # ENTRY TYPE: direct_entry
+        # Enter immediately (market order) when selected. No LTF confirmation.
+        entry_type: price_reached
         # Absolute age limit from current candle. Keep this high and rely on
         # `max_age_after_last_bos_candles` when using BOS+zone-touch gating.
         max_age_candles: 2000
