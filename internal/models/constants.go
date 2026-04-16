@@ -64,6 +64,7 @@ const (
 	EntryZoneTypeLiquiditySweep  = "liquidity_sweep"
 	EntryZoneTypeVolumeRejection = "volume_rejection"
 	EntryZoneTypeVolumeProfile   = "volume_profile"
+	EntryZoneTypeBOSChainAligned = "bos_chain_aligned"
 )
 
 // EntryType constants define how the execution service should handle entries.

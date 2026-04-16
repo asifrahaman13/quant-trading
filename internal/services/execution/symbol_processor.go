@@ -53,6 +53,10 @@ func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs ma
 		return
 	}
 
+	if s.tryBOSChainAlignedEntry(ctx, symbol, watchlistData, log) {
+		return
+	}
+
 	if s.tryVolumeProfileEntry(ctx, symbol, watchlistData, log) {
 		return
 	}
@@ -62,6 +66,123 @@ func (s *Service) processSymbol(ctx context.Context, symbol string, openPairs ma
 	}
 
 	log.Debug().Msg("No valid entry patterns found in watchlist")
+}
+
+func (s *Service) tryBOSChainAlignedEntry(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) bool {
+	if watchlistData.BOSChainAligned == nil || watchlistData.BOSChainAligned.POIZone == nil || !watchlistData.BOSChainAligned.HasPattern {
+		return false
+	}
+
+	aligned := watchlistData.BOSChainAligned
+
+	switch aligned.EntryType {
+	case models.EntryTypeOnCHOCH:
+		s.processLTFConfirmationFlowWithPOI(ctx, symbol, watchlistData, aligned.POIZone, log)
+		return true
+	default:
+		// Keep initial implementation conservative: this pattern is intended for entry_on_choch.
+		log.Debug().Str("entry_type", aligned.EntryType).Msg("BOS-chain-aligned: unsupported entry_type for this pattern")
+		return false
+	}
+}
+
+func (s *Service) processLTFConfirmationFlowWithPOI(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, poiZone *models.WatchlistPOIZoneData, log *logger.Logger) {
+	if poiZone == nil {
+		return
+	}
+	poiStartTimestamp, err := time.Parse(time.RFC3339, poiZone.StartTimestamp)
+	if err != nil {
+		log.Error().Err(err).Str("timestamp", poiZone.StartTimestamp).Msg("Failed to parse POI start timestamp")
+		return
+	}
+
+	timeframeDuration := s.parseTimeframeDuration(s.config.LTFTimeframe)
+	timeSinceStart := time.Since(poiStartTimestamp)
+	candlesNeeded := int(timeSinceStart/timeframeDuration) + 10
+
+	candlesToFetch := s.getLTFCandlesCount()
+	if candlesNeeded > candlesToFetch {
+		candlesToFetch = candlesNeeded
+	}
+	if candlesToFetch > 1000 {
+		candlesToFetch = 1000
+	}
+
+	log.Debug().
+		Time("poi_start_time", poiStartTimestamp).
+		Int64("poi_start_timestamp", poiStartTimestamp.Unix()).
+		Int("candles_to_fetch", candlesToFetch).
+		Str("poi_algorithm", poiZone.Algorithm).
+		Msg("Starting execution CHOCH detection from watchlist POI start")
+
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.LTFTimeframe, candlesToFetch, true)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to fetch LTF candles")
+		return
+	}
+	if len(candles) < 10 {
+		log.Debug().Int("candles", len(candles)).Msg("Insufficient candles for CHOCH detection")
+		return
+	}
+
+	htfDirection := watchlistData.Direction
+	chochResult := s.detectLTFCHOCHFromTimestamp(candles, htfDirection, poiStartTimestamp.Unix(), symbol, log)
+	s.saveLTFCHOCHToRedis(ctx, symbol, htfDirection, chochResult, candles, log)
+
+	if !chochResult.HasCHOCH {
+		log.Debug().
+			Str("htf_direction", htfDirection).
+			Str("ltf_timeframe", s.config.LTFTimeframe).
+			Int("bos_count", len(chochResult.BOSLevels)).
+			Msg("No LTF CHOCH detected in HTF direction")
+		return
+	}
+
+	if !s.lastBOSCandleOverlapsPOIZone(candles, chochResult, poiZone, log) {
+		return
+	}
+
+	s.executeLTFCHOCHEntry(ctx, symbol, watchlistData, candles, chochResult, htfDirection, log)
+}
+
+func (s *Service) lastBOSCandleOverlapsPOIZone(candles models.CandleSlice, chochResult models.CHOCHResult, poiZone *models.WatchlistPOIZoneData, log *logger.Logger) bool {
+	if len(chochResult.BOSLevels) == 0 || poiZone == nil {
+		return true
+	}
+
+	lastBOS := chochResult.BOSLevels[len(chochResult.BOSLevels)-1]
+
+	var lastBOSCandle *models.Candle
+	for i := range candles {
+		if candles[i].Timestamp.Unix() == lastBOS.Timestamp {
+			lastBOSCandle = &candles[i]
+			break
+		}
+	}
+	if lastBOSCandle == nil {
+		return true
+	}
+
+	candleOverlapsPOI := lastBOSCandle.Low <= poiZone.High && lastBOSCandle.High >= poiZone.Low
+	if !candleOverlapsPOI {
+		log.Debug().
+			Float64("candle_high", lastBOSCandle.High).
+			Float64("candle_low", lastBOSCandle.Low).
+			Float64("poi_low", poiZone.Low).
+			Float64("poi_high", poiZone.High).
+			Str("poi_algorithm", poiZone.Algorithm).
+			Msg("Last BOS candle range not within POI zone, skipping entry")
+		return false
+	}
+
+	log.Debug().
+		Float64("candle_high", lastBOSCandle.High).
+		Float64("candle_low", lastBOSCandle.Low).
+		Float64("poi_low", poiZone.Low).
+		Float64("poi_high", poiZone.High).
+		Str("poi_algorithm", poiZone.Algorithm).
+		Msg("✅ Last BOS candle range overlaps POI zone")
+	return true
 }
 
 func (s *Service) hasOpenPosition(symbol string, openPairs map[string]struct{}) bool {

@@ -256,7 +256,7 @@ strategy:
         priority: 1
         # ENTRY TYPE: direct_entry
         # Enter immediately (market order) when detected. No POI gating, no LTF confirmation.
-        entry_type: price_reached
+        entry_type: entry_on_choch
         max_age_candles: 20
         # Volume multiplier for rejection candle (2.0 = 2x average volume)
         rejection_volume_mult: 1.5
@@ -280,7 +280,7 @@ strategy:
         # ENTRY TYPE OPTIONS:
         # - entry_on_choch: wait for LTF CHOCH confirmation (default)
         # - price_reached: enter immediately once current price enters volume_profile.poi_zone
-        entry_type: price_reached
+        entry_type: entry_on_choch
         # Max age of the CHOCH break candle from the current candle
         # If the HVN breakout occurred more than this many candles ago, it's considered stale
         # Example: 20 candles on 5m timeframe = 1 hour 40 minutes
@@ -288,7 +288,7 @@ strategy:
         # Max candles AFTER the latest BOS the CHOCH break can occur
         # If the CHOCH break happens too long after the last BOS, it's considered stale
         max_age_after_bos: 200
-        enabled:  true  # Disabled by default, enable to use VP-based CHOCH
+        enabled:  false  # Disabled by default, enable to use VP-based CHOCH
         # Number of price levels for VP calculation (higher = more granular)
         num_levels: 500
         # Minimum HVNs required for CHOCH detection
@@ -313,10 +313,10 @@ strategy:
         # ENTRY TYPE OPTIONS:
         # - entry_on_choch: wait for LTF CHOCH confirmation (default)
         # - price_reached: enter immediately once current price enters choch.poi_zone
-        entry_type: price_reached
+        entry_type: entry_on_choch
         max_age_candles: 200
         # Max candles AFTER the latest BOS the CHOCH break can occur
-        max_age_after_bos: 50
+        max_age_after_bos: 200
       
       # Liquidity Sweep - Price sweeps liquidity then reverses
       liquidity_sweep:
@@ -325,9 +325,21 @@ strategy:
         # ENTRY TYPE OPTIONS:
         # - entry_on_choch: wait for LTF CHOCH confirmation (default)
         # - price_reached: enter immediately once current price enters choch.poi_zone
-        entry_type: price_reached
+        entry_type: entry_on_choch
         max_age_candles: 200
         # Max candles AFTER the latest BOS the CHOCH break can occur
+        max_age_after_bos: 200
+
+      # BOS Chain Aligned - Continuation BOS (B1->B2->B3) aligned with HTF direction
+      bos_chain_aligned:
+        name: bos_chain_aligned
+        priority: 7
+        # ENTRY TYPE OPTIONS:
+        # - entry_on_choch: wait for LTF CHOCH confirmation (default)
+        entry_type: entry_on_choch
+        fib_level: 0.618
+        max_age_candles: 200
+        max_age_after_last_bos_candles: 200
         max_age_after_bos: 200
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
@@ -337,12 +349,12 @@ strategy:
         priority: 2
         # ENTRY TYPE: direct_entry
         # Enter immediately (market order) when selected. No LTF confirmation.
-        entry_type: price_reached
-        max_age_candles: 3  # We should not wait for mitigation and not increase the age limit. Otherwise we will miss the entry or the stop loss is too wide.
+        entry_type: direct_entry
+        max_age_candles: 50  # We should not wait for mitigation and not increase the age limit. Otherwise we will miss the entry or the stop loss is too wide.
         # Max candles AFTER the latest LTF BOS that an FVG is allowed to form
         # and still be considered relevant for watchlist entries.
         # The FVG must not be formed too long after the last BOS. Otherwise, it is likely stale , RR is reduced and is not a good entry.
-        max_age_after_last_bos_candles: 1
+        max_age_after_last_bos_candles: 100
         # Conviction filter: impulse candle (C2) must have volume >= avgVolume * this multiplier
         impulse_volume_mult: 1.3
         # Candles used to compute avgVolume for the impulse candle volume check
@@ -361,7 +373,7 @@ strategy:
         priority: 6
         # ENTRY TYPE: direct_entry
         # Enter immediately (market order) when selected. No LTF confirmation.
-        entry_type: price_reached
+        entry_type: entry_on_choch
         max_age_candles: 5
         # Max candles AFTER the latest LTF BOS that an OB is allowed to form
         # and still be considered relevant for watchlist entries.

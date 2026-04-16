@@ -95,7 +95,8 @@ class POIOverlay extends BaseOverlay {
     draw() {
         const watchData = this.state.data.watchlistData;
         // Fib-refined POI: VP / CHOCH / volume rejection (VR uses same last-BOS fib as backend).
-        const poi = watchData?.volume_profile?.poi_zone ??
+        const poi = watchData?.bos_chain_aligned?.poi_zone ??
+            watchData?.volume_profile?.poi_zone ??
             watchData?.choch?.poi_zone ??
             watchData?.volume_rejection?.poi_zone;
         if (!poi || poi.low == null || poi.high == null) return [];
@@ -117,6 +118,7 @@ class POIOverlay extends BaseOverlay {
         else if (poi.algorithm === 'liquidity_sweep') algoLabel = 'LS';
         else if (poi.algorithm === 'volume_profile') algoLabel = 'VP';
         else if (poi.algorithm === 'volume_rejection') algoLabel = 'VR';
+        else if (poi.algorithm === 'bos_chain_aligned') algoLabel = 'BOS';
         
         this.addPriceLine({
             price: high,

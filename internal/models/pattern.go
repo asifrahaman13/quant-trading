@@ -125,6 +125,7 @@ type PatternConfigs struct {
 	VolumeProfile   VolumeProfilePatternEntry
 	StructureBreak  PatternConfigEntry
 	LiquiditySweep  PatternConfigEntry
+	BOSChainAligned PatternConfigEntry
 	FVG             PatternConfigEntry
 	OrderBlock      PatternConfigEntry
 }
@@ -136,6 +137,11 @@ type PatternConfigEntry struct {
 	EntryType      string // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles  int    // Max age of pattern for entry validity
 	MaxAgeAfterBOS int    // Max candles after latest BOS for CHOCH break
+	// MaxAgeAfterLastBOSCandles limits how many candles after the latest LTF BOS
+	// the pattern is allowed to form and still be considered relevant.
+	MaxAgeAfterLastBOSCandles int
+	// FibLevel is used by patterns that publish fib-based POI zones.
+	FibLevel float64
 }
 
 // VolumeRejectionPatternEntry holds configuration for volume rejection pattern.

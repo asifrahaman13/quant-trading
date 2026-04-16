@@ -32,6 +32,27 @@ class BOSOverlay extends BaseOverlay {
             }
         });
 
+        // BOS-chain-aligned pattern markers (B1/B2/B3 from aligned continuation)
+        const aligned = watchData?.bos_chain_aligned;
+        if (aligned?.has_pattern) {
+            const points = [
+                { t: aligned.bos1_time, label: 'A1' },
+                { t: aligned.bos2_time, label: 'A2' },
+                { t: aligned.bos3_time, label: 'A3' },
+            ];
+            points.forEach(p => {
+                if (p.t && p.t >= this.firstTime && p.t <= this.lastTime) {
+                    this.addMarker({
+                        time: p.t,
+                        position: isShort ? 'aboveBar' : 'belowBar',
+                        color: '#22c55e',
+                        shape: 'circle',
+                        text: p.label,
+                    });
+                }
+            });
+        }
+
         if (watchData.choch.internal_levels?.length) {
             watchData.choch.internal_levels.forEach((il, idx) => {
                 if (il.price && il.price > 0) {

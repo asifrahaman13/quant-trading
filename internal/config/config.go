@@ -190,6 +190,7 @@ type PatternConfigs struct {
 	VolumeProfile   VolumeProfilePatternConfig   `yaml:"volume_profile"`
 	StructureBreak  PatternConfig                `yaml:"structure_break"`
 	LiquiditySweep  PatternConfig                `yaml:"liquidity_sweep"`
+	BOSChainAligned PatternConfig                `yaml:"bos_chain_aligned"`
 	FVG             FVGPatternConfig             `yaml:"fvg"`
 	OrderBlock      OrderBlockPatternConfig      `yaml:"order_block"`
 }
@@ -234,6 +235,9 @@ type PatternConfig struct {
 	Priority      int    `yaml:"priority"`        // Lower number = higher priority
 	EntryType     string `yaml:"entry_type"`      // "direct_entry", "price_reached", or "entry_on_choch"
 	MaxAgeCandles int    `yaml:"max_age_candles"` // Max age of pattern for entry validity
+	// FibLevel controls POI retracement for patterns that publish a fib-based POI zone
+	// (e.g., bos_chain_aligned). If unset, pattern uses its internal default.
+	FibLevel float64 `yaml:"fib_level"`
 	// MaxAgeAfterLastBOSCandles limits how many candles AFTER the latest LTF BOS
 	// the pattern is allowed to form and still be considered relevant.
 	// This is used by BOS-based OB/FVG detection (watchlist).

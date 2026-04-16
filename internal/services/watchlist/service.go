@@ -182,6 +182,15 @@ func NewServiceForExchange(
 				MaxAgeCandles:  strategyCfg.Patterns.LiquiditySweep.MaxAgeCandles,
 				MaxAgeAfterBOS: strategyCfg.Patterns.LiquiditySweep.MaxAgeAfterBOS,
 			},
+			BOSChainAligned: models.PatternConfigEntry{
+				Name:                      strategyCfg.Patterns.BOSChainAligned.Name,
+				Priority:                  strategyCfg.Patterns.BOSChainAligned.Priority,
+				EntryType:                 strategyCfg.Patterns.BOSChainAligned.EntryType,
+				MaxAgeCandles:             strategyCfg.Patterns.BOSChainAligned.MaxAgeCandles,
+				MaxAgeAfterBOS:            strategyCfg.Patterns.BOSChainAligned.MaxAgeAfterBOS,
+				MaxAgeAfterLastBOSCandles: strategyCfg.Patterns.BOSChainAligned.MaxAgeAfterLastBOSCandles,
+				FibLevel:                  strategyCfg.Patterns.BOSChainAligned.FibLevel,
+			},
 			FVG: models.PatternConfigEntry{
 				Name:           strategyCfg.Patterns.FVG.Name,
 				Priority:       strategyCfg.Patterns.FVG.Priority,
@@ -494,14 +503,14 @@ func (s *Service) AnalyzeSymbol(ctx context.Context, symbol string) []*models.Wa
 		s.logger.WithSymbol(symbol).Error().Err(err).Msg("Failed to get market price")
 		return nil
 	}
-	trades, _, _, _ := s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
+	trades, _, _, _, _ := s.AnalyzeSymbolWithData(ctx, symbol, zoneData, ticker.GetLastPrice())
 	return trades
 }
 
 // AnalyzeSymbolWithData analyzes a symbol with pre-fetched zone data and market price.
 // This is the optimized version that avoids redundant Redis reads and API calls.
 // Returns both trade candidates AND raw BOS result (for publishing even without trades).
-func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) ([]*models.WatchlistPotentialTrade, *models.CHOCHResult, *models.VolumeRejectionResult, *models.WatchlistVolumeProfileData) {
+func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zoneData *models.LiquidationCacheDataFull, marketPriceValue float64) ([]*models.WatchlistPotentialTrade, *models.CHOCHResult, *models.VolumeRejectionResult, *models.WatchlistVolumeProfileData, *models.WatchlistBOSChainAligned) {
 	log := s.logger.WithSymbol(symbol)
 	pcfg := s.config.PatternConfig
 
@@ -510,12 +519,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 
 	if zoneData == nil {
 		log.Debug().Msg("No liquidation data (skipping)")
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 
 	if marketPriceValue <= 0 {
 		log.Debug().Msg("Invalid market price (skipping)")
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 
 	// Extract direction
@@ -524,12 +533,12 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	zones := zoneData.LiquidationZones
 	if len(zones) == 0 {
 		log.Debug().Msg("No liquidation zones (skipping)")
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 
 	chochCandles, candles, closedCandlesForBOS, ok := s.fetchCHOCHCandles(ctx, symbol, zones, zoneData.Timeframe, log)
 	if !ok {
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 
 	_, bosDirection := deriveBOSBias(marketStructure, zones)
@@ -537,10 +546,14 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 	// Calculate raw BOS result using HTF swing points as starting point
 	rawBOSResult := s.calculateRawBOSResult(ctx, symbol, closedCandlesForBOS, bosDirection, log)
 
+	// New watchlist pattern: BOS-chain continuation aligned with HTF direction.
+	// Non-negotiable: B1 (latest BOS candle) must penetrate an HTF liquidation zone.
+	bosChainAligned := s.detectBOSChainAlignedPattern(closedCandlesForBOS, marketStructure, &rawBOSResult, zones)
+
 	// Apply market direction filter for POI pattern detection
 	if s.shouldSkipMarket(marketStructure) {
 		log.Debug().Str("direction", marketStructure).Msg("Skipping market (disabled in config)")
-		return nil, &rawBOSResult, nil, nil
+		return nil, &rawBOSResult, nil, nil, bosChainAligned
 	}
 
 	// Check verification requirement
@@ -550,7 +563,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 				Bool("locked", zoneData.Locked).
 				Msg("Skipping symbol: zones not verified (require_verified_zones=true)")
 			// Still return the raw BOS result for publishing
-			return nil, &rawBOSResult, nil, nil
+			return nil, &rawBOSResult, nil, nil, bosChainAligned
 		}
 		log.Debug().Msg("✅ Symbol verified (locked=true)")
 	}
@@ -992,7 +1005,7 @@ func (s *Service) AnalyzeSymbolWithData(ctx context.Context, symbol string, zone
 		Bool("volume_rejection", volumeRejectionResult != nil).
 		Bool("volume_profile", volumeProfileResult != nil).
 		Msg("Symbol analysis complete")
-	return limitOrderTrades, &rawBOSResult, volumeRejectionResult, volumeProfileResult
+	return limitOrderTrades, &rawBOSResult, volumeRejectionResult, volumeProfileResult, bosChainAligned
 }
 
 // getActiveSymbols gets symbols that have POI zones from Service B.
@@ -1139,13 +1152,14 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	}
 
 	// Analyze all symbols - collect limit order candidates AND raw BOS results (pass pre-fetched zone data AND prices)
-	limitOrders, symbolBOSResults, symbolVolumeRejections, symbolVolumeProfiles := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
+	limitOrders, symbolBOSResults, symbolVolumeRejections, symbolVolumeProfiles, symbolBOSChainAligned := s.analyzeAllSymbolsWithData(ctx, activeSymbolsData, allPrices)
 
 	s.logger.Info().
 		Int("limit_order_candidates", len(limitOrders)).
 		Int("symbols_with_bos_data", len(symbolBOSResults)).
 		Int("symbols_with_volume_rejection", len(symbolVolumeRejections)).
 		Int("symbols_with_volume_profile", len(symbolVolumeProfiles)).
+		Int("symbols_with_bos_chain_aligned", len(symbolBOSChainAligned)).
 		Msg("📋 Trade candidates collected")
 
 	// Group trades by symbol for publishing to Redis
@@ -1426,6 +1440,11 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 			watchlistData.VolumeProfile = vpResult
 		}
 
+		// Add BOS-chain-aligned pattern if detected
+		if aligned, ok := symbolBOSChainAligned[symbol]; ok && aligned != nil && aligned.HasPattern {
+			watchlistData.BOSChainAligned = aligned
+		}
+
 		if !watchlistData.HasWatchlistTableSignal() {
 			continue
 		}
@@ -1522,6 +1541,23 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 				ZoneType:    zoneType,
 				BrokenLevel: watchlistData.CHOCH.SwingPrice,
 				CandleCount: calcCHOCHAge(watchlistData.CHOCH),
+			})
+		}
+
+		// Add BOS-chain-aligned continuation pattern to the summary if detected
+		if watchlistData.BOSChainAligned != nil && watchlistData.BOSChainAligned.HasPattern && watchlistData.BOSChainAligned.POIZone != nil {
+			age := 0
+			if watchlistData.BOSChainAligned.TotalCandles > 0 && watchlistData.BOSChainAligned.BOS3Idx > 0 {
+				age = watchlistData.BOSChainAligned.TotalCandles - 1 - watchlistData.BOSChainAligned.BOS3Idx
+			}
+			publishedSymbols = append(publishedSymbols, models.PublishedSymbolInfo{
+				Symbol:      symbol,
+				OrderType:   watchlistData.Direction,
+				ZoneLow:     watchlistData.BOSChainAligned.POIZone.Low,
+				ZoneHigh:    watchlistData.BOSChainAligned.POIZone.High,
+				ZoneType:    models.EntryZoneTypeBOSChainAligned,
+				BrokenLevel: watchlistData.BOSChainAligned.ProtectedLevel,
+				CandleCount: age,
 			})
 		}
 
@@ -1649,7 +1685,7 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 // analyzeAllSymbolsWithData analyzes all symbols concurrently with pre-fetched zone data and prices.
 // This avoids double Redis reads and per-symbol ticker API calls.
 // Returns both trade candidates AND a map of raw BOS results per symbol (for publishing even without trades).
-func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) ([]*models.WatchlistPotentialTrade, map[string]*models.CHOCHResult, map[string]*models.VolumeRejectionResult, map[string]*models.WatchlistVolumeProfileData) {
+func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map[string]*models.LiquidationCacheDataFull, allPrices map[string]float64) ([]*models.WatchlistPotentialTrade, map[string]*models.CHOCHResult, map[string]*models.VolumeRejectionResult, map[string]*models.WatchlistVolumeProfileData, map[string]*models.WatchlistBOSChainAligned) {
 	maxWorkers := s.config.MaxWorkers
 	jobs := make(chan models.WatchlistAnalysisJob, len(symbolsData))
 	resultsChan := make(chan models.WatchlistAnalysisResult, len(symbolsData))
@@ -1660,13 +1696,14 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				limitOrders, rawBOS, volumeRejection, volumeProfile := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
+				limitOrders, rawBOS, volumeRejection, volumeProfile, bosChainAligned := s.AnalyzeSymbolWithData(ctx, job.Symbol, job.ZoneData, job.MarketPrice)
 				resultsChan <- models.WatchlistAnalysisResult{
 					Symbol:          job.Symbol,
 					LimitOrders:     limitOrders,
 					RawBOSResult:    rawBOS,
 					VolumeRejection: volumeRejection,
 					VolumeProfile:   volumeProfile,
+					BOSChainAligned: bosChainAligned,
 				}
 			}
 		}()
@@ -1691,6 +1728,7 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 	symbolBOSResults := make(map[string]*models.CHOCHResult)
 	symbolVolumeRejections := make(map[string]*models.VolumeRejectionResult)
 	symbolVolumeProfiles := make(map[string]*models.WatchlistVolumeProfileData)
+	symbolBOSChainAligned := make(map[string]*models.WatchlistBOSChainAligned)
 	for ar := range resultsChan {
 		allLimitOrders = append(allLimitOrders, ar.LimitOrders...)
 		if ar.RawBOSResult != nil {
@@ -1702,9 +1740,12 @@ func (s *Service) analyzeAllSymbolsWithData(ctx context.Context, symbolsData map
 		if ar.VolumeProfile != nil {
 			symbolVolumeProfiles[ar.Symbol] = ar.VolumeProfile
 		}
+		if ar.BOSChainAligned != nil && ar.BOSChainAligned.HasPattern {
+			symbolBOSChainAligned[ar.Symbol] = ar.BOSChainAligned
+		}
 	}
 
-	return allLimitOrders, symbolBOSResults, symbolVolumeRejections, symbolVolumeProfiles
+	return allLimitOrders, symbolBOSResults, symbolVolumeRejections, symbolVolumeProfiles, symbolBOSChainAligned
 }
 
 // Run runs the watchlist service continuously.

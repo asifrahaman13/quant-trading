@@ -215,6 +215,7 @@ class LiquidationPage extends Core.Component {
             'volume_profile': { text: 'Vol Profile', class: 'volume-profile' },
             'fvg': { text: 'FVG', class: 'fvg' },
             'order_block': { text: 'OB', class: 'ob' },
+            'bos_chain_aligned': { text: 'BOS Align', class: 'watchlist' },
             'choch': { text: 'CHOCH', class: 'structure-break' },
             'structure_break': { text: 'CHOCH', class: 'structure-break' },
             'liquidity_sweep': { text: 'Liq Sweep', class: 'liquidity-sweep' },

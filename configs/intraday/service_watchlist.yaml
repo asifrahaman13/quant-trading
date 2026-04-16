@@ -243,7 +243,7 @@ strategy:
         priority: 1
         # ENTRY TYPE: direct_entry
         # Enter immediately (market order) when detected. No POI gating, no LTF confirmation.
-        entry_type: price_reached
+        entry_type: entry_on_choch
         max_age_candles: 5
         # Volume multiplier for rejection candle (2.0 = 2x average volume)
         rejection_volume_mult: 2.0
@@ -265,7 +265,7 @@ strategy:
         # ENTRY TYPE OPTIONS:
         # - entry_on_choch: wait for LTF CHOCH confirmation (default)
         # - price_reached: enter immediately once current price enters volume_profile.poi_zone
-        entry_type: price_reached
+        entry_type: entry_on_choch
         max_age_candles: 48
         enabled: false
         num_levels: 500
@@ -283,7 +283,7 @@ strategy:
         # ENTRY TYPE OPTIONS:
         # - entry_on_choch: wait for LTF CHOCH confirmation (default)
         # - price_reached: enter immediately once current price enters choch.poi_zone
-        entry_type: price_reached
+        entry_type: entry_on_choch
         # Max age of CHOCH pattern in candles (used for both detection and aggressive entry)
         # 48 candles × 5 min = 240 min = 4 hours
         max_age_candles: 48
@@ -295,10 +295,22 @@ strategy:
         # ENTRY TYPE OPTIONS:
         # - entry_on_choch: wait for LTF CHOCH confirmation (default)
         # - price_reached: enter immediately once current price enters choch.poi_zone
-        entry_type: price_reached
+        entry_type: entry_on_choch
         # Max age of pattern in candles (used for both detection and aggressive entry)
         # 48 candles × 5 min = 240 min = 4 hours
         max_age_candles: 48
+
+      # BOS Chain Aligned - Continuation BOS (B1->B2->B3) aligned with HTF direction
+      bos_chain_aligned:
+        name: bos_chain_aligned
+        priority: 7
+        # ENTRY TYPE OPTIONS:
+        # - entry_on_choch: wait for LTF CHOCH confirmation (default)
+        entry_type: entry_on_choch
+        fib_level: 0.618
+        max_age_candles: 48
+        max_age_after_last_bos_candles: 100
+        max_age_after_bos: 48
 
       # Fair Value Gap (FVG) - does NOT require CHOCH confirmation
       fvg:
@@ -306,7 +318,7 @@ strategy:
         priority: 2
         # ENTRY TYPE: direct_entry
         # Enter immediately (market order) when selected. No LTF confirmation.
-        entry_type: price_reached
+        entry_type: direct_entry
         # Absolute age limit from current candle. Keep this high and rely on
         # `max_age_after_last_bos_candles` when using BOS+zone-touch gating.
         max_age_candles: 2000
@@ -331,7 +343,7 @@ strategy:
         priority: 6
         # ENTRY TYPE: direct_entry
         # Enter immediately (market order) when selected. No LTF confirmation.
-        entry_type: price_reached
+        entry_type: entry_on_choch
         # Absolute age limit from current candle. Keep this high and rely on
         # `max_age_after_last_bos_candles` when using BOS+zone-touch gating.
         max_age_candles: 2000

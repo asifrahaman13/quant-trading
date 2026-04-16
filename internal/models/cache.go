@@ -217,6 +217,7 @@ type WatchlistCacheData struct {
 	MarketStructure  string                      `json:"market_structure"`            // "bullish", "bearish", "ranged"
 	Zone             WatchlistZoneData           `json:"zone"`                        // HTF liquidation zone
 	CHOCH            *WatchlistCHOCHData         `json:"choch,omitempty"`             // CHOCH data if detected
+	BOSChainAligned  *WatchlistBOSChainAligned   `json:"bos_chain_aligned,omitempty"` // BOS-chain continuation aligned with HTF direction
 	VolumeRejection  *WatchlistVolumeRejection   `json:"volume_rejection,omitempty"`  // Volume rejection pattern if detected
 	VolumeProfile    *WatchlistVolumeProfileData `json:"volume_profile,omitempty"`    // Volume Profile CHOCH if detected
 	FVGs             []WatchlistFVGData          `json:"fvgs"`                        // ALL valid FVGs (not just first/last)
@@ -239,6 +240,9 @@ func (d *WatchlistCacheData) HasWatchlistTableSignal() bool {
 		return true
 	}
 	if d.CHOCH != nil && d.CHOCH.HasCHOCH {
+		return true
+	}
+	if d.BOSChainAligned != nil && d.BOSChainAligned.HasPattern {
 		return true
 	}
 	if d.VolumeRejection != nil {
@@ -286,6 +290,43 @@ type WatchlistCHOCHData struct {
 	PatternPriority int    `json:"pattern_priority,omitempty"` // Lower = higher priority
 	EntryType       string `json:"entry_type,omitempty"`       // "direct_entry" or "entry_on_choch"
 	MaxAgeCandles   int    `json:"max_age_candles,omitempty"`  // Max age for entry validity
+}
+
+// WatchlistBOSChainAligned represents a continuation pattern where LTF BOS chaining
+// starts aligning with the HTF direction (e.g., bearish HTF: BOS1 -> BOS2 -> BOS3 closes below).
+// The POI zone is computed from BOS1 to BOS3 using fib retracement (typically 0.618).
+type WatchlistBOSChainAligned struct {
+	HasPattern bool   `json:"has_pattern"`
+	Direction  string `json:"direction"` // "bullish" or "bearish"
+
+	// BOS indices are in watchlist CHOCH timeframe candle space (same as `choch.bos_levels`).
+	BOS1Idx int `json:"bos1_idx"`
+	BOS2Idx int `json:"bos2_idx"`
+	BOS3Idx int `json:"bos3_idx"`
+
+	BOS1Time int64 `json:"bos1_time"`
+	BOS2Time int64 `json:"bos2_time"`
+	BOS3Time int64 `json:"bos3_time"`
+
+	BOS1High float64 `json:"bos1_high"`
+	BOS1Low  float64 `json:"bos1_low"`
+	BOS2High float64 `json:"bos2_high"`
+	BOS2Low  float64 `json:"bos2_low"`
+	BOS3High float64 `json:"bos3_high"`
+	BOS3Low  float64 `json:"bos3_low"`
+
+	// For display / SL reference (bearish: BOS1High, bullish: BOS1Low)
+	ProtectedLevel float64 `json:"protected_level,omitempty"`
+
+	POIZone *WatchlistPOIZoneData `json:"poi_zone,omitempty"`
+
+	// Pattern metadata (execution behavior)
+	PatternName     string `json:"pattern_name,omitempty"`
+	PatternPriority int    `json:"pattern_priority,omitempty"`
+	EntryType       string `json:"entry_type,omitempty"`      // "direct_entry" | "price_reached" | "entry_on_choch"
+	MaxAgeCandles   int    `json:"max_age_candles,omitempty"` // Max age for entry validity (pattern candle age)
+	TotalCandles    int    `json:"total_candles,omitempty"`   // Total candles analyzed (for age calculation)
+	Timeframe       string `json:"timeframe,omitempty"`       // CHOCH timeframe used
 }
 
 // WatchlistPOIZoneData represents the Point of Interest zone from CHOCH detection.
